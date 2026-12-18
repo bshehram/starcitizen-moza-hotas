@@ -278,8 +278,9 @@ Built on the fakes, not reviewed, not yet run against a 5.0 game.
 - **The passphrase.** 5.0's stream wants a passphrase that the game keeps in its own files
   `[PTU build 13461600, provisional]`, and is switched on in the game's Options ("Game Telemetry",
   the user's choice of switch for LIVE day `[told, Dec 18]`). `sources.Stream` makes the reader with
-  `auth=sources.game_auth()`: a callable that reads `telemetry_auth.read_game_side(live, data)` afresh
-  at each call, `live` being the LIVE folder `config.live_folder()` gives (the one
+  `auth=sources.game_auth()`: a callable that calls `telemetry_auth.read_game_side(live, data)` at each
+  call (a file is opened only when `os.stat` shows it changed since this process's last kept read of
+  it, R16), `live` being the LIVE folder `config.live_folder()` gives (the one
   `telemetry.default_exe` uses) and `data` the dashboard's data folder `config.DATA_DIR` (its rescue
   file `telemetry/passphrase.txt`, plan T981 5.5, so one file serves both); no LIVE folder, no
   `auth`: today's request. The reader (`dashboard/scdash/telemetry.py`) alone uses the text, inside

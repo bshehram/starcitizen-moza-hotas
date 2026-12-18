@@ -445,7 +445,8 @@ class FakeServer:
     `drop()` ends the open streams (both: the game's Regenerate). Per request the server records
     `auth_fields` (how many authorization fields), `bearers` (the text after "Bearer " of the one
     field, else None) and `header_blocks` (the raw HEADERS payload); `refused` counts refusals.
-    The texts tests give it are invented.
+    The texts tests give it are invented. `window_updates` records each WINDOW_UPDATE the client
+    sent, as (connection index, stream id, increment) (review T992 finding 3).
     """
 
     def __init__(self, messages=(), rate=18.0, modes=("normal",), max_message=h2.MAX_MESSAGE,
@@ -468,6 +469,7 @@ class FakeServer:
         self.max_message = max_message
         self.paths = []
         self.client_frames = []          # (connection index, frame type, flags, stream id)
+        self.window_updates = []         # (connection index, stream id, increment) per WINDOW_UPDATE
         self.connections = 0
         self.sent = 0
         self._stop = threading.Event()
@@ -574,6 +576,8 @@ class FakeServer:
         payload = self._recv_exact(conn, ln) if ln else b""
         sid = int.from_bytes(hdr[5:9], "big") & 0x7FFFFFFF
         self.client_frames.append((idx, hdr[3], hdr[4], sid))
+        if hdr[3] == h2.WINDOW_UPDATE and ln == 4:
+            self.window_updates.append((idx, sid, int.from_bytes(payload, "big")))
         return hdr[3], hdr[4], sid, payload
 
     def _drain(self, conn, idx):
@@ -967,6 +971,166 @@ class PassphraseFakeTest(unittest.TestCase):
         self.assertEqual((cm.exception.status, cm.exception.klass), (16, "passphrase"))
         self.assertEqual(srv.bearers, [CANARY, CANARY, new, new])
         self.assertEqual(srv.refused, 1)
+
+
+class OutgoingCheckTest(unittest.TestCase):
+    """Review T992 findings 2 and 3, on the one way out (`GrpcStream._check_outgoing`): the
+    bearer is checked again as the request is sent, and a WINDOW_UPDATE carries exactly the
+    window the reader owes the game, so neither can carry a passphrase's bytes. Most of these
+    call the check itself on a stream that never connects; two use the fake."""
+
+    START = (h2.PREFACE + h2.frame(h2.SETTINGS, 0, 0, h2._SETTINGS)
+             + h2.frame(h2.WINDOW_UPDATE, 0, 0, struct.pack(">I", h2.WINDOW - 65535)))
+
+    @staticmethod
+    def wu(sid, increment):
+        """A WINDOW_UPDATE on `sid` with `increment`, 4 given bytes or a number."""
+        if not isinstance(increment, bytes):
+            increment = struct.pack(">I", increment)
+        return h2.frame(h2.WINDOW_UPDATE, 0, sid, increment)
+
+    def sent(self, bearer=None):
+        """A stream whose check has passed the start as connect() writes it, with no socket
+        connected: nothing is owed on either stream id."""
+        s = h2.GrpcStream(free_port(), connect=False, bearer=bearer)
+        self.addCleanup(s.close)
+        field = b"" if bearer is None else h2._bearer_field(bearer.reveal())
+        s._check_outgoing(self.START
+                          + h2.frame(h2.HEADERS, h2.F_END_HEADERS, 1, h2.request_headers(s.port) + field)
+                          + h2.frame(h2.DATA, h2.F_END_STREAM, 1, h2._EMPTY_REQUEST))
+        return s
+
+    def test_a_bearer_spoiled_after_construction_is_refused_at_connect(self):
+        # Finding 2: the check's own test of the stored text, not the constructor's. A valid
+        # bearer passes construction, the stored text is then replaced, and connect() is refused
+        # with nothing sent; the exception carries none of the text.
+        spoiled = ("bad\n" + CANARY, " " + CANARY, CANARY + " ", "", "w" * 129, CANARY + "\x7f",
+                   CANARY + "\r\nx-other: 1")
+        with FakeServer([b"hello"], passphrase=CANARY, record_global=False) as srv:
+            for text in spoiled:
+                with self.subTest(text=repr(text[:5])):
+                    s = h2.GrpcStream(srv.port, read_timeout=0.1, connect=False, bearer=Bearer(CANARY))
+                    s._GrpcStream__bearer = text
+                    try:
+                        with self.assertRaises(h2.SendRefused) as cm:
+                            s.connect()
+                    finally:
+                        s.close()
+                    e = cm.exception
+                    self.assertEqual((type(e), e.reason, e.args),
+                                     (h2.SendRefused, "bad passphrase", ("bad passphrase",)))
+                    self.assertIsNone(e.__context__)
+                    for part in (CANARY, "walnut", "w" * 20, "x-other"):
+                        self.assertNotIn(part, anywhere(e))
+            time.sleep(0.2)
+        self.assertEqual((srv.header_blocks, srv.auth_fields, srv.bearers, srv.paths), ([], [], [], []))
+        self.assertEqual(srv.client_frames, [])
+
+    def test_an_update_built_from_the_passphrase_is_refused(self):
+        # Finding 3: a bound alone (up to WINDOW) let two characters through. Nothing is owed
+        # right after the request, so every update is refused, whatever its bytes.
+        pp = CANARY.encode("ascii")
+        s = self.sent(Bearer(CANARY))
+        for sid in (0, 1):
+            for inc in (pp[:4], b"\0" + pp[:3], b"\0\0" + pp[:2], b"\0\0\0" + pp[:1], 1):
+                with self.subTest(sid=sid, inc=inc):
+                    with self.assertRaises(h2.SendRefused) as cm:
+                        s._check_outgoing(self.wu(sid, inc))
+                    self.assertEqual(cm.exception.reason, "a bad window update")
+        # The game's DATA (here on stream 3, which the reader counts and otherwise ignores) runs
+        # up 40,000 bytes owed: more than two of the passphrase's characters read as a number,
+        # less than the reader's top-up point. "At most what is owed" would let those through;
+        # only the exact count passes.
+        owed = 40000
+        s._data(0, 3, b"\0" * owed, [])
+        for chars in (pp[:2], pp[1:3], pp[-2:]):
+            self.assertLess(int.from_bytes(chars, "big"), owed)
+        for sid in (0, 1):
+            for inc in (b"\0\0" + pp[:2], b"\0\0" + pp[1:3], b"\0\0" + pp[-2:], owed - 1, owed + 1, 0):
+                with self.subTest(sid=sid, inc=inc, owed=owed):
+                    with self.assertRaises(h2.SendRefused):
+                        s._check_outgoing(self.wu(sid, inc))
+            # The right number in the wrong frame: a flag, 3 or 5 bytes that still read as the
+            # owed count, 5 that do not, the reserved bit set on the stream id.
+            for bad in (h2.frame(h2.WINDOW_UPDATE, 1, sid, struct.pack(">I", owed)),
+                        h2.frame(h2.WINDOW_UPDATE, 0, sid, struct.pack(">I", owed)[1:]),
+                        h2.frame(h2.WINDOW_UPDATE, 0, sid, b"\0" + struct.pack(">I", owed)),
+                        h2.frame(h2.WINDOW_UPDATE, 0, sid, struct.pack(">I", owed) + b"\0"),
+                        h2.frame(h2.WINDOW_UPDATE, 0, sid | 0x80000000, struct.pack(">I", owed))):
+                with self.subTest(sid=sid, frame=bad[:9].hex()):
+                    with self.assertRaises(h2.SendRefused):
+                        s._check_outgoing(bad)
+        with self.assertRaises(h2.SendRefused):              # no window is kept for stream 3
+            s._check_outgoing(self.wu(3, owed))
+        # What is owed passes, once per stream id; then nothing is owed again.
+        for sid in (0, 1):
+            s._check_outgoing(self.wu(sid, owed))
+            with self.assertRaises(h2.SendRefused):
+                s._check_outgoing(self.wu(sid, owed))
+
+    def test_the_start_pays_the_connection_once(self):
+        # Before the request the connection alone is owed what the window offered adds to
+        # HTTP/2's 65,535; the stream gets its window from SETTINGS and is owed nothing.
+        head = h2.PREFACE + h2.frame(h2.SETTINGS, 0, 0, h2._SETTINGS)
+        for wrong in (self.wu(0, h2.WINDOW - 65535 - 1), self.wu(0, h2.WINDOW - 65535 + 1),
+                      self.wu(1, h2.WINDOW - 65535), self.wu(0, h2.WINDOW)):
+            with self.subTest(frame=wrong.hex()):
+                s = h2.GrpcStream(free_port(), connect=False)
+                try:
+                    with self.assertRaises(h2.SendRefused):
+                        s._check_outgoing(head + wrong)
+                finally:
+                    s.close()
+        s = h2.GrpcStream(free_port(), connect=False)
+        self.addCleanup(s.close)
+        s._check_outgoing(head + self.wu(0, h2.WINDOW - 65535))
+        with self.assertRaises(h2.SendRefused):
+            s._check_outgoing(self.wu(0, h2.WINDOW - 65535))
+
+    def test_the_owed_window_counts_every_data_byte_padding_included(self):
+        # RFC 9113 6.9.1: flow control counts the whole DATA payload, padding included, and so
+        # does what the reader owes. DATA on stream 1 after the response headers, as the game
+        # sends it.
+        s = self.sent()
+        msgs = []
+        s._frame_in(h2.HEADERS, h2.F_END_HEADERS, 1, RESPONSE_HEADERS, msgs)
+        pad, body, plain = 9, grpc_message(b"one"), grpc_message(b"two")
+        s._frame_in(h2.DATA, h2.F_PADDED, 1, bytes([pad]) + body + b"\0" * pad, msgs)
+        s._frame_in(h2.DATA, 0, 1, plain, msgs)
+        self.assertEqual(msgs, [b"one", b"two"])
+        owed = 1 + len(body) + pad + len(plain)
+        for sid in (0, 1):
+            with self.assertRaises(h2.SendRefused):
+                s._check_outgoing(self.wu(sid, owed - pad - 1))
+            s._check_outgoing(self.wu(sid, owed))
+
+    def test_the_readers_own_updates_still_go_out(self):
+        # The top-ups the reader sends as it reads pass the check, through the fake: the first
+        # update raises the connection's window to WINDOW, and each top-up pays the connection
+        # and the stream the same count, at least half the window and less than half plus a
+        # frame. The last pair may be cut by the close, so only whole pairs are read.
+        big = b"x" * 30000
+        with FakeServer([big], rate=50.0, passphrase=CANARY, record_global=False) as srv:
+            s = h2.GrpcStream(srv.port, read_timeout=0.1, bearer=Bearer(CANARY))
+            try:
+                got = []
+                for _ in range(200):
+                    got += s.poll()
+                    if len(got) >= 16:
+                        break
+            finally:
+                s.close()
+            time.sleep(0.2)
+        self.assertGreaterEqual(len(got), 16)
+        wus = [(sid, inc) for _, sid, inc in srv.window_updates]
+        self.assertEqual(wus[0], (0, h2.WINDOW - 65535))
+        tops = wus[1:]
+        self.assertGreaterEqual(len(tops), 4)
+        for k in range(0, len(tops) - 1, 2):
+            (s0, i0), (s1, i1) = tops[k], tops[k + 1]
+            self.assertEqual((s0, s1, i0), (0, 1, i1))
+            self.assertGreaterEqual(i0, h2.WINDOW // 2)
+            self.assertLess(i0, h2.WINDOW // 2 + h2.MAX_FRAME)
 
 
 if __name__ == "__main__":

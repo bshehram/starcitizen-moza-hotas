@@ -19,8 +19,8 @@ caller, and only `telemetry_h2` calls `Secret.reveal()`.
 - `port`: an int 1024 to 65535 from `user.cfg`, else the environment; else None.
 - `profile`: `"read"`, `"missing"` or `"unreadable"`.
 - `stamp`: `{"profile": ..., "user.cfg": ..., "file": ...}`, each `(mtime_ns, size)` of the file as
-  it was opened, or None when it was not opened, so a caller can tell "the same file as when it was
-  refused".
+  it was opened (for a file that had not changed, as the read this call reused opened it: R16), or
+  None when it was not opened, so a caller can tell "the same file as when it was refused".
 
 Where 5.0 keeps the passphrase is not seen yet: that it is that attribute is inferred from the
 program's strings and from where the game keeps its other settings [inferred, plan T981 F2 F4 F5].
@@ -34,12 +34,31 @@ form (`SERVER_GAME_TELEMETRY_ENABLED`), not seen themselves [verify, LIVE].
 Rules this file keeps, and why:
 
 - **The passphrase is a secret.** `Secret` shows `<passphrase>` in `repr`, `str` and every format,
-  has no `__dict__`, cannot be pickled or changed, and gives its text only through `reveal()`.
-  Nothing here prints, logs or raises with a file's content.
-- **The game's files are only read** (R5): through `winutil.open_shared`, which shares read, write and
-  delete, so the game can replace a file while we hold it; one read of at most `PROFILE_CAP`
+  has no `__dict__`, cannot be pickled or changed, gives no state (`__getstate__` raises), and gives
+  its text only through `reveal()`.
+  Nothing here prints, logs or raises with a file's content, and the store of R16 keeps a passphrase
+  only inside a `Secret`, never as a `str` or as the file's bytes (R3).
+- **The game's files are only read** (R5), and opened only when they may have changed (R16): through
+  `winutil.open_shared`, which shares read, write and delete; one read of at most `PROFILE_CAP`
   (`USER_CFG_CAP` for `user.cfg`), closed at once. A file larger than its cap is not read at all.
-  Nothing is written, renamed or locked.
+  Nothing is written, renamed or locked. The sharing does not make our handle harmless: while it is
+  open, a `MoveFileEx` replace of the file fails (winerror 5) and so does an open for writing with
+  no sharing (winerror 32); a rewrite through a sharing open, `ReplaceFile` and delete-then-move go
+  through [seen, review T992's probe P2 and ruling T995's probe]. So the handle is held as rarely and
+  as briefly as can be: about 0.13 ms, once or twice per change of the file.
+- **A file is opened only when it may have changed** (R16, plan T981 section 15). Before each open the
+  file is `os.stat`ed by name (about 0.009 ms; on this PC a stat blocked no save [seen, T995]). When
+  its write time and size equal the pair taken before the last kept read of the same file in this
+  process, that read's result is used again, its stamp included, and nothing is opened. A read is
+  kept only when it gave `read` (the profile: it parsed) and its stat came `SETTLED_NS` (2 s) or more
+  after the file's write time, so two saves inside one clock tick with the same size are not taken
+  for one (the rule git uses for its index); the limit that stays: a file changed later with the
+  same write time and size is not seen. `missing`, `unreadable` and a failed stat keep nothing and
+  drop what was kept for the file. The store (`_STORE`) is one per process, at most `STORE_MAX`
+  files (the least recently used dropped), under a lock never held during a file call; per file it
+  keeps the pair, the handle's stamp, the passphrase inside a `Secret` (None when there is no valid
+  text) and the values of the names `SWITCHES` and `PORT` list, nothing else. The environment is
+  read at every call. `_forget()` empties the store, for tests.
 - **`read_game_side` never raises** (R6); unknown is None, never a guess. A profile that is missing
   is `missing`; one over the cap, not UTF-8, holding a NUL, `<!DOCTYPE` or `<!ENTITY` (refused before
   any XML parsing, case ignored), not well formed (cut in half: the game may be mid-write, and the
@@ -63,8 +82,10 @@ Tests: `python -m unittest discover -s dashboard/tests -p "test_telemetry_auth.p
 """
 import hmac
 import os
+import threading
+import time
 import xml.etree.ElementTree as ET
-from collections import namedtuple
+from collections import OrderedDict, namedtuple
 from pathlib import Path
 
 from . import winutil
@@ -103,11 +124,23 @@ _BOM = b"\xef\xbb\xbf"
 
 GameSide = namedtuple("GameSide", "candidates enabled port external triggers debug profile stamp")
 
+# R16 (ruling T995): what a kept read of one file is, and the store of them. `pair` is
+# (st_mtime_ns, st_size) taken by name before the open, `stamp` the handle's own, `digest` what the
+# parse made of the file. A digest's `secret` is a Secret or None, and its `values` hold the values of
+# the names SWITCHES and PORT list and nothing else of the file.
+SETTLED_NS = 2_000_000_000                  # a read is kept only this long after the file's last write
+STORE_MAX = 8                               # files kept per process, the least recently used dropped
+_Kept = namedtuple("_Kept", "pair stamp digest")
+_Digest = namedtuple("_Digest", "secret values")
+_STORE = OrderedDict()                      # the file's place as text -> _Kept; only under _STORE_LOCK
+_STORE_LOCK = threading.Lock()              # never held during a file call
+
 
 class Secret:
     """A passphrase: `reveal()` gives the text; `repr`, `str` and every format give `<passphrase>`.
-    Two are equal when their texts are. It cannot be pickled or changed, and has no `__dict__`; a copy
-    is the same object."""
+    Two are equal when their texts are. It cannot be pickled or changed, gives no state
+    (`__getstate__` raises TypeError, as pickling does), and has no `__dict__`; a copy is the same
+    object."""
 
     __slots__ = ("__text",)
 
@@ -148,6 +181,12 @@ class Secret:
     def __reduce__(self):
         raise TypeError("a passphrase is not pickled")
 
+    def __getstate__(self):
+        # Since Python 3.11 every object has a public `__getstate__`, which for a slotted class
+        # returns its slots, the text among them [seen on 3.12.10, review T992 finding 4]. It is
+        # blocked like pickling.
+        raise TypeError("a passphrase is not pickled")
+
     def __copy__(self):
         return self
 
@@ -184,37 +223,34 @@ def _read_game_side(live_dir, data_dir, environ):
     live = _folder(live_dir)
     stamp = {"profile": None, "user.cfg": None, "file": None}
 
-    attrs, profile = None, "missing"
+    # Each file through `_read_kept` (R16): a digest, or None when there is nothing to take from it.
+    got, profile = None, "missing"
     if live is not None:
-        data, stamp["profile"], profile = _read(live.joinpath(*PROFILE), PROFILE_CAP)
-        if data is not None:
-            attrs = _profile_attrs(data)
-            profile = "read" if attrs is not None else "unreadable"
-    attrs = attrs or {}
+        got, stamp["profile"], profile = _read_kept(live.joinpath(*PROFILE), PROFILE_CAP, _profile_digest)
+    attrs, profile_secret = (got.values, got.secret) if got is not None else ({}, None)
 
-    cfg = {}
+    cfg, cfg_secret = {}, None
     if live is not None:
         for name in USER_CFG:
-            data, got, word = _read(live / name, USER_CFG_CAP)
+            got, kept_stamp, word = _read_kept(live / name, USER_CFG_CAP, _cfg_digest)
             if word == "missing":
                 continue
-            stamp["user.cfg"] = got
-            if data is not None:
-                cfg = _cfg_values(data)
+            stamp["user.cfg"] = kept_stamp
+            if got is not None:
+                cfg, cfg_secret = got.values, got.secret
             break
 
     rescue = None
     folder = _folder(data_dir)
     if folder is not None:
-        data, stamp["file"], _word = _read(folder.joinpath(*RESCUE), RESCUE_CAP)
-        if data is not None:
-            rescue = _first_line(data)
+        got, stamp["file"], _word = _read_kept(folder.joinpath(*RESCUE), RESCUE_CAP, _rescue_digest)
+        if got is not None:
+            rescue = got.secret
 
     candidates = []
-    for source, text in (("profile", attrs.get(PASSPHRASE_ATTR)), ("user.cfg", cfg.get(PASSPHRASE_CVAR)),
-                         ("file", rescue)):
-        if valid(text) and all(held.reveal() != text for _, held in candidates):
-            candidates.append((source, Secret(text)))
+    for source, secret in (("profile", profile_secret), ("user.cfg", cfg_secret), ("file", rescue)):
+        if secret is not None and all(held != secret for _, held in candidates):
+            candidates.append((source, secret))
 
     switches = {}
     for field, (cfg_name, env_name, attr) in SWITCHES.items():
@@ -235,6 +271,85 @@ def _folder(value):
         return Path(value)
     except (TypeError, ValueError):
         return None
+
+
+def _read_kept(where, cap, digest):
+    """(digest or None, stamp or None, word) for one file, `where`, opened only when it may have changed
+    (R16). The file is `os.stat`ed by name first: missing there, it is `missing` and nothing is opened;
+    when its (write time, size) equal the pair taken before the last kept read of the same place, that
+    read's digest and stamp are given again and nothing is opened; else it is read as `_read` reads it
+    and `digest(bytes)` makes what is kept of it (None: the bytes are not a file this reads, so the word
+    is `unreadable`). Any other failure of the stat goes on to the open. Kept only when the word is
+    `read` and the stat was taken SETTLED_NS or more after the file's write time; every other outcome
+    drops what was kept for the place."""
+    key = str(where)
+    pair = settled = None
+    try:
+        st = os.stat(where)
+        pair = (st.st_mtime_ns, st.st_size)
+        settled = time.time_ns() - st.st_mtime_ns >= SETTLED_NS
+    except (FileNotFoundError, NotADirectoryError):
+        _keep(key, None)
+        return None, None, "missing"
+    except Exception:
+        pair = None
+    if pair is not None:
+        with _STORE_LOCK:
+            kept = _STORE.get(key)
+            if kept is not None and kept.pair == pair:
+                _STORE.move_to_end(key)
+                return kept.digest, kept.stamp, "read"
+    data, stamp, word = _read(where, cap)
+    made = None
+    if data is not None:
+        made = digest(data)
+        if made is None:
+            word = "unreadable"
+    _keep(key, _Kept(pair, stamp, made) if word == "read" and pair is not None and settled else None)
+    return made, stamp, word
+
+
+def _keep(key, kept):
+    """Put `kept` in the store for `key`, or with None drop what was kept for it; at most STORE_MAX
+    places, the least recently used dropped."""
+    with _STORE_LOCK:
+        _STORE.pop(key, None)
+        if kept is not None:
+            _STORE[key] = kept
+            while len(_STORE) > STORE_MAX:
+                _STORE.popitem(last=False)
+
+
+def _forget():
+    """Empty the store (for tests)."""
+    with _STORE_LOCK:
+        _STORE.clear()
+
+
+def _secret(text):
+    """A Secret for a valid text, else None."""
+    return Secret(text) if valid(text) else None
+
+
+def _profile_digest(data):
+    """What is kept of a profile: its passphrase and its switches' values; None when it does not parse."""
+    attrs = _profile_attrs(data)
+    if attrs is None:
+        return None
+    names = [attr for _cfg, _env, attr in SWITCHES.values()]
+    return _Digest(_secret(attrs.get(PASSPHRASE_ATTR)), {n: attrs[n] for n in names if n in attrs})
+
+
+def _cfg_digest(data):
+    """What is kept of `user.cfg`: its passphrase and the values of the switches' and the port's names."""
+    cfg = _cfg_values(data)
+    names = [name.lower() for name, _env, _attr in SWITCHES.values()] + [PORT[0].lower()]
+    return _Digest(_secret(cfg.get(PASSPHRASE_CVAR)), {n: cfg[n] for n in names if n in cfg})
+
+
+def _rescue_digest(data):
+    """What is kept of the rescue file: the passphrase on its first line."""
+    return _Digest(_secret(_first_line(data)), {})
 
 
 def _read(where, cap):

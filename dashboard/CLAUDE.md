@@ -5005,7 +5005,9 @@ None):
    profile one of three words, `found` a count), so nothing else can reach `status` or the log.
    The reader is made with the log's folder as the game's folder (`Readouts(live_dir=...,
    data_dir=...)`), never `config.default_live()`, and asks the same files before each attempt
-   (`telemetry.py`'s `auth`); a stand-in reader without `game_side()` gives today's gate.
+   (`telemetry.py`'s `auth`); `telemetry_auth` opens a file only when `os.stat` shows it changed since
+   its last kept read in this process (R16, plan T981 section 15); a stand-in reader without
+   `game_side()` gives today's gate.
    **5.0's log lines** [PTU build 13461600, provisional]: `events.py` reads "Local services server
    is running on <address>" and "... listens on <address>: other computers ..." wherever a timed
    line holds the phrase (their tag and prefix are not known: `LocalLinesReader` hands such a line

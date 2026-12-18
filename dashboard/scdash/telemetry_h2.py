@@ -23,8 +23,8 @@ Rules this file keeps, and why:
   <text>`, as an HPACK literal never indexed (RFC 7541's mark for a secret), and
   `_check_outgoing` compares the whole HEADERS payload with a literal it builds itself from that
   text. With no bearer the bytes sent are today's, byte for byte. Nothing here formats, logs or
-  returns the text, and a PING answer can only echo a ping the game sent, so no other frame can
-  carry it.
+  returns the text, a PING answer can only echo a ping the game sent, and a WINDOW_UPDATE can
+  only pay back, exactly, the window the game's own DATA used up, so no other frame can carry it.
 - **Every byte is untrusted, and the caps are sized to the real stream**, about 700 bytes per
   snapshot, 15 to 18 snapshots and about 13 KB a second [ref: CSR's captures, decoded here]:
   frames over 16 KB, header blocks over 16 KB, messages over 32 KB, more than 512 KB, 100
@@ -283,6 +283,12 @@ class GrpcStream:
         self._buf = bytearray()
         self._grpc = bytearray()
         self._unacked = 0
+        # Window owed to the game, by stream id (0 the connection, 1 the stream): the only
+        # increments `_check_outgoing` lets a WINDOW_UPDATE carry, each exactly. The connection
+        # starts owed what the window offered adds to HTTP/2's default of 65,535 (the stream
+        # gets its window from SETTINGS); both then grow by every DATA payload read, as
+        # `_unacked` does, and drop to 0 when an update pays them. Private, like the bearer.
+        self.__window_owed = {0: WINDOW - 65535, 1: 0}
         self._headers_seen = False
         self._in_headers = False
         self._header_bytes = 0
@@ -410,12 +416,17 @@ class GrpcStream:
                 if sid != 0 or not (payload == ours and flags == 0 or payload == b"" and flags == F_ACK):
                     raise SendRefused("other settings")
             elif ftype == WINDOW_UPDATE:
-                # The increment is never more than the window offered (the reader tops it up by
-                # what it has read), so its 4 bytes are a number up to WINDOW (0x40000) and
-                # cannot carry three characters of anything.
-                if (sid not in (0, 1) or ln != 4 or flags
-                        or not 0 < int.from_bytes(payload, "big") <= WINDOW):
+                # Only window the reader owes, and all of it: the increment must equal what the
+                # game's DATA has used up on that stream id since the last update (for the
+                # connection, at first, what the window offered adds to HTTP/2's 65,535). Its 4
+                # bytes are then a count of the game's bytes, not a number chosen here, so they
+                # carry nothing of ours. A bound alone (up to WINDOW) still let two characters
+                # through [review T992 finding 3]. What is owed stays under WINDOW: the reader
+                # pays it once it reaches WINDOW // 2, and a DATA frame is at most MAX_FRAME.
+                owed = self.__window_owed.get(sid, 0) if ln == 4 and not flags else 0
+                if not 0 < owed <= WINDOW or int.from_bytes(payload, "big") != owed:
                     raise SendRefused("a bad window update")
+                self.__window_owed[sid] = 0
             elif ftype == PING:
                 # Only an answer, and only to a ping the game sent: its 8 bytes are an echo,
                 # so nothing of ours can ride in them.
@@ -538,6 +549,8 @@ class GrpcStream:
         ln = len(payload)
         # Flow control counts the whole payload, padding included [RFC 9113 §6.9.1].
         self._unacked += ln
+        self.__window_owed[0] += ln              # what a WINDOW_UPDATE may pay back, exactly
+        self.__window_owed[1] += ln
         if self._unacked >= WINDOW // 2:
             inc = struct.pack(">I", self._unacked)
             self._write(frame(WINDOW_UPDATE, 0, 0, inc) + frame(WINDOW_UPDATE, 0, 1, inc))

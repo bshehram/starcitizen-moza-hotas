@@ -7,11 +7,13 @@ Run: `python -m unittest discover -s dashboard/tests -p "test_telemetry_auth.py"
 import ast
 import builtins
 import copy
+import copyreg
 import io
 import json
 import os
 import pickle
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -667,6 +669,23 @@ class NoTrace(Case):
             ta.Secret(CANARY.encode())
         self.assertNotIn("walnut", str(caught.exception))
 
+    def test_a_secret_gives_no_state(self):
+        # Review T992 finding 4: since Python 3.11 `object.__getstate__` is public and, for a
+        # slotted class, returns the slots, the text among them; an explicit call is blocked too.
+        s = ta.Secret(CANARY)
+        with self.assertRaises(TypeError) as caught:
+            s.__getstate__()
+        for text in (str(caught.exception), repr(caught.exception), repr(caught.exception.args)):
+            self.assertNotIn("walnut", text)
+        self.assertEqual(s.reveal(), CANARY, "the text is untouched")
+        # The pickling paths that reach for the state: the base class's reductions and copyreg's.
+        for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+            with self.subTest(protocol=protocol):
+                with self.assertRaises(TypeError):
+                    object.__reduce_ex__(s, protocol)
+        with self.assertRaises(TypeError):
+            copyreg._reduce_ex(s, 1)
+
     def test_equality_and_hash_by_text(self):
         a, b, c = ta.Secret(CANARY), ta.Secret(CANARY), ta.Secret(OTHER)
         self.assertEqual(a, b)
@@ -735,6 +754,183 @@ class NeverRaises(Case):
         self.f.put_profile(data=data)
         side = self.f.read()
         self.assertIn(side.profile, ("read", "unreadable"))
+
+
+# ---------------------------------------------------------------------------- R16: opened only when changed
+
+SAME_LENGTH = "canary-walnut-harbos"        # invented, as long as CANARY
+ALL_OPENED = ["attributes.xml", "user.cfg", "passphrase.txt"]
+
+
+class OpenedOnlyWhenChanged(Case):
+    """R16 (plan T981 section 15, ruling T995): a file of the game's side is opened only when `os.stat`
+    shows it may have changed since the last kept read of it in this process. The files are aged 10 s
+    back with `os.utime` (a read is kept only 2 s or more after the file's last write); `open_shared`
+    is wrapped by the counting `Spy`. Every passphrase is invented."""
+
+    def setUp(self):
+        super().setUp()
+        ta._forget()
+        self.addCleanup(ta._forget)
+
+    @staticmethod
+    def age(where, back_s=10):
+        when = time.time_ns() - int(back_s * 1_000_000_000)
+        os.utime(where, ns=(when, when))
+        return when
+
+    def all_three_aged(self):
+        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")])
+        self.f.put_cfg("%s = %s\n%s = 3000\n" % (ta.PASSPHRASE_CVAR, OTHER, ta.PORT[0]))
+        self.f.put_rescue(THIRD + "\n")
+        for where in (self.f.profile, self.f.cfg, self.f.rescue):
+            self.age(where)
+
+    def counted(self, environ=None, around=None):
+        """(the GameSide, the names of the files opened, in order) for one call."""
+        spy = Spy(around)
+        with mock.patch.object(ta.winutil, "open_shared", spy.open_shared):
+            side = self.f.read(environ)
+        return side, [e[1] for e in spy.events if e[0] == "open"]
+
+    def test_t1_unchanged_aged_files_are_not_opened_again(self):
+        self.all_three_aged()
+        real_stat, stats = os.stat, []
+
+        def stat(where, *a, **k):              # the lock is never held during a file call
+            stats.append(ta._STORE_LOCK.locked())
+            return real_stat(where, *a, **k)
+
+        def around(_where):
+            stats.append(ta._STORE_LOCK.locked())
+
+        with mock.patch.object(ta.os, "stat", stat):
+            first, opened = self.counted(around=around)
+            self.assertEqual(opened, ALL_OPENED)
+            second, opened = self.counted(around=around)
+        self.assertEqual(opened, [])
+        for field in ta.GameSide._fields:
+            self.assertEqual(getattr(second, field), getattr(first, field), field)
+        self.assertEqual(texts(second), [("profile", CANARY), ("user.cfg", OTHER), ("file", THIRD)])
+        self.assertEqual((second.enabled, second.port, second.profile), (True, 3000, "read"))
+        self.assertEqual(second.stamp["profile"], (self.f.profile.stat().st_mtime_ns, self.f.profile.stat().st_size))
+        self.assertTrue(stats)
+        self.assertNotIn(True, stats)
+
+    def test_t2_a_new_passphrase_of_the_same_length(self):
+        self.all_three_aged()
+        first, _ = self.counted()
+        size = self.f.profile.stat().st_size
+        self.f.put_profile([(ta.PASSPHRASE_ATTR, SAME_LENGTH), ("GameTelemetryEnabled", "1")])
+        self.assertEqual(self.f.profile.stat().st_size, size)
+        self.age(self.f.profile, 8)
+        side, opened = self.counted()
+        self.assertEqual(opened, ["attributes.xml"])
+        self.assertEqual(texts(side), [("profile", SAME_LENGTH), ("user.cfg", OTHER), ("file", THIRD)])
+        self.assertNotEqual(side.stamp["profile"], first.stamp["profile"])
+        self.assertEqual((side.stamp["user.cfg"], side.stamp["file"]), (first.stamp["user.cfg"], first.stamp["file"]))
+
+    def test_t3_a_fresh_write_is_opened_again_and_the_limit_that_stays(self):
+        self.all_three_aged()
+        self.counted()
+        self.f.put_profile([(ta.PASSPHRASE_ATTR, SAME_LENGTH)])     # written now: not settled
+        for _ in range(2):
+            side, opened = self.counted()
+            self.assertEqual(opened, ["attributes.xml"])
+            self.assertEqual(texts(side)[0], ("profile", SAME_LENGTH))
+        # The stated limit, pinned: content changed with the same write time and size, both aged, is
+        # not seen.
+        when = self.age(self.f.profile)
+        side, opened = self.counted()
+        self.assertEqual((opened, texts(side)[0]), (["attributes.xml"], ("profile", SAME_LENGTH)))
+        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY)])
+        os.utime(self.f.profile, ns=(when, when))
+        side, opened = self.counted()
+        self.assertEqual((opened, texts(side)[0]), ([], ("profile", SAME_LENGTH)))
+
+    def test_t4_a_profile_cut_in_half_is_never_kept(self):
+        self.all_three_aged()
+        self.counted()
+        whole = self.f.profile.read_bytes()
+        lib.write(self.f.profile, whole[:len(whole) // 2])
+        self.age(self.f.profile, 9)
+        for _ in range(2):
+            side, opened = self.counted()
+            self.assertEqual((side.profile, opened), ("unreadable", ["attributes.xml"]))
+            self.assertNotIn(("profile", CANARY), texts(side))
+        lib.write(self.f.profile, whole)
+        self.age(self.f.profile, 8)
+        side, opened = self.counted()
+        self.assertEqual((side.profile, opened, texts(side)[0]), ("read", ["attributes.xml"], ("profile", CANARY)))
+        side, opened = self.counted()
+        self.assertEqual((side.profile, opened), ("read", []))
+
+    def test_t5_a_deleted_profile_is_missing_without_an_open(self):
+        self.all_three_aged()
+        self.counted()
+        whole, st = self.f.profile.read_bytes(), self.f.profile.stat()
+        self.f.profile.unlink()
+        side, opened = self.counted()
+        self.assertEqual((side.profile, opened, side.stamp["profile"]), ("missing", [], None))
+        self.assertEqual(texts(side), [("user.cfg", OTHER), ("file", THIRD)])
+        # Back again, even with its old write time and size: what was kept did not outlive `missing`.
+        lib.write(self.f.profile, whole)
+        os.utime(self.f.profile, ns=(st.st_mtime_ns, st.st_mtime_ns))
+        side, opened = self.counted()
+        self.assertEqual((side.profile, opened, texts(side)[0]), ("read", ["attributes.xml"], ("profile", CANARY)))
+
+    def test_t6_a_failed_stat_opens_the_files_as_today(self):
+        self.all_three_aged()
+        first, _ = self.counted()
+        with mock.patch.object(ta.os, "stat", side_effect=PermissionError(13, "denied")):
+            side, opened = self.counted()
+        self.assertEqual((opened, side), (ALL_OPENED, first))
+        side, opened = self.counted()               # a failed stat dropped what was kept
+        self.assertEqual((opened, side), (ALL_OPENED, first))
+        side, opened = self.counted()
+        self.assertEqual(opened, [])
+
+    def test_t7_no_global_of_the_module_holds_a_passphrase_in_plain(self):
+        self.all_three_aged()
+        self.counted()
+        self.counted()
+        self.assertEqual(len(ta._STORE), 3)
+        for kept in ta._STORE.values():
+            self.assertIsInstance(kept.digest.secret, ta.Secret)
+        for name, value in vars(ta).items():
+            text = repr(value)
+            for word in (CANARY, OTHER, THIRD, "walnut", "vanguard", "lantern"):
+                self.assertNotIn(word, text, name)
+
+    def test_t8_the_environment_is_read_at_every_call(self):
+        self.all_three_aged()
+        debug, external = ta.SWITCHES["debug"][1], ta.SWITCHES["external"][1]
+        side, _ = self.counted({debug: "1"})
+        self.assertEqual((side.debug, side.external), (True, None))
+        side, opened = self.counted({debug: "0", external: "1"})
+        self.assertEqual((side.debug, side.external, opened), (False, True, []))
+        side, opened = self.counted({})
+        self.assertEqual((side.debug, side.external, opened), (None, None, []))
+
+    def test_t9_a_ninth_file_drops_the_least_recently_used(self):
+        self.assertEqual(ta.STORE_MAX, 8)
+        files = []
+        for i in range(ta.STORE_MAX + 1):
+            where = self.f.data / ("kept%d.txt" % i)
+            lib.write(where, ("canary-%d\n" % i).encode())
+            self.age(where)
+            files.append(where)
+        spy = Spy()
+        with mock.patch.object(ta.winutil, "open_shared", spy.open_shared):
+            for where in files:
+                got, _stamp, word = ta._read_kept(where, ta.RESCUE_CAP, ta._rescue_digest)
+                self.assertEqual((word, got.secret.reveal()), ("read", "canary-%s" % where.stem[4:]))
+            self.assertEqual(list(ta._STORE), [str(w) for w in files[1:]])
+            ta._read_kept(files[1], ta.RESCUE_CAP, ta._rescue_digest)   # reused: now the most recent
+            ta._read_kept(files[0], ta.RESCUE_CAP, ta._rescue_digest)   # opened again: files[2] goes
+        opens = [e[1] for e in spy.events if e[0] == "open"]
+        self.assertEqual(opens, [w.name for w in files] + [files[0].name])
+        self.assertEqual(list(ta._STORE), [str(w) for w in files[3:] + files[1:2] + files[:1]])
 
 
 if __name__ == "__main__":
