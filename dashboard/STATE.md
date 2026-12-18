@@ -280,6 +280,47 @@ does not make the service save `state.json`.
   "Ship"; on foot, "On foot". The stream's class is never worded. Taking a seat makes no line in
   the event feed.
 
+### The model's stage B keys (5.0's fields, the SDK path)
+
+*Added 2026-12-18 with stage B1 of plan T1009 (`readouts._stage_b`, `telemetry_readings.TABLE`).* With
+`telemetry.source` "sdk" the model `readouts.Readouts.sample()` gives has these keys beside today's (`seat`,
+`eva`, `balance`, `stale`, `seat_entries`, `ship`); with "own" or "both", and from `readouts.clean()` without
+`sdk`, it has none of them (the model is today's). **No view reads them yet**: `views.readouts` is a whitelist of
+today's cells, so none reaches the payload (`tests/test_readouts_fields.py` pins that); stages B3 to B7 draw them.
+The master mode's stream word, `master_from`, `master_spooling`, `jump_from` and the operator word are stage B2's.
+An example (invented):
+
+```python
+"qt": {"state": "traveling", "spool": 1.0, "calibration": 1.0, "eta_s": 312.0, "distance_m": 4.12e10,
+       "eta_text": "5:12", "distance_text": "41.20 Gm"},
+"shields": {"level": 0.82, "faces": [1.0, 0.4, 0.9, 0.9], "text": "82%"},
+"hull": 0.97, "crime": 2, "armistice": True,
+"game": {"state": "in_game", "menu": False},
+"debug": {"fps": 58.0, "frame_ms": 17.2, "main_ms": 11.5, "render_ms": 8.2, "gpu_ms": 9.1,
+          "vram_used_mb": 8397, "vram_budget_mb": 10240, "ping_ms": 64.0, "loss_pct": 0.4, "server_fps": 28.0},
+"contract": {"revision": 3, "done": 2, "total": 5, "ends_in_s": 872},
+"texts": {"place": "Invented Outpost", "system": "Stanton", "jurisdiction": "Invented Law",
+          "destination": "Invented Station", "contract_title": "Invented Contract",
+          "contract_giver": "Invented Giver", "contract_objective": "Deliver 3/5 boxes to Invented Place"}
+```
+
+| Key | Value | None (or absent) when |
+| --- | --- | --- |
+| `qt` | The quantum drive: `state` one of "off", "idle", "aligning", "traveling", "cooldown"; `spool` and `calibration` fractions (0 to 1, to 4 places); `eta_s` seconds 0 to 86,400 and `distance_m` meters 0 to 1e13, each to 0.1; `eta_text` and `distance_text` CIG's own formatted text (catalog ids `qt_eta`, `qt_dist`, from `SdkReader.fields()`, R-B6). | The whole block: the ship part is not drawn (`ship` null), or the drive's message is not sent (a ship with no quantum drive). `eta_s`, `distance_m`: not sent (only while traveling, by CIG's comment) or out of range. A text: not a string of 1 to 16 printable ASCII characters. |
+| `shields` | `level` a fraction (0.0 is a real zero), `faces` a list of 1, 2 or 4 fractions in CIG's order Front, Back, Left, Right, `text` CIG's text (id `shields`). | The whole block: the ship part not drawn, or no shields message ("if the vehicle has shields"). `faces`: another count (none, 3, more), or a face that is not a fraction. |
+| `hull` | A fraction, 1.0 undamaged. | The ship part not drawn; not sent ("Not set when the game has no health source"); out of range. |
+| `crime` | The CrimeStat, a whole number 0 to 5 (0 when none). | No actor state; out of 0 to 5. |
+| `armistice` | True inside an armistice zone. | No `location` message. |
+| `game` | `state` one of "front_end", "loading", "in_game"; `menu` True while the pause menu is open. | Neither reading (the game message's fields absent: a 4.10 layout). |
+| `debug` | The game's Debug Info statistics: `fps`, `frame_ms`, `main_ms`, `render_ms`, `gpu_ms`, `ping_ms`, `loss_pct` (0 to 100), `server_fps` floats to 0.1; `vram_used_mb`, `vram_budget_mb` whole MiB. | The whole block: the game's *Game Telemetry Debug Info* option is off (no debug message). A value: not sent (`gpu_ms`, the `vram`, `network` and `server` parts each have their own "Not set" rule) or out of range. |
+| `contract` | The tracked contract (`SdkReader.contract()`): `revision`, `done` and `total` (the visible objectives completed, and active or completed; 0 to 999), `ends_in_s` the whole seconds from the frame's `header.game_time_unix_ms` to its `ends_at_unix_ms` (both the server's clock, never the PC's; 0 once past). | The whole block: nothing tracked. `ends_in_s`: no time limit, no game time in the frame, or past a year. |
+| `texts` | The seven texts the game sent, each through `words.clean_text`, its ends stripped and cut: `place` (the last of `actor.state.location.hierarchy`, 48), `system` (its first, 48), `jurisdiction` (48), `destination` (the quantum target, 48, only with `qt`), `contract_title` (60), `contract_giver` (40), `contract_objective` (120). Shown on the page only, with `textContent` (plan T1009 R-B3). | The key is absent when `telemetry.texts` is false (config.json; default true, the user's answer to plan Q1). A value is None when not sent or empty once cleaned; `place` is None with fewer than two levels of hierarchy. |
+
+**What never holds a text** (R-B1 to R-B3, `tests/test_readouts_fields.py`): the trade desk's request (its place and
+system stay the log's), `status`, `service.log`, the session records and the recordings (the recorder keeps only its
+own named readings and the numbers and flags of `other`). The four private paths (`player_name`, `contract_id`,
+`shard_id`, `shard_name`) never reach the model.
+
 ### How the page draws `readouts` (stage 6b-C)
 
 *Added 2026-11-30.* `web/app.js` (`renderReadouts`) draws the block, guarded, on every message

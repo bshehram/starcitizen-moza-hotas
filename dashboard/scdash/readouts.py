@@ -17,7 +17,8 @@ instead (`tests/test_telemetry_path.py` decides what a file that imports telemet
 
 **The model is a whitelist.** `clean()` reads the reader's readings by name, checks each for
 type and range, and builds a small fixed dict of numbers, booleans and words from fixed sets.
-No text the game sent reaches it: the ship's class is kept only when it has the shape of a class
+No text the game sent reaches it but the seven cut texts under `texts` (stage B, the SDK path
+only, plan T1009 R-B3: below): the ship's class is kept only when it has the shape of a class
 name, as a key for the reference table (and, in `Readouts`, for the VTOL row's memory, MAX_VTOL_CLASSES
 below), and is never shown as it is. The `other` tree, where a
 later build's new fields land (a 5.0 build may add some that name players), is never read.
@@ -41,6 +42,7 @@ from . import telemetry
 from . import telemetry_auth
 from . import telemetry_readings
 from . import telemetry_sdk
+from .words import clean_text
 
 # The first second of a vehicle part is not read: its first message is partial (countermeasures
 # read 0 and 0, and were right 63 ms later; crew_role was missing once 0.3 s in) [seen
@@ -192,7 +194,8 @@ SEAT_EVENT = "ACTOR_ENTER_SEAT"
 # so a reading the band never shows (the seat and the class) or does not show now (QT's row while
 # it is hidden, the jump rule outside a jump) cannot keep the ring up. This list stays as the record
 # of what the model reads; the tests pin which of it the user has not compared with the cockpit.
-# `warn_shld` is not used: the shield power flags say the same, and the rule reads them.
+# `warn_shld` is not used: the shield power flags say the same, and the rule reads them. Stage B's
+# readings (5.0, the SDK path only) are STAGE_B below: no cell of the band draws one yet.
 USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class", "vehicle_type", "speed_mps",
         "speed_limiter", "esp", "g_safe", "fuel_hydrogen_frac", "fuel_quantum_frac", "gear", "vtol",
         "coupled", "lights_on", "light_amplification",
@@ -232,10 +235,49 @@ MASTER_RULE_CHECKED = True
 # `vehicle_type` too: the model's `ship.type`, which no cell of the band draws.
 NEVER_SHOWN = ("locomotion", "in_vehicle", "crew_role", "vehicle_class", "vehicle_type")
 
+# Stage B (plan T1009 5.3 and 5.4, stage B1): 5.0's new fields, in the model on the SDK path only
+# (`Readouts` with source "sdk": `clean(..., sdk=...)`). On "own" and "both", and from `clean()`
+# without `sdk`, none of the keys below is in the model, which is today's (R-B5's "absent"). The
+# readings' paths, units and CIG's comments are telemetry_readings.TABLE's; none has been compared
+# with the cockpit. Every value is range-checked here as `clean()` checks today's: a number out of
+# its range is None, a word outside its set is None. The master mode's word, `master_from`,
+# `master_spooling`, `jump_from` and the operator word are stage B2's (5.5), not built here.
+STAGE_B = ("qt_state", "qt_spool_frac", "qt_calibration_frac", "qt_eta_s", "qt_distance_m",
+           "qt_destination", "shield_level", "shield_faces", "hull_health", "crime_stat", "armistice",
+           "jurisdiction", "game_state", "menu_open", "debug_fps", "debug_frame_ms", "debug_main_ms",
+           "debug_render_ms", "debug_gpu_ms", "debug_vram_used_mb", "debug_vram_budget_mb",
+           "debug_ping_ms", "debug_loss_pct", "debug_server_fps")
+QT_STATES = {"OFF": "off", "IDLE": "idle", "ALIGNING": "aligning", "TRAVELING": "traveling",
+             "COOLDOWN": "cooldown"}
+GAME_STATES = {"FRONT_END": "front_end", "LOADING": "loading", "IN_GAME": "in_game"}
+MAX_ETA_S = 86400.0                   # a day: a quantum trip's ETA beyond it is not one
+MAX_DISTANCE_M = 1e13                 # 10,000 Gm: past any system's size
+MAX_CRIME = 5                         # the HUD's CrimeStat runs 0 to 5
+MAX_OBJECTIVES = 999
+MAX_ENDS_S = 366 * 86400              # a contract's time left past a year is not read
+FACES = (1, 2, 4)                     # CIG: 1 (bubble), 2 (front/back) or 4 (quadrant)
+# The debug block: (model key, reading, kind, top). "ms" and "fps" are floats from 0 to `top`,
+# rounded to 0.1; "mb" whole MiB from 0 to `top`; "pct" a percent from 0 to 100.
+DEBUG = (("fps", "debug_fps", "num", 10000.0), ("frame_ms", "debug_frame_ms", "num", 10000.0),
+         ("main_ms", "debug_main_ms", "num", 10000.0), ("render_ms", "debug_render_ms", "num", 10000.0),
+         ("gpu_ms", "debug_gpu_ms", "num", 10000.0), ("vram_used_mb", "debug_vram_used_mb", "mb", 1 << 20),
+         ("vram_budget_mb", "debug_vram_budget_mb", "mb", 1 << 20), ("ping_ms", "debug_ping_ms", "num", 100000.0),
+         ("loss_pct", "debug_loss_pct", "num", 100.0), ("server_fps", "debug_server_fps", "num", 10000.0))
+# R-B3: the texts the game sent, each through words.clean_text and cut to this many characters. The
+# plan names place 48, jurisdiction 48, title 60, giver 40 and objective 120; the system and the
+# destination are cut as the place is. They live under the model's `texts` and nowhere else: never in
+# `status`, the service's log, a session record or a recording (tests/test_readouts_fields.py).
+TEXT_CUTS = {"place": 48, "system": 48, "jurisdiction": 48, "destination": 48, "contract_title": 60,
+             "contract_giver": 40, "contract_objective": 120}
+# R-B6: CIG's own formatted text of a catalog field (`fields()[id]["text"]`), taken only as a word of 1
+# to 16 printable ASCII characters ("5:12", "41.2 Gm", "82%"); never formatted here.
+CIG_TEXT = re.compile(r"[\x20-\x7e]{1,16}", re.ASCII)
+CIG_TEXT_IDS = {"eta_text": "qt_eta", "distance_text": "qt_dist", "shields_text": "shields"}
+
 
 # --------------------------------------------------------------------------- the model
 
-def clean(snapshot, vtol_ok=False):
+def clean(snapshot, vtol_ok=False, sdk=None):
     """The model of one snapshot as the reader's `latest()` gives it, or None when it has no
     `locomotion`, no balance and no vehicle part. Pure; never raises.
 
@@ -244,7 +286,9 @@ def clean(snapshot, vtol_ok=False):
          "ship": None or {"class", "type", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupled",
                           "lights", "lamp", "master", "master_field",
                           "power": {"main", "weapons", "thrusters", "shields"},
-                          "decoys", "noise"}}
+                          "decoys", "noise"},
+         and with `sdk` (stage B1) also "qt", "shields", "hull", "crime", "armistice", "game",
+         "debug", "contract" and, unless `sdk["texts"]` is not True, "texts" (`_stage_b`)}
 
     `vtol_ok`: show the VTOL state (`Readouts` says when). `seat_entries` is 0 here: one snapshot
     carries no count, and `Readouts.sample()` puts its own in. `master_field`: True when the
@@ -255,9 +299,11 @@ def clean(snapshot, vtol_ok=False):
     mark (JUMP_MARK) over the snapshots in order. `eva` (T787): True while `locomotion` is EVA, False
     for ON_FOOT and SEATED, None with no such reading; `seat` is "foot" for both ON_FOOT and EVA, as
     before. `ship.type` (T787): the stream's `vehicle_type`, one of VEHICLE_TYPES or None.
+    `sdk` (stage B1): None, today's model; or {"contract": SdkReader.contract(), "fields":
+    SdkReader.fields(), "texts": bool}, and the model has stage B's keys too (`_stage_b`).
     dashboard/STATE.md, "`readouts`", has each value's range and words."""
     try:
-        return _clean(snapshot, vtol_ok is True, False)
+        return _clean(snapshot, vtol_ok is True, False, sdk=sdk)
     except Exception:                      # noqa: BLE001 - hostile data never reaches the caller
         return None
 
@@ -301,7 +347,7 @@ def _jump(r):
     return True
 
 
-def _clean(snapshot, vtol_ok, hide_ship, mark=True):
+def _clean(snapshot, vtol_ok, hide_ship, mark=True, sdk=None):
     if not isinstance(snapshot, dict):
         return None
     r = snapshot.get("readings")
@@ -345,7 +391,69 @@ def _clean(snapshot, vtol_ok, hide_ship, mark=True):
                 "decoys": _int(r.get("decoys"), MAX_COUNT),
                 "noise": _int(r.get("noise"), MAX_COUNT)}
     eva = None if loco is None else loco == "EVA"
-    return {"seat": seat, "eva": eva, "balance": balance, "stale": False, "seat_entries": 0, "ship": ship}
+    out = {"seat": seat, "eva": eva, "balance": balance, "stale": False, "seat_entries": 0, "ship": ship}
+    if isinstance(sdk, dict):
+        out.update(_stage_b(r, snapshot.get("other"), ship is not None, sdk))
+    return out
+
+
+def _stage_b(r, other, ship_shown, sdk):
+    """Stage B's keys (plan T1009 5.4) from one snapshot's readings `r`, its `other` tree (the place
+    and the system: `actor.state.location.hierarchy`, and the frame's `header.game_time_unix_ms`), and
+    `sdk`: {"contract", "fields", "texts"} (`clean()`). `qt`, `shields` and `hull` follow the ship
+    part: None while it is not drawn. A block is None when its message is absent (R-B5); a value inside
+    one is None when it is not sent or out of range. `texts` is left out whole when `sdk["texts"]` is
+    not True. Pure."""
+    fields = sdk.get("fields") if isinstance(sdk.get("fields"), dict) else {}
+    contract = sdk.get("contract") if isinstance(sdk.get("contract"), dict) else None
+    details = contract.get("details") if contract is not None else None
+    details = details if isinstance(details, dict) else {}
+    other = other if isinstance(other, dict) else {}
+    qt = None
+    if ship_shown and ("qt_state" in r or "qt_spool_frac" in r):     # the drive's message is there
+        qt = {"state": _word(r.get("qt_state"), QT_STATES),
+              "spool": _fraction(r.get("qt_spool_frac")),
+              "calibration": _fraction(r.get("qt_calibration_frac")),
+              "eta_s": _ranged(r.get("qt_eta_s"), MAX_ETA_S),
+              "distance_m": _ranged(r.get("qt_distance_m"), MAX_DISTANCE_M),
+              "eta_text": _cig_text(fields, CIG_TEXT_IDS["eta_text"]),
+              "distance_text": _cig_text(fields, CIG_TEXT_IDS["distance_text"])}
+    shields = None
+    if ship_shown and ("shield_level" in r or "shield_faces" in r):  # the shields' message is there
+        shields = {"level": _fraction(r.get("shield_level")),
+                   "faces": _faces(r.get("shield_faces")),
+                   "text": _cig_text(fields, CIG_TEXT_IDS["shields_text"])}
+    game = None
+    if "game_state" in r or "menu_open" in r:
+        game = {"state": _word(r.get("game_state"), GAME_STATES), "menu": _bool(r.get("menu_open"))}
+    debug = None
+    if any(name in r for _, name, _, _ in DEBUG):                   # the game's Debug Info option is on
+        debug = {key: (_int(r.get(name), top) if kind == "mb" else _ranged(r.get(name), top))
+                 for key, name, kind, top in DEBUG}
+    block = None
+    if contract is not None:
+        block = {"revision": _int(contract.get("revision"), 2 ** 32 - 1),
+                 "done": _int(details.get("objectives_completed", 0), MAX_OBJECTIVES),
+                 "total": _int(details.get("objectives_total", 0), MAX_OBJECTIVES),
+                 "ends_in_s": _ends_in(details.get("ends_at_unix_ms"), _path(other, ("header", "game_time_unix_ms")))}
+    out = {"qt": qt, "shields": shields,
+           "hull": _fraction(r.get("hull_health")) if ship_shown else None,
+           "crime": _int(r.get("crime_stat"), MAX_CRIME), "armistice": _bool(r.get("armistice")),
+           "game": game, "debug": debug, "contract": block}
+    if sdk.get("texts") is True:
+        hierarchy = _path(other, ("actor", "state", "location", "hierarchy"))
+        names = [h.get("display_name") for h in hierarchy if isinstance(h, dict)] if isinstance(hierarchy, list) else []
+        objective = details.get("current_objective")
+        out["texts"] = {
+            "place": _text(names[-1] if len(names) > 1 else None, TEXT_CUTS["place"]),
+            "system": _text(names[0] if names else None, TEXT_CUTS["system"]),
+            "jurisdiction": _text(r.get("jurisdiction"), TEXT_CUTS["jurisdiction"]),
+            "destination": _text(r.get("qt_destination"), TEXT_CUTS["destination"]) if qt is not None else None,
+            "contract_title": _text(details.get("title"), TEXT_CUTS["contract_title"]),
+            "contract_giver": _text(details.get("giver_name"), TEXT_CUTS["contract_giver"]),
+            "contract_objective": _text(objective.get("text") if isinstance(objective, dict) else None,
+                                        TEXT_CUTS["contract_objective"])}
+    return out
 
 
 # --------------------------------------------------------------------------- the key ring
@@ -443,6 +551,51 @@ def _above_zero(v):
 
 def _bool(v):
     return v if isinstance(v, bool) else None
+
+
+def _ranged(v, hi):
+    """A real number from 0 to `hi` as a float rounded to 0.1, else None (stage B)."""
+    return round(float(v), 1) if _number(v) and 0 <= v <= hi else None
+
+
+def _faces(v):
+    """A shield face list: 1, 2 or 4 fractions (FACES), each as `_fraction`; any other count, or a
+    face that is not one, is None for the whole list (stage B)."""
+    if not isinstance(v, list) or len(v) not in FACES:
+        return None
+    faces = [_fraction(x) for x in v]
+    return None if any(x is None for x in faces) else faces
+
+
+def _cig_text(fields, fid):
+    """CIG's formatted text of catalog field `fid` (R-B6), or None: a word of CIG_TEXT only."""
+    f = fields.get(fid) if isinstance(fields, dict) else None
+    t = f.get("text") if isinstance(f, dict) else None
+    return t if isinstance(t, str) and CIG_TEXT.fullmatch(t) else None
+
+
+def _text(v, cut):
+    """A text the game sent (R-B3): through words.clean_text, spaces at its ends dropped, cut to
+    `cut` characters; None for a text that is not a string or is empty after that."""
+    if not isinstance(v, str):
+        return None
+    v = clean_text(v).strip()[:cut].rstrip()
+    return v or None
+
+
+def _path(node, steps):
+    for s in steps:
+        node = node.get(s) if isinstance(node, dict) else None
+    return node
+
+
+def _ends_in(ends_ms, now_ms):
+    """Whole seconds from the frame's game time to a contract's end (both the server's clock, UTC ms),
+    0 when it is past, None when either is not a whole number or the result passes MAX_ENDS_S."""
+    if not all(isinstance(x, int) and not isinstance(x, bool) and x > 0 for x in (ends_ms, now_ms)):
+        return None
+    s = max(0, ends_ms - now_ms) // 1000
+    return s if s <= MAX_ENDS_S else None
 
 
 def _class(v):
@@ -564,11 +717,15 @@ class Readouts:
     `capture_file`: in "both" and "sdk", the bridge records the stream there (CIG's capture).
     `bridge`: keyword arguments added to the SdkReader's (tests: `program`, `build`, `manifest`,
     `popen`, `waiter`), `compare_dir` the comparer's folder for differing pairs (None: the
-    Comparer's own default, the dashboard's data folder)."""
+    Comparer's own default, the dashboard's data folder). `texts` (stage B1, the setting
+    `telemetry.texts`, config.telemetry_texts): with "sdk", whether the model carries the game's
+    texts (`texts`); anything but True leaves them out."""
 
     def __init__(self, exe_path, cache_path, cache_write=None, reader=None, clock=time.monotonic,
-                 live_dir=None, data_dir=None, source="own", capture_file=None, bridge=None, compare_dir=None):
+                 live_dir=None, data_dir=None, source="own", capture_file=None, bridge=None, compare_dir=None,
+                 texts=True):
         self._on = False
+        self.texts = texts is True    # stage B1, `telemetry.texts`: False leaves the model's `texts` out
         self._port = None
         self._clock = clock
         self.model = None             # the last model handed out
@@ -771,9 +928,25 @@ class Readouts:
         try:
             # every fresh snapshot, hidden or not, at its own time (the clock's, less its age)
             mark = self._jumps.follow(r, now - age, self._vehicle)
-            return _clean(snap, SHOW_VTOL and vtol_ok, hide, mark)
+            return _clean(snap, SHOW_VTOL and vtol_ok, hide, mark, sdk=self._sdk_inputs())
         except Exception:                  # noqa: BLE001 - as clean()
             return None
+
+    def _sdk_inputs(self):
+        """Stage B1: `_clean`'s `sdk` on the SDK path ("sdk"), else None (today's model). A reader
+        whose `contract()` or `fields()` raises gives None for that one."""
+        if self.source != "sdk":
+            return None
+        out = {"texts": self.texts, "contract": None, "fields": None}
+        try:
+            out["contract"] = self._reader.contract()
+        except Exception:                  # noqa: BLE001 - a missing part, never a fault in the turn
+            pass
+        try:
+            out["fields"] = self._reader.fields()
+        except Exception:                  # noqa: BLE001 - as above
+            pass
+        return out
 
     def _remember_vtol(self, cls):
         """Remember `cls` (a class `_class` passed, or None: nothing) as one whose VTOL has moved, as

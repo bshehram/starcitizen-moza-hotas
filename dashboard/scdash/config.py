@@ -84,8 +84,11 @@ DEFAULTS = {
     # Plan T1009 stage S4a: `source` chooses the reader ("own", the dashboard's own decoder;
     # "both", that one feeding the page with CIG's bridge beside it, compared; "sdk", the bridge
     # alone), `capture` has the bridge record the stream (both and sdk only). Read through
-    # telemetry_source() and telemetry_capture(), which fall back to these.
-    "telemetry": {"enabled": True, "source": "own", "capture": False},
+    # telemetry_source() and telemetry_capture(), which fall back to these. Plan T1009 stage B1:
+    # `texts`, whether the model carries the texts the game sent (a place, a jurisdiction, a quantum
+    # destination, a contract's title, giver and objective; sdk only, shown on the page only, never
+    # stored, logged or sent: R-B3); on by the user's answer to plan Q1 (Dec 18). telemetry_texts().
+    "telemetry": {"enabled": True, "source": "own", "capture": False, "texts": True},
     # Stage M2: the rig's own buttons, read only, while the game runs, for
     # the operator mode; since stage H1 read as USB HID devices (scdash/riginput.py),
     # built and measured at 0.18 to 0.25 % of one core (by the PC's load, game closed). Off: switching it on waits for stage H2 and is
@@ -446,10 +449,11 @@ def telemetry_setting(kind, raw):
     object; a key in it other than `enabled`, `source` and `capture` (a misspelling such as
     "Enabled" or "enable"; keys starting with "_" are comments); an `enabled` that is not true or
     false ("false", 0, null); a `source` that is not one of TELEMETRY_SOURCES (plan T1009 stage
-    S4a); a `capture` that is not true or false. No `telemetry`, or one with no `enabled` key, is
-    the default (on). `source` and `capture` are in the block only when the file names them (so a
-    file that names neither gives today's block); read them with telemetry_source() and
-    telemetry_capture(), which give DEFAULTS' value for a block without them. The words name no
+    S4a); a `capture` or a `texts` (stage B1) that is not true or false. No `telemetry`, or one
+    with no `enabled` key, is the default (on). `source`, `capture` and `texts` are in the block
+    only when the file names them (so a file that names none gives today's block); read them with
+    telemetry_source(), telemetry_capture() and telemetry_texts(), which give DEFAULTS' value for a
+    block without them. The words name no
     value and no key from the file: the service puts them in `status` and its log."""
     if kind in ("unreadable", "damaged"):
         return {"enabled": False, "refused": "%s could not be read at the start (%s); with the file unusable "
@@ -469,16 +473,18 @@ def telemetry_setting(kind, raw):
         why = "telemetry.source in %s is not own, both or sdk" % CONFIG_NAME
     elif "capture" in block and not isinstance(block["capture"], bool):
         why = "telemetry.capture in %s is not true or false" % CONFIG_NAME
+    elif "texts" in block and not isinstance(block["texts"], bool):
+        why = "telemetry.texts in %s is not true or false" % CONFIG_NAME
     else:
         out = {"enabled": block.get("enabled", DEFAULTS["telemetry"]["enabled"])}
-        for key in ("source", "capture"):
+        for key in ("source", "capture", "texts"):
             if key in block:
                 out[key] = block[key]
         return out
     return {"enabled": False, "refused": why + "; a wrong value means off"}
 
 
-TELEMETRY_KEYS = ("enabled", "source", "capture")
+TELEMETRY_KEYS = ("enabled", "source", "capture", "texts")
 TELEMETRY_SOURCES = ("own", "both", "sdk")
 
 
@@ -494,6 +500,14 @@ def telemetry_capture(block):
     for a block without a usable `capture`."""
     c = block.get("capture") if isinstance(block, dict) else None
     return c if isinstance(c, bool) else DEFAULTS["telemetry"]["capture"]
+
+
+def telemetry_texts(block):
+    """Stage B1: whether the model may carry the texts the game sent (`telemetry.texts`): True or
+    False; DEFAULTS' (True, the user's answer to plan T1009 Q1) for a block without a usable `texts`.
+    `Readouts(..., texts=)` takes it."""
+    t = block.get("texts") if isinstance(block, dict) else None
+    return t if isinstance(t, bool) else DEFAULTS["telemetry"]["texts"]
 
 
 # Stage M2: the rig's buttons fail closed as the telemetry switch does,

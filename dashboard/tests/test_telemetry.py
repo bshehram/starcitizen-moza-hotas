@@ -707,7 +707,12 @@ STAMP_2 = {"profile": (1_700_000_100_000_000_000, 8040), "user.cfg": None, "file
 TODAY_MISSING = ["crew_role", "oxygen_frac", "hunger", "thirst", "body_temperature_c", "doors_open",
                  "doors_locked", "boost_engaged", "boost_reserves_frac", "boost_critical",
                  "radar_altitude_m", "vertical_speed_mps", "shield_level", "shield_faces", "hull_health",
-                 "master_mode", "master_mode_spooled"]
+                 "master_mode", "master_mode_spooled",
+                 # stage B1 (plan T1009 5.3): 5.0's fields the table names since, absent from 4.10's layout
+                 "qt_state", "qt_spool_frac", "qt_calibration_frac", "qt_eta_s", "qt_distance_m", "qt_destination",
+                 "operator_mode", "crime_stat", "armistice", "jurisdiction", "game_state", "menu_open",
+                 "debug_fps", "debug_frame_ms", "debug_main_ms", "debug_render_ms", "debug_gpu_ms",
+                 "debug_vram_used_mb", "debug_vram_budget_mb", "debug_ping_ms", "debug_loss_pct", "debug_server_fps"]
 TODAY_FIRST_FRAMES = [(h2.SETTINGS, 0, 0), (h2.WINDOW_UPDATE, 0, 0), (h2.HEADERS, h2.F_END_HEADERS, 1),
                       (h2.DATA, h2.F_END_STREAM, 1)]
 NEW_KEYS = {"auth", "auth_source", "end_status", "end_class", "refused", "layout", "game_side"}

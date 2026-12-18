@@ -280,7 +280,8 @@ class SourceService(rs.RoCase):
         s, _ = config.load_settings(d)
         self.assertEqual(s["telemetry"], {"enabled": True, "source": "both", "capture": True})
         self.assertEqual((config.telemetry_source({"enabled": True}), config.telemetry_capture({})), ("own", False))
-        self.assertEqual(config.DEFAULTS["telemetry"], {"enabled": True, "source": "own", "capture": False})
+        self.assertEqual(config.DEFAULTS["telemetry"], {"enabled": True, "source": "own", "capture": False,
+                                                        "texts": True})   # `texts` since stage B1
 
     def test_a_found_of_none_raises_no_caution(self):
         self.assertIsNone(service._side_words(rs.side(found=None))["found"])
