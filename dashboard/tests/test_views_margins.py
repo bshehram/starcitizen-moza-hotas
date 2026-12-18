@@ -4,7 +4,9 @@ The block from the margins part of the answer in hand, as the service trims it (
 M-T8's shape. Every figure is invented (the plan's own example where it gives one). One test for each of M-M1's
 states, M-M2's row key by key and each of its cases, M-M3's move and anywhere mode, M-M4's lines, M-M5's source,
 fee line and notes, the Architect's two rulings of Dec 18 (T1005: state 1's line is `note`; `system.text` always
-words what a press now would send), M-M7's tones as a table, and a hostile answer that still draws. The desk with
+words what a press now would send), T1020's rulings 4 and 8 of the same day (`not ranked` words the reader's own
+rank, `check.word` "DIFFERS" when the prices differ), M-M7's tones as a table, and a hostile answer that still
+draws. The desk with
 no ship (M-M6) and a margin pin's run (M-N3) are in test_views_desk and test_views_hold.
 
 Run: `python -m unittest test_views_margins` from `dashboard/tests`.
@@ -155,19 +157,31 @@ class RowTest(unittest.TestCase):
         return first(block(answer(within=within)))["rows"][0]["check"]
 
     def test_check_each_case_in_its_order(self):
+        """M-M2's `check` table (ruling 8, section 15), each row as a whole dict, the first row that applies."""
         no_scan = dict(row(), flags=[])
-        table = [  # (row, the division's CargoDeck state, tone, detail)
-            (row(cd={"rank": 3, "agrees": False, "fee_per_scu": 64}), "ok", "warn", "one scan"),     # the flag first
-            (dict(no_scan, cd={"rank": 3, "agrees": False, "fee_per_scu": 64}), "ok", "warn", "CargoDeck differs"),
-            (dict(no_scan, cd={"rank": 3, "agrees": True, "fee_per_scu": 64}), "ok", None, "CargoDeck agrees"),
-            (dict(no_scan, cd=None), "ok", None, "not in CargoDeck's list"),
-            (dict(no_scan, cd=None), "partial", None, "not in CargoDeck's list"),
-            (dict(no_scan, cd=None), "failed", None, "reader only"),
-            (dict(no_scan, cd=None), "not asked", None, "reader only"),
-            (dict(no_scan, cd={"rank": 3, "agrees": "yes"}), "ok", None, "?"),
+        differs, agrees = {"rank": 3, "agrees": False, "fee_per_scu": 64}, {"rank": 3, "agrees": True, "fee_per_scu": 64}
+        one_scan = {"word": "OK", "tone": "warn", "detail": "one scan"}
+        unsure = {"word": "OK", "tone": None, "detail": "?"}
+        listed_not = {"word": "OK", "tone": None, "detail": "not in CargoDeck's list"}
+        alone = {"word": "OK", "tone": None, "detail": "reader only"}
+        table = [  # (row, the division's CargoDeck state, the whole check)
+            (row(cd=differs), "ok", one_scan),                  # the flag first, also over a CargoDeck that differs
+            (row(cd=agrees), "ok", one_scan),
+            (dict(no_scan, cd=differs), "ok", {"word": "DIFFERS", "tone": "warn", "detail": "from CargoDeck"}),
+            (dict(no_scan, cd=differs), "partial", {"word": "DIFFERS", "tone": "warn", "detail": "from CargoDeck"}),
+            (dict(no_scan, cd=agrees), "ok", {"word": "OK", "tone": None, "detail": "CargoDeck agrees"}),
+            (dict(no_scan, cd={"rank": 3, "agrees": "yes"}), "ok", unsure),
+            (dict(no_scan, cd={"rank": 3, "agrees": 0}), "ok", unsure),       # falsy is not False
+            (dict(no_scan, cd={"rank": 3, "agrees": None}), "ok", unsure),
+            (dict(no_scan, cd={"rank": 3}), "ok", unsure),
+            (dict(no_scan, cd=None), "ok", listed_not),
+            (dict(no_scan, cd=None), "partial", listed_not),
+            (dict(no_scan, cd="agrees"), "ok", listed_not),     # not a dict
+            (dict(no_scan, cd=None), "failed", alone),
+            (dict(no_scan, cd=None), "not asked", alone),
         ]
-        for r, state, tone, detail in table:
-            self.assertEqual(self.check(r, state), {"word": "OK", "tone": tone, "detail": detail}, (r["cd"], state))
+        for r, state, want in table:
+            self.assertEqual(self.check(r, state), want, (r["cd"], r["flags"], state))
 
     def test_buy_stock(self):
         table = [  # (qty, stock, text, tone)
@@ -287,17 +301,48 @@ class LinesTest(unittest.TestCase):
         self.assertIsNone(self.above([]))
 
     def test_every_why_in_words(self):
+        """Every `why` but `not ranked` keeps its words whatever its `detail` holds, a rank's form included."""
         words = {"no stock": "no stock at the buy kiosk by our data", "differs": "our price differs",
                  "unconfirmed": "one source only", "unknown": "not in our data", "not station": "an outpost",
                  "manual load": "no auto-load", "illegal": "not legal everywhere", "legality ?": "not legal everywhere",
-                 "no margin": "no margin by our prices", "not ranked": "not ranked"}
+                 "no margin": "no margin by our prices"}
+        self.assertEqual(views.MG_WHY, words)       # `not ranked` has no fixed words: its rank is read (ruling 4)
         for why, text in words.items():
-            got = self.above([{"rank": 1, "commodity": "Tungsten", "margin": 4400, "why": why, "detail": None}])
-            self.assertEqual(got, "CargoDeck ranks higher: Tungsten +4,400 (%s)" % text, why)
+            for detail in (None, "ours #5", "ours #x", "", 7):
+                got = self.above([{"rank": 1, "commodity": "Tungsten", "margin": 4400, "why": why, "detail": detail}])
+                self.assertEqual(got, "CargoDeck ranks higher: Tungsten +4,400 (%s)" % text, (why, detail))
         full = {"rank": 1, "commodity": "Tungsten", "margin": 4400, "why": "no stock", "detail": "sell full"}
         self.assertEqual(self.above([full]), "CargoDeck ranks higher: Tungsten +4,400 (the buyer was full)")
         self.assertEqual(self.above([{"rank": 1, "commodity": "Tungsten", "margin": "x", "why": "new"}]),
                          "CargoDeck ranks higher: Tungsten ? (?)")
+
+    def test_not_ranked_words_the_readers_rank(self):
+        """M-M4 (ruling 4, section 15): "#N by our prices" from a `detail` that is exactly "ours #" and one to three
+        ASCII digits with no leading zero; "?" with any other, so a cut or hostile answer never draws its own text."""
+        def words(detail):
+            got = self.above([{"rank": 1, "commodity": "Stileron", "margin": 4150, "why": "not ranked",
+                               "detail": detail}])
+            self.assertTrue(got.startswith("CargoDeck ranks higher: Stileron +4,150 ("), got)
+            return got[len("CargoDeck ranks higher: Stileron +4,150 ("):-1]
+        for detail, want in (("ours #5", "#5 by our prices"), ("ours #12", "#12 by our prices"),
+                             ("ours #1", "#1 by our prices"), ("ours #999", "#999 by our prices")):
+            self.assertEqual(words(detail), want, detail)
+        bad = [None, 5, "", "ours #0", "ours #05", "ours #1234", "ours #5 ", "OURS #5", "ours #5 x",   # the brief's nine
+               "ours #5\n", " ours #5", "ours 5", "ours #-5", "ours #\u0665", "ours #1\u0665",  # and more: no \d
+               ["ours #5"], {"n": 5}]
+        for detail in bad:
+            self.assertEqual(words(detail), "?", repr(detail))
+        no_detail = self.above([{"rank": 1, "commodity": "Stileron", "margin": 4150, "why": "not ranked"}])
+        self.assertEqual(no_detail, "CargoDeck ranks higher: Stileron +4,150 (?)")
+
+    def test_the_example_line(self):
+        """M-M4's example, whole: a `no stock` item and a `not ranked` one."""
+        got = self.above([{"rank": 1, "commodity": "Tungsten", "buy": "B", "sell": "S", "margin": 4400,
+                           "why": "no stock", "detail": None},
+                          {"rank": 2, "commodity": "Stileron", "buy": "B", "sell": "S", "margin": 4150,
+                           "why": "not ranked", "detail": "ours #5"}])
+        self.assertEqual(got, "CargoDeck ranks higher: Tungsten +4,400 (no stock at the buy kiosk by our data), "
+                              "Stileron +4,150 (#5 by our prices)")
 
     def test_left(self):
         b = block()

@@ -3824,8 +3824,11 @@ MG_LEFT = (("illegal", "%d illegal"), ("unknown_legality", "%d of unknown legali
 MG_WHY = {"no stock": "no stock at the buy kiosk by our data", "differs": "our price differs",
           "unconfirmed": "one source only", "unknown": "not in our data", "not station": "an outpost",
           "manual load": "no auto-load", "illegal": "not legal everywhere", "legality ?": "not legal everywhere",
-          "no margin": "no margin by our prices", "not ranked": "not ranked"}
+          "no margin": "no margin by our prices"}
 MG_FULL = "the buyer was full"      # M-M4: `no stock` when the reader's detail says the sell end was full
+MG_RANKED = "#%s by our prices"     # M-M4: `not ranked`, the reader's own rank of the trade (ruling 4, section 15)
+MG_RANK = re.compile(r"ours #([1-9][0-9]{0,2})")     # that rank's `detail`, matched whole; any other draws "?"
+MG_DIFFERS, MG_DIFFERS_DETAIL = "DIFFERS", "from CargoDeck"     # M-M2: a row CargoDeck prices apart (ruling 8)
 
 
 def _mg_hours(e, now, asked_t):
@@ -3882,17 +3885,21 @@ def _mg_trip(r):
 
 
 def _mg_check(r, answered):
-    """M-M2's `check`, the first that applies. Every row shown passed the reader's check, so `word` is "OK"."""
-    cd = r.get("cd")
+    """M-M2's `check`, the first that applies. Every row shown passed the reader's check, so `word` is "OK" unless
+    CargoDeck lists the same leg at a price more than 2 % from the reader's: then "DIFFERS" (ruling 8, section 15).
+    The flag `one scan` comes first, also on a row whose CargoDeck price differs."""
+    cd, word = r.get("cd"), "OK"
     if "one scan" in _words(r.get("flags"), 8):
         tone, detail = "warn", "one scan"
     elif isinstance(cd, dict):
         agrees = cd.get("agrees")
-        tone, detail = ("warn", "CargoDeck differs") if agrees is False else (None, "CargoDeck agrees") \
-            if agrees is True else (None, "?")
+        if agrees is False:
+            word, tone, detail = MG_DIFFERS, "warn", MG_DIFFERS_DETAIL
+        else:
+            tone, detail = (None, "CargoDeck agrees") if agrees is True else (None, "?")
     else:
         tone, detail = None, "not in CargoDeck's list" if answered else "reader only"
-    return {"word": "OK", "tone": tone, "detail": detail}
+    return {"word": word, "tone": tone, "detail": detail}
 
 
 def _mg_row(r, answered, here, now, asked_t, pin_key):
@@ -3928,13 +3935,20 @@ def _mg_age_note(r, now, asked_t):
 
 
 def _mg_above(cd):
-    """M-M4's `above`: at most two of CargoDeck's higher rows the list does not show, then "+N more"."""
+    """M-M4's `above`: at most two of CargoDeck's higher rows the list does not show, then "+N more". A `not ranked`
+    row words the reader's own rank from its `detail` ("ours #5" gives "#5 by our prices"), and "?" with any other
+    `detail`, so a cut or hostile answer never draws its own text (ruling 4, section 15)."""
     items, more = _items(cd.get("above")), _whole(cd.get("above_more"))
     parts = []
     for a in items[:MAX_MG_ABOVE]:
-        why, m = a.get("why"), _num(a.get("margin"))
-        words = MG_FULL if why == "no stock" and isinstance(a.get("detail"), str) and "full" in a["detail"] \
-            else MG_WHY.get(why, "?") if isinstance(why, str) else "?"
+        why, m, detail = a.get("why"), _num(a.get("margin")), a.get("detail")
+        if why == "not ranked":
+            n = MG_RANK.fullmatch(detail) if isinstance(detail, str) else None
+            words = MG_RANKED % n.group(1) if n else "?"
+        elif why == "no stock" and isinstance(detail, str) and "full" in detail:
+            words = MG_FULL
+        else:
+            words = MG_WHY.get(why, "?") if isinstance(why, str) else "?"
         parts.append("%s %s (%s)" % (_text(a.get("commodity")) or "?", _signed_money(m) if m is not None else "?", words))
     rest = max(0, len(items) - MAX_MG_ABOVE) + (more if more is not None and more > 0 else 0)
     if rest:
