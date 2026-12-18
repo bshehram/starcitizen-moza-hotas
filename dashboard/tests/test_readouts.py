@@ -663,10 +663,12 @@ class MasterModeTest(unittest.TestCase):
         for obj in (rule_scm, rule_nav, rule_none, seated(annun=None)):
             self.assertEqual(self.master(obj, "NAVIGATION", True), "NAV")
             self.assertEqual(self.master(obj, "SCM", True), "SCM")
-            # STEALTH, nothing sent (UNSPECIFIED is None after the table), or anything else: not known,
-            # never the rule's guess.
-            for v in ("STEALTH", None, "NAV", "scm", "Navigation", 1, True, "", "SCM ", ["SCM"], {"mode": "SCM"}):
-                self.assertIsNone(self.master(obj, v, True), repr(v))
+            # Stage B2 (plan T1009 R-B4, T1029; until then each of these was None, never the rule's guess):
+            # STEALTH is the field's own word; nothing sent (UNSPECIFIED is None after the table) or
+            # anything else is absent, and the rule decides.
+            self.assertEqual(self.master(obj, "STEALTH", True), "STEALTH")
+            for v in (None, "NAV", "scm", "Navigation", 1, True, "", "SCM ", ["SCM"], {"mode": "SCM"}):
+                self.assertEqual(self.master(obj, v, True), self.master(obj), repr(v))
         # 5.0 NAVIGATION over a quantum drive light that is OFF with the shields on.
         self.assertEqual(self.master(rule_scm, "NAVIGATION", True), "NAV")
         # On 4.10 the field is not declared: the name is not in the readings, and the rule decides.
@@ -696,9 +698,10 @@ class MasterModeTest(unittest.TestCase):
         self.assertEqual(master(rule_nav), "NAV")
         self.assertEqual(master(rule_scm, {"mode": "NAVIGATION"}), "NAV")
         self.assertEqual(master(rule_nav, {"mode": "SCM"}), "SCM")
-        self.assertIsNone(master(rule_scm, {"mode": "STEALTH"}))
-        self.assertIsNone(master(rule_scm, {"spooled": True}))        # the message, no mode: None
-        self.assertIsNone(master(rule_nav, {"spooled": True}))
+        # stage B2 (T1029): STEALTH is the field's word; the message without its mode is absent: the rule
+        self.assertEqual(master(rule_scm, {"mode": "STEALTH"}), "STEALTH")
+        self.assertEqual(master(rule_scm, {"spooled": True}), "SCM")
+        self.assertEqual(master(rule_nav, {"spooled": True}), "NAV")
 
     def test_recording_1s_change_points_in_order(self):
         """Recording 1's change points (capdiff.txt, the Golem, 2026-11-27) as synthetic snapshots,

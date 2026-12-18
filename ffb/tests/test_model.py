@@ -176,7 +176,8 @@ class NewFields(unittest.TestCase):
         self.assertEqual((i.master, i.jump), ("NAV", True))
         self.assertIsNone(self.read(**dict(JUMP, esp=False, warn_qdrv=fx.ABSENT)).jump)
         self.assertEqual(self.read(**dict(JUMP, master_mode="SCM")).master, "SCM")
-        self.assertIsNone(self.read(**dict(JUMP, master_mode="STEALTH")).master)
+        # plan T1009 stage B2 (T1029; None until then): STEALTH is 5.0's own word
+        self.assertEqual(self.read(**dict(JUMP, master_mode="STEALTH")).master, "STEALTH")
 
 
 # --- plan section 13.16.6: the eleven fields of the wider set (RW1) --------------------------------
@@ -338,7 +339,8 @@ class DashboardRules(unittest.TestCase):
             n += 1
         self.assertEqual(n, 5 * 10 * 5 ** 6)
         self.assertEqual(differ, 0)
-        self.assertEqual(seen, {"master": {"SCM", "NAV", None}, "jump": {True, False, None}})
+        # "STEALTH" since plan T1009 stage B2 (T1029): 5.0's own word, which the grid's master_mode sends
+        self.assertEqual(seen, {"master": {"SCM", "NAV", "STEALTH", None}, "jump": {True, False, None}})
 
 
 class EdgeNumbers(unittest.TestCase):

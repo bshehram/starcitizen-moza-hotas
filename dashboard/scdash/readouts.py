@@ -120,13 +120,17 @@ POWER = (("main", ("power_powerplants",)), ("weapons", ("power_weapons",)),
 # master mode: the view drops the word for a class the ships table calls one (`views._mode`); this
 # module has no table.
 QDRV_LIT = ("NOMINAL", "MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
-# 5.0's own field (`vehicle.state.master_mode.mode`, NAVIGATION, SCM or STEALTH [ref: CSR's 5.0
-# layout]) decides alone for a snapshot that carries it: any other value (STEALTH, or the
-# `master_mode` message sent without its mode, which the table reads as None) is not known, never
-# the rule's guess. A snapshot without the reading falls back to the rule: on 4.10, whose layout
-# lacks the field, and on a build that declares it whenever a snapshot has no `master_mode`
-# message (the table drops a reading whose parent message is missing) [verify on 5.0].
-MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM"}
+# 5.0's own field (`vehicle.state.master_mode.mode`, NAVIGATION, SCM or STEALTH [CIG src: types.proto])
+# wins whenever it gives one of these three (plan T1009 5.5 and R-B4, stage B2; the user's answer to plan Q4,
+# Dec 18: "the game's word first"): NAVIGATION is "NAV", SCM "SCM", STEALTH "STEALTH", a word the rule never
+# gives. Any other value (UNSPECIFIED, which the table reads as None; the message sent without its mode; a
+# word this table lacks) is absent, and the rule below decides, as it does on 4.10, whose layout lacks the
+# field, and for a snapshot with no `master_mode` message (the table drops a reading whose parent message is
+# missing). Until B2 (T1029, 2026-12-18) a snapshot carrying the reading let it decide alone, so such a
+# value was not known (None), never the rule's guess. `views.MASTER_WORDS` has no "STEALTH" yet: the MODE
+# cell drops it (stage B2's report). `master_mode_spooled` False, with the field's word, is the model's
+# `master_spooling` (the SDK path only).
+MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM", "STEALTH": "STEALTH"}
 # "In a quantum jump" (the ship part's `jump`, which hides the speed behind the band's dash: the stream
 # freezes the speed at its value when the drive engaged). This build's stream has no field for it [game:
 # the layout of 4.10.201], so it is read from six readings: `speed_limiter` (.active) on and `esp`
@@ -186,6 +190,15 @@ JUMP_RULE = ("speed_limiter", "esp", "warn_qdrv", "power_engines", "power_shield
 # Dec 8 boost above), and Arena Commander's 3 read none.
 JUMP_MARK = ("esp", "g_safe")
 JUMP_EDGE_S = 2.5
+# 5.0's own word for the jump (plan T1009 5.5 and R-B4, stage B2): `qt_state` (vehicle.state.quantum_travel
+# .state), when it is one of QT_STATES' words, is the model's `jump` alone: TRAVELING ("Travel in progress,
+# from ramp-up to arrival" [CIG src: types.proto]) is the jump, every other state (OFF, IDLE, ALIGNING,
+# "Spooling and calibrating toward a target", COOLDOWN) no jump, so the speed is shown while the drive
+# aligns. The spell is the frames between the changes of that word; no mark is needed. Absent, UNSPECIFIED
+# (None after the table) or a word QT_STATES lacks: the rule and its mark decide, exactly as before, and
+# `JumpMark` keeps the rule running underneath all along, so it is right the moment the word goes. Which
+# 5.0 state the rule's spell starts in (the ramp-up, by CIG's comment) is B0's to see [verify].
+JUMP_FIELD = "qt_state"
 # The stream's event that starts the operator mode afresh (read
 # by stage M2): counted in the model as `seat_entries`, never kept.
 SEAT_EVENT = "ACTOR_ENTER_SEAT"
@@ -240,8 +253,11 @@ NEVER_SHOWN = ("locomotion", "in_vehicle", "crew_role", "vehicle_class", "vehicl
 # without `sdk`, none of the keys below is in the model, which is today's (R-B5's "absent"). The
 # readings' paths, units and CIG's comments are telemetry_readings.TABLE's; none has been compared
 # with the cockpit. Every value is range-checked here as `clean()` checks today's: a number out of
-# its range is None, a word outside its set is None. The master mode's word, `master_from`,
-# `master_spooling`, `jump_from` and the operator word are stage B2's (5.5), not built here.
+# its range is None, a word outside its set is None. Stage B2 (5.5) adds to the ship part, on the SDK path
+# only: `master_from` and `jump_from` ("stream" or "rule": which gave `master` and `jump`), `master_spooling`
+# (True while 5.0's master word is still spooling) and `operator` ({"word", "from"}: 5.0's operator word,
+# operatormode.STREAM_WORDS, or None and "rule"). `master` and `jump` take 5.0's words on every path
+# (MASTER_MODES, JUMP_FIELD): on own and both the stream has them only from a 5.0 layout.
 STAGE_B = ("qt_state", "qt_spool_frac", "qt_calibration_frac", "qt_eta_s", "qt_distance_m",
            "qt_destination", "shield_level", "shield_faces", "hull_health", "crime_stat", "armistice",
            "jurisdiction", "game_state", "menu_open", "debug_fps", "debug_frame_ms", "debug_main_ms",
@@ -300,7 +316,9 @@ def clean(snapshot, vtol_ok=False, sdk=None):
     for ON_FOOT and SEATED, None with no such reading; `seat` is "foot" for both ON_FOOT and EVA, as
     before. `ship.type` (T787): the stream's `vehicle_type`, one of VEHICLE_TYPES or None.
     `sdk` (stage B1): None, today's model; or {"contract": SdkReader.contract(), "fields":
-    SdkReader.fields(), "texts": bool}, and the model has stage B's keys too (`_stage_b`).
+    SdkReader.fields(), "texts": bool}, and the model has stage B's keys too (`_stage_b`), and the ship
+    part B2's `master_from`, `master_spooling`, `jump_from` and `operator` (STAGE_B's comment). `master`
+    and `jump` are 5.0's own words when a snapshot gives them (MASTER_MODES, JUMP_FIELD), on every path.
     dashboard/STATE.md, "`readouts`", has each value's range and words."""
     try:
         return _clean(snapshot, vtol_ok is True, False, sdk=sdk)
@@ -309,10 +327,21 @@ def clean(snapshot, vtol_ok=False, sdk=None):
 
 
 def _master(r):
-    """The master mode from one snapshot's readings: "SCM", "NAV" or None (QDRV_LIT and
-    MASTER_MODES above have the rule and how it is known). Pure."""
-    if "master_mode" in r:                 # a snapshot carrying 5.0's field: it alone decides
-        return _word(r.get("master_mode"), MASTER_MODES)
+    """The master mode from one snapshot's readings: "SCM", "NAV", "STEALTH" (5.0's field only) or None
+    (QDRV_LIT and MASTER_MODES above have the rule and how it is known): 5.0's field when it gives a word
+    (`_master_field`), else the rule. Pure."""
+    word = _master_field(r)
+    return word if word is not None else _master_rule(r)
+
+
+def _master_field(r):
+    """5.0's own master word ("NAV", "SCM" or "STEALTH"), or None: absent, UNSPECIFIED or unknown, when
+    the rule decides (stage B2). Pure."""
+    return _word(r.get("master_mode"), MASTER_MODES)
+
+
+def _master_rule(r):
+    """The rule alone (QDRV_LIT above): "SCM", "NAV" or None. Pure."""
     qdrv = r.get("warn_qdrv")
     shields = r.get("power_shield_generators") is True or r.get("power_shield_emitters") is True
     engines = r.get("power_engines") is True
@@ -347,6 +376,15 @@ def _jump(r):
     return True
 
 
+def _qt_jump(r):
+    """5.0's own word for the jump (JUMP_FIELD above): True while `qt_state` is TRAVELING, False in
+    another of QT_STATES' states, None when it is absent, UNSPECIFIED or unknown (the rule decides). Pure."""
+    v = r.get(JUMP_FIELD)
+    if not isinstance(v, str) or v not in QT_STATES:
+        return None
+    return v == "TRAVELING"
+
+
 def _clean(snapshot, vtol_ok, hide_ship, mark=True, sdk=None):
     if not isinstance(snapshot, dict):
         return None
@@ -370,9 +408,14 @@ def _clean(snapshot, vtol_ok, hide_ship, mark=True, sdk=None):
     if seat in SHIP_SEATS:
         # In a quantum jump the speed is frozen at its value when the drive engaged: JUMP_RULE above
         # (since T292, 2026-12-05; before, `speed_limiter` on with `esp` off alone).
-        jump = _jump(r)                    # True, False, or None: not known (no speed then either)
-        if jump is not False and mark is not True:
-            jump = False                   # the rule without the drive's mark (JUMP_MARK above, T761)
+        stream_jump = _qt_jump(r)          # stage B2: 5.0's own word, when it gives one, decides alone
+        if stream_jump is not None:
+            jump = stream_jump
+        else:
+            jump = _jump(r)                # True, False, or None: not known (no speed then either)
+            if jump is not False and mark is not True:
+                jump = False               # the rule without the drive's mark (JUMP_MARK above, T761)
+        field = _master_field(r)
         vtol = w.get("vtol") if "vtol" in w else r.get("vtol")
         ship = {"class": _class(r.get("vehicle_class")),
                 "type": _word(r.get("vehicle_type"), VEHICLE_TYPES),
@@ -385,8 +428,8 @@ def _clean(snapshot, vtol_ok, hide_ship, mark=True, sdk=None):
                 "coupled": _bool(r.get("coupled")),
                 "lights": _bool(r.get("lights_on")),
                 "lamp": _bool(r.get("light_amplification")),
-                "master": _master(r),
-                "master_field": "master_mode" in r,
+                "master": field if field is not None else _master_rule(r),
+                "master_field": field is not None,
                 "power": {k: all(r.get(n) is True for n in names) for k, names in POWER},
                 "decoys": _int(r.get("decoys"), MAX_COUNT),
                 "noise": _int(r.get("noise"), MAX_COUNT)}
@@ -394,6 +437,14 @@ def _clean(snapshot, vtol_ok, hide_ship, mark=True, sdk=None):
     out = {"seat": seat, "eva": eva, "balance": balance, "stale": False, "seat_entries": 0, "ship": ship}
     if isinstance(sdk, dict):
         out.update(_stage_b(r, snapshot.get("other"), ship is not None, sdk))
+        if ship is not None:               # stage B2 (plan T1009 5.5, R-B4): which source gave each word
+            ship["master_from"] = "stream" if field is not None else "rule"
+            ship["master_spooling"] = field is not None and r.get("master_mode_spooled") is False
+            ship["jump_from"] = "stream" if stream_jump is not None else "rule"
+            # the seat's operator mode, 5.0's word (operatormode.STREAM_WORDS) or None: the rig's rule then,
+            # which the service's operatormode.Tracker runs (`Tracker.stream` takes this word)
+            word = operatormode.stream_word(r.get("operator_mode"))
+            ship["operator"] = {"word": word, "from": "stream" if word is not None else "rule"}
     return out
 
 
@@ -663,7 +714,11 @@ class JumpMark:
         """Whether the spell of the rule that the readings `r` (a snapshot's, at time `t` on the
         caller's clock) are in carries a mark: True, or False when `_jump(r)` reads False or the spell
         has none. `key`: the vehicle's comparison key (`_key`), or None (no third mark then). The mark
-        is decided at the spell's first snapshot and kept to its end."""
+        is decided at the spell's first snapshot and kept to its end. Stage B2: a snapshot whose
+        `qt_state` gives a word (`_qt_jump`) returns that word instead, its spell the frames between the
+        word's changes; the rule's own spell, ESP's time and the armed vehicle are still followed on it,
+        so the rule is right the moment the word goes."""
+        stream_jump = _qt_jump(r)
         if _jump(r) is False:
             self._spell = None
         elif self._spell is None:
@@ -679,7 +734,7 @@ class JumpMark:
             self._esp_t, self._armed = t, None
         if isinstance(esp, bool):
             self._esp_seen = True
-        return self._spell is True
+        return stream_jump if stream_jump is not None else self._spell is True
 
 
 # --------------------------------------------------------------------------- the reader held

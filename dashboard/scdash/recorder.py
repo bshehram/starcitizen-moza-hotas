@@ -165,6 +165,13 @@ TEL_ENUMS = {
     "doors_open": ("UNSPECIFIED", "OPENED", "CLOSED"),
     "doors_locked": ("UNSPECIFIED", "UNLOCKED", "LOCKED"),
     "master_mode": ("UNSPECIFIED", "NAVIGATION", "SCM", "STEALTH"),
+    # plan T1009 stage B1's 5.0 readings, kept by their kinds (T1029; the user's answer to plan Q2: every
+    # LIVE 5.0 session may be recorded): the words of fixed sets here, the flags, fractions, counts and
+    # numbers below. Never a text the game sent (`qt_destination`, `jurisdiction`, the place and system).
+    "qt_state": ("UNSPECIFIED", "OFF", "IDLE", "ALIGNING", "TRAVELING", "COOLDOWN"),
+    "operator_mode": ("UNSPECIFIED", "INACTIVE", "FLIGHT", "COMBAT", "TURRET", "MISSILE", "SCANNING", "MINING",
+                      "QUANTUM_NAVIGATION", "REFUEL", "SALVAGE"),
+    "game_state": ("UNSPECIFIED", "FRONT_END", "LOADING", "IN_GAME"),
 }
 TEL_ENUMS.update({"warn_" + f: _ANNUNCIATOR
                   for f in ("pwr", "wpn", "thr", "shld", "cool", "qdrv", "radr", "prox", "hit", "misl")})
@@ -172,9 +179,10 @@ TEL_BOOLS = ("in_vehicle", "speed_limiter", "esp", "coupled", "lights_on", "ligh
              "power_powerplants", "power_engines", "power_weapons", "power_shield_generators",
              "power_shield_emitters", "master_mode_spooled", "landed", "g_safe", "boost_engaged",
              "boost_critical", "power_coolers", "power_life_support", "power_gravity_generators",
-             "power_sensors")
-TEL_FRACTIONS = ("fuel_hydrogen_frac", "fuel_quantum_frac", "boost_reserves_frac")    # to 0.001
-TEL_COUNTS = ("decoys", "noise")
+             "power_sensors", "menu_open", "armistice")
+TEL_FRACTIONS = ("fuel_hydrogen_frac", "fuel_quantum_frac", "boost_reserves_frac",
+                 "qt_spool_frac", "qt_calibration_frac")    # to 0.001
+TEL_COUNTS = ("decoys", "noise", "crime_stat")
 TEL_SPEED = "speed_mps"              # to 0.1; a change alone counts from 1 m/s, or to or from 0
 TEL_CLASS = "vehicle_class"          # only as CLASS_RE, else "?"
 TEL_PRESET = "weapon_preset"         # only as a salted hash
@@ -193,6 +201,13 @@ TEL_STEPS = {
     "vertical_speed_mps": (1, 1.0, 0.0),
     "heading_deg": (0, 5.0, 0.0),
     "hull_health": (3, 0.01, 0.0),
+    # plan T1009 stage B1's 5.0 numbers (T1029): the quantum trip's time and distance, and the game's
+    # Debug Info statistics
+    "qt_eta_s": (0, 1.0, 0.0), "qt_distance_m": (0, 1000.0, 0.01),
+    "debug_fps": (1, 1.0, 0.0), "debug_frame_ms": (1, 1.0, 0.0), "debug_main_ms": (1, 1.0, 0.0),
+    "debug_render_ms": (1, 1.0, 0.0), "debug_gpu_ms": (1, 1.0, 0.0),
+    "debug_vram_used_mb": (0, 64.0, 0.0), "debug_vram_budget_mb": (0, 64.0, 0.0),
+    "debug_ping_ms": (0, 5.0, 0.0), "debug_loss_pct": (1, 0.5, 0.0), "debug_server_fps": (1, 1.0, 0.0),
 }
 TEL_CIRCLE = "heading_deg"           # its step is measured around the circle (359 to 2 is 3)
 TEL_MAX = 1e15

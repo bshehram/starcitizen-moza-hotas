@@ -51,6 +51,9 @@ FIELDS = ("seq", "t", "locomotion", "crew_role", "in_vehicle", "vehicle_type", "
           "entity_changed", "landed", "gear", "vtol", "boost_engaged", "speed_mps",
           "vertical_speed_mps", "radar_altitude_m", "g_force", "decoys", "noise",
           "atmospheric_density", "ffb_frame",
+          # plan T1009 stage B2: which source gave `master` and `jump` ("stream" or "rule"), None with no
+          # vehicle part; before the 13.6 fields, which tests pin as the last ones
+          "master_from", "jump_from",
           # plan section 13.6 (R55); an Inputs made without them (an old trace) has them None
           "g_limit", "boost_critical", "warn_hit", "warn_misl", "power_engines", "power_weapons",
           "weapons_ready", "master", "jump",
@@ -67,20 +70,37 @@ INSTRUMENTS = ("vehicle", "state", "flight", "instruments")
 WEAPONS = ("weapons", "weapons")
 FLOAT_SENTINEL = 1e38          # the game's "no value" (FLT_MAX), as the reader's own rule
 
-# The dashboard's words for the two rules (readouts.QDRV_LIT and MASTER_MODES, H9): the quantum
-# drive's light lit, and 5.0's own master field, which decides alone when a snapshot carries it.
+# The dashboard's words for the two rules (readouts.QDRV_LIT, MASTER_MODES and QT_STATES, H9): the quantum
+# drive's light lit; 5.0's own master field, which wins when it gives one of these words (plan T1009 stage
+# B2, R-B4: UNSPECIFIED or another word is absent, and the rule decides); and 5.0's quantum states, of which
+# TRAVELING is the jump (readouts.JUMP_FIELD). Only the sources change: no effect, size or timing does.
 QDRV_LIT = ("NOMINAL", "MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
-MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM"}
+MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM", "STEALTH": "STEALTH"}
+QT_STATES = ("OFF", "IDLE", "ALIGNING", "TRAVELING", "COOLDOWN")
+
+
+def master_field(r):
+    """5.0's own master word ("NAV", "SCM" or "STEALTH"), or None (absent, UNSPECIFIED, unknown)."""
+    value = r.get("master_mode")
+    return MASTER_MODES[value] if isinstance(value, str) and value in MASTER_MODES else None
+
+
+def jump_field(r):
+    """5.0's own word for the jump: True while `qt_state` is TRAVELING, False in another known state,
+    None when absent, UNSPECIFIED or unknown (the rule decides)."""
+    value = r.get("qt_state")
+    return value == "TRAVELING" if isinstance(value, str) and value in QT_STATES else None
 
 
 def master_of(r):
-    """The master mode from one snapshot's readings: "SCM", "NAV" or None. The dashboard's
-    `readouts._master`, word for word in effect (plan 13.4, H9): SCM is the quantum light `OFF`
-    with shields or engines powered; NAV is the light lit, both shield flags not on, and the
-    engines or the power plant on. Pure."""
-    if "master_mode" in r:
-        value = r.get("master_mode")
-        return MASTER_MODES[value] if isinstance(value, str) and value in MASTER_MODES else None
+    """The master mode from one snapshot's readings: "SCM", "NAV", "STEALTH" (5.0's field only) or
+    None. The dashboard's `readouts._master`, word for word in effect (plan 13.4, H9): 5.0's field when
+    it gives a word (`master_field`); else SCM is the quantum light `OFF` with shields or engines
+    powered, and NAV is the light lit, both shield flags not on, and the engines or the power plant
+    on. Pure."""
+    word = master_field(r)
+    if word is not None:
+        return word
     qdrv = r.get("warn_qdrv")
     shields = r.get("power_shield_generators") is True or r.get("power_shield_emitters") is True
     engines = r.get("power_engines") is True
@@ -97,7 +117,10 @@ def jump_of(r):
     known). The dashboard's `readouts._jump` (plan 13.4, H9): `speed_limiter` on and `esp` off,
     the quantum light lit, the engines on and both shield flags off. False when the pair does not
     hold or one of the four shows no jump; None when the pair holds and one of the four is not
-    sent. Pure."""
+    sent. 5.0's `qt_state` decides alone when it gives a word (`jump_field`, plan T1009 B2). Pure."""
+    word = jump_field(r)
+    if word is not None:
+        return word
     if r.get("speed_limiter") is not True or r.get("esp") is not False:
         return False
     qdrv, engines = r.get("warn_qdrv"), r.get("power_engines")
@@ -250,6 +273,8 @@ class Model:
                 "weapons_ready": _weapons_ready(other),
                 "master": master_of(readings),
                 "jump": jump_of(readings),
+                "master_from": "stream" if master_field(readings) is not None else "rule",
+                "jump_from": "stream" if jump_field(readings) is not None else "rule",
                 "esp": _bool(readings.get("esp")),
                 "g_safe": _bool(readings.get("g_safe")),
                 "warn_prox": _enum(readings.get("warn_prox")),
