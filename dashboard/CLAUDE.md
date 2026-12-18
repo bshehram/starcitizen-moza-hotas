@@ -5210,13 +5210,23 @@ to 4.6 (git-ignored); `telemetry_sdk.py` (`SdkReader`, `Comparer`) is stage S3's
   made by `_ro_capture_file` (no link on the way); the service deletes nothing there.
 - **`status`**: the block gains `source` (not in `own`), the reader's status `telemetry_source`,
   `bridge` (the `SdkReader`'s own status: state, reason, the hello line's `bridge` with `sdk_tag`,
-  `frames`, `gap_total`, `starts`, `exits`, ...), and in `both` `shadow_allowed` and `compare`
+  `frames`, `gap_total`, `starts`, `exits`, `bridge_lines`, `bridge_log`, ...), and in `both` `shadow_allowed` and `compare`
   (`paired`, `same`, `differ`, `missed`, `no_bridge`, `files`, `diff_paths`, `errors`). `scdash.py
   status` prints `Source`, `Bridge` and (in `both`) `Compare` lines under `Telemetry`
   (`_telemetry_source_words`); none in `own`. `telemetry-facts` prints `Source:` under its title; in
   `sdk` its part 3 reads the switches only and says the passphrase facts are the bridge's
   (`scbridge facts`), which no function of `telemetry_sdk.py` runs yet (R-P10 keeps the start there).
 - **Stage B's** `Readouts.contract()` and `fields()` pass through to the `SdkReader` in `sdk`, else None.
+- **The `SdkReader`'s lifetime and its stderr** (review T1022, built as T1028). R-P3: after a fresh
+  check and `layout` call (up to 5 s) the run loop goes round again, so a `stop()` or a gate shut
+  during that call starts no `run`; a `start()` right after a `stop()` joins the old run thread
+  before its first start, so two bridges of ours are never alive; `_spawn` refuses a command outside
+  `BRIDGE_COMMANDS` (behind the static test). The lead's ruling on F4: of each stderr line the
+  bridge prints, `status()` keeps only `telemetry_sdk.log_word`'s words, its level, its target and
+  the gRPC code's name when the line carries one (`WARN sc_telemetry_client::stream
+  Unauthenticated`), each from a closed set (`LOG_LEVELS`, `LOG_TARGETS`, `GRPC_CODES`; `other` for
+  a line of no such shape), the last 5 in `bridge_log`, and counts the lines in `bridge_lines`;
+  never the message, whose text can be the game's. The service's status gets the same words.
 - **The tests' fence**: under `SCDASH_TEST_NO_GAME` a `both` or `sdk` reader the service makes gets
   `FENCED_BRIDGE` (a name in the data folder's `telemetry/` that nothing makes) as its program, so it
   sits at `no bridge` / `not built` and starts nothing, with one start-up WARNING ("... the stream's
@@ -5226,7 +5236,12 @@ to 4.6 (git-ignored); `telemetry_sdk.py` (`SdkReader`, `Comparer`) is stage S3's
 Tests: `python -m unittest discover -s dashboard/tests -p "test_readouts_source.py"` (19, about 10 s:
 what each source makes, R-P7, R-P8, `no bridge`, the summary, the capture, the refusals, `found` None,
 the second way in, the fence in process and in a spawned instance), and `test_telemetry_auth.py`'s
-`Switches_Only`, `test_telemetry_facts.py`'s `SourceSdk`.
+`Switches_Only`, `test_telemetry_facts.py`'s `SourceSdk`. The `SdkReader` itself:
+`test_telemetry_sdk.py` (27, about 15 s, the fake bridge; T1028's `Lifetime`, `Spawn` and `BridgeLog`
+among them), and `test_telemetry_bridge_dump.py` (1, under a second): R-P2 through the real
+`scbridge dump`, 313 frames encoded once and printed by the bridge against the old decoder, 0
+differences; it skips, saying why, unless `scsdk/bin/scbridge.exe` passes `check_program`, and
+starts the bridge only through `SdkReader._spawn`.
 
 ### Measured (stage 6b-B, 2026-11-29) [seen]
 

@@ -54,8 +54,9 @@ STALE_S = 3.0                  # a frame older than this is not handed out as cu
 RING = 64                      # frames kept by sequence for at()
 EVENT_KEEP = 64                # frames with events kept between take_events() calls
 MAX_EVENTS_PER_CALL = 64
-LOG_KEEP = 5                   # bridge stderr lines kept for status()
-LOG_CHARS = 200
+LOG_KEEP = 5                   # bridge stderr lines kept for status(), each as its words (log_word)
+LOG_CHARS = 200                # a kept stderr word is at most this long (log_word's are far shorter)
+LOG_PIECE = 4096               # stderr is read in pieces of at most this; the rest of a longer line is skipped
 CAPTURE_MAX = 512 << 20
 
 REASON_NOT_RUNNING = "game not running"
@@ -81,9 +82,61 @@ LINE_KINDS = ("hello", "status", "frame", "contract")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 _WORD = re.compile(r"[\x21-\x7e]{1,64}")
 
+# What status() keeps of a bridge stderr line (the lead's ruling on review T1022 F4): its level, its
+# target and a gRPC status code, each a word of these closed sets, never the message, whose text (an
+# error's, a gRPC status message) can be the game's. The bridge logs through `tracing`'s default
+# format with no colors (`scsdk/bridge/src/main.rs`): `<time>  WARN <target>: <message> <fields>`, at
+# the targets `scbridge` and `sc_telemetry_client` only; its own plain lines start `scbridge: `.
+LOG_LEVELS = ("TRACE", "DEBUG", "INFO", "WARN", "ERROR")
+LOG_ROOTS = ("scbridge", "sc_telemetry_client")
+LOG_TARGETS = LOG_ROOTS + tuple("scbridge::" + m for m in (
+    "addr", "dump", "profile", "sample", "sha256", "supervisor", "wire")) + tuple(
+    "sc_telemetry_client::" + m for m in ("auth", "backoff", "conn", "contract", "error", "rpc", "stream"))
+LOG_OTHER = "other"            # a line of no shape above: counted, and kept as this word alone
+GRPC_CODES = {                 # tonic 0.14's Code: its Debug name and its Display text [ref: tonic-0.14.11 src/status.rs]
+    "Ok": "The operation completed successfully", "Cancelled": "The operation was cancelled",
+    "Unknown": "Unknown error", "InvalidArgument": "Client specified an invalid argument",
+    "DeadlineExceeded": "Deadline expired before operation could complete",
+    "NotFound": "Some requested entity was not found",
+    "AlreadyExists": "Some entity that we attempted to create already exists",
+    "PermissionDenied": "The caller does not have permission to execute the specified operation",
+    "ResourceExhausted": "Some resource has been exhausted",
+    "FailedPrecondition": "The system is not in a state required for the operation's execution",
+    "Aborted": "The operation was aborted", "OutOfRange": "Operation was attempted past the valid range",
+    "Unimplemented": "Operation is not implemented or not supported", "Internal": "Internal error",
+    "Unavailable": "The service is currently unavailable", "DataLoss": "Unrecoverable data loss or corruption",
+    "Unauthenticated": "The request does not have valid authentication credentials"}
+_CODE_OF_TEXT = {text: name for name, text in GRPC_CODES.items()}
+_LOG_HEAD = re.compile(r"\d{4}-\d\d-\d\dT[0-9:.]{1,20}Z?\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+"
+                       r"([a-z_][a-z0-9_]{0,40}(?:::[a-z_][a-z0-9_]{0,40}){0,4}):\s")
+_OWN_HEAD = re.compile(r"(?:scbridge|scbridge-mock): ")
+_CODE = re.compile(r"code: (?:'([^']{1,100})'|([A-Z][A-Za-z]{1,20})\b)")
+
 
 def _clean(text, limit=LOG_CHARS):
     return _CONTROL.sub(" ", text)[:limit]
+
+
+def log_word(line):
+    """The words status() keeps of one bridge stderr line: `LEVEL target`, with the gRPC code's name
+    when the line carries one (`WARN sc_telemetry_client::stream Unauthenticated`); `scbridge` for
+    the bridge's own plain lines; LOG_OTHER for any other line. Each word is from a closed set: a
+    target outside LOG_TARGETS is cut to its root, and a root outside LOG_ROOTS is LOG_OTHER."""
+    text = _clean(line if isinstance(line, str) else "", LOG_PIECE)
+    m = _LOG_HEAD.match(text)
+    if m is None:
+        return "scbridge" if _OWN_HEAD.match(text) else LOG_OTHER
+    level, target = m.group(1), m.group(2)
+    root = target.split("::", 1)[0]
+    if root not in LOG_ROOTS:
+        return LOG_OTHER
+    words = [level, target if target in LOG_TARGETS else root]
+    for c in _CODE.finditer(text, m.end()):
+        name = _CODE_OF_TEXT.get(c.group(1)) if c.group(1) is not None else c.group(2)
+        if name in GRPC_CODES:
+            words.append(name)
+            break
+    return " ".join(words)
 
 
 def _word(v):
@@ -201,7 +254,8 @@ class SdkReader:
         self._st = {"source": SOURCE, "state": "stopped", "reason": "", "port": default_port,
                     "bridge": None, "layout": None, "schema": "", "auth": None, "actions": None,
                     "frames": 0, "gap_total": 0, "bad_lines": 0, "long_lines": 0, "decode_errors": 0,
-                    "events": 0, "events_dropped": 0, "starts": 0, "exits": 0, "missing_readings": []}
+                    "events": 0, "events_dropped": 0, "starts": 0, "exits": 0, "bridge_lines": 0,
+                    "missing_readings": []}
 
     # -- the interface -----------------------------------------------------
 
@@ -349,8 +403,9 @@ class SdkReader:
         return {k: v for k, v in f.items() if k not in PRIVATE_FIELD_IDS}
 
     def status(self):
-        """Counters, fixed words, the hello line's values and the bridge's own stderr lines,
-        cleaned and cut: never a reading and never a text the game sent."""
+        """Counters, fixed words and the hello line's values: never a reading and never a text the
+        game sent. Of the bridge's stderr, `bridge_lines` counts the lines and `bridge_log` holds the
+        last LOG_KEEP as their level, target and gRPC code (log_word), never a message."""
         with self._lock:
             st = dict(self._st)
             st["missing_readings"] = list(st["missing_readings"])
@@ -416,11 +471,14 @@ class SdkReader:
                     self._set(state="idle", reason=reason)
                     self._wait(wake, GATE_S)
                     continue
+                key = self._program_key
                 problem = self._ready()
                 if problem is not None:
                     self._set(state="no bridge", reason=problem)
                     self._wait(wake, CHECK_S)
                     continue
+                if self._program_key != key:
+                    continue                       # a fresh check and layout call (up to LAYOUT_TIMEOUT_S): stop and the gate first (R-P3)
                 if next_try is not None and self.clock() < next_try:
                     self._wait(wake, min(EXITS_WINDOW_S, next_try - self.clock()))
                     continue
@@ -595,11 +653,19 @@ class SdkReader:
                 pass
 
     def _read_stderr(self, proc):
+        """Each stderr line counted (`bridge_lines`) and kept as its words alone (log_word, the
+        lead's ruling on review T1022 F4): never its message. A line longer than LOG_PIECE is read
+        by its first piece; the rest is skipped, not counted as lines of its own."""
         try:
-            for raw in iter(lambda: proc.stderr.readline(4096), b""):
-                text = _clean(raw.decode("utf-8", "replace").rstrip("\r\n"))
+            whole = True                       # the next piece starts a line
+            for raw in iter(lambda: proc.stderr.readline(LOG_PIECE), b""):
+                starts, whole = whole, raw.endswith(b"\n")
+                if not starts:
+                    continue
+                word = log_word(raw.decode("utf-8", "replace").rstrip("\r\n"))
                 with self._lock:
-                    self._log.append(text)
+                    self._log.append(word)
+                    self._st["bridge_lines"] += 1
         except (OSError, ValueError):
             pass
 

@@ -7,6 +7,7 @@ LIVE folder, its passphrase, the port and every value are invented; no socket is
 polls of at most 0.05 s; the fake clock drives staleness and the exit rule.
 """
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -422,6 +423,172 @@ class Privacy(Base):
             self.assertNotIn(canary, text)
         self.assertIn("hull", text)
         self.assertNotIn(PASSPHRASE, repr(la.calls))
+
+
+class SlowLayout:
+    """popen= with no process at all: a `layout` call that holds until `release` is set (the
+    bridge's 5 s limit stood in for), the starts counted by their command. Review T1022 F1."""
+
+    def __init__(self):
+        self.calls, self.entered, self.release = [], threading.Event(), threading.Event()
+        self.line = (json.dumps(tl.layout_line()) + "\n").encode("utf-8")
+
+    def __call__(self, argv, **kw):
+        self.calls.append(argv[1])
+        return SlowProc(self)
+
+
+class SlowProc:
+    def __init__(self, owner):
+        self.owner, self.returncode = owner, None
+        self.stdin, self.stdout, self.stderr = io.BytesIO(), io.BytesIO(b""), io.BytesIO(b"")
+
+    def communicate(self, timeout=None):
+        self.owner.entered.set()
+        self.owner.release.wait(timeout)
+        return self.owner.line, b""
+
+    def wait(self, timeout=None):
+        self.returncode = 0
+        return 0
+
+    def poll(self):
+        return self.returncode
+
+    def kill(self):
+        self.returncode = -9
+
+
+class Lifetime(Base):
+    """R-P3 in the two cases review T1022 found open: a stop() or a shut gate while the layout call
+    runs (F1), and stop() then start() with no join between (F2)."""
+
+    def slow(self):
+        la = SlowLayout()
+        r = self.reader(la, default_port=PORT)
+        r.start()
+        self.assertTrue(la.entered.wait(10), "the layout call was made")
+        return la, r
+
+    def test_the_gate_shut_during_the_layout_call_starts_no_run(self):
+        la, r = self.slow()
+        self.running = False                       # the game quits while `layout` runs
+        la.release.set()
+        self.assertTrue(wait_for(lambda: self.state(r) == ("idle", sdk.REASON_NOT_RUNNING)))
+        time.sleep(0.3)
+        self.assertEqual(la.calls, ["layout"])
+        self.assertEqual(r.status()["starts"], 0)
+
+    def test_stop_during_the_layout_call_starts_no_run(self):
+        la, r = self.slow()
+        r.stop()
+        la.release.set()
+        self.assertTrue(r.join(8))
+        self.assertEqual(la.calls, ["layout"])
+        self.assertEqual(self.state(r), ("stopped", ""))
+
+    def test_the_layout_is_still_used_once_the_gate_opens_again(self):
+        la, r = self.slow()
+        self.running = False
+        la.release.set()
+        self.assertTrue(wait_for(lambda: self.state(r) == ("idle", sdk.REASON_NOT_RUNNING)))
+        self.running = True
+        r.wake()
+        self.assertTrue(wait_for(lambda: la.calls == ["layout", "run"]), la.calls)
+
+    def test_stop_then_start_at_once_never_has_two_alive(self):
+        la = self.script([CONNECTED, {"sleep": 30}], ignore_stdin=True)   # ends only when killed, END_GRACE_S on
+        r = self.reader(la, default_port=PORT)
+        r.start()
+        self.assertTrue(wait_for(lambda: r.connected))
+        r.stop()
+        r.start()                                  # no join between: the new run waits for the old one
+        self.assertTrue(wait_for(lambda: len(la.runs()) == 2, 20))
+        self.assertEqual(la.overlaps, 0)
+        self.assertTrue(wait_for(lambda: r.connected))
+
+
+class Spawn(Base):
+    def test_a_command_outside_the_list_starts_nothing(self):
+        """`_spawn`'s own check, the second line behind the static test (review T1022 F5)."""
+        la = self.script([])
+        r = self.reader(la)
+        for word in ("trigger", "Run", "run ", "", "kill", None, "--live"):
+            with self.assertRaises(ValueError, msg=repr(word)):
+                r._spawn(word)
+        self.assertEqual(la.calls, [])
+        proc = r._spawn("layout")                  # a listed command still reaches popen
+        proc.communicate(timeout=15)
+        r._close(proc)
+        self.assertEqual([c[0][1] for c in la.calls], ["layout"])
+        self.assertEqual(set(sdk.BRIDGE_COMMANDS), {"run", "layout", "facts", "version", "dump"})
+
+
+GAME_TEXT = "CanaryGameMessage-F4"     # invented: stands for a text the game sent (a gRPC status message)
+GAME_IDENT = "canary_game_message_f4"  # the same, shaped as a module name
+STDERR = [                             # (a bridge stderr line, the words status() keeps of it)
+    ("2026-12-18T22:24:28.123456Z  WARN sc_telemetry_client::stream: telemetry session failed "
+     "addr=127.0.0.1:%d error=code: 'The request does not have valid authentication credentials', "
+     "message: \"%s\"" % (PORT, GAME_TEXT), "WARN sc_telemetry_client::stream Unauthenticated"),
+    ("2026-12-18T22:24:29.000001Z  WARN sc_telemetry_client::stream: malformed telemetry frame; reconnecting "
+     "status=Status { code: Internal, message: \"%s\" }" % GAME_TEXT, "WARN sc_telemetry_client::stream Internal"),
+    ("2026-12-18T22:24:30.5Z  INFO sc_telemetry_client::stream: connected to game telemetry addr=127.0.0.1:%d "
+     "actions=193" % PORT, "INFO sc_telemetry_client::stream"),
+    ("2026-12-18T22:24:31Z  WARN scbridge::supervisor: a frame was not printed error=%s seq=4" % GAME_TEXT,
+     "WARN scbridge::supervisor"),
+    ("2026-12-18T22:24:31Z  WARN scbridge::supervisor: x error=code: '%s'" % GAME_TEXT, "WARN scbridge::supervisor"),
+    ("2026-12-18T22:24:32Z ERROR scbridge::%s: a module of no such name" % GAME_IDENT, "ERROR scbridge"),
+    ("2026-12-18T22:24:32Z ERROR %s::stream: a target of no such crate" % GAME_IDENT, "other"),
+    ("%s WARN scbridge::stream: a line that does not start with a time" % GAME_TEXT, "other"),
+    ("scbridge: the capture file cannot be read (%s)" % GAME_TEXT, "scbridge"),
+    ("\x1b[31m%s\u2028" % GAME_TEXT, "other"),
+    ("", "other"),
+]
+
+
+class BridgeLog(Base):
+    """The lead's ruling on review T1022 F4: of a bridge stderr line, status() keeps its level, its
+    target and a gRPC code, plus a count of lines: never the message, which can be the game's."""
+
+    def test_each_line_gives_its_words_alone(self):
+        for line, want in STDERR:
+            self.assertEqual(sdk.log_word(line), want, line)
+
+    def test_the_reader_keeps_the_last_five_and_counts_every_line(self):
+        r = self.reader(self.script([]))
+        long_line = "2026-12-18T22:24:33Z  INFO scbridge::wire: " + "y" * 9000 + GAME_TEXT
+        data = "".join(x + "\n" for x, _ in STDERR) + long_line + "\n" + "scbridge: last\n"
+        r._read_stderr(type("P", (), {"stderr": io.BytesIO(data.encode("utf-8"))})())
+        st = r.status()
+        self.assertEqual(st["bridge_lines"], len(STDERR) + 2, "a line over LOG_PIECE is one line")
+        self.assertEqual(st["bridge_log"], [w for _, w in STDERR][-3:] + ["INFO scbridge::wire", "scbridge"])
+        self.assertNotIn(GAME_TEXT, repr(st))
+        self.assertNotIn(GAME_IDENT, repr(st))
+
+    def test_no_game_text_in_status_nor_in_the_services_reader_block(self):
+        from scdash import readouts as ro
+        steps = [HELLO, CONNECTED] + [{"stderr": x} for x, _ in reversed(STDERR)] + [{"wait_stdin": True}]
+        la = self.script(steps)
+        made = ro.Readouts(None, None, live_dir=self.live, data_dir=self.dir / "data", source="sdk",
+                           bridge={"program": self.program, "build": self.build, "manifest": self.manifest,
+                                   "popen": la, "waiter": lambda ev, s: ev.wait(min(s, 0.05))},
+                           compare_dir=self.dir / "compare")
+        r = made._reader
+        self.readers.append(r)
+        self.assertIsInstance(r, sdk.SdkReader)
+        r.game_running = lambda: True
+        r.set_port(PORT)
+        r.start()
+        self.assertTrue(wait_for(lambda: r.status()["bridge_lines"] == len(STDERR)), r.status())
+        st = r.status()
+        self.assertEqual(st["bridge_log"], [w for _, w in reversed(STDERR)][-5:])
+        block = json.dumps(made.status())          # what the service's status puts under "reader"
+        self.assertIn('"WARN sc_telemetry_client::stream Unauthenticated"]', block)
+        self.assertIn('"bridge_lines": %d' % len(STDERR), block)
+        for text in (repr(st), block):
+            self.assertNotIn(GAME_TEXT, text)
+            self.assertNotIn(GAME_IDENT, text)
+            self.assertNotIn(PASSPHRASE, text)
 
 
 class StubReader:
