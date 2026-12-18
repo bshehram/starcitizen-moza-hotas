@@ -834,7 +834,30 @@ python dashboard/scdash.py timeline                     # the current Game.log
 python dashboard/scdash.py timeline "26 Nov 26 (15 11 12)"   # a session by a piece of its name: a backup, or Game.log until the next launch
 python dashboard/scdash.py timeline <log> --json        # the same as data; --all adds minor lines
 python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: local start, length, how it ended
+python dashboard/scdash.py telemetry-facts [--log PATH] [--live DIR] [--data DIR]   # the game's telemetry facts, files only
 ```
+
+**`telemetry-facts`** (plan T981 stage A7, `scdash/telemetry_facts.py`; plan R15) is what tells the lead, after
+a session, whether the game's telemetry stream worked and why not, with no question to the user: run it once
+after the user's first 5.0 session, and read the result against the plan's LIVE-day table (plan T981 section 6,
+`.claude/scbot/notes/T981/PLAN.md`, git-ignored). It reads files only and is light enough to run while the game
+runs. It prints four parts: the session (the log's size, write time, first and last line times, and its
+start-up block's build and branch lines); every log line holding one of its phrases (`Local services`,
+`GameTelemetryService`, `telemetry passphrase`, `New telemetry passphrase`, `SERVER_GAME_TELEMETRY`, `GRPC_CLIENT_SERVER`,
+`server.game.telemetry`, `grpc.client.server`, case ignored; at most 200, each cut at 240 characters), with its
+line number and the phrases no line holds; the game's side as `telemetry_auth.read_game_side` gives it (the
+switches, the port, the profile's state and each file's write time, the profile's against the session's
+times: "written before / during / after the session"), and the passphrase per source as found or not, its
+length and `shape: generated` or `other`, never a character of it; and our side, `service.log`'s `telemetry:`
+lines since the log's first line (its rotated copy first) and `status`'s telemetry line, or "The service is
+not running". A line holding `passphrase` and then `=` or `:` loses everything after that mark to `<masked>`,
+and one holding `Bearer ` is cut there, before the cut to 240. It connects to nothing but the dashboard's own
+status call (`cmd_telemetry_facts`, to the dashboard's port), and as a `telemetry*.py` file it is under
+`tests/test_telemetry_path.py`'s fences (no socket write or connect, no forbidden parameter name); `scdash.py`
+may import it beside its `getattr()` calls because that test lets `telemetry_facts` alone through
+(`ImportExemption`). Exit 0, or 2 with no log. Tests: `python -m unittest discover -s dashboard/tests -p
+"test_telemetry_facts.py"`. A plan F3 line it does not list: "Client disconnected: the passphrase changed",
+which holds none of its phrases.
 
 **The routine (the user, 2026-11-30):** for a small change, run the test files it touches; the
 whole suite, through `tests/run_parallel.py`, before any stage or fix round goes onto `main`.

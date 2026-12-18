@@ -2,6 +2,7 @@
 
     python dashboard/scdash.py start                    # the background service; waits until it answers
     python dashboard/scdash.py status [--json]          # running or not, port, game, memory, last event
+    python dashboard/scdash.py telemetry-facts          # the game's telemetry facts this session, from files only
     python dashboard/scdash.py stop                     # stops it, and it stays stopped until `start`
     python dashboard/scdash.py run                      # the service in the foreground, until Ctrl+C
     python dashboard/scdash.py replay "26 Nov 26 (15 11 12)"   # a past log, at speed, on port 47827
@@ -143,6 +144,14 @@ def main(argv=None):
     ss.add_argument("--port", type=_port_arg, help="the port, when there is no run.json")
     ss.add_argument("--json", action="store_true", help="the same as data, for scripts")
 
+    tf = sub.add_parser("telemetry-facts", help="what the game's files say about its telemetry this session: the log's "
+                                                "lines (a passphrase masked), the game's switches, the service's "
+                                                "lines; reads files only and connects to nothing but the dashboard")
+    tf.add_argument("--log", help="the game's log (default: LIVE\\Game.log)")
+    tf.add_argument("--live", help="the game's LIVE folder, for its profile and user.cfg (%s; with --log alone, "
+                                   "the log's folder)" % LIVE_DEFAULT)
+    tf.add_argument("--data", help="the dashboard's data folder, for service.log (default dashboard/data)")
+
     rp = sub.add_parser("replay", help="serve the dashboard from a past log, at speed, on a port of its own")
     rp.add_argument("log", help="a log file, or a piece of a session's name (a backup's, or the current "
                                 "Game.log's) such as \"26 Nov 26 (15 11 12)\"")
@@ -189,7 +198,7 @@ def main(argv=None):
 
     args = ap.parse_args(argv)
     return {"timeline": cmd_timeline, "record": cmd_record, "last": cmd_last, "frames": cmd_frames, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
-            "status": cmd_status, "replay": cmd_replay, "open": cmd_open,
+            "status": cmd_status, "telemetry-facts": cmd_telemetry_facts, "replay": cmd_replay, "open": cmd_open,
             "shortcut": cmd_shortcut, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
 
 
@@ -656,6 +665,46 @@ def _telemetry_words(t):
         if side.get(key) is True:
             text += "\n  Caution   %s" % words
     return text
+
+
+def cmd_telemetry_facts(args):
+    """`telemetry-facts` (plan T981 stage A7): `telemetry_facts.facts` over the followed log, the game's
+    LIVE folder and the data folder, with the dashboard's own status's telemetry line(s). The one
+    request made is the status call `status` makes, to the dashboard's own port (never the game's).
+    With --log alone, the game's side is read from the log's folder, as the service reads it."""
+    from scdash import service, telemetry_facts
+    from scdash.words import clean_all
+    paths, settings, notes, log = _resolve(args)
+    if log is None:
+        print(_live_unknown(True), file=sys.stderr)
+        return 2
+    if not log.is_file():
+        print("No log at %s" % log, file=sys.stderr)
+        return 2
+    live = Path(args.live).resolve() if args.live else log.parent
+    lines = []
+    try:
+        info = service.instance_info(paths, settings["port"])
+        st = service.instance_status(info) if info["healthy"] else None
+    except Exception as e:                         # a failure to ask is not a failure of the facts
+        info, st = None, None
+        lines.append("The service could not be asked (%s): the service is not running, as far as this "
+                     "command can tell" % e.__class__.__name__)
+    if info is not None:
+        if info["hung"]:
+            lines.append("The service runs but does not answer (pid %s)" % info["run"]["pid"])
+        elif not info["healthy"]:
+            lines.append("The service is not running (data %s)" % paths.data)
+        elif not isinstance(st, dict):
+            lines.append("The service runs on port %d but did not answer its status call" % info["port"])
+        elif isinstance(st.get("telemetry"), dict) and st["telemetry"]:
+            lines += ("Status: Telemetry %s" % _telemetry_words(clean_all(st["telemetry"]))).split("\n")
+        else:
+            lines.append("The service runs on port %d; its status has no telemetry block" % info["port"])
+    code, out = telemetry_facts.facts(log, live, paths.data, service_lines=[x.strip() for x in lines])
+    for line in out:
+        print(line)
+    return code
 
 
 def _telemetry_condition_words(t):
