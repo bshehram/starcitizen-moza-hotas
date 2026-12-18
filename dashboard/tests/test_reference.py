@@ -1950,6 +1950,59 @@ class Briefs(unittest.TestCase):
         self.assertIn('shapes.other', fails[0])
         self.assertEqual(br.check_brief_counts({'shapes': {'other': 45}}, None, 'any', 2276), ([], []))
 
+    # The 35 templates 5.0 brings that no 4.10 row fitted: 62 top-level contracts, over the 2 % gate without these
+    # rows. Read from the PTU build 5.0.205.26720 (change 13461600) on 2026-12-18 [PTU 5.0 build 13461600,
+    # provisional] (task T982); no 4.10 contract has one of them.
+    SHAPES_5_0 = {
+        'courier-fight': ['DeliveryUnderAttack'],
+        'locate-eliminate': ['Chain_Locate-Eliminate_Single', 'Locate-Eliminate-InteriorOnly_Single',
+                             'Locate-Eliminate_Single', 'Locate-Eliminate_Single-LockedTarget',
+                             'Locate-Eliminate_Single-LockedTerminal', 'LocateMulti-Eliminate_Single',
+                             'MultiLocate-Eliminate_Multi'],
+        'maintenance': ['PowerOnEquipment_Antenna', 'PowerOnEquipment_Antenna_3Location', 'PowerOnEquipment_Antenna_Multi',
+                        'PowerOnEquipment_Sprinkle', 'PowerOnEquipment_Sprinkle_Multi',
+                        'PowerOn_MiningExtractor_WithBattery', 'PowerOn_MiningExtractor_WithBattery_Multix3',
+                        'PowerOn_Relay_WithBattery', 'PowerOn_Relay_WithBattery_3Location'],
+        'recover-component': ['RecoverComponent'],
+        'recover-vehicle': ['Deliver_Vehicle'],
+        'retrieve-data': ['FindAndDeliverIntel', 'FindAndDeliverIntel_Diagnostics', 'FindAndDeliverIntel_MultipleLocations',
+                          'FindAndDeliverIntel_locked'],
+        'sabotage': ['AttackDestructibleEntitiesMulti_ServerRacks_Locked_01',
+                     'AttackDestructibleEntitiesMulti_ServerRacks_Locked_02',
+                     'AttackDestructibleEntities_EliminateAll_ServerRacks_Locked_01',
+                     'AttackDestructibleEntities_EliminateAll_ServerRacks_Locked_02',
+                     'AttackDestructibleEntities_EliminateAll_ServerRacks_Unlocked_01',
+                     'AttackDestructibleEntities_EliminateAll_Supplies', 'AttackDestructibleEntities_ServerRacks_Locked_01',
+                     'AttackDestructibleEntities_ServerRacks_Locked_03', 'AttackDestructibleEntities_ServerRacks_Unlocked_01',
+                     'AttackDestructibleEntities_Supplies'],
+        'upload-data': ['UploadData', 'UploadData_locked'],
+    }
+    SHAPES_NEW_IN_5_0 = ('sabotage', 'recover-component', 'recover-vehicle', 'locate-eliminate', 'retrieve-data',
+                         'upload-data')
+
+    def test_shapes_of_the_5_0_templates(self):
+        """Each template 5.0 brings has the shape its row gives it (SHAPES_5_0), so a row narrowed or moved
+        so that the 5.0 build would fall back under `other` fails here, without the game. On the pinned 4.10
+        build no 4.10 template fits a 5.0 row or alternative, so those rows change no 4.10 contract's shape."""
+        br = import_generator()
+        shapes = self.hand['shapes']
+        self.assertEqual(sum(len(v) for v in self.SHAPES_5_0.values()), 35)
+        for want, templates in self.SHAPES_5_0.items():
+            for t in templates:
+                with self.subTest(template=t):
+                    self.assertEqual(br.shape_of(t, False, shapes), want)
+        ids = [s['id'] for s in shapes]
+        for i in self.SHAPES_NEW_IN_5_0:
+            self.assertEqual(ids.count(i), 1, i)
+        self.assertEqual(len(ids), len(set(ids)), 'shape ids are unique')
+        if (self.doc['_meta']['build'], self.doc['_meta']['change']) == BUILD:
+            pats = [s['match'] for s in shapes if s['id'] in self.SHAPES_NEW_IN_5_0] \
+                + ['^DeliveryUnderAttack', '^PowerOn']
+            hits = sorted({c.get('template') for c in self.con.values()
+                           if c.get('template') and any(re.search(p, c['template']) for p in pats)})
+            self.assertEqual(hits, [], 'a 5.0 row fits a 4.10 template')
+            self.assertFalse(set(self.doc['_meta']['read']['shapes']) & set(self.SHAPES_NEW_IN_5_0))
+
     def test_nothing_invented(self):
         """No 0 where the record lacks a figure; units null; `classes` nowhere but in an encounter beside
         `classes_src`."""

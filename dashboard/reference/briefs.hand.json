@@ -1,5 +1,5 @@
 {
- "_doc": "Hand-entered data for briefs.json (build_reference.py reads it, never writes it). shapes: the shape of a contract, from its template's name (legacy: its title key), the first row whose `match` (or `legacy`) expression matches; the id is what a family key holds and never changes, the word may be reworded. localities: the MissionLocality records (and the star-map records legacy contracts name) by short record name: the systems and the words; `body` is a locations.json code whose name is added. units: the unit of the time figures, null until known (never guessed). interior_tags: the site type tags (paths under Missions/LocationType/, a tag below one counting) that make a site \"indoors\" with where_src \"type tag\" (that such a tag means indoors is a method, [verify]); of a distribution centre's sublocations only Interior_SurfaceRooms count, not its Exterior_Wings or FOB (ruling U47); a site no tag makes indoors has where and where_src null. sites: hand entries for a site's in the open, indoors or partly indoors, each {match: an expression over the site key, where: \"open\", \"indoors\" or \"mixed\" (open ground and an enclosed part of the place's own: shown \"Partly indoors\"), src: the source in words, a page with its date or the game's records}; the first that matches wins over the type tag; \"open\" and \"mixed\" come only from here, and an entry goes in only where a source says so, never from a guess at a name. Filled since 2026-12-08 (task T468): every entry's src is the game's own records (build 4.10.201.48085, read with site_places.py, which classes every container a site's places are built of), and tests/test_site_places.py holds the entries to that reader. Until then the list was empty: no source read by stage FW2b said a kind of site is in the open. expect: the counts read from the records on `build`, the reads of 2026-12-05; on that build a run fails when one differs, on another it prints the differences. Source: the reads of 2026-12-05.",
+ "_doc": "Hand-entered data for briefs.json (build_reference.py reads it, never writes it). shapes: the shape of a contract, from its template's name (legacy: its title key), the first row whose `match` (or `legacy`) expression matches; the id is what a family key holds and never changes, the word may be reworded. The rows sabotage, recover-component, recover-vehicle, locate-eliminate, retrieve-data and upload-data, and the DeliveryUnderAttack (courier-fight) and PowerOn (maintenance) alternatives, are for templates new in 5.0, written from the PTU build 5.0.205.26720 (change 13461600) before 5.0 reached LIVE (task T982, 2026-12-18): no 4.10 contract has one of those templates. localities: the MissionLocality records (and the star-map records legacy contracts name) by short record name: the systems and the words; `body` is a locations.json code whose name is added. units: the unit of the time figures, null until known (never guessed). interior_tags: the site type tags (paths under Missions/LocationType/, a tag below one counting) that make a site \"indoors\" with where_src \"type tag\" (that such a tag means indoors is a method, [verify]); of a distribution centre's sublocations only Interior_SurfaceRooms count, not its Exterior_Wings or FOB (ruling U47); a site no tag makes indoors has where and where_src null. sites: hand entries for a site's in the open, indoors or partly indoors, each {match: an expression over the site key, where: \"open\", \"indoors\" or \"mixed\" (open ground and an enclosed part of the place's own: shown \"Partly indoors\"), src: the source in words, a page with its date or the game's records}; the first that matches wins over the type tag; \"open\" and \"mixed\" come only from here, and an entry goes in only where a source says so, never from a guess at a name. Filled since 2026-12-08 (task T468): every entry's src is the game's own records (build 4.10.201.48085, read with site_places.py, which classes every container a site's places are built of), and tests/test_site_places.py holds the entries to that reader. Until then the list was empty: no source read by stage FW2b said a kind of site is in the open. expect: the counts read from the records on `build`, the reads of 2026-12-05; on that build a run fails when one differs, on another it prints the differences. Source: the reads of 2026-12-05.",
  "shapes": [
   {
    "id": "bombing-run",
@@ -14,9 +14,15 @@
    "legacy": null
   },
   {
+   "id": "sabotage",
+   "word": "Sabotage",
+   "match": "^AttackDestructibleEntities",
+   "legacy": null
+  },
+  {
    "id": "courier-fight",
    "word": "Courier with a ship fight",
-   "match": "^Courier_Goto_ShipCombatEncounter",
+   "match": "^(Courier_Goto_ShipCombatEncounter|DeliveryUnderAttack)",
    "legacy": null
   },
   {
@@ -65,6 +71,18 @@
    "id": "recover-cargo",
    "word": "Recover cargo",
    "match": "^RecoverCargo",
+   "legacy": null
+  },
+  {
+   "id": "recover-component",
+   "word": "Recover a component",
+   "match": "^RecoverComponent",
+   "legacy": null
+  },
+  {
+   "id": "recover-vehicle",
+   "word": "Recover a vehicle",
+   "match": "^Deliver_Vehicle",
    "legacy": null
   },
   {
@@ -122,6 +140,12 @@
    "legacy": null
   },
   {
+   "id": "locate-eliminate",
+   "word": "Find and eliminate",
+   "match": "^(Chain_|Multi)?Locate(Multi)?-Eliminate",
+   "legacy": null
+  },
+  {
    "id": "eliminate-target",
    "word": "Eliminate a target",
    "match": "^(EliminateSpecific|ChainEliminateAll_.*EliminateSpecific)",
@@ -160,7 +184,7 @@
   {
    "id": "maintenance",
    "word": "Maintenance",
-   "match": "^(Handyman|InteractionOrStateMachineCheck|RepairO2Kiosk)",
+   "match": "^(Handyman|InteractionOrStateMachineCheck|RepairO2Kiosk|PowerOn)",
    "legacy": null
   },
   {
@@ -173,6 +197,18 @@
    "id": "scan",
    "word": "Scan",
    "match": "^ScanEntities",
+   "legacy": null
+  },
+  {
+   "id": "retrieve-data",
+   "word": "Retrieve data",
+   "match": "^FindAndDeliverIntel",
+   "legacy": null
+  },
+  {
+   "id": "upload-data",
+   "word": "Upload data",
+   "match": "^UploadData",
    "legacy": null
   },
   {
