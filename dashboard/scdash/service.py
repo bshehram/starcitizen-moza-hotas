@@ -1800,6 +1800,7 @@ class Service:
         self._last_read = False                   # last.json read since the recorder's switch went on
         self._last_taken = None                   # the Recorder.closing() object last taken (by identity)
         self._last_live = False                   # a build drew a live balance since the game appeared
+        self._td_last = None                      # T997: the closing state's glance as the page's rule cleared it
         self._last_said = set()                   # last.json's problems said in the log (once each)
         self._hint_session = _NOT_LOOKED          # the session `last_seen` was worked out for
         # T630: the Xbox controller's reading for the Preflight view (`board_hints["gamepad"]`), in a live
@@ -4726,6 +4727,7 @@ class Service:
         if not self._rec_on:
             self._last_read, self._last_taken, self._last_live = False, None, False
             self.board_hints["last"] = None
+            self._td_last = None                       # T997: no closing state, so no "last flown" ship either
             return
         if not self._last_read:
             self._last_read = True
@@ -4754,13 +4756,15 @@ class Service:
         """Plan T539 §5.8 part 3: after a build whose payload draws a live balance (the game running,
         `readouts.balance` not null, a view rule other than "no_game" and "menu"), the hint is None
         until the game is gone, whatever the stream does afterwards: an old figure never comes back in
-        the middle of a session."""
+        the middle of a session. The trade desk keeps the glance it clears (`_td_last`, T997): a press on
+        foot before boarding still sends the closing state's last ship (`_td_ship` step 4)."""
         if self.game_running is not True or self.board_hints.get("last") is None and self._last_live:
             return
         ro = payload.get("readouts") if isinstance(payload, dict) else None
         rule = (payload.get("view") or {}).get("rule") if isinstance(payload, dict) else None
         if isinstance(ro, dict) and ro.get("balance") is not None and rule not in ("no_game", "menu"):
             self._last_live = True
+            self._td_last = self.board_hints.get("last")
             self.board_hints["last"] = None
 
     def _rec_turn(self):
@@ -5490,7 +5494,9 @@ class Service:
         selected on a commodity kiosk within tradelib.KIOSK_SHIP_S (15 minutes; `State.kiosk`, its class from `State.vehicles`),
         "on the kiosk": at a terminal the ship the cargo goes into; (3) the ship this session's state last
         had the user aboard (`State.ship`, not aboard), "last aboard"; (4) the closing state's last ship,
-        "last flown"; else (None, None). Steps 2 to 4 give only a name of the reference table. The one
+        "last flown" (`board_hints["last"]`, or while the page's rule holds that None mid-session the glance
+        it cleared, `_td_last`: T997, on foot before boarding); else (None, None). Steps 2 to 4 give only a
+        name of the reference table. The one
         source of the ship for both a press (`_api_trade_ask`) and `hints["trade"]` (`_td_hint`), so that
         the model shows the ship a press would send (review T951 F-e)."""
         state = self.reader.state
@@ -5513,6 +5519,8 @@ class Service:
             if isinstance(info.get("name"), str):
                 return info["name"], "last aboard"
         last = self.board_hints.get("last")
+        if last is None:
+            last = self._td_last
         part = last.get("ship") if isinstance(last, dict) else None
         cls = part.get("v") if isinstance(part, dict) else None
         if isinstance(cls, str):

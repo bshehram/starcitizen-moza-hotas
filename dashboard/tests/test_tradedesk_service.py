@@ -245,6 +245,32 @@ class ShipAgreement(TradeCase):
         self.assertEqual((d["for"]["ship"], d["for"]["ship_how"], d["can_ask"], d["note_kind"]),
                          (name, "last flown", True, "never"))
 
+    def test_t997_on_foot_mid_session_the_last_flown_ship_stays(self):
+        """T997 (Dec 18, on foot at a station before boarding, the button disabled): a build that draws a
+        live balance clears `board_hints["last"]` for the page (plan T539 §5.8, kept), and the desk still
+        sends the closing state's last ship, "last flown" (plan T964 H-V9 step 4), so `can_ask` stays true
+        and a press runs; with the recorder's switch off there is no closing state, and no ship."""
+        import test_views_desk as D
+        from scdash import views
+        svc, name = self.last_ship_service()
+        svc.game_running = True
+        svc._last_after_build({"readouts": {"balance": 1}, "view": {"rule": "else"}})
+        self.assertIsNone(svc.board_hints["last"], "the page's rule stands: no old figure mid-session")
+        self.assertEqual(svc._td_ship(), (name, "last flown"))
+        svc._td_hint()
+        t = svc.board_hints["trade"]
+        self.assertEqual((t["ship"], t["ship_how"]), (name, "last flown"))
+        self.ref = lambda: D.Case.ref(self)
+        ctx = D.Case.ctx(self, dict(t, answer=None, failed=None), ship=False, seated=False)
+        self.assertTrue(views.cargo_view(ctx)["desk"]["can_ask"], "the page's Ask button is enabled")
+        st, answer = self.ask(svc)
+        self.assertEqual((st, answer["started"]), (200, True))
+        self.ended(svc)
+        self.assertEqual(self.argvs()[0][self.argvs()[0].index("--ship") + 1], name, "the press sent that ship")
+        svc._rec_on = False                           # the recorder's switch off: the hint and the copy go
+        svc._last_turn()
+        self.assertEqual(svc._td_ship(), (None, None))
+
 
 class Pin(TradeCase):
     def asked(self, svc):

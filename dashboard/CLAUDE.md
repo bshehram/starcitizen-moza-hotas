@@ -6878,10 +6878,11 @@ its rules stay in it.
     kiosk lists, lost ships and vehicles, the ledger hint's carried `lots` and the user block's `trade_gone`.
   - **The ship a press sends** (H-V9, `_td_ship`, the first that gives a name): aboard; the ship selected on a
     commodity kiosk within 15 minutes ("on the kiosk": at a terminal, the ship the cargo goes into); this
-    session's last ship ("last aboard"); the closing state's ("last flown"). Mid-session that last hint is
-    usually null: `_last_after_build` clears `board_hints["last"]` once a build draws a live balance and keeps
-    it so until the game is gone (and it is null with the recorder's switch off), so on foot in a session with
-    the stream on, steps 1 to 3 are what count.
+    session's last ship ("last aboard"); the closing state's ("last flown"). Mid-session `_last_after_build`
+    clears `board_hints["last"]` for the page once a build draws a live balance, until the game is gone; the
+    desk keeps the glance it cleared (`Service._td_last`, T997: until Dec 18 a press on foot before boarding
+    found no ship and Ask was disabled), so step 4 still answers then. With the recorder's switch off there is
+    no closing state and no step 4.
   - **The third child** (H-V2, H-V3): `hold_groups` groups the open lots with a named commodity by resource, the
     largest paid first; `commands(..., holds)` asks about the first 3 by `asked_holds` (a name by `safe_name`
     and no "=", an amount only as `scu_arg`'s text) and builds `sell` for each start `routes` may end up with,
