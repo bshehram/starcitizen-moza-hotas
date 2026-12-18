@@ -10,7 +10,9 @@ compiled against the schema read from the installed program file, so:
 - a field this build does not declare (a 5.0 field on 4.10, or a field a patch renamed) simply
   gives no reading, and `Readings.missing` lists it for `status`;
 - every field the table does not use is kept in `other`, a tree with the stream's own names, so
-  that a new patch's fields can be shown without touching the decoder.
+  that a new patch's fields can be shown without touching the decoder. The exception is the
+  four PRIVATE_PATHS (a player's name, a contract's id, the server's id and name): they never
+  leave `build()`.
 
 How each entry is known. The field paths are **[game]**: read from build 4.10.201's descriptors
 on 2026-11-27, except the ones marked 5.0, which come from CSR's notes on a 5.0 test build
@@ -210,6 +212,22 @@ EVENTS_PATH = ("events", "events")
 MAX_EVENTS_PER_SNAPSHOT = 16     # a real snapshot carries one event at most [CSR's captures]
 SOURCE = "telemetry"             # the tag on everything this source produces
 
+# Fields of the stream that name a person, a contract or a server (plan T981 section 5.8, R14).
+# None of them is ever a reading (an entry naming one is not compiled), and build() drops each
+# from `other` whatever the layout: through dicts, and through every message of a repeated field
+# on the way. The 5.0 layout declares all four [PTU build 13461600, provisional: T979's dump of
+# its descriptors]; 4.10's declares none, so a 4.10 snapshot is what it was before. The stream
+# itself still sends them, so a raw capture (telemetry.capture) holds them, as it holds the
+# balance. Matched by name: a field the layout does not declare reaches `other` as `#<number>`
+# under its message (telemetry_proto keeps unknown fields so), and is not matched here.
+PRIVATE_PATHS = (
+    "actor.state.player_name",                             # the player's name (their handle)
+    "actor.state.tracked_contract.details.contract_id",
+    "game.debug.shard_id",
+    "game.debug.shard_name",
+)
+_PRIVATE = tuple(tuple(p.split(".")) for p in PRIVATE_PATHS)
+
 
 def _default(schema, f):
     """Proto3's value for a field that was not sent, or None for a field with presence."""
@@ -260,6 +278,8 @@ class Readings:
         self.missing = []      # reading names whose field this build does not declare
         self.info = {}         # reading name -> {"unit", "field", "note", "verified"}
         for e in table:
+            if e.field in PRIVATE_PATHS:
+                continue                  # never a reading, never listed: see PRIVATE_PATHS
             steps = self._resolve(e.field)
             if steps is None or not self._fits(e, steps):
                 self.missing.append(e.name)
@@ -300,7 +320,8 @@ class Readings:
     def build(self, decoded):
         """{"source": "telemetry", "readings": {...}, "withheld": {...}, "other": {...},
         "events": [...]}. Live readings only: never history, never fed to the log's
-        State.apply, never written to the session records."""
+        State.apply, never written to the session records. No PRIVATE_PATHS field is anywhere
+        in it."""
         readings, withheld, used = {}, {}, set()
         for e, steps in self.entries:
             node = decoded
@@ -341,6 +362,8 @@ class Readings:
             (withheld if hold else readings)[e.name] = value
         events = events_of(decoded)
         other = _without(decoded, used | {EVENTS_PATH}, ())
+        for path in _PRIVATE:
+            other = _drop(other, path)
         return {"source": SOURCE, "readings": readings, "withheld": withheld,
                 "other": other or {}, "events": events}
 
@@ -373,6 +396,27 @@ def _without(node, used, prefix):
             if not v:
                 continue
         out[k] = v
+    return out
+
+
+def _drop(node, path):
+    """A copy of `node` without the leaf at `path` (a tuple of names), looked for in every
+    message of a repeated field on the way. A message the drop leaves empty is dropped, as
+    `_without` drops one, except an item of a list, which keeps its place. `node` is never
+    changed (the lists `_without` keeps are the decoded tree's own)."""
+    if isinstance(node, list):
+        return [_drop(x, path) if isinstance(x, dict) else x for x in node]
+    if not isinstance(node, dict) or path[0] not in node:
+        return node
+    out = dict(node)
+    if len(path) == 1:
+        del out[path[0]]
+        return out
+    child = _drop(out[path[0]], path[1:])
+    if isinstance(child, dict) and not child:
+        del out[path[0]]
+    else:
+        out[path[0]] = child
     return out
 
 
