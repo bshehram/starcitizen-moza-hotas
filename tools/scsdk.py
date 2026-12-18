@@ -3,7 +3,7 @@
     python tools/scsdk.py check                 the copies, the bridge's pins and its build against the pin
     python tools/scsdk.py status [--online]     the pin; with --online, the SDK releases newer than it
     python tools/scsdk.py update --tag sc-X.Y.Z [--zip FILE --sums FILE] [--commit SHA] [--dry-run]
-    python tools/scsdk.py build                 the bridge (stage S2); refuses while the game runs
+    python tools/scsdk.py build                 the bridge, from source, tested; refuses while the game runs
 
 `scsdk/sdk_manifest.json` pins CIG's SDK release (its tag, the commit the tag names, the release
 ZIP's SHA-256) and lists the files of CIG's this repo holds a copy of, each with the path it has in
@@ -31,7 +31,12 @@ from changing their line endings).
   is asked with `git ls-remote` unless `--commit` gives it (offline use). `--dry-run` prints and
   writes nothing. Every check is made before the first write.
 - **build** refuses with exit 3 while a process named `StarCitizen.exe` runs, exits 2 when `cargo`
-  is missing, and exits 2 for now in any case: the build itself is stage S2's.
+  or `protoc` is missing or there is no `scsdk/bridge/Cargo.toml`, and exits 1 when the bridge is
+  not pinned to the manifest's commit (the faults `check` names). Then `cargo build --release
+  --locked` and `cargo test --release --locked` in `scsdk/bridge/`, with cargo's build folder
+  outside the repo (`<temp>/scsdk-bridge-target`); only when both pass are `scbridge.exe` and
+  `scbridge-mock.exe` copied into `scsdk/bin/`, and `bin/build.json` written last (`sdk_commit`,
+  `sha256`, `mock_sha256`, `rustc`, `built_unix_ms`). It ends with `check`'s line and exit code.
 
 The fence: with `SCSDK_TEST` set in the environment, the real network calls (the HTTPS opener and
 `git ls-remote`) refuse; tests hand in stand-ins. Standard library only.
@@ -979,7 +984,40 @@ def running_processes():
     return [row[0].lower() for row in csv.reader(io.StringIO(text)) if row]
 
 
-def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which, out=print):
+BUILD_TIMEOUT = 1800                     # seconds for each cargo step (a cold build is a few minutes)
+EXE_SUFFIX = ".exe" if sys.platform == "win32" else ""
+PROGRAMS = ("scbridge", "scbridge-mock")
+
+
+def default_target():
+    """Cargo's build folder: outside the repo, kept between builds so that a rebuild is quick."""
+    return Path(tempfile.gettempdir()) / "scsdk-bridge-target"
+
+
+def default_cargo_home():
+    return Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+
+
+def find_cargo(which, cargo_home):
+    """`cargo` on PATH, else in `<CARGO_HOME>/bin` (rustup's place, for a process started before
+    the install put it on PATH)."""
+    found = which("cargo")
+    if found:
+        return found
+    candidate = Path(cargo_home) / "bin" / ("cargo" + EXE_SUFFIX)
+    return str(candidate) if candidate.is_file() else None
+
+
+def tail(data, lines=30):
+    text = (data or b"").decode("utf-8", "replace").replace("\r\n", "\n")
+    return text.strip().split("\n")[-lines:]
+
+
+def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which, out=print,
+              runner=subprocess.run, target=None, cargo_home=None):
+    """Build the bridge from source: the pins first, then `cargo build --release --locked`,
+    `cargo test --release --locked`, the two programs copied into `bin/`, and `bin/build.json`
+    last. Nothing is written into `bin/` unless every step passed."""
     try:
         running = set(processes())
     except (OSError, subprocess.SubprocessError) as e:
@@ -988,14 +1026,71 @@ def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which,
     if GAME_PROCESS in running:
         out("scsdk build: StarCitizen.exe runs, and nothing heavy runs beside the game: nothing built")
         return 3
-    if which("cargo") is None:
+    cargo = find_cargo(which, cargo_home or default_cargo_home())
+    if cargo is None:
         out("scsdk build: cargo is not installed (Rust 1.88 or later, with protoc): nothing built")
         return 2
-    if not (folder / "bridge" / "Cargo.toml").is_file():
-        out("scsdk build: there is no bridge to build yet (scsdk/bridge/, stage S2): nothing built")
+    protoc = os.environ.get("PROTOC") or which("protoc")
+    if not protoc:
+        out("scsdk build: protoc is not on PATH (or named by PROTOC): nothing built")
         return 2
-    out("scsdk build: the build itself is stage S2's and is not written yet: nothing built")
-    return 2
+    bridge = folder / "bridge"
+    if not (bridge / "Cargo.toml").is_file():
+        out("scsdk build: there is no bridge to build (scsdk/bridge/Cargo.toml): nothing built")
+        return 2
+    try:
+        m = load_manifest(folder)
+    except ValueError as e:
+        out("MANIFEST %s %s" % (MANIFEST_NAME, e))
+        return 1
+    commit = m["sdk"]["commit"]
+    faults = bridge_faults(bridge, commit)
+    if faults:
+        for line in faults:
+            out(line)
+        out("scsdk build: the bridge is not pinned to the manifest's commit: nothing built")
+        return 1
+    target = Path(target or os.environ.get("CARGO_TARGET_DIR") or default_target())
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target), PROTOC=str(protoc))
+    steps = (("build", [cargo, "build", "--release", "--locked"]),
+             ("test", [cargo, "test", "--release", "--locked"]))
+    for name, args in steps:
+        out("scsdk build: cargo %s --release --locked ..." % name)
+        try:
+            done = runner(args, cwd=str(bridge), env=env, capture_output=True, timeout=BUILD_TIMEOUT)
+        except (OSError, subprocess.SubprocessError) as e:
+            out("scsdk build: cargo %s did not run (%s): nothing built" % (name, type(e).__name__))
+            return 1
+        if done.returncode != 0:
+            for line in tail(done.stdout) + tail(done.stderr):
+                out("  " + line)
+            out("scsdk build: cargo %s failed (exit %d): nothing built" % (name, done.returncode))
+            return 1
+    built = {}
+    for program in PROGRAMS:
+        exe = target / "release" / (program + EXE_SUFFIX)
+        try:
+            built[program] = exe.read_bytes()
+        except OSError:
+            out("scsdk build: cargo made no %s: nothing built" % exe.name)
+            return 1
+    rustc = Path(cargo).with_name("rustc" + EXE_SUFFIX)
+    rustc = str(rustc) if rustc.is_file() else (which("rustc") or "rustc")
+    try:
+        version = runner([rustc, "--version"], capture_output=True, timeout=60)
+        rustc_version = version.stdout.decode("utf-8", "replace").strip() if version.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        rustc_version = None
+    bin_dir = folder / "bin"
+    for program, data in built.items():
+        # Always `.exe`: the name `check` and the Python side look for.
+        write_through_temp(bin_dir / (program + ".exe"), data)
+    record = {"sdk_commit": commit, "sha256": sha256(built["scbridge"]),
+              "mock_sha256": sha256(built["scbridge-mock"]), "rustc": rustc_version,
+              "built_unix_ms": int(time.time() * 1000)}
+    write_through_temp(bin_dir / "build.json", (json.dumps(record, indent=2) + "\n").encode("utf-8"))
+    out("scsdk build: scbridge.exe %d bytes, SHA-256 %s" % (len(built["scbridge"]), record["sha256"]))
+    return cmd_check(folder, out=out)
 
 
 # -- main ----------------------------------------------------------------------------------------
@@ -1006,7 +1101,7 @@ def main(argv=None):
     texts = (("check", "compare the copies, the bridge's revs and its build with the pin; writes nothing"),
              ("status", "print the pin; with --online, the releases newer than it"),
              ("update", "take a new SDK release: check its sum, show what changed, rewrite the pin"),
-             ("build", "build the bridge (stage S2); refuses while the game runs"))
+             ("build", "build and test the bridge from source; refuses while the game runs"))
     parsers = {}
     for name, text in texts:
         p = parsers[name] = sub.add_parser(name, help=text, description=text)

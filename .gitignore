@@ -32,3 +32,4 @@ devsdk.log
 
 # The SDK bridge's build: scbridge.exe, scbridge-mock.exe and build.json, made by tools/scsdk.py build (plan T1000)
 scsdk/bin/
+scsdk/bridge/target/

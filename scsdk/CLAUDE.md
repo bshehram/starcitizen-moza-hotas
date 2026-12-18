@@ -1,15 +1,16 @@
 # `scsdk/` — working notes for Claude
 
 CIG's Star Citizen SDK (`cig-oss/starcitizen-sdk`), pinned for this project: the five files of CIG's
-the repo holds a copy of, the pin, and (stage S2 of plan T1000, not written yet) the bridge program
-built on CIG's Rust crates. The plan is `.claude/scbot/notes/T1000/PLAN.md` (git-ignored), sections
+the repo holds a copy of, the pin, and the bridge program built on CIG's Rust crates (stage S2 of
+plan T1000; its notes are [`bridge/CLAUDE.md`](bridge/CLAUDE.md)). The plan is `.claude/scbot/notes/T1000/PLAN.md` (git-ignored), sections
 7.2 (the parts and the pin), 7.6 (R-S1 to R-S11), 7.8 (upgrades) and 7.10 (stages). The human page
 is [`README.md`](README.md). The tool is [`../tools/scsdk.py`](../tools/scsdk.py), its tests
 `../tools/test_scsdk.py`, its invented test data `../tools/scsdk_fixture/`.
 
-**Where it stands (Dec 18 2026, stage S1, T1003):** the copies and the pin are written; `check`,
-`status`, `update` and the `build` stub are built and tested; nothing uses the SDK yet; `bridge/`
-and `bin/` do not exist. The user accepted CIG's licence for this project and the copies in this
+**Where it stands (Dec 18 2026, stages S1 and S2, T1003 and T1007):** the copies and the pin are
+written; `check`, `status`, `update` and `build` are built and tested; the bridge (`bridge/`) builds
+from source and its 21 tests pass against CIG's mock; nothing uses it yet (S3 and S4 wire it into
+the dashboard and the force feedback service; it has never met the game). The user accepted CIG's licence for this project and the copies in this
 public repo on Dec 18 (plan T1000 section 12) **[told]**.
 
 ## What is here, and whose
@@ -119,14 +120,20 @@ drafts left out, prereleases marked. `tools/guide.py patch` could run it as a st
 plan 7.8; `tools/scguide/patch.py` is not this folder's).
 
 `build` refuses with exit 3 while `StarCitizen.exe` runs (or when `tasklist` cannot be read), and
-exits 2 when `cargo` is missing or there is no `bridge/Cargo.toml`, and for now in any case: S2
-writes the build (`cargo build --release --locked`, the tests, then `bin/build.json`). Rust and
+exits 2 when `cargo` (PATH, else `<CARGO_HOME>/bin`) or `protoc` (PATH, or `PROTOC`) is missing or
+there is no `bridge/Cargo.toml`, and exits 1 when the bridge is not pinned (`bridge_faults`). Then
+`cargo build --release --locked` and `cargo test --release --locked` in `bridge/`, cargo's build
+folder outside the repo (`CARGO_TARGET_DIR`, else `<temp>/scsdk-bridge-target`); only when both pass
+are `scbridge.exe` and `scbridge-mock.exe` copied into `bin/` and `bin/build.json` written last
+(`sdk_commit`, `sha256`, `mock_sha256`, `rustc`, `built_unix_ms`); it ends with `check`'s line and
+exit code. A cold build is about a minute here **[seen, T1007]**. Rust and
 `protoc` are installed on the user's PC since Dec 18 (T1002: Rust 1.100.1 with the MSVC toolchain,
 `protoc` 36.2) **[told, by the lead]**.
 
 ## Tests
 
-`python tools/test_scsdk.py` (50 tests, under a second **[seen, T1003, Dec 18]**). They read the
+`python tools/test_scsdk.py` (56 tests, under a second **[seen, T1007, Dec 18]**; the six
+added by T1007 run `build` with a stand-in for cargo). They read the
 real folder without writing to it (`check` passes, the manifest's form, the five names, LF and
 `git check-attr` saying `text: unset`, the counts above while the pin is sc-5.0.4, the
 `.gitignore` line), and work on copies of `../tools/scsdk_fixture/` in temporary folders for the

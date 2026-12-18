@@ -556,7 +556,8 @@ class Build(FixtureCase):
         self.assertEqual(run(sd.cmd_build, self.dir, processes=broken, which=lambda n: None)[0], 3)
 
     def test_no_cargo(self):
-        code, lines = run(sd.cmd_build, self.dir, processes=lambda: [], which=lambda name: None)
+        code, lines = run(sd.cmd_build, self.dir, processes=lambda: [], which=lambda name: None,
+                          cargo_home=self.tmp / "no-cargo-home")
         self.assertEqual((code, len(lines)), (2, 1))
         self.assertIn("cargo is not installed", lines[0])
 
@@ -565,6 +566,113 @@ class Build(FixtureCase):
         self.assertEqual(code, 2)
         self.assertIn("no bridge to build", lines[0])
 
+
+    # -- the build itself, with a stand-in for cargo -------------------------------------------
+
+    def fake_cargo(self, fail=None, make=True):
+        """A stand-in for subprocess.run: records each call; `cargo build` makes the two programs
+        in the target folder; the step named by `fail` exits 101."""
+        calls = []
+        target = self.tmp / "target"
+
+        def runner(args, **kw):
+            calls.append((list(args), kw))
+            step = args[1] if len(args) > 1 else ""
+            if step == "build" and make:
+                (target / "release").mkdir(parents=True, exist_ok=True)
+                for program in sd.PROGRAMS:
+                    (target / "release" / (program + sd.EXE_SUFFIX)).write_bytes(b"invented " + program.encode())
+            code = 101 if step == fail else 0
+            out = b"rustc 9.9.9 (invented)\n" if step == "--version" else b"invented output\n"
+            return subprocess.CompletedProcess(args, code, out, b"")
+        return runner, calls, target
+
+    def build(self, runner, target, which=lambda name: "/bin/" + name):
+        return run(sd.cmd_build, self.dir, processes=lambda: [], which=which, runner=runner, target=target,
+                   cargo_home=self.tmp / "no-cargo-home")
+
+    def test_a_build_runs_cargo_locked_then_writes_build_json_last(self):
+        self.bridge()
+        runner, calls, target = self.fake_cargo()
+        with mock_env(PROTOC=None, CARGO_TARGET_DIR=None):
+            code, lines = self.build(runner, target)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual([c[0][1:] for c in calls[:2]],
+                         [["build", "--release", "--locked"], ["test", "--release", "--locked"]])
+        for args, kw in calls[:2]:
+            self.assertEqual(kw["cwd"], str(self.dir / "bridge"))
+            self.assertEqual(kw["env"]["CARGO_TARGET_DIR"], str(target))
+            self.assertEqual(kw["env"]["PROTOC"], "/bin/protoc")
+        b = json.loads((self.dir / "bin" / "build.json").read_text(encoding="utf-8"))
+        self.assertEqual(b["sdk_commit"], OLD_COMMIT)
+        self.assertEqual(b["sha256"], sd.sha256(b"invented scbridge"))
+        self.assertEqual(b["mock_sha256"], sd.sha256(b"invented scbridge-mock"))
+        self.assertEqual(b["rustc"], "rustc 9.9.9 (invented)")
+        self.assertIsInstance(b["built_unix_ms"], int)
+        self.assertEqual((self.dir / "bin" / "scbridge.exe").read_bytes(), b"invented scbridge")
+        self.assertTrue(lines[-1].endswith("bridge: built"), lines)
+        self.assertEqual(run(sd.cmd_check, self.dir)[0], 0)
+
+    def test_a_failing_step_writes_nothing(self):
+        for step in ("build", "test"):
+            with self.subTest(step=step):
+                self.bridge()
+                runner, calls, target = self.fake_cargo(fail=step)
+                code, lines = self.build(runner, target)
+                self.assertEqual(code, 1)
+                self.assertIn("cargo %s failed (exit 101)" % step, lines[-1])
+                self.assertFalse((self.dir / "bin").exists())
+
+    def test_no_program_made_writes_nothing(self):
+        self.bridge()
+        runner, calls, target = self.fake_cargo(make=False)
+        code, lines = self.build(runner, target)
+        self.assertEqual(code, 1)
+        self.assertIn("cargo made no", lines[-1])
+        self.assertFalse((self.dir / "bin").exists())
+
+    def test_an_unpinned_bridge_is_not_built(self):
+        self.bridge(rev=NEW_COMMIT)
+        runner, calls, target = self.fake_cargo()
+        code, lines = self.build(runner, target)
+        self.assertEqual(code, 1)
+        self.assertTrue(lines[0].startswith("REV-DIFF"), lines)
+        self.assertEqual(calls, [])
+
+    def test_no_protoc(self):
+        self.bridge()
+        runner, calls, target = self.fake_cargo()
+        with mock_env(PROTOC=None):
+            code, lines = self.build(runner, target, which=lambda name: None if name == "protoc" else "/bin/" + name)
+        self.assertEqual(code, 2)
+        self.assertIn("protoc", lines[0])
+        self.assertEqual(calls, [])
+
+    def test_cargo_is_found_in_cargo_home_when_not_on_path(self):
+        home = self.tmp / "cargo-home"
+        (home / "bin").mkdir(parents=True)
+        (home / "bin" / ("cargo" + sd.EXE_SUFFIX)).write_bytes(b"")
+        self.assertEqual(sd.find_cargo(lambda name: None, home), str(home / "bin" / ("cargo" + sd.EXE_SUFFIX)))
+        self.assertIsNone(sd.find_cargo(lambda name: None, self.tmp / "nothing"))
+        self.assertEqual(sd.find_cargo(lambda name: "/on/path/cargo", home), "/on/path/cargo")
+
+
+@contextlib.contextmanager
+def mock_env(**values):
+    saved = {k: os.environ.get(k) for k in values}
+    try:
+        for k, v in values.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        yield
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 class Fence(unittest.TestCase):
     def test_the_real_network_calls_refuse_under_the_test_flag(self):
