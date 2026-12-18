@@ -1,0 +1,16 @@
+{
+ "patch": "4.10.3",
+ "updatedUtc": "2026-12-16T02:40:00.000Z",
+ "query": {
+  "scu": 100,
+  "budgetAuec": 500000000,
+  "autoLoadOnly": false,
+  "stationsOnly": false,
+  "includeIllegal": false,
+  "sortBy": "margin_per_scu",
+  "fromSystem": "Stanton",
+  "toSystem": "Nyx"
+ },
+ "count": 0,
+ "routes": []
+}

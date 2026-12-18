@@ -1,0 +1,327 @@
+{
+ "patch": "4.10.3",
+ "updatedUtc": "2026-12-16T02:40:00.000Z",
+ "query": {
+  "scu": 100,
+  "budgetAuec": 500000000,
+  "autoLoadOnly": false,
+  "stationsOnly": false,
+  "includeIllegal": false,
+  "sortBy": "margin_per_scu",
+  "fromSystem": "Stanton",
+  "toSystem": "Stanton"
+ },
+ "count": 10,
+ "routes": [
+  {
+   "commodity": "Widow",
+   "illegal": true,
+   "from": {
+    "station": "Port Tressler",
+    "system": "Stanton",
+    "buyPriceAuec": 2800,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Area18",
+    "system": "Stanton",
+    "sellPriceAuec": 6000,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 3200,
+   "netProfitAuec": 313600,
+   "feesAuec": 6400,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 627200,
+   "jumpGateRequired": false,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Gold",
+   "illegal": false,
+   "from": {
+    "station": "Lorville",
+    "system": "Stanton",
+    "buyPriceAuec": 4800,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Area18",
+    "system": "Stanton",
+    "sellPriceAuec": 7000,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 2200,
+   "netProfitAuec": 213600,
+   "feesAuec": 6400,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 427200,
+   "jumpGateRequired": false,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Agricium",
+   "illegal": false,
+   "from": {
+    "station": "Baijini Point",
+    "system": "Stanton",
+    "buyPriceAuec": 1900,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Port Tressler",
+    "system": "Stanton",
+    "sellPriceAuec": 2750,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 850,
+   "netProfitAuec": 78600,
+   "feesAuec": 6400,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 157200,
+   "jumpGateRequired": false,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Laranite (Raw)",
+   "illegal": false,
+   "from": {
+    "station": "ArcCorp Mining Area 045",
+    "system": "Stanton",
+    "buyPriceAuec": 2350,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Area18",
+    "system": "Stanton",
+    "sellPriceAuec": 3200,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 850,
+   "netProfitAuec": 78600,
+   "feesAuec": 6400,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 157200,
+   "jumpGateRequired": false,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Laranite (Raw)",
+   "illegal": false,
+   "from": {
+    "station": "ArcCorp Mining Area 045",
+    "system": "Stanton",
+    "buyPriceAuec": 2350,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Area18",
+    "system": "Stanton",
+    "sellPriceAuec": 3200,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 850,
+   "netProfitAuec": 78600,
+   "feesAuec": 6400,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 157200,
+   "jumpGateRequired": false,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Laranite (Raw)",
+   "illegal": false,
+   "from": {
+    "station": "Port Tressler",
+    "system": "Stanton",
+    "buyPriceAuec": 2400,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Area18",
+    "system": "Stanton",
+    "sellPriceAuec": 3200,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 800,
+   "netProfitAuec": 74000,
+   "feesAuec": 6000,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 148000,
+   "jumpGateRequired": false,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Laranite (Raw)",
+   "illegal": false,
+   "from": {
+    "station": "ArcCorp Mining Area 045",
+    "system": "Stanton",
+    "buyPriceAuec": 2350,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Everus Harbor",
+    "system": "Stanton",
+    "sellPriceAuec": 3100,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 750,
+   "netProfitAuec": 68600,
+   "feesAuec": 6400,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 137200,
+   "jumpGateRequired": false,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Medical Supplies",
+   "illegal": false,
+   "from": {
+    "station": "Seraphim Station",
+    "system": "Stanton",
+    "buyPriceAuec": 1550,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Area18",
+    "system": "Stanton",
+    "sellPriceAuec": 2200,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 650,
+   "netProfitAuec": 58600,
+   "feesAuec": 6400,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 117200,
+   "jumpGateRequired": false,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Agricium",
+   "illegal": false,
+   "from": {
+    "station": "Area18",
+    "system": "Stanton",
+    "buyPriceAuec": 2450,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Port Tressler",
+    "system": "Stanton",
+    "sellPriceAuec": 2750,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 300,
+   "netProfitAuec": 23600,
+   "feesAuec": 6400,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 47200,
+   "jumpGateRequired": false,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Stims",
+   "illegal": false,
+   "from": {
+    "station": "Area18",
+    "system": "Stanton",
+    "buyPriceAuec": 200,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Lorville",
+    "system": "Stanton",
+    "sellPriceAuec": 340,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 140,
+   "netProfitAuec": 14000,
+   "feesAuec": null,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 28000,
+   "jumpGateRequired": false,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  }
+ ]
+}

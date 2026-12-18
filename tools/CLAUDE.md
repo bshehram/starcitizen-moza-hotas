@@ -275,7 +275,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   B, T934 stage C; SC CargoDeck's route finder, checked row by row, and the leading scan: plan T938,
   `.claude/scbot/notes/T938/PLAN.md`, built as T939, T940 and T941 on 2026-12-17). For a session asked "prices at a place", "who buys or sells a commodity best",
   "a good route for this ship". Standard library only; the package's docstrings are the reference.
-  - **Eight commands:** `prices <place> [--commodity C] [--all]`; `find <commodity> (--buy | --sell)
+  - **Nine commands:** `prices <place> [--commodity C] [--all]`; `find <commodity> (--buy | --sell)
     [--system S] [--near PLACE] [--top N] [--unconfirmed]`; `routes --ship SHIP [--from PLACE | --no-start] [--scu N]
     [--max-box N] [--qt-speed MM_S] [--budget AUEC | --local-budget AUEC] [--systems a,b|all] [--legs 1|2|both]
     [--sort hour|profit] [--top N] [--illegal] [--any-stock] [--unconfirmed] [--auto-load]
@@ -295,7 +295,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `market [--systems a,b|all] [--auto-load] [--stations-only] [--illegal] [--unconfirmed] [--min-change PCT]
     [--top N]` (below); `sell --hold NAME=SCU [--hold ...] [--ship SHIP] [--from PLACE | --no-start] [--systems a,b|all]
     [--auto-load] [--stations-only] [--illegal] [--unconfirmed] [--top N] [--no-cd | --cd-file FILE ...]` (below);
-    `list (places | commodities | ships)`; `status` (each
+    `margins [--system S] [--sort scu|pct] [--top N] [--auto-load] [--stations-only] [--illegal] [--unconfirmed]
+    [--any-stock] [--no-cd | --cd-file FILE ...]` (below); `list (places | commodities | ships)`; `status` (each
     cache file's age, each source's counts and left-out reasons, the names one source gives alone, the
     time model); `refresh [--full]`. Every command takes `--json` (one object, R-O4), `--offline` (no
     socket), `--refresh` (the three price files treated as expired), `--max-age-days N` (30),
@@ -347,7 +348,11 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     this one answers from the cache. Each request is logged on stderr (local time, method, URL, status, bytes).
     **The one POST** (plan T938 R-K): `cargodeck.request_body` is its only builder, a JSON-RPC `tools/call` of
     `find_trade_routes` with eight checked arguments (`ship` or `scu`, `budget`, `system`, `auto_load_only`,
-    `stations_only`, `include_illegal`, `sort_by`, `limit` 20); no `initialize`, no session, nothing of the user but a `--budget` they typed themselves. **The live balance never goes** (plan T1000 stage T1, the user's yes of Dec 18; CIG's licence section 5 keeps telemetry on the player's PC): SC Dashboard's trade desk passes the balance it read from the game's stream as `routes --local-budget N`, which caps the reader's own loads as `--budget` does, sends CargoDeck `NO_BUDGET` (the same body as with no budget), and cuts CargoDeck's rows to N on this PC (`cargodeck.apply_budget`, below). `--budget` and `--local-budget` are one or the other (exit 2 for both), and `--local-budget` below 1 exits 2;
+    `stations_only`, `include_illegal`, `sort_by`, `limit` 20); `margins` asks the same tool through a second
+    builder, `cargodeck.margin_body` over `check_margin_args` (plan T998 M-T4): exactly `scu` 100 and `budget`
+    `NO_BUDGET` (two constants), `system` or `from_system` and `to_system`, the three booleans, `sort_by`
+    `margin_per_scu` or `roi`, `limit` 20, chosen by `cargodeck.body_for` by its sort (`check_args` is not
+    widened); no `initialize`, no session, nothing of the user but a `--budget` they typed themselves. **The live balance never goes** (plan T1000 stage T1, the user's yes of Dec 18; CIG's licence section 5 keeps telemetry on the player's PC): SC Dashboard's trade desk passes the balance it read from the game's stream as `routes --local-budget N`, which caps the reader's own loads as `--budget` does, sends CargoDeck `NO_BUDGET` (the same body as with no budget), and cuts CargoDeck's rows to N on this PC (`cargodeck.apply_budget`, below). `--budget` and `--local-budget` are one or the other (exit 2 for both), and `--local-budget` below 1 exits 2;
     three headers (`User-Agent`, `Accept: application/json, text/event-stream`, `Content-Type:
     application/json`); 20 s timeout; at most two POSTs a command in all (`fetch.CD_MAX_POSTS`, review T942 F4,
     the lead's ruling): the ask and one retry, either 5 s after a network error or a 5xx (none on a 429) or by
@@ -440,6 +445,38 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `test_trade_sell.Stock` (10, on the fixture's reports with levels patched or added in memory: the fixture
     files are unchanged, so every row of the pinned output has a level); 23 of 23 hand mutations of its rule
     caught (`.claude/scbot/notes/T973/mutate.py`).
+  - **`margins`** (plan T998 M-T1 to M-T10, `.claude/scbot/notes/T998/PLAN.md` sections 3 and 4, built as T1013
+    on 2026-12-18; `sctrade/margins.py`, whose docstring has the rule, and `render_margins.py`): with no ship, start,
+    budget or hold, the best margins (sell less buy a SCU, before fees; `margin_pct` over the buy price) inside
+    `--system` (`within`) and from it to the reader's other systems (`out`), or, without `--system`, inside one
+    system and between systems (anywhere mode, `system` null); one row a trade (commodity, buy terminal), its best
+    buyer the row and `more_buyers` the others; by `margin` (`--sort scu`, the default, the user's answer of Dec 18)
+    or `margin_pct` (`pct`), ties by the sell terminal's name for a trade's best leg and by commodity, then buy
+    terminal name for the order; `--top` (3) cuts, `totals` count before it. **The reader ranks; CargoDeck
+    cross-checks** (the user's answer of Dec 18, for this list only): the legs pass `routes`' own functions in
+    M-T2's order, each left-out leg counted once (`illegal`, `unknown_legality`, `unconfirmed`, `no_stock`,
+    `manual_load`, `not_station`). CargoDeck's route finder is asked for its margin order (`fetch.ask_margins`,
+    the same path, cache and 5-minute rule as `routes`' ask, at most two POSTs an ask): with `--system S` one ask
+    `system: S` and one `from_system: S, to_system: X` for each other system of `cargodeck.SYSTEMS`, in anywhere
+    mode one `system: "All"`; a system CargoDeck does not know is `not asked`. **What a press sends:** the name of
+    a star system and nothing else of the user's (the user's yes of Dec 18; never the balance, plan T1000 T1).
+    Each answered ask is labeled by `cdcheck.check` unchanged; a shown row's `cd` is CargoDeck's row for the same
+    leg (`rank`, `agrees`, `fee_per_scu`), and `above` names every CargoDeck row (one a leg) that out-ranks the last
+    shown row and is not shown, with its `why` (`unknown`, `differs`, `unconfirmed`, `no stock`, `not station`,
+    `manual load`, `illegal`, `legality ?`, `no margin`, else `not ranked` with `detail` "ours #N" when the reader
+    ranks the trade lower: a CargoDeck row within 2 % at each end can out-rank by margin a leg the reader ranks
+    below the cut), at most 5, `above_more` the rest. `via` the gateways by the fewest jumps (`routes.system_path`),
+    `[]` inside one system, null with no path. `--json`: M-T8's object (`command`, `generated_utc`, `system`,
+    `options`, `divisions` with `key`, `from`, `to`, `rows`, `totals`, `left_out`, `cargodeck`; `sources`,
+    `warnings`); an end has a `find --json` row's keys plus `body`, `origins` and `stock` (`sell.origins`,
+    `sell.stock`, either side). The footer: "A margin is sell less buy a SCU, before kiosk fees [CargoDeck's
+    estimate: about N a SCU for both ends, ref CD]. ..." (N the mean of the shown rows' `fee_per_scu`). Exit 2 for
+    an unknown `--system` ("unknown system S"), `--top` below 1, more `--cd-file` than asks (`--cd-file` once an
+    ask, in the asks' order); 4 when an ask that was due got no answer (first line `WARNING: CargoDeck did not
+    answer for <In S | S to X | every system> (<reason>); that list is not cross-checked`). The fixture's answers
+    are the invented `trade_fixture/cd_mcp/margins_within.json`, `margins_out_pyro.json`, `margins_out_nyx.json`
+    (written by `.claude/scbot/notes/T1013/make_cd.py`); `expected/margins.json` and `margins.txt` the output byte
+    for byte (`python tools/test_trade_margins.py --write`). SC Dashboard's trade desk runs it (plan T998 MG2).
   - **`market`** (plan T943 R-T1 to R-T3, `.claude/scbot/notes/T943/PLAN.md` 4.2, built as T945 on 2026-12-17;
     `sctrade/market.py`, whose docstring has the rule): per commodity, among its sell figures (what a terminal
     pays) in `--systems` (default all) that pass the filters, through the very functions `routes` uses
@@ -478,7 +515,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `facf269`; `test_trade_routes.py` runs `routes` with `--no-cd`, the reader's own tables). Plan T943's
     `market` is `test_trade_core.Market` (its `expected/market.json` and `market.txt` byte for byte) and
     `--no-start` `test_trade_routes.NoStart`; plan T964's `sell` is `test_trade_sell.py` (15 of 15 hand mutations caught,
-    `.claude/scbot/notes/T966/mutate.py`); 19 of 19 hand mutations of their rules caught
+    `.claude/scbot/notes/T966/mutate.py`); plan T998's `margins` is `test_trade_margins.py` (33 tests; 39 of 40 hand
+    mutations caught, the one left equivalent: `.claude/scbot/notes/T1013/mutate.py`); 19 of 19 hand mutations of their rules caught
     (`.claude/scbot/notes/T945/mutate.py`). No test opens a socket, reads `guide/data/` or depends on the PC's
     clock or zone. Run the whole set and a live `refresh --full` only while `Get-Process StarCitizen`
     finds nothing; single test classes at any time.

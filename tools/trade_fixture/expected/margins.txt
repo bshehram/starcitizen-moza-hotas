@@ -1,0 +1,26 @@
+Margins: the best trades in Stanton and from it to another system, by aUEC a SCU, before fees - legal only - top 3 - reports up to 30 d
+Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:50 PM | CD 5, fetched 6:57 PM | times local
+
+In Stanton:
+CargoDeck (ok): In Stanton file, 10 rows [ref CD]
+#  commodity       buy at                    aUEC  age       stock                 sell at       aUEC   age       margin       %  via  check
+1  Laranite (Raw)  ArcCorp Mining Area 045  2,350  8h fresh  200 SCU, medium       Area18 / TDD  3,200  2h fresh    +850  36.2 %  -    CD #4 agrees, manual load
+2  Laranite (Raw)  Port Tressler            2,400  2h fresh  900 SCU, high         Area18 / TDD  3,200  2h fresh    +800  33.3 %  -    CD #6 agrees, manual load
+3  Stims           Area18 / TDD               270  3h fresh  2,000 SCU, very high  Lorville        340  1d           +70  25.9 %  -    CD #10 differs, manual load
+CargoDeck ranks higher: #1 Widow, Port Tressler > Area18, +3,200 (illegal)
+CargoDeck ranks higher: #2 Gold, Lorville > Area18, +2,200 (unconfirmed)
+CargoDeck ranks higher: #3 Agricium, Baijini Point > Port Tressler, +850 (unknown, buy end not in our data)
+CargoDeck ranks higher: #8 Medical Supplies, Seraphim Station > Area18, +650 (unconfirmed)
+CargoDeck ranks higher: #9 Agricium, Area18 > Port Tressler, +300 (unconfirmed)
+Left out: 9 on unconfirmed prices (--unconfirmed), 0 at an empty terminal or a full buyer (--any-stock), 1 illegal and 0 of unknown legality (--illegal). Prices are players' reports, not live.
+
+From Stanton to Pyro:
+CargoDeck (ok): Stanton to Pyro file, 5 rows; Stanton to Nyx file, 0 rows [ref CD]
+#  commodity       buy at                    aUEC  age       stock            sell at    aUEC   age       margin       %  via           check
+1  Laranite (Raw)  ArcCorp Mining Area 045  2,350  8h fresh  200 SCU, medium  Checkmate  3,600  3h fresh  +1,250  53.2 %  Pyro Gateway  CD #1 agrees, manual load
+2  Laranite (Raw)  Port Tressler            2,400  2h fresh  900 SCU, high    Checkmate  3,600  3h fresh  +1,200  50.0 %  Pyro Gateway  CD #2 agrees
+CargoDeck ranks higher: #5 Hydrogen, Everus Harbor > Ruin Station, +190 (unknown, sell end not in our data)
+CargoDeck ranks higher: #4 Stims, Area18 > Checkmate, +130 (unconfirmed)
+Left out: 1 on unconfirmed prices (--unconfirmed), 0 at an empty terminal or a full buyer (--any-stock), 0 illegal and 0 of unknown legality (--illegal). Prices are players' reports, not live.
+
+A margin is sell less buy a SCU, before kiosk fees [CargoDeck's estimate: about 65 a SCU for both ends, ref CD]. The kiosk has the last word on price and stock.

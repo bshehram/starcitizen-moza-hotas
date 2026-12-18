@@ -1,0 +1,172 @@
+{
+ "patch": "4.10.3",
+ "updatedUtc": "2026-12-16T02:40:00.000Z",
+ "query": {
+  "scu": 100,
+  "budgetAuec": 500000000,
+  "autoLoadOnly": false,
+  "stationsOnly": false,
+  "includeIllegal": false,
+  "sortBy": "margin_per_scu",
+  "fromSystem": "Stanton",
+  "toSystem": "Pyro"
+ },
+ "count": 5,
+ "routes": [
+  {
+   "commodity": "Laranite (Raw)",
+   "illegal": false,
+   "from": {
+    "station": "ArcCorp Mining Area 045",
+    "system": "Stanton",
+    "buyPriceAuec": 2350,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Checkmate",
+    "system": "Pyro",
+    "sellPriceAuec": 3600,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 1250,
+   "netProfitAuec": 118000,
+   "feesAuec": 7000,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 236000,
+   "jumpGateRequired": true,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Laranite (Raw)",
+   "illegal": false,
+   "from": {
+    "station": "Port Tressler",
+    "system": "Stanton",
+    "buyPriceAuec": 2400,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Checkmate",
+    "system": "Pyro",
+    "sellPriceAuec": 3600,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 1200,
+   "netProfitAuec": 113500,
+   "feesAuec": 6500,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 227000,
+   "jumpGateRequired": true,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Laranite (Raw)",
+   "illegal": false,
+   "from": {
+    "station": "Port Tressler",
+    "system": "Stanton",
+    "buyPriceAuec": 2400,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Checkmate",
+    "system": "Pyro",
+    "sellPriceAuec": 4200,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 1800,
+   "netProfitAuec": 173500,
+   "feesAuec": 6500,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 347000,
+   "jumpGateRequired": true,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Stims",
+   "illegal": false,
+   "from": {
+    "station": "Area18",
+    "system": "Stanton",
+    "buyPriceAuec": 270,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Checkmate",
+    "system": "Pyro",
+    "sellPriceAuec": 400,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 100,
+   "marginPerScuAuec": 130,
+   "netProfitAuec": 6600,
+   "feesAuec": 6400,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 13200,
+   "jumpGateRequired": true,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  },
+  {
+   "commodity": "Hydrogen",
+   "illegal": false,
+   "from": {
+    "station": "Everus Harbor",
+    "system": "Stanton",
+    "buyPriceAuec": 110,
+    "stockScu": 500,
+    "autoLoad": true,
+    "source": "Player Scan"
+   },
+   "to": {
+    "station": "Ruin Station",
+    "system": "Pyro",
+    "sellPriceAuec": 300,
+    "demandScu": 200,
+    "autoLoad": true,
+    "source": "UEX"
+   },
+   "scu": 30,
+   "marginPerScuAuec": 190,
+   "netProfitAuec": 5700,
+   "feesAuec": 0,
+   "fuelAuec": 0,
+   "estMinutes": 30,
+   "profitPerHourAuec": 11400,
+   "jumpGateRequired": true,
+   "distanceGm": 40,
+   "maxBoxScu": 8,
+   "stationUrl": "https://example.invalid/never-kept"
+  }
+ ]
+}

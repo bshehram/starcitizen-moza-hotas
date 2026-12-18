@@ -638,7 +638,11 @@ when they differ. **No manual loading, my standing rule since 2026-12-17:** ever
 me buys and sells at auto-loading station or city kiosks, with the ship stored in a hangar at both
 ends, so no outpost and no boxes moved by hand (CargoDeck's `auto_load_only` and `stations_only`; in
 `trade.py`, the auto-load flag UEX gives each terminal); show an outpost run only when I ask.
-**For a route, run `python tools/trade.py routes --ship ox --auto-load --stations-only --budget N`** (add `--from
+**For the best margins with no ship** (my word of 2026-12-18), **run `python tools/trade.py margins --system
+<system> --auto-load --stations-only`**: for this list only our reader ranks, by aUEC a SCU, and CargoDeck
+cross-checks it (its own order once put an empty buy terminal on top). **For a route, run `python tools/trade.py
+routes --ship ox --auto-load --stations-only --local-budget N`**, my balance applied on this PC and never sent
+(CIG's Developer Terms keep telemetry on my PC; `--budget` sends the number) (add `--from
 <place>` when I say where I am, `--systems`): it asks CargoDeck's route finder
 once and prints its ranking first, each row checked against the reader's own figures (`ok`,
 `differs`, `unconfirmed`, `no stock`, `unknown`, notes such as `one scan`) with both prices' ages and
