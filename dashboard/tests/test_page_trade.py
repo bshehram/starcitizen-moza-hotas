@@ -861,6 +861,16 @@ class TradeFramesSeatB(Frames, unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------------- the service's own model
+# A hand pick sent to the service itself: TRK_FEED (test_page_browser) answers every POST /api/view with its own
+# {ok: true} and sends nothing, so window.scdash.post cannot pick on a page that has it. An XMLHttpRequest is not
+# wrapped by it; it carries the page's token as app.js's request() does. Resolves to {status, body}.
+PICK_PAST_THE_STUB = ("new Promise((ok) => { const x = new XMLHttpRequest(); x.open('POST', '/api/view'); "
+                      "x.setRequestHeader('Content-Type', 'application/json'); "
+                      "x.setRequestHeader('X-SCDash-Token', document.querySelector('meta[name=\"scdash-token\"]').getAttribute('content')); "
+                      "x.onload = () => ok({status: x.status, body: x.responseText}); x.onerror = () => ok({status: 0, body: ''}); "
+                      "x.send(JSON.stringify({view: %s})); })")
+
+
 def trade_view_built():
     try:
         from scdash import views
@@ -894,7 +904,13 @@ class TradeFromTheService(unittest.TestCase):
         self.addCleanup(page.close)
         self.assertTrue(page.wait("document.getElementById('view-host') && !document.getElementById('view-wait') && !!window.__trk.last", 20))
         C.region(page, "P-off", 3200)
-        page.js("window.scdash.post('/api/view', {view: 'trade'})")
+        # The pick goes past TRK_FEED's stub, which answers every POST /api/view itself and never sends it (T1027: the
+        # stub's {ok: true} hid that the pick had not reached the service): an XMLHttpRequest with the page's token.
+        got = page.js(PICK_PAST_THE_STUB % json.dumps("trade"))
+        self.assertEqual(got.get("status"), 200, got)
+        answer = json.loads(got["body"])
+        self.assertTrue(answer.get("ok"), got)
+        self.assertEqual((answer.get("view") or {}).get("name"), "trade", "the service's own answer, not the stub's")
         self.assertTrue(page.wait("document.getElementById('view-host').className === 'v v--trade'", 15), "Trade picked by hand")
         self.assertTrue(page.wait("!!document.querySelector('#view-host [data-td=\"ask\"]') && !document.querySelector('#view-host [data-td=\"ask\"]').disabled", 15),
                         page.js("document.getElementById('view-host').innerText"))
@@ -903,7 +919,7 @@ class TradeFromTheService(unittest.TestCase):
                  "Array.from(document.querySelectorAll('#view-host .mgd .mgd__h')).every((h) => h.textContent.trim().length > 0) && "
                  "document.querySelectorAll('#view-host .mgd .mgr').length >= 1")
         self.assertTrue(page.wait(drawn, 45), page.js("document.getElementById('view-host').innerText"))
-        model = json.loads(page.js("window.__trk.last"))["model"]
+        model = json.loads(page.js("window.__trk.last"))["board"]["model"]     # the stream's payload: the board holds the model
         self.assertEqual(model["view"], "trade")
         self.assertEqual(model["margins"]["state"], "ok")
         heads = page.js("Array.from(document.querySelectorAll('#view-host .mgd__h')).map((h) => h.textContent.trim())")

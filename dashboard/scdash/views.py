@@ -5477,13 +5477,23 @@ TRADE_NO_HINT = "A replay has no trade desk: it never goes online."
 
 
 def _trade_desk(ctx):
-    """The view's `desk`: `_desk`'s five head values and `fail`, the desk's `note` when its `note_kind` is
-    "failed" (ruling c of the stage's brief), else None. None while the desk is off."""
+    """The view's `desk`: `_desk`'s five head values and `fail`. None while the desk is off.
+
+    `fail` (ruling c of the stage's brief, as the lead ruled on T1025's finding 2, Dec 18) is the desk's own run
+    failing alone: `_desk_note`'s first row, "Could not ask at <time>: <reason>", a run that got no answer and is
+    newer than the answer in hand (or with none in hand), else None. Never the reason of a failed `routes` child
+    inside a kept answer ("the trade reader does not know this ship"), which `_desk` also words as a "failed"
+    note: Trade is about the margins, and a routes child's failure belongs to Cargo."""
     d = _desk(ctx)
     if d is None:
         return None
     out = {k: d[k] for k in ("state", "can_ask", "ask_word", "asked", "busy")}
-    out["fail"] = d["note"] if d["note_kind"] == "failed" else None
+    t = _desk_hint(ctx)
+    failed, held = _obj(t.get("failed")), _held(t)
+    fail_t = parse_time(failed.get("when"))
+    asked_t = parse_time(held.get("asked")) if held else None
+    own = bool(failed) and (held is None or fail_t is None or asked_t is None or fail_t > asked_t)   # as `_desk_note`
+    out["fail"] = d["note"] if own and d["note_kind"] == "failed" else None
     return out
 
 

@@ -2,7 +2,9 @@
 stage's brief, `.claude/scbot/notes/T998/briefs/mg4.brief.md`, rulings c and i).
 
 `{"view": "trade", "desk", "margins", "off"}`: `desk` is Cargo's desk's head (`views._desk`'s `state`,
-`can_ask`, `ask_word`, `asked`, `busy`) and `fail`, the desk's `note` exactly when its `note_kind` is "failed";
+`can_ask`, `ask_word`, `asked`, `busy`) and `fail`, the desk's `note` exactly when it says the desk's own run failed
+(`_desk_note`'s first row, "Could not ask at ..."; never a failed `routes` child's reason inside a kept answer, the
+lead's ruling on T1025's finding 2, Dec 18);
 `margins` is `views.margins_block`'s own return on the answer in hand; `off` one of two sentences, with the desk
 off or with no hint at all (a replay). Every name and figure is invented (the helpers of test_views_desk.py
 and test_views_margins.py). (The file is not `test_views_trade.py`: that name holds stage CG1b's tests of
@@ -113,6 +115,8 @@ class DeskTest(Case):
              ("routes failed, margins answered", lambda: on(ans=D.answer3(routes={"exit": 2, "reason": "no ship"}))),
              ("no ship", lambda: dict(on(ans=None), ship=None, ship_how=None)))
 
+    OWN_FAILS = ("failed, none in hand", "failed after the answer")     # the hints whose run itself failed, newest
+
     def hints(self):
         for name, make in self.HINTS:
             t = make()
@@ -124,7 +128,10 @@ class DeskTest(Case):
                 m, ctx = self.view(t)
                 d = views._desk(ctx)
                 self.assertEqual({k: m["desk"][k] for k in HEAD}, {k: d[k] for k in HEAD})
-                self.assertEqual(m["desk"]["fail"], d["note"] if d["note_kind"] == "failed" else None)
+                self.assertEqual(m["desk"]["fail"], d["note"] if name in self.OWN_FAILS else None)
+                if name in self.OWN_FAILS:
+                    self.assertEqual(d["note_kind"], "failed")
+                    self.assertTrue(d["note"].startswith("Could not ask at "), d["note"])
 
     def test_busy(self):
         m, _ = self.view(on(state="asking", since="2026-12-17T07:03:40-08:00"))
@@ -147,6 +154,25 @@ class DeskTest(Case):
         m, ctx = self.view(on(failed=failed(OLDER)))
         self.assertNotEqual(views._desk(ctx)["note_kind"], "failed")
         self.assertIsNone(m["desk"]["fail"])
+
+    def test_a_kept_answer_s_failed_routes_child_gives_no_fail(self):
+        """The lead's ruling on T1025's finding 2 (Dec 18): a failed `routes` child inside a kept answer is Cargo's
+        "failed" note, never Trade's `fail`; the margins it kept are drawn."""
+        reason = "the trade reader does not know this ship"
+        m, ctx = self.view(on(ans=D.answer3(routes={"exit": 2, "reason": reason})))
+        d = views._desk(ctx)
+        self.assertEqual((d["note_kind"], d["note"]), ("failed", reason), "Cargo's desk words the routes child's failure")
+        self.assertIsNone(m["desk"]["fail"])
+        self.assertNotIn(reason, json.dumps(m))
+        self.assertEqual((m["desk"]["state"], m["margins"]["state"]), ("ok", "ok"))
+
+    def test_a_newer_failed_run_over_a_kept_answer_whose_routes_failed(self):
+        """The desk's own failed run, newer than that answer, is Trade's `fail`, whatever the answer's children did."""
+        m, _ = self.view(on(ans=D.answer3(routes={"exit": 2, "reason": "the trade reader does not know this ship"}),
+                            failed=failed()))
+        self.assertEqual(m["desk"]["fail"], "Could not ask at 7:02 AM: the PC is offline")
+        m, _ = self.view(on(ans=D.answer3(routes={"exit": 2, "reason": "no ship"}), failed=failed(OLDER)))
+        self.assertIsNone(m["desk"]["fail"], "an older failed run is not the desk's news")
 
     def test_stale(self):
         m, _ = self.view(on(), now=D.NOW + views.DESK_STALE_S)

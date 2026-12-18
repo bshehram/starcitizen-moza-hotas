@@ -1619,10 +1619,12 @@ margins block (`margins` in Cargo's table, the shape there).
 ```
 
 `desk`: exactly six keys, the first five `views._desk`'s own `state`, `can_ask`, `ask_word`, `asked` and `busy`
-(`busy` `{"since", "text": "Asking", "when"}` while a run is under way); `fail` the desk's `note` exactly when its
-`note_kind` is "failed" ("Could not ask at 10:04 AM: ...", with no answer in hand or after it; also a failed
-`routes` child's reason in a kept answer, which the desk words as "failed" too), else null. No other desk note
-reaches Trade (the no-ship sentences stay on Cargo's desk). `margins`: `views.margins_block` as stage MG3 built
+(`busy` `{"since", "text": "Asking", "when"}` while a run is under way); `fail` the desk's `note` exactly when it
+says the desk's own run failed: "Could not ask at 10:04 AM: ...", a run that got no answer, with no answer in hand
+or after the one in hand; else null. A failed `routes` child's reason inside a kept answer ("the trade reader does
+not know this ship"), which Cargo's desk words as a "failed" note too, never reaches Trade: Trade is about the
+margins, and a routes child's failure belongs to Cargo (the lead's ruling on T1025's finding 2, Dec 18). No other
+desk note reaches Trade either (the no-ship sentences stay on Cargo's desk). `margins`: `views.margins_block` as stage MG3 built
 it, on the answer in hand (`views._held`): its margins part's `obj` when that child answered (exit 0 or 4),
 else the failed child's `reason` ("the reason is not known" without one); the answer's `for.system`, the hint's
 `system`, the desk's rule for `here`, the clock, the answer's `asked` and the pin's key. With the desk off (the
