@@ -1045,5 +1045,146 @@ class WiringT942(Case):
         self.assertEqual(len(self.mcp.calls), 1)
 
 
+# --- plan T1000 T1: a budget kept on this PC ----------------------------------------------------------
+
+def priced(buy, sell=None, scu=64, fees=None, fuel=None, net=1000, minutes=10.0, pph=None, commodity='Gold'):
+    """A parsed row with the figures `apply_budget` reads; invented."""
+    r = cd_row(commodity=commodity, buy=buy, sell=sell or buy + 1000, scu=scu)
+    r.update(fees=fees, fuel=fuel, net_profit=net, minutes=minutes,
+             profit_per_hour=pph if pph is not None else (None if not minutes else round(net * 60 / minutes)))
+    return r
+
+
+class ApplyBudget(unittest.TestCase):
+    """`cargodeck.apply_budget`: the cap, the figures worked out again, the order, the counts."""
+
+    def test_the_load_is_what_the_budget_buys_and_a_row_it_cannot_buy_is_left_out(self):
+        rows = [priced(2400), priced(200001), priced(1000)]
+        got = cargodeck.apply_budget(answer(*rows), 100000)
+        # floor(100000 / 2400) = 41 SCU; the cut row's hour falls under the other's, so it ranks second.
+        self.assertEqual([(r['commodity'], r['scu'], r['cd_rank']) for r in got['routes']],
+                         [('Gold', 64, 3), ('Gold', 41, 1)])
+        self.assertIsNone(got['routes'][0]['capped'])                        # 100 SCU affordable: as given
+        self.assertEqual(got['local_budget'], {'budget': 100000, 'capped': 1, 'left_out': 1})
+        self.assertEqual(cargodeck.apply_budget(answer(priced(2400)), 2400)['routes'][0]['scu'], 1)
+        self.assertEqual(cargodeck.apply_budget(answer(priced(2400)), 2399)['local_budget']['left_out'], 1)
+
+    def test_a_cut_row_is_worked_out_again_from_cargodecks_figures(self):
+        r = priced(2400, 3200, fees=3200, fuel=400, net=44444, minutes=10.0, pph=266664)
+        got = cargodeck.apply_budget(answer(r), 24000)['routes'][0]
+        # 10 SCU bought, 54 not: 44,444 - 54 x 800 + 3,200 x 54 / 64 = 3,944; an hour: 3,944 x 60 / 10.
+        self.assertEqual((got['scu'], got['net_profit'], got['profit_per_hour'], got['fees'], got['fuel']),
+                         (10, 3944, 23664, 500, 400))
+        self.assertEqual(got['capped'], {'scu': 64, 'fees': 3200, 'net_profit': 44444, 'profit_per_hour': 266664})
+        no_fees = cargodeck.apply_budget(answer(priced(2400, 3200, net=44444, minutes=None)), 24000)['routes'][0]
+        self.assertEqual((no_fees['net_profit'], no_fees['fees'], no_fees['profit_per_hour']),
+                         (44444 - 54 * 800, None, None))
+
+    def test_the_rows_are_ranked_again_only_when_one_was_cut(self):
+        dear = priced(20000, 21500, net=96000, minutes=10.0, commodity='Dear')    # 64 x 1,500 margin
+        cheap = priced(1000, 1700, net=44800, minutes=10.0, commodity='Cheap')    # 64 x 700 margin
+        rows = [dear, cheap]
+        got = cargodeck.apply_budget(answer(*rows), 200000)                      # Dear: 10 SCU, 15,000 net
+        self.assertEqual([(r['commodity'], r['cd_rank'], r['net_profit']) for r in got['routes']],
+                         [('Cheap', 2, 44800), ('Dear', 1, 15000)])
+        by_profit = cargodeck.apply_budget(answer(*rows), 200000, 'profit')
+        self.assertEqual([r['commodity'] for r in by_profit['routes']], ['Cheap', 'Dear'])
+        rich = cargodeck.apply_budget(answer(*rows), 2000000)                    # nothing cut
+        self.assertEqual([r['commodity'] for r in rich['routes']], ['Dear', 'Cheap'])
+        odd = cargodeck.apply_budget(answer(priced(1000, pph=5), priced(1000, pph=9)), 10 ** 6)
+        self.assertEqual([r['profit_per_hour'] for r in odd['routes']], [5, 9])  # CargoDeck's order kept
+        tie = cargodeck.apply_budget(answer(priced(2000, commodity='A', net=500), priced(2000, commodity='B', net=500),
+                                            priced(10, commodity='C', net=1, minutes=None)), 20000)
+        self.assertEqual([r['commodity'] for r in tie['routes']], ['A', 'B', 'C'])   # ties as CargoDeck; no hour last
+
+    def test_none_changes_nothing_and_the_answer_given_is_not_changed(self):
+        a = answer(priced(2400), priced(1000))
+        before = json.dumps(a, sort_keys=True)
+        self.assertIs(cargodeck.apply_budget(a, None), a)
+        cargodeck.apply_budget(a, 50000)
+        self.assertEqual(json.dumps(a, sort_keys=True), before)
+        failed = cargodeck.apply_budget(cargodeck.result('failed', 'network'), 50000)
+        self.assertEqual((failed['routes'], failed['local_budget']), ([], {'budget': 50000, 'capped': 0, 'left_out': 0}))
+
+
+class LocalBudget(Case):
+    """`trade.py routes --local-budget N` (SC Dashboard's trade desk passes the live balance so): the
+    balance is in no request body and no cache file; CargoDeck's rows are cut to it here; a typed
+    `--budget` is sent as before (plan T1000 T1, steps 1 to 3)."""
+
+    BALANCE = 1234567
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(FIXTURE / 'cache', self.dir)
+        self.mcp.answers = [(200, dict(JSON), CHECK.read_bytes())] * 4
+        for name, value in (('default_opener', self.mcp), ('default_sleep', self.time.sleep),
+                            ('default_clock', self.time.clock), ('default_log', self.logged.append)):
+            p = mock.patch.object(fetch, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_cd(self, argv, cache_dir=None, offline=False):
+        return fix_run(['--auto-load', '--systems', 'all', '--json'] + list(argv), cache_dir or self.dir, offline)
+
+    def test_the_balance_is_in_no_request_body_and_no_cache_file(self):
+        code, out = self.run_cd(['--local-budget', str(self.BALANCE)])
+        self.assertEqual((code, len(self.mcp.calls)), (0, 1))
+        sent = self.mcp.calls[0]['kw']['body']
+        self.assertEqual(self.mcp.calls[0]['body']['params']['arguments']['budget'], cargodeck.NO_BUDGET)
+        prices = [r['from']['buyPriceAuec'] for r in json.loads(json.loads(CHECK.read_bytes())['result']['content'][0]
+                                                                 ['text'])['routes']]
+        derived = {self.BALANCE} | {self.BALANCE // p for p in prices}               # the balance and its loads
+        for n in derived:
+            self.assertNotIn(str(n).encode(), sent, n)
+            self.assertNotIn(f'{n:,}'.encode(), sent, n)
+        cached = (self.dir / fetch.CD_ROUTES).read_bytes()
+        self.assertNotIn(str(self.BALANCE).encode(), cached)
+        other = self.tmp / 'other'
+        shutil.copytree(FIXTURE / 'cache', other)
+        self.run_cd([], cache_dir=other)                                              # no balance at all
+        self.assertEqual(len(self.mcp.calls), 2)
+        self.assertEqual(self.mcp.calls[1]['kw']['body'], sent, 'the same body as with no balance')
+        self.assertEqual(json.loads(out)['cargodeck']['local_budget'],
+                         {'budget': self.BALANCE, 'capped': 0, 'left_out': 0})         # 64 SCU of Gold is 256,000
+
+    def test_a_typed_budget_is_still_sent(self):
+        self.run_cd(['--budget', str(self.BALANCE)])
+        self.assertEqual(self.mcp.calls[0]['body']['params']['arguments']['budget'], self.BALANCE)
+
+    def test_the_two_budgets_are_one_or_the_other_and_a_local_one_is_one_or_more(self):
+        with mock.patch('sys.stderr', io.StringIO()) as err:
+            self.assertEqual(self.run_cd(['--budget', '5', '--local-budget', '5'])[0], 2)
+        self.assertIn('not allowed with argument --budget', err.getvalue())
+        code, out = self.run_cd(['--local-budget', '0'])
+        self.assertEqual((code, out.strip(), self.mcp.calls), (2, '--local-budget must be a whole number of aUEC, 1 or more.', []))
+
+    def test_the_fixture_ranked_for_a_budget(self):
+        code, out = self.run_cd(['--local-budget', '100000', '--cd-file', str(CHECK)], offline=True)
+        cd = json.loads(out)['cargodeck']
+        self.assertEqual((code, self.mcp.calls), (0, []))
+        self.assertEqual(cd['local_budget'], {'budget': 100000, 'capped': 6, 'left_out': 0})
+        # CargoDeck's #4 (Laranite, 1,250 an SCU of margin) passes its #3 (Agricium, 300) once both are cut.
+        self.assertEqual([(r['rank'], r['cd_rank'], r['load']) for r in cd['rows']],
+                         [(1, 1, 25), (2, 2, 41), (3, 4, 42), (4, 3, 40), (5, 5, 35), (6, 6, 24)])
+        self.assertEqual([r['capped']['scu'] for r in cd['rows']], [64] * 6)
+        self.assertEqual(cd['best_confirmed'], 2)
+        plain = fix_run(['--auto-load', '--systems', 'all', '--local-budget', '100000', '--cd-file', str(CHECK)])[1]
+        lines = plain.splitlines()
+        self.assertTrue(lines[1].startswith('#  CD#  buy at -> sell at'), lines[1])
+        self.assertIn(render_cd.budget_line(cd['local_budget']), lines)
+        self.assertIn(render_cd.CAPPED_FOOTER, lines)
+        self.assertIn('59,884*', lines[2])
+        bare = fix_run(['--auto-load', '--systems', 'all', '--cd-file', str(CHECK)])[1]
+        self.assertNotIn('CD#', bare)
+        self.assertNotIn(render_cd.CAPPED_FOOTER, bare)
+
+    def test_the_readers_own_rows_are_capped_as_by_a_typed_budget(self):
+        own = lambda *a: json.loads(fix_run(['--no-cd', '--json'] + list(a))[1])['rows']  # noqa: E731
+        self.assertEqual(own('--local-budget', '30000'), own('--budget', '30000'))
+        self.assertTrue(own())
+        self.assertNotEqual(own('--local-budget', '30000'), own())
+
+
 if __name__ == '__main__':
     unittest.main()

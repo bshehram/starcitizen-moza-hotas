@@ -175,6 +175,11 @@ class Ask(TradeCase):
         self.ask(svc)
         self.ended(svc)
         self.assertIn("4321987", self.argvs()[0])
+        # Plan T1000 T1: the balance goes to the reader only as --local-budget, which it keeps on this PC; never
+        # as --budget, which the reader would send to SC CargoDeck.
+        argv = self.argvs()[0]
+        self.assertEqual(argv[argv.index("--local-budget") + 1], "4321987")
+        self.assertTrue(all("--budget" not in a for a in self.argvs()), self.argvs())
         answer = json.loads((self.dir / "trade" / td.DESK_NAME).read_text(encoding="utf-8"))
         self.assertEqual(answer["for"]["budget"], 4321987)
         self.assertIsNotNone(td._epoch(answer["for"]["budget_read"]))
@@ -188,7 +193,22 @@ class Ask(TradeCase):
         self.ask(svc)
         self.ended(svc)
         self.assertNotIn("--budget", self.argvs()[0])
+        self.assertNotIn("--local-budget", self.argvs()[0])
         self.assertIsNone(svc.board_hints["trade"]["answer"]["for"]["budget"])
+
+    def test_t1000_a_press_with_a_balance_fills_the_page_desk(self):
+        import test_views_desk as D
+        from scdash import views
+        svc = self.svc()
+        svc._ro_model = {"balance": 1234567, "stale": False, "seat": "pilot"}
+        svc._td_turn()
+        self.ask(svc)
+        self.ended(svc)
+        self.ref = lambda: D.Case.ref(self)           # the views tests' invented session
+        d = views.cargo_view(D.Case.ctx(self, svc.board_hints["trade"]))["desk"]
+        self.assertEqual((d["state"], d["source"]["kind"], d["for"]["budget"]), ("ok", "cd", "1,234,567"))
+        self.assertIsNotNone(d["best"])
+        self.assertTrue(d["own"]["rows"])
 
     def test_p9_the_budget_is_in_no_log(self):
         """P9 (review T951 M2b): after an ask with a budget, service.log holds the run's line, and neither

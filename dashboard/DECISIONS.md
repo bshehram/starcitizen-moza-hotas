@@ -1771,6 +1771,13 @@ as the budget and the names of the commodities you carry, nothing else about you
 CargoDeck where each carried commodity sells, by its name alone: not the amount, not what was paid. *Who:* the
 user's yes to sending CargoDeck a commodity's name (Dec 17, about 6:41 PM, plan T964 Q3, the recommendation); the
 words are the plan's. *Source:* plan T964 §6.1 H-G7 and §8 Q3; `test_page_desk.py`'s `HELP`.
+**Changed Dec 18 (about 10:42 AM; plan T1000 stage T1, built as T1004):** the balance stays on the PC, so the sentence
+now reads: "On: Cargo has a trade desk. Only a press of its button goes online, to UEX, sc-trade.tools and SC
+CargoDeck; it sends your ship, its hold and the names of the commodities you carry, nothing else about you; your
+balance stays on this PC." The reader asks SC CargoDeck with no budget and applies the balance to its rows here.
+*Why:* CIG's Star Citizen Developer Terms and Licence, section 5: telemetry (the balance is read from the game's
+stream) stays on the player's device. *Who:* the user's yes to plan T1000 Q4 (Dec 18, about 10:25 AM, the
+recommendation); the words are the builder's, approved by the lead. *Source:* plan T1000 §6 change 1 and §12 Q4.
 
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the

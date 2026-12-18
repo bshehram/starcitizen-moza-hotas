@@ -83,7 +83,8 @@ class StandIn(unittest.TestCase):
 class Commands(unittest.TestCase):
     def test_p4_the_built_lists_whole(self):
         got = td.commands("Test Hauler", "Testport Gamma", 2000000, "S/tools/trade.py", python="PY")
-        tail = ["--budget", "2000000", "--auto-load", "--stations-only", "--systems", "all", "--top", "10", "--json"]
+        tail = ["--local-budget", "2000000", "--auto-load", "--stations-only", "--systems", "all", "--top", "10",
+                "--json"]
         base = ["PY", "-B", "S/tools/trade.py", "routes", "--ship", "Test Hauler"]
         self.assertEqual(got["routes"], [("log", base + ["--from", "Testport Gamma"] + tail),
                                          ("store", base + tail), (None, base + ["--no-start"] + tail)])
@@ -105,8 +106,17 @@ class Commands(unittest.TestCase):
     def test_p9_the_budget_is_a_whole_number_or_nothing(self):
         for bad in (None, 0, -5, 2.5, True, "2000000", 10 ** 13, float("nan")):
             argv = td.commands("Test Hauler", None, bad, "s")["routes"][0][1]
-            self.assertNotIn("--budget", argv, repr(bad))
-        self.assertIn("--budget", td.commands("Test Hauler", None, 1, "s")["routes"][0][1])
+            self.assertNotIn("--local-budget", argv, repr(bad))
+        self.assertIn("--local-budget", td.commands("Test Hauler", None, 1, "s")["routes"][0][1])
+
+    def test_t1000_the_balance_is_never_sent_as_the_budget_cargodeck_gets(self):
+        # Plan T1000 T1: `--budget` is the reader's flag that also goes to SC CargoDeck; the desk's balance,
+        # from the game's telemetry stream, goes only as `--local-budget`, which the reader keeps on this PC.
+        got = td.commands("Test Hauler", "Testport Gamma", 1234567, "s", python="PY", holds=[
+            {"resource": "r", "commodity": "Gold", "scu": 4}])
+        argvs = [a for _h, a in got["routes"]] + list(got["sell"].values()) + [got["market"]]
+        self.assertTrue(argvs and all("--budget" not in a for a in argvs), argvs)
+        self.assertEqual([a[a.index("--local-budget") + 1] for _h, a in got["routes"]], ["1234567"] * 3)
 
     def test_p3_one_function_builds_argument_lists(self):
         src = (Path(td.__file__)).read_text(encoding="utf-8")
@@ -203,6 +213,41 @@ class Trim(unittest.TestCase):
         self.assertEqual(td.trim_routes(moved)["cargodeck"]["rows"][0]["key"], a["cargodeck"]["rows"][0]["key"])
         moved["cargodeck"]["rows"][0]["sell"]["terminal"] = "stanton/elsewhere"
         self.assertNotEqual(td.trim_routes(moved)["cargodeck"]["rows"][0]["key"], a["cargodeck"]["rows"][0]["key"])
+
+
+class BalanceHereT1000(unittest.TestCase):
+    """Plan T1000 T1: what the reader's --local-budget adds to its answer, kept by name (the counts only: the
+    balance itself stays `for.budget`), and a pin of a row the balance cut says its figures are worked out here."""
+
+    def cut(self):
+        obj = json.loads(json.dumps(ROUTES))
+        cd = obj["cargodeck"]
+        cd["local_budget"] = {"budget": 7654321, "capped": 1, "left_out": 3}
+        cd["rows"][1].update(cd_rank=1, capped={"scu": 64, "fees": 10, "net_profit": 99999, "profit_per_hour": 5,
+                                                "extra": 1})
+        cd["rows"][0].update(cd_rank=2, capped=None)
+        return obj
+
+    def test_the_new_keys_are_kept_and_the_balance_is_not(self):
+        r = td.trim_routes(self.cut())["cargodeck"]
+        self.assertEqual(r["local_budget"], {"capped": 1, "left_out": 3})
+        self.assertNotIn(b"7654321", json.dumps(r).encode())
+        self.assertEqual((r["rows"][0]["cd_rank"], r["rows"][0]["capped"]), (2, None))
+        self.assertEqual(r["rows"][1]["capped"], {"scu": 64, "fees": 10, "net_profit": 99999, "profit_per_hour": 5})
+        plain = td.trim_routes(ROUTES)["cargodeck"]
+        self.assertNotIn("local_budget", plain)
+        self.assertTrue(all("capped" not in x and "cd_rank" not in x for x in plain["rows"]))
+
+    def test_a_pin_of_a_cut_row_is_marked_here(self):
+        a = {"schema": 1, "asked": "2026-12-17T08:00:00-08:00", "routes": {"exit": 0, "obj": td.trim_routes(self.cut())},
+             "market": {"exit": 0, "obj": None}, "for": {}}
+        rows = a["routes"]["obj"]["cargodeck"]["rows"]
+        cut, whole = td.pin_record(a, rows[1]["key"], T0), td.pin_record(a, rows[0]["key"], T0)
+        self.assertIs(cut["here"], True)
+        self.assertNotIn("here", whole)
+        self.assertEqual(td.clean_pin(json.loads(json.dumps(cut))), cut, "the mark survives state.json")
+        own = td.pin_record(a, a["routes"]["obj"]["rows"][0]["key"], T0)
+        self.assertNotIn("here", own)
 
 
 class OwnRowsG9(unittest.TestCase):

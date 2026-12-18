@@ -3,7 +3,7 @@
     python tools/trade.py prices <place> [--commodity C] [--all]
     python tools/trade.py find <commodity> (--buy | --sell) [--system S] [--near PLACE] [--top N]
     python tools/trade.py routes --ship SHIP [--from PLACE] [--scu N] [--max-box N] [--qt-speed MM_S]
-            [--budget AUEC] [--systems a,b|all] [--legs 1|2|both] [--sort hour|profit] [--top N]
+            [--budget AUEC | --local-budget AUEC] [--systems a,b|all] [--legs 1|2|both] [--sort hour|profit] [--top N]
             [--illegal] [--any-stock] [--unconfirmed] [--auto-load] [--stations-only] [--no-cd | --cd-file FILE]
             [--no-start]
     python tools/trade.py market [--systems a,b|all] [--auto-load] [--stations-only] [--illegal]
@@ -31,6 +31,10 @@ POST, none within 5 minutes for the same arguments, none with `--offline`), chec
 against the reader's own figures (`sctrade.cdcheck`) and prints that table first (`sctrade.render_cd`),
 then the reader's own. `--no-cd` leaves CargoDeck out (the command as before plan T938); `--cd-file FILE`
 reads a saved answer instead of asking. A CargoDeck failure never changes the reader's tables.
+`--budget N` caps every load at what N aUEC buys and is sent to CargoDeck as its `budget`; `--local-budget N`
+(plan T1000 T1, what SC Dashboard's trade desk passes the live balance as) caps the reader's own loads the same
+way but never leaves the PC: CargoDeck is asked with no cap (`cargodeck.NO_BUDGET`), and its rows are cut to
+the budget here (`cargodeck.apply_budget`), worked out again and ranked again.
 `routes --no-start` (plan T943 R-T4) ranks with no known start: not with `--from` (exit 2), the store's
 place is not read, `start` is null, no row counts a trip to its first terminal, and `--systems` defaults
 to all systems (with a start, to the start's).
@@ -125,7 +129,9 @@ def parse_args(argv):
     a.add_argument('--scu', type=int)
     a.add_argument('--max-box', type=int)
     a.add_argument('--qt-speed', type=float)
-    a.add_argument('--budget', type=int)
+    g = a.add_mutually_exclusive_group()
+    g.add_argument('--budget', type=int)                    # typed by the user: also sent to CargoDeck
+    g.add_argument('--local-budget', type=int)              # T1000 T1: applied here only (the desk's balance)
     a.add_argument('--systems')
     a.add_argument('--legs', choices=('1', '2', 'both'), default='both')
     a.add_argument('--sort', choices=('hour', 'profit'), default='hour')
@@ -381,9 +387,20 @@ def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
     sp = ds.places[start['place']] if start else None
     every = systems_for(ds, 'all', None)
     systems = systems_for(ds, args.systems, every if sp is None else ([sp['system']] if sp['system'] else []))
-    options = {'budget': args.budget, 'systems': systems, 'legs': args.legs, 'sort': args.sort, 'top': args.top,
+    if args.local_budget is not None and args.local_budget < 1:
+        say('--local-budget must be a whole number of aUEC, 1 or more.')
+        return 2
+    # Plan T1000 T1: where the two budgets part. Both cap the reader's own loads here (`options`). A
+    # `--budget` the user typed is theirs to send, so CargoDeck gets it as its `budget` too; a
+    # `--local-budget` is the dashboard's live balance, read from the game's telemetry stream, which CIG's
+    # licence keeps on this PC (section 5): CargoDeck is asked with none (`cd_options`, so `NO_BUDGET`) and
+    # its rows are cut to it here (`cargodeck.apply_budget`, below).
+    local = args.local_budget
+    budget = args.budget if local is None else local
+    options = {'budget': budget, 'systems': systems, 'legs': args.legs, 'sort': args.sort, 'top': args.top,
                'illegal': args.illegal, 'any_stock': args.any_stock, 'unconfirmed': args.unconfirmed,
                'auto_load': args.auto_load, 'stations_only': args.stations_only}
+    cd_options = options if local is None else dict(options, budget=None)
     routes = importlib.import_module('sctrade.routes')
     render_routes = importlib.import_module('sctrade.render_routes')
     result = routes.build(ds, ship, start, options)
@@ -392,10 +409,12 @@ def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
         result[k] = base[k]
     for k in ('rows', 'left_out', 'time_model'):
         result.setdefault(k, base[k])
-    cd = None if args.no_cd else ask_cd(args, ds, ship, options, cache_dir)
+    cd = None if args.no_cd else ask_cd(args, ds, ship, cd_options, cache_dir)
     cdcheck = importlib.import_module('sctrade.cdcheck')
     render_cd = importlib.import_module('sctrade.render_cd')
-    checked = None if cd is None else cdcheck.check(ds, cd, ship, start, options)
+    if cd is not None and local is not None and cd['state'] in cdcheck.ANSWERED:
+        cd = importlib.import_module('sctrade.cargodeck').apply_budget(cd, local, args.sort)
+    checked = None if cd is None else cdcheck.check(ds, cd, ship, start, cd_options)
     failed = cd is not None and cd['state'] not in cdcheck.ANSWERED + ('skipped',)     # R-V8
     if args.json:
         doc = {k: v for k, v in result.items() if k != 'data_line'}

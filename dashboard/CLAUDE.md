@@ -6847,9 +6847,25 @@ its rules stay in it.
   from (four steps since T964, below); `hints["trade"]` carries both (`ship`,
   `ship_how`), so the model's `for.ship` and `can_ask` match a press (review T951 F-e). The budget is the newest balance a fresh reading of the game's
   stream gave this run (`_td_balance`, set in `_td_turn`), a whole number above 0 or nothing: the user's answer
-  to the plan's Q3 (Dec 17) made the balance the route budget, so it goes to CargoDeck's route finder through
-  the reader and into `desk.json`'s `for.budget` (the budget the run used, with `for.budget_read`), and nowhere
-  else (`service.trade` and `status.trade` never carry it).
+  to the plan's Q3 (Dec 17) made the balance the route budget. **It stays on this PC** (plan T1000 stage T1,
+  `.claude/scbot/notes/T1000/PLAN.md` section 6 change 1; the user's yes of Dec 18 to its Q4; CIG's Star Citizen
+  Developer Terms and Licence, section 5: "Keep telemetry on the player's device and connected local peripherals
+  unless the documentation expressly permits a specific transfer and the player enables it"): `tradedesk.commands`
+  passes it to the reader as `routes --local-budget N`, never `--budget`, and the reader asks SC CargoDeck's route
+  finder with no cap (`cargodeck.NO_BUDGET`, the body the same as with no balance) and cuts CargoDeck's rows to the
+  balance itself (`cargodeck.apply_budget`: `floor(balance / buy price)` SCU, a row it cannot buy one SCU of left out
+  and counted, a cut row's net and aUEC/h worked out again from CargoDeck's figures, the rows ranked again; the
+  reader's own loads are capped as before). The figure is in no request body and no cache file; it is in
+  `desk.json`'s `for.budget` (the budget the run used, with `for.budget_read`) and nowhere else (`service.trade`
+  and `status.trade` never carry it; the trimmed answer keeps `cargodeck.local_budget`'s two counts only). So
+  CargoDeck's order is its order for any budget, and the desk shows the reader's: a cut row carries `cd_rank`
+  (CargoDeck's place) and `capped` (CargoDeck's own figures), its `net_how` reads "worked out here for what the
+  balance buys" (`views.DESK_CD_NET_HERE`, also on a pinned run copied from such a row: the pin's `here`), and the
+  source line reads "CargoDeck's routes, checked, ranked here for the balance" when a row was cut, with "N not
+  affordable with the balance" on its sub-line when rows were left out. Log-derived facts (ship, place, the hold)
+  may still go (the user's answer to plan T998 Q3); only stream-derived data stays here. Tests:
+  `test_tradedesk.BalanceHereT1000` and `Commands.test_t1000_*`, `test_views_desk.BalanceHereTest`,
+  `test_tradedesk_service.test_t1000_*`, and in `tools/test_trade_cd.py` `ApplyBudget` and `LocalBudget`.
 - **The run is on a thread of its own** (`Desk._run`), never under the main loop's lock; the handler answers at
   once and the thread wakes the loop at its end. One at a time (409), none within 30 s of the last one's end
   (`"started": false`), each child ended at its limit (180 s routes, 60 s sell, 30 s market). The service ends no other

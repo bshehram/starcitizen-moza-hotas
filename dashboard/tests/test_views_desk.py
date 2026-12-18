@@ -766,5 +766,46 @@ class RuleTest(Case):
         self.assertEqual(pay["view"]["name"], "now")
 
 
+# ---------------------------------------------------------------------------- plan T1000 T1: the balance stays here
+
+CUT = {"scu": 64, "fees": 4240, "net_profit": 153660, "profit_per_hour": 1152450}     # CargoDeck's own, invented
+
+
+class BalanceHereTest(Case):
+    """The reader cut CargoDeck's rows to the balance (`capped`, `local_budget`): the page says which
+    figures are worked out here and that the order is the reader's."""
+
+    def with_budget(self, capped=1, left_out=0, rows=None):
+        rows = rows or [cd_row(1, load=20, net_profit=40000, profit_per_hour=300000, cd_rank=2, capped=CUT),
+                        cd_row(2, cd_rank=1, capped=None)]
+        ans = answer(cd=rows)
+        ans["routes"]["obj"]["cargodeck"]["local_budget"] = {"capped": capped, "left_out": left_out}
+        return ans
+
+    def test_a_cut_row_is_worked_out_here_and_the_order_is_ours(self):
+        d = self.desk(hint(self.with_budget(capped=1, left_out=2)))
+        self.assertEqual((d["best"]["net"], d["best"]["net_how"]), ("40,000", views.DESK_CD_NET_HERE))
+        self.assertEqual(d["rows"][0]["net_how"], views.DESK_CD_NET)               # the balance covered it
+        self.assertEqual(d["source"]["text"], views.DESK_CD_TEXT_HERE)
+        self.assertEqual(d["source"]["sub"], "patch 4.10.3 · its data of 6:57 AM · 2 not affordable with the balance")
+
+    def test_nothing_cut_keeps_cargodecks_words(self):
+        rows = [cd_row(1, cd_rank=1, capped=None), cd_row(2, cd_rank=2, capped=None)]
+        d = self.desk(hint(self.with_budget(capped=0, left_out=1, rows=rows)))
+        self.assertEqual((d["source"]["text"], d["best"]["net_how"]), (views.DESK_CD_TEXT, views.DESK_CD_NET))
+        self.assertTrue(d["source"]["sub"].endswith(" · 1 not affordable with the balance"), d["source"]["sub"])
+        plain = self.desk()
+        self.assertEqual((plain["source"]["text"], plain["source"]["sub"]),
+                         (views.DESK_CD_TEXT, "patch 4.10.3 · its data of 6:57 AM"))
+
+    def test_a_pinned_cut_row_says_so_when_it_is_not_in_the_latest_answer(self):
+        gone = answer(cd=[cd_row(i + 2) for i in range(3)], best=2)
+        self.assertEqual(self.pinned(hint(gone, pin=dict(pin_of(), here=True)))["net_how"], views.DESK_CD_NET_HERE)
+        self.assertEqual(self.pinned(hint(gone, pin=pin_of()))["net_how"], views.DESK_CD_NET)
+        cut = self.with_budget()
+        found = self.pinned(hint(cut, pin=pin_of(cut["routes"]["obj"]["cargodeck"]["rows"][0])))
+        self.assertEqual(found["net_how"], views.DESK_CD_NET_HERE)                 # from the answer in hand
+
+
 if __name__ == "__main__":
     unittest.main()

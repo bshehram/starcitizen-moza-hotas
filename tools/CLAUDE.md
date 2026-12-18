@@ -277,7 +277,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   "a good route for this ship". Standard library only; the package's docstrings are the reference.
   - **Eight commands:** `prices <place> [--commodity C] [--all]`; `find <commodity> (--buy | --sell)
     [--system S] [--near PLACE] [--top N] [--unconfirmed]`; `routes --ship SHIP [--from PLACE | --no-start] [--scu N]
-    [--max-box N] [--qt-speed MM_S] [--budget AUEC] [--systems a,b|all] [--legs 1|2|both]
+    [--max-box N] [--qt-speed MM_S] [--budget AUEC | --local-budget AUEC] [--systems a,b|all] [--legs 1|2|both]
     [--sort hour|profit] [--top N] [--illegal] [--any-stock] [--unconfirmed] [--auto-load]
     [--stations-only] [--no-cd | --cd-file FILE]` (`--ship`, since T950, in this order: a class key of
     `dashboard/reference/ships.json` (`DRAK_Golem_OX`, letter case aside), its maker and model as that table writes
@@ -347,7 +347,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     this one answers from the cache. Each request is logged on stderr (local time, method, URL, status, bytes).
     **The one POST** (plan T938 R-K): `cargodeck.request_body` is its only builder, a JSON-RPC `tools/call` of
     `find_trade_routes` with eight checked arguments (`ship` or `scu`, `budget`, `system`, `auto_load_only`,
-    `stations_only`, `include_illegal`, `sort_by`, `limit` 20); no `initialize`, no session, nothing of the user but one figure: the dashboard's trade desk passes the user's live in-game balance as `--budget` (their choice of Dec 17, plan T943 Q3), so `budget` carries it;
+    `stations_only`, `include_illegal`, `sort_by`, `limit` 20); no `initialize`, no session, nothing of the user but a `--budget` they typed themselves. **The live balance never goes** (plan T1000 stage T1, the user's yes of Dec 18; CIG's licence section 5 keeps telemetry on the player's PC): SC Dashboard's trade desk passes the balance it read from the game's stream as `routes --local-budget N`, which caps the reader's own loads as `--budget` does, sends CargoDeck `NO_BUDGET` (the same body as with no budget), and cuts CargoDeck's rows to N on this PC (`cargodeck.apply_budget`, below). `--budget` and `--local-budget` are one or the other (exit 2 for both), and `--local-budget` below 1 exits 2;
     three headers (`User-Agent`, `Accept: application/json, text/event-stream`, `Content-Type:
     application/json`); 20 s timeout; at most two POSTs a command in all (`fetch.CD_MAX_POSTS`, review T942 F4,
     the lead's ruling): the ask and one retry, either 5 s after a network error or a 5xx (none on a 429) or by
@@ -382,7 +382,14 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `Best confirmed: #N (buy 5d, sell 16h)` is the first `ok` row, with its two ages in the words of its `age b/s`
     cell (`--json`: `best_confirmed_age_h`). No row is hidden or moved for its verdict; a row outside
     `--systems` is counted, not shown. CargoDeck's `net`, `min` and `aUEC/h` are printed as given, `[ref CD]`,
-    never recomputed; `+start` is the reader's own estimate [assumed]. The reader's own tables follow, byte for
+    never recomputed, but with `--local-budget N` (plan T1000 T1): each row's load is cut to `floor(N / buy price)` SCU
+    (`routes.py`'s rule), a row N cannot buy one SCU of is left out and counted, a cut row's net is CargoDeck's less
+    the margin of the SCU not bought plus their share of its fees (taken to go with the load, plan T938 G2
+    [inferred]; the fuel stays whole) and its aUEC/h that net over CargoDeck's minutes (kept, for its own load
+    [verify]), and when a row was cut the rows are ranked again by `--sort`, ties in CargoDeck's order; `--json`
+    rows gain `cd_rank` and `capped` (CargoDeck's own figures, or null), the object `local_budget` ({"budget",
+    "capped", "left_out"}); the text gains a `CD#` column, `*` on the figures worked out here, a line saying what N
+    did and a footer for `*`. Tests: `test_trade_cd.ApplyBudget`, `LocalBudget`. `+start` is the reader's own estimate [assumed]. The reader's own tables follow, byte for
     byte what `--no-cd` prints. When the route finder does not answer, the first line is `WARNING:
     CargoDeck's route finder did not answer (<reason>); the ranking below is the reader's own` and the exit
     code is 4; with `--offline` and nothing cached the line is `CargoDeck's ranking: not asked (--offline,

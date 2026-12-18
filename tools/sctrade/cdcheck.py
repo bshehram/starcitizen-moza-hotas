@@ -25,7 +25,13 @@ R-V1 to R-V4, R-V6).
   `age_h`, the table's `age b/s`; None for an end with none), else None.
 
 CargoDeck's own figures (`net_profit`, `minutes`, `profit_per_hour`, fees, fuel) are carried as given,
-never recomputed; `start_minutes` is the reader's estimate (`routes.Geo`) [assumed]. Reads only.
+never recomputed here; `start_minutes` is the reader's estimate (`routes.Geo`) [assumed]. Reads only.
+
+A budget kept on this PC (plan T1000 T1, `trade.py routes --local-budget`) is applied before this check, by
+`cargodeck.apply_budget`: the rows come in its order and with its figures, `rank` is a row's place in that
+order, and each row also carries `cd_rank` (its place in CargoDeck's answer) and `capped` (CargoDeck's own
+figures for a row whose load the budget cut, else None); the object carries `local_budget` ({"budget",
+"capped", "left_out"}). Without one, none of the three keys is there.
 """
 from . import cargodeck, routes
 from .names import norm, norm_commodity
@@ -159,6 +165,8 @@ def check(ds, answer, ship, start, options):
     out['note'] = answer.get('note')
     out.update({'outside_systems': 0, 'best_confirmed': None, 'best_confirmed_age_h': None, 'rows': [],
                 '_now': ds.now})
+    if answer.get('local_budget') is not None:             # plan T1000 T1
+        out['local_budget'] = dict(answer['local_budget'])
     if answer.get('state') not in ANSWERED:
         return out
     systems = {norm(s) for s in options.get('systems') or []}
@@ -178,6 +186,8 @@ def check(ds, answer, ship, start, options):
         row = {'rank': rank, 'commodity': r['commodity'], 'load': r['scu'], 'net_profit': r['net_profit'],
                'fees': r['fees'], 'fuel': r['fuel'], 'minutes': r['minutes'], 'profit_per_hour': r['profit_per_hour'],
                'distance_gm': r['distance_gm'], 'jump': r['jump'], 'start_minutes': None}
+        if 'cd_rank' in r:                                  # plan T1000 T1: a budget applied here
+            row['cd_rank'], row['capped'] = r['cd_rank'], r.get('capped')
         for cd_side, side in SIDES:
             row[side] = end_of(ds, r[cd_side], side, commodity)
         bt = row['buy']['terminal']

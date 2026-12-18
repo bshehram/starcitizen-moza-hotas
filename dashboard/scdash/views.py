@@ -2875,6 +2875,11 @@ DESK_NO_BALANCE = "none, balance not known"       # the lead's words for a press
 DESK_CD_TEXT, DESK_OWN_TEXT = "CargoDeck's ranking, checked", "The reader's own ranking"
 DESK_OWN_SUB = "minutes assumed, no fee or fuel counted"
 DESK_CD_NET, DESK_OWN_NET = "CargoDeck's, after its fees and fuel", "the reader's, minutes assumed"
+# Plan T1000 T1: the balance stays on this PC, so CargoDeck ranks for any budget and the reader cuts its rows to
+# the balance. A cut row's net and aUEC/h are worked out here; when a row was cut the order is the reader's.
+DESK_CD_NET_HERE = "worked out here for what the balance buys"
+DESK_CD_TEXT_HERE = "CargoDeck's routes, checked, ranked here for the balance"
+DESK_CD_LEFT = "%d not affordable with the balance"
 DESK_MARKET_SUB = "Sell price against UEX's average"
 DESK_MARKET_EMPTY = "No sell price is 2 % or more off its average."
 DESK_FROM_STORE = "the Guide's record"            # R-S3 step 2: the reader took the store's place
@@ -3037,7 +3042,9 @@ def _desk_row(ctx, r, asked_t, balance, pin_key):
     return {"key": key, "rank": rank, "commodity": _text(r.get("commodity")) or "?", "load": _load_text(r.get("load")),
             "buy": _cd_end(ctx, buy, asked_t), "sell": _cd_end(ctx, sell, asked_t),
             "cost": _desk_money(cost), "over_balance": _over(cost, balance),
-            "net": _desk_money(r.get("net_profit")), "net_how": DESK_CD_NET, "minutes": _minutes_text(r.get("minutes")),
+            "net": _desk_money(r.get("net_profit")),
+            "net_how": DESK_CD_NET_HERE if isinstance(r.get("capped"), dict) else DESK_CD_NET,     # plan T1000 T1
+            "minutes": _minutes_text(r.get("minutes")),
             "per_hour": _desk_money(r.get("profit_per_hour")), "start": _start_text(r.get("start_minutes")),
             "jump": r.get("jump") if isinstance(r.get("jump"), bool) else None,
             "check": _desk_check(r.get("check")), "pinned": key is not None and key == pin_key}
@@ -3241,9 +3248,11 @@ def _desk(ctx):
                    "rows": own_rows[:MAX_OWN_ROWS], "more": max(0, len(own_rows) - MAX_OWN_ROWS),
                    "empty": None if own_rows else DESK_OWN_EMPTY}
             data_t = parse_time(cd.get("updated_utc"))
-            source = {"kind": "cd", "text": DESK_CD_TEXT,
-                      "sub": _cut("patch %s · its data of %s" % (_text(cd.get("patch"), 20) or "?",
-                                                                 ctx.when(data_t) if data_t else "?"), MAX_LINE)}
+            lb = _obj(cd.get("local_budget"))                  # plan T1000 T1: what the balance did here
+            cut_n, left_n = _whole(lb.get("capped")) or 0, _whole(lb.get("left_out")) or 0
+            sub = "patch %s · its data of %s" % (_text(cd.get("patch"), 20) or "?", ctx.when(data_t) if data_t else "?")
+            source = {"kind": "cd", "text": DESK_CD_TEXT_HERE if cut_n > 0 else DESK_CD_TEXT,
+                      "sub": _cut(sub + (" · " + DESK_CD_LEFT % left_n if left_n > 0 else ""), MAX_LINE)}
         else:                                # CargoDeck did not answer, or (the lead's ruling after T954) it
             best, others = (own_rows[0], own_rows[1:]) if own_rows else (None, [])     # answered with no row
             source = {"kind": "own", "text": DESK_OWN_TEXT, "sub": DESK_OWN_SUB}       # while the reader has rows
@@ -3826,7 +3835,8 @@ def _run(ctx):
                                                 MAX_LINE)
         c = _num(pin.get("cost"))
         cost, over, net = _desk_money(c), _over(c, balance), _desk_money(pin.get("net"))
-        net_how = DESK_CD_NET if source == "cd" else DESK_OWN_NET if source == "own" else None
+        net_how = (DESK_CD_NET_HERE if pin.get("here") is True else DESK_CD_NET) if source == "cd" else \
+            DESK_OWN_NET if source == "own" else None
         check = _desk_check(pin.get("check")) if source == "cd" and isinstance(pin.get("check"), dict) else None
     steps, now_given, titles = [], False, []
     for i, leg in enumerate(legs):

@@ -27,6 +27,9 @@ goes through `fetch.ask_cargodeck`, behind `fetch.py`'s allowlist (R-K1) and pol
   outside is `Shape` like a wrong type, never an exception of another kind. Nothing from an answer
   is used as a path, a URL or a command.
 - `parse_saved(entry)` reads an entry of `fetch.CD_ROUTES` back through the same check (review T942 F5).
+- `apply_budget(answer, budget, sort)` (plan T1000 T1) caps a parsed answer's rows to a budget kept on
+  this PC (`trade.py routes --local-budget`, which SC Dashboard's trade desk passes the live balance as):
+  the request then carries `NO_BUDGET`, and the budget is applied here, never sent.
 """
 import json
 import math
@@ -245,6 +248,67 @@ def by_cargo(args, scu):
     out = {k: v for k, v in args.items() if k != 'ship'}
     out['scu'] = scu
     return check_args(out)
+
+
+# --- a budget applied on this PC (plan T1000 stage T1) ---------------------------------------------
+
+def apply_budget(answer, budget, sort='hour'):
+    """Plan T1000 T1 (the user's yes to its Q4, Dec 18; CIG's licence section 5: telemetry stays on the
+    player's PC): R-K8's `answer` with `budget` applied here. The budget never went out: CargoDeck was asked
+    with no cap (`NO_BUDGET`), so its rows are its best for any budget, and this caps them.
+
+    - Each row's load is cut to what the budget buys at the row's buy price, `floor(budget / price)` SCU,
+      the rule `routes.py` uses for the reader's own legs; a row the budget cannot buy one SCU of is left
+      out and counted (`left_out`).
+    - A row the cut changed gets its net profit and profit an hour worked out again from CargoDeck's own
+      figures: each SCU not bought takes its margin (sell price less buy price) out of CargoDeck's net and
+      gives back its share of the fees, which are taken to go with the load (plan T938 G2: they fit 60 aUEC
+      an SCU plus 100 a box of 16 [inferred]); the fuel, a trip's cost, stays whole. Profit an hour is that
+      net over CargoDeck's minutes (G2's formula); the minutes are CargoDeck's, for its own load [verify:
+      whether a smaller load moves them]. Such a row keeps CargoDeck's own figures under `capped`
+      ({"scu", "fees", "net_profit", "profit_per_hour"}); a row the budget covers is as given, `capped`
+      None. Every row gets `cd_rank`, its place in CargoDeck's answer (1 for the first).
+    - When a row was cut, the rows are ranked again by `sort` ("hour": profit an hour, a row with none
+      last; "profit": net profit), ties in CargoDeck's order; else CargoDeck's order stands.
+    - The answer gets `local_budget`: {"budget", "capped", "left_out"} (the counts are of every row of the
+      answer, before `cdcheck` leaves out the rows outside the chosen systems).
+
+    An answer with no `routes` list (not answered) gets `local_budget` with both counts 0. `budget` None
+    gives the answer back unchanged. Pure: the answer given is not changed, and nothing here is sent or
+    cached (`fetch.ask_cargodeck` cached the answer as CargoDeck gave it)."""
+    if budget is None:
+        return answer
+    out = dict(answer)
+    rows = answer.get('routes') if isinstance(answer.get('routes'), list) else None
+    kept, capped, left = [], 0, 0
+    for i, r in enumerate(rows or []):
+        price, scu = r['from']['price'], r['scu']
+        load = min(scu, math.floor(budget / price))
+        if load < 1:
+            left += 1
+            continue
+        row = dict(r, cd_rank=i + 1, capped=None)
+        if load < scu:
+            capped += 1
+            gone = scu - load
+            net = r['net_profit'] - gone * (r['to']['price'] - price)
+            if r['fees'] is not None:
+                net += r['fees'] * gone / scu
+            minutes = r['minutes']
+            row.update(scu=load, net_profit=round(net),
+                       fees=None if r['fees'] is None else round(r['fees'] * load / scu),
+                       profit_per_hour=round(net * 60 / minutes) if minutes else None,
+                       capped={k: r[k] for k in ('scu', 'fees', 'net_profit', 'profit_per_hour')})
+        kept.append(row)
+    if capped:
+        if sort == 'profit':
+            kept.sort(key=lambda x: -x['net_profit'])
+        else:
+            kept.sort(key=lambda x: (1, 0) if x['profit_per_hour'] is None else (0, -x['profit_per_hour']))
+    if rows is not None:
+        out['routes'] = kept
+    out['local_budget'] = {'budget': budget, 'capped': capped, 'left_out': left}
+    return out
 
 
 def args_key(args):

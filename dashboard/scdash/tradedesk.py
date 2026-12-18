@@ -15,7 +15,10 @@ The rules this module keeps (plan T943, R-S1 to R-S9, R-N1, R-N2, R-N4):
 - One function builds every list of arguments, `commands`. Nothing a request carries is in it: the ship and
   the place come from the log's state (a name passes only by `safe_name`), the budget is the live balance the
   service read from the game's stream (a whole number above 0 only, `budget_arg`; the user's answer to Q3 of
-  the plan, Dec 17: the balance is the route budget, sent to CargoDeck's route finder by the reader).
+  the plan, Dec 17: the balance is the route budget). It goes to the reader as `--local-budget`, never
+  `--budget` (plan T1000 T1, the user's yes of Dec 18 to its Q4; CIG's licence section 5: telemetry stays on
+  the player's PC): the reader asks SC CargoDeck with no cap and cuts CargoDeck's rows to the balance itself,
+  so the balance is in no request. A row it cut carries `capped` (CargoDeck's own figures) and `cd_rank`.
 - The child runs with no shell, its stdin closed, no window, below normal priority, its stdout read to at
   most 2 MB, its stderr read only to count its request lines. It is ended at its time limit.
 - A failed run never replaces a good answer; it is kept in memory as `failed` ({"when", "reason"}).
@@ -169,8 +172,11 @@ def commands(ship, place, balance, script, python=None, holds=None):
         return None
     base = [python or sys.executable, "-B", str(script)]
     budget = budget_arg(balance)
-    tail = (["--budget", budget] if budget is not None else []) + ["--auto-load", "--stations-only", "--systems", "all",
-                                                                      "--top", "10", "--json"]
+    # Plan T1000 T1: the balance comes from the game's telemetry stream, so it stays on this PC: the reader's
+    # --local-budget caps its own loads and CargoDeck's rows here and sends CargoDeck no budget. (--budget, which
+    # the reader also sends to CargoDeck, is for a number the user types; the desk never passes it.)
+    tail = (["--local-budget", budget] if budget is not None else []) + ["--auto-load", "--stations-only",
+                                                                        "--systems", "all", "--top", "10", "--json"]
     starts = ([("log", ["--from", place])] if safe_name(place) else []) + [("store", []), (None, ["--no-start"])]
     out = {"routes": [], "sell": {}, "holds": asked,
            "market": base + ["market", "--auto-load", "--stations-only", "--systems", "all", "--top", "12",
@@ -340,9 +346,15 @@ _END_CD = {"name": text, "system": text, "price": number, "source": text, "stock
 _ROW_CD = {"rank": number, "commodity": text, "load": number, "net_profit": number, "fees": number, "fuel": number,
            "minutes": number, "profit_per_hour": number, "jump": flag, "start_minutes": number,
            "buy": _END_CD, "sell": _END_CD,
-           "check": {"verdict": text, "detail": text, "notes": ("list", text, MAX_NOTES)}}
+           "check": {"verdict": text, "detail": text, "notes": ("list", text, MAX_NOTES)},
+           # plan T1000 T1: the row's place in CargoDeck's answer, and CargoDeck's own figures when the balance
+           # cut its load here (null when it did not)
+           "cd_rank": number,
+           "capped": {"scu": number, "fees": number, "net_profit": number, "profit_per_hour": number}}
 _CARGODECK = {"state": text, "reason": text, "asked_utc": text, "age_min": number, "patch": text,
-              "updated_utc": text, "note": text, "outside_systems": number, "best_confirmed": number}
+              "updated_utc": text, "note": text, "outside_systems": number, "best_confirmed": number,
+              # plan T1000 T1: what the balance did to CargoDeck's rows (counts only: the balance is `for.budget`)
+              "local_budget": {"capped": number, "left_out": number}}
 _ROUTES = {"command": text, "generated_utc": text, "warnings": ("list", text, MAX_WARNINGS),
            "ship": {"name": text, "cargo_scu": number, "cargo_how": text, "at": text, "at_how": text},
            "start": {"place": text, "name": text, "system": text, "how": text}}
@@ -727,17 +739,20 @@ def pin_record(answer, key, now, groups=None):
     done = {"buy": None, "sell": None}
     if len(legs) > 1:
         done.update(buy2=None, sell2=None)
-    return {"key": key, "at": _iso_local(now), "source": source, "asked": answer.get("asked"), "legs": legs,
-            "net": row.get("profit") if own else row.get("net_profit"), "minutes": row.get("minutes"),
-            "per_hour": row.get("profit_per_hour"), "cost": number(cost),
-            "check": None if own else row.get("check"), "done": done}
+    out = {"key": key, "at": _iso_local(now), "source": source, "asked": answer.get("asked"), "legs": legs,
+           "net": row.get("profit") if own else row.get("net_profit"), "minutes": row.get("minutes"),
+           "per_hour": row.get("profit_per_hour"), "cost": number(cost),
+           "check": None if own else row.get("check"), "done": done}
+    if not own and isinstance(row.get("capped"), dict):    # plan T1000 T1: CargoDeck's row, its figures worked
+        out["here"] = True                                   # out here for the load the balance buys
+    return out
 
 
 _PIN_END = {"place": text, "system": text, "terminal": text, "price": number, "ts": text, "src": text}
 _PIN_LEG = {"commodity": text, "load": number, "buy": _PIN_END, "sell": _PIN_END}
 _PIN = {"key": text, "at": text, "source": text, "asked": text, "legs": ("list", _PIN_LEG, MAX_LEGS), "net": number,
         "minutes": number, "per_hour": number, "cost": number,
-        "check": {"verdict": text, "detail": text, "notes": ("list", text, MAX_NOTES)}}
+        "check": {"verdict": text, "detail": text, "notes": ("list", text, MAX_NOTES)}, "here": flag}
 STEPS = ("buy", "sell", "buy2", "sell2")
 
 

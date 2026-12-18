@@ -8792,8 +8792,9 @@
   };
   // The trade desk's help line (plan T943 R-G9: the sentence the user kept, Dec 17; plan T964 H-G7 adds the commodities'
   // names, the user's yes of Dec 17), the same in a replay, where the switch is disabled as System stats' is.
+  // Plan T1000 T1 (Dec 18): the balance no longer goes out; the reader applies it here (DECISIONS ST-20).
   const SET_TD_HELP = "On: Cargo has a trade desk. Only a press of its button goes online, to UEX, sc-trade.tools and SC CargoDeck; " +
-    "it sends your ship, its hold, your balance as the budget and the names of the commodities you carry, nothing else about you.";
+    "it sends your ship, its hold and the names of the commodities you carry, nothing else about you; your balance stays on this PC.";
   const SET_BASE = /^\d{1,3},\d{1,3},\d{1,3}$/;
   // The page's own reading of the color field, for the swatch alone: Apply always sends what was
   // typed, and the service decides (theme.parse_base).

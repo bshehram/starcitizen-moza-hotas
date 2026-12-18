@@ -7,6 +7,11 @@ reader's estimate [assumed]; `age` and `check` come from the reader's own data. 
 printed under the reader's own terminal name, an unmatched one under CargoDeck's station with ` (CD)`.
 The `Best confirmed: #N (buy 5d, sell 16h).` line gives that row's two ages in the words of its
 `age b/s` cell (review T942's suggestion, adopted by the lead).
+
+With a budget kept on this PC (plan T1000 T1, `result["local_budget"]`) the table gains a `CD#` column
+(the row's place in CargoDeck's answer; `#` is its place after the budget), a line under it says what the
+budget did, and the `net` and `aUEC/h` of a row whose load it cut end in `*`: worked out here, explained in
+one more footer line. Without one the output is as before, byte for byte.
 """
 from . import cargodeck
 from .cache import parse_utc
@@ -21,6 +26,8 @@ FOOTER = ["net, min and aUEC/h are CargoDeck's [ref CD]: one way from the buy te
           "after its fees and fuel.",
           "+start is the reader's estimate of the minutes from the ship's place to the buy terminal [assumed]. "
           "age and check come from the reader's own data."]
+CAPPED_FOOTER = ("* worked out here for the load the budget buys, from CargoDeck's prices, fees in proportion "
+                 "to the load and fuel whole [inferred]; min is CargoDeck's, for its own load.")
 
 
 def warning(reason):
@@ -96,18 +103,23 @@ def text(result, tz=None):
     lines = [f"CargoDeck's ranking {bracket(result, tz)} - {what_asked(result.get('args'))}"]
     if result.get('note') and result['state'] != 'file':     # R-K3: asked by cargo size
         lines.append(result['note'])
+    lb = result.get('local_budget')
     rows = []
     for r in result['rows']:
         b, s = r['buy'], r['sell']
         mins = '?' if r.get('minutes') is None else f"{r['minutes']:.1f}"
         start = '?' if r.get('start_minutes') is None else str(r['start_minutes'])
-        rows.append([r['rank'], f"{b['_name']} -> {s['_name']}", r['_commodity'], money(r['load']), money(b['price']),
-                     money(s['price']), money(r['net_profit']), mins, money(r.get('profit_per_hour')), start,
-                     f'{_age(b)}/{_age(s)}', f'{_src(b)}/{_src(s)}', check_text(r['check'])])
+        mark = '*' if r.get('capped') else ''
+        row = [r['rank'], f"{b['_name']} -> {s['_name']}", r['_commodity'], money(r['load']), money(b['price']),
+               money(s['price']), money(r['net_profit']) + mark, mins, money(r.get('profit_per_hour')) + mark, start,
+               f'{_age(b)}/{_age(s)}', f'{_src(b)}/{_src(s)}', check_text(r['check'])]
+        rows.append(row[:1] + [r.get('cd_rank', '?')] + row[1:] if lb else row)
     if rows:
-        lines += table(HEADERS, rows, RIGHT)
+        lines += table(HEADERS[:1] + ['CD#'] + HEADERS[1:] if lb else HEADERS, rows, RIGHT + ('CD#',))
     else:
         lines.append('No row to show' + (' in the chosen systems.' if result.get('outside_systems') else '.'))
+    if lb:
+        lines.append(budget_line(lb))
     if result.get('outside_systems'):
         n = result['outside_systems']
         lines.append(f"{n} of CargoDeck's rows {'is' if n == 1 else 'are'} outside the chosen systems.")
@@ -119,4 +131,16 @@ def text(result, tz=None):
     else:
         lines.append('Best confirmed: none of these rows passes the check.')
     lines += FOOTER
+    if any(r.get('capped') for r in result['rows']):
+        lines.append(CAPPED_FOOTER)
     return '\n'.join(lines)
+
+
+def budget_line(lb):
+    """Plan T1000 T1: what a budget kept on this PC did to CargoDeck's rows."""
+    def rows(n):
+        return f"{n} row{'' if n == 1 else 's'}"
+    out = f"Budget {money(lb.get('budget'))} applied here, not sent to CargoDeck: "
+    out += f"{rows(lb.get('capped') or 0)} cut to the load it buys (*)"
+    out += f", {rows(lb.get('left_out') or 0)} left out (it cannot buy one SCU of them)"
+    return out + ('; ranked again, CD# is CargoDeck\'s order.' if lb.get('capped') else '.')
