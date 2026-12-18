@@ -24,6 +24,8 @@ STANDIN = HERE / "tradedesk_standin.py"
 FIXTURE = HERE / "tradedesk_fixture"
 ROUTES = json.loads((FIXTURE / "routes.json").read_text(encoding="utf-8"))
 MARKET = json.loads((FIXTURE / "market.json").read_text(encoding="utf-8"))
+MARGINS = json.loads((FIXTURE / "margins.json").read_text(encoding="utf-8"))
+MARGINS_TAIL = ["--sort", "scu", "--auto-load", "--stations-only", "--top", "3", "--json"]   # plan T998 M-V3
 T0 = 1797523200.0                        # 2026-12-17 16:00 UTC, invented
 
 
@@ -60,9 +62,9 @@ class StandIn(unittest.TestCase):
                        log=self.lines.append, mono=self.mono, wall=lambda: T0, timeouts=timeouts)
 
     def run_once(self, desk, ship="Test Hauler", place="Testport Gamma", balance=None, read=None, holds=None,
-                 how=None):
+                 how=None, system=None):
         self.done.clear()
-        got = desk.ask(ship, place, balance, read, holds, how)
+        got = desk.ask(ship, place, balance, read, holds, how, system)
         if got == "started":
             self.assertTrue(self.done.wait(60), "the run did not end")
             desk.thread.join(10)
@@ -99,9 +101,12 @@ class Commands(unittest.TestCase):
             self.assertTrue(all("--from" not in a for _, a in got["routes"]))
         self.assertEqual(td.commands("Test Hauler", "a" * 60, None, "s")["routes"][0][0], "log")
 
-    def test_p4_a_ship_outside_the_rule_gives_no_command(self):
+    def test_p4_a_ship_outside_the_rule_gives_no_routes(self):
+        # Plan T998 M-V2 (changed on purpose): no command was None; a run needs no ship now
         for bad in ("-x", "a\nb", "a" * 61, 'Golem"OX', "", None, 7):
-            self.assertIsNone(td.commands(bad, "Area18", None, "s"), repr(bad))
+            got = td.commands(bad, "Area18", None, "s", python="PY")
+            self.assertEqual((got["routes"], got["sell"]), ([], {}), repr(bad))
+            self.assertEqual(got["margins"], [(None, ["PY", "-B", "s", "margins"] + MARGINS_TAIL)], repr(bad))
 
     def test_p9_the_budget_is_a_whole_number_or_nothing(self):
         for bad in (None, 0, -5, 2.5, True, "2000000", 10 ** 13, float("nan")):
@@ -297,7 +302,7 @@ class OwnRowsG9(unittest.TestCase):
 class Run(StandIn):
     def test_a_good_run_writes_the_trimmed_answer(self):
         self.control_is(routes_log={"exit": 0, "out": "routes.json", "requests": 3},
-                        market={"exit": 0, "out": "market.json"})
+                        margins={"exit": 0, "out": "margins.json"}, market={"exit": 0, "out": "market.json"})
         desk = self.desk()
         self.assertEqual(self.run_once(desk, balance=1500000, read="2026-12-17T07:59:00-08:00"), "started")
         on_disk = json.loads(self.desk_bytes())
@@ -306,8 +311,9 @@ class Run(StandIn):
         self.assertEqual(on_disk["market"]["obj"], td.trim_market(MARKET))
         self.assertEqual(on_disk["for"], {"ship": "Test Hauler", "place": "Testport Gamma", "start_how": "log",
                                           "budget": 1500000, "budget_read": "2026-12-17T07:59:00-08:00",
-                                          "ship_how": None, "holds": []})
-        self.assertEqual((on_disk["schema"], on_disk["sell"]), (2, None), "no group asked: no sell child")
+                                          "ship_how": None, "holds": [], "system": None})
+        self.assertEqual((on_disk["schema"], on_disk["sell"]), (3, None), "no group asked: no sell child")
+        self.assertEqual(on_disk["margins"], {"exit": 0, "obj": json.loads(json.dumps(td.trim_margins(MARGINS)))})
         self.assertEqual((on_disk["requests"], on_disk["routes"]["exit"], on_disk["market"]["exit"]), (3, 0, 0))
         self.assertEqual((desk.state, desk.last["ok"], desk.failed), ("idle", True, None))
         self.assertEqual(td.read_answer(self.dir / "trade"), on_disk, "read back at a start, the same answer")
@@ -385,7 +391,7 @@ class Run(StandIn):
                         routes_none={"exit": 2, "raw": no_cargo + "\n"})
         self.mono.t += td.GAP_SECONDS + 1
         self.run_once(desk)
-        self.assertEqual((desk.failed["reason"], len(self.argvs()) % 3), (no_cargo, 0))
+        self.assertEqual((desk.failed["reason"], len(self.argvs()) % 4), (no_cargo, 0))
 
     def test_reader_reason_reads_utf_8_stdout_only(self):
         self.assertEqual(td.reader_reason("no ship matches".encode("utf-8")), "no ship matches")
@@ -413,7 +419,7 @@ class Run(StandIn):
         self.mono.t += 2
         self.control_is(routes_log={"exit": 0, "out": "routes.json"}, market={"exit": 0, "out": "market.json"})
         self.assertEqual(self.run_once(desk), "started")
-        self.assertEqual(desk.runs, 4)
+        self.assertEqual(desk.runs, 6, "two runs of routes, margins and market (plan T998: margins in every run)")
 
     def test_p5_a_run_past_its_limit_is_ended(self):
         self.control_is(routes_log={"exit": 0, "out": "routes.json", "sleep": 30})
@@ -424,20 +430,24 @@ class Run(StandIn):
         self.assertEqual(desk.failed["reason"], td.TIMED_OUT)
         self.assertEqual(desk.state, "idle")
 
-    def test_a_ship_that_cannot_go_on_a_command_line_starts_nothing(self):
-        self.control_is()
+    def test_a_ship_that_cannot_go_on_a_command_line_is_not_sent(self):
+        # Plan T998 M-V2 (changed on purpose): it was "no_ship", nothing started; now margins and market run
+        self.control_is(margins={"exit": 0, "out": "margins.json"}, market={"exit": 0, "out": "market.json"})
         desk = self.desk()
-        self.assertEqual(desk.ask("-rf", "x", None), "no_ship")
-        self.assertEqual((desk.runs, self.argvs()), (0, []))
+        self.assertEqual(self.run_once(desk, ship="-rf", place="x"), "started")
+        self.assertEqual(self.argvs(), [["margins"] + MARGINS_TAIL, ["market", "--auto-load", "--stations-only",
+                                        "--systems", "all", "--top", "12", "--json", "--offline"]])
+        self.assertEqual((desk.answer["routes"], desk.answer["for"]["ship"]), (None, None))
 
     def test_p9_the_balance_is_in_the_routes_lines_only_and_the_file_as_the_budget_used(self):
         self.control_is(routes_log={"exit": 0, "out": "routes.json"}, market={"exit": 0, "out": "market.json"})
         desk = self.desk()
         self.run_once(desk, balance=7654321)
         lines = self.argvs()
-        self.assertEqual([a[0] for a in lines], ["routes", "market"])
+        self.assertEqual([a[0] for a in lines], ["routes", "margins", "market"])
         self.assertIn("7654321", lines[0])
-        self.assertNotIn("7654321", lines[1], "the market run is sent no budget")
+        self.assertNotIn("7654321", lines[1], "the margins run is sent no budget (plan T998 M-T4)")
+        self.assertNotIn("7654321", lines[2], "the market run is sent no budget")
         self.assertEqual(self.desk_bytes().count(b"7654321"), 1, "only as for.budget, the budget the run used")
 
     def test_a_desk_json_of_another_shape_is_no_answer(self):
@@ -557,7 +567,8 @@ class SellCommands(unittest.TestCase):
             self.assertEqual(td.asked_holds([group(name)]), [], repr(name))
         for scu in (0, -1, 1e9, float("nan"), float("inf"), "1e9", "62.123", "-1", True, None, "0", 0.001, [62]):
             self.assertEqual(td.asked_holds([group(scu=scu)]), [], repr(scu))
-            self.assertIsNone(td.commands(None, "Testport Gamma", None, "s", holds=[group(scu=scu)]), repr(scu))
+            got = td.commands(None, "Testport Gamma", None, "s", holds=[group(scu=scu)])
+            self.assertEqual((got["sell"], got["holds"]), ({}, []), repr(scu))    # plan T998: never None now
         self.assertEqual(td.asked_holds([group(name="Bad\n"), group("Tin")]), [group("Tin", "62")],
                          "a bad group is left off; the next keeps its own place")
         self.assertEqual([td.scu_arg(x) for x in (62, 62.0, 31.25, 0.5, "999999.99", 999999.994)],
@@ -570,7 +581,9 @@ class SellCommands(unittest.TestCase):
                                        + SELL_TAIL})
         got = td.commands("-bad", None, None, "S", python="PY", holds=[group()])
         self.assertEqual(got["sell"], {None: ["PY", "-B", "S", "sell", "--no-start", "--hold", "Beryl=62"] + SELL_TAIL})
-        self.assertIsNone(td.commands(None, "Testport Gamma", 5000, "S"), "no ship and no group: nothing to ask")
+        got = td.commands(None, "Testport Gamma", 5000, "S", python="PY")      # plan T998 M-V2: was None
+        self.assertEqual((got["routes"], got["sell"], [a for _s, a in got["margins"]]),
+                         ([], {}, [["PY", "-B", "S", "margins"] + MARGINS_TAIL]), "no ship and no group: margins")
 
     def test_hv2_hold_groups(self):
         hold = {"lots": [lot("h1", 300.0, left=10.0, per=100.0), lot("h2", 200.0, res="res-tin", name="Tin", left=50.0,
@@ -657,17 +670,17 @@ class SellRun(StandIn):
         desk = self.desk()
         self.assertEqual(self.run_once(desk, holds=[group()], how="aboard"), "started")
         kinds = [a[0] for a in self.argvs()]
-        self.assertEqual(kinds, ["routes", "sell", "market"])
+        self.assertEqual(kinds, ["routes", "sell", "margins", "market"])
         self.assertEqual(self.argvs()[1], ["sell", "--ship", "Test Hauler", "--from", "Testport Gamma", "--hold",
                                            "Beryl=62"] + SELL_TAIL)
         on_disk = json.loads(self.desk_bytes())
-        self.assertEqual(on_disk["schema"], 2)
+        self.assertEqual(on_disk["schema"], 3)
         self.assertEqual(on_disk["for"]["holds"], [{"resource": "res-beryl", "commodity": "Beryl", "scu": 62.0}])
         self.assertEqual(on_disk["for"]["ship_how"], "aboard")
         self.assertEqual(on_disk["sell"], {"exit": 0, "obj": json.loads(json.dumps(td.trim_sell(SELL)))})
-        self.assertEqual(td.read_answer(self.dir / "trade"), on_disk, "schema 2 written and read back")
+        self.assertEqual(td.read_answer(self.dir / "trade"), on_disk, "schema 3 written and read back")
         self.assertEqual((desk.last["sell_exit"], desk.last["groups"], desk.last["ship_how"], desk.last["children"]),
-                         (0, 1, "aboard", ["routes", "sell", "market"]))
+                         (0, 1, "aboard", ["routes", "sell", "margins", "market"]))
 
     def test_the_sell_sends_the_start_routes_ended_up_with(self):
         self.control_is(routes_store={"exit": 0, "out": "routes.json"}, sell={"exit": 4, "out": "sell.json"},
@@ -702,28 +715,32 @@ class SellRun(StandIn):
         desk = self.desk()
         self.assertEqual(self.run_once(desk, ship=None, holds=[group()], how="aboard"), "started")
         self.assertEqual(self.argvs(), [["sell", "--from", "Testport Gamma", "--hold", "Beryl=62"] + SELL_TAIL,
+                                        ["margins"] + MARGINS_TAIL,
                                         ["market", "--auto-load", "--stations-only", "--systems", "all", "--top", "12",
                                          "--json", "--offline"]])
         a = json.loads(self.desk_bytes())
         self.assertEqual((a["routes"], a["for"]["ship"], a["for"]["ship_how"], a["for"]["start_how"]),
                          (None, None, None, "log"))
         self.assertEqual(td.read_answer(self.dir / "trade"), a, "a run with no ship is read back")
-        self.assertEqual(desk.last["children"], ["sell", "market"])
+        self.assertEqual(desk.last["children"], ["sell", "margins", "market"])
         good = self.desk_bytes()
         self.mono.t += 100
         self.control_is(**dict(GOOD_SELL, sell={"exit": 3}))
         self.run_once(desk, ship=None, holds=[group()])
         self.assertEqual(desk.failed["reason"], td.NO_DATA, "no ship and no sell answer: a failed run")
         self.assertEqual(self.desk_bytes(), good, "a failed run never replaces a good file")
-        self.mono.t += 100
-        self.assertEqual(self.run_once(desk, ship=None, holds=[]), "no_ship")
+        self.mono.t += 100                     # plan T998 M-V2 (changed on purpose): was "no_ship", nothing run
+        self.assertEqual(self.run_once(desk, ship=None, holds=[]), "started")
+        self.assertEqual((desk.last["children"], desk.failed["reason"]), (["margins"], td.FAILED % 2),
+                         "margins alone, and it did not answer: a failed run")
+        self.assertEqual(self.desk_bytes(), good)
 
     def test_hv7_the_log_line_and_last_carry_no_name_amount_or_price(self):
         self.control_is(**GOOD_SELL)
         desk = self.desk()
         self.run_once(desk, holds=[group(), group("Tin", 7.5, "res-tin")], how="on the kiosk")
         line = next(x for x in self.lines if "a run for" in x)
-        self.assertIn("ship on the kiosk, 2 group(s), children routes+sell+market, sell exit 0", line)
+        self.assertIn("ship on the kiosk, 2 group(s), children routes+sell+margins+market, sell exit 0", line)
         for secret in ("Beryl", "Tin", "62", "7.5", "18900", "20000"):
             self.assertNotIn(secret, line + json.dumps(desk.service_block(True)))
 
@@ -735,12 +752,12 @@ class SellRun(StandIn):
         one = {k: v for k, v in two.items() if k != "sell"}
         one.update(schema=1, **{"for": {k: v for k, v in two["for"].items() if k not in ("holds", "ship_how")}})
         got = td.clean_answer(one)
-        self.assertEqual((got["schema"], got["for"]["holds"], got["for"]["ship_how"], got["sell"]), (2, [], None, None))
+        self.assertEqual((got["schema"], got["for"]["holds"], got["for"]["ship_how"], got["sell"]), (3, [], None, None))
         self.assertEqual(got["routes"], two["routes"])
         self.assertIsNone(td.clean_answer(dict(one, routes=None)), "schema 1 has no run without routes")
         self.assertIsNone(td.clean_answer(dict(two, routes=None, sell=None)))
         self.assertIsNone(td.clean_answer(dict(two, routes=None, sell={"exit": 2, "obj": None, "reason": "x"})))
-        for schema in (3, 0, True, "2", None):
+        for schema in (4, 0, True, "3", None):    # plan T998 M-V6: 3 is read now
             self.assertIsNone(td.clean_answer(dict(two, schema=schema)), repr(schema))
 
 
@@ -778,6 +795,243 @@ class SellPin(unittest.TestCase):
         self.assertIsNone(td.pin_record(a, key, T0, []), "the load is no longer in the hold")
         self.assertIsNone(td.pin_record(a, key, T0, td.hold_groups({"lots": [lot("h1", T0, res="res-tin", name="Tin")]})))
         self.assertIsNone(td.pin_record(a, "r" + "0" * 24, T0, td.hold_groups({"lots": [lot("h1", T0)]})))
+
+# ------------------------------------------------------------------------------- the best margins (plan T998 MG2)
+
+GOOD_M = {"routes:log": {"exit": 0, "out": "routes.json", "requests": 3}, "sell": {"exit": 0, "out": "sell.json"},
+          "margins": {"exit": 0, "out": "margins.json"}, "market": {"exit": 0, "out": "market.json"}}
+
+
+class MarginCommands(unittest.TestCase):
+    def test_mv1_mv3_the_margins_lists_with_and_without_a_system(self):
+        base = ["PY", "-B", "S", "margins"]
+        got = td.commands(None, None, 5000, "S", python="PY", system="Pyro")
+        self.assertEqual(got["margins"], [("Pyro", base + ["--system", "Pyro"] + MARGINS_TAIL),
+                                          (None, base + MARGINS_TAIL)])
+        self.assertTrue(all("5000" not in a and "--budget" not in a for _s, a in got["margins"]), "no balance")
+        for bad in ("-x", "--system", 'Py"ro', "Py'ro", "Py\\ro", "a\nb", "", " Pyro", "a" * 61, None, 5, ["Pyro"]):
+            got = td.commands("Test Hauler", None, None, "S", python="PY", system=bad)
+            self.assertEqual(got["margins"], [(None, base + MARGINS_TAIL)], repr(bad))
+
+    def test_mv3_the_three_constants(self):
+        self.assertEqual((td.MARGIN_TOP, td.MARGIN_SORT, td.MARGIN_CD), (3, "scu", True), "the user's answers, Dec 18")
+        with mock.patch.object(td, "MARGIN_CD", False), mock.patch.object(td, "MARGIN_SORT", "pct"), \
+                mock.patch.object(td, "MARGIN_TOP", 2):
+            argv = td.commands(None, None, None, "S", python="PY")["margins"][0][1]
+        self.assertEqual(argv, ["PY", "-B", "S", "margins", "--sort", "pct", "--auto-load", "--stations-only", "--top",
+                                "2", "--no-cd", "--json"])
+
+
+class MarginTrim(unittest.TestCase):
+    def test_mv5_the_keys_are_kept_by_name(self):
+        t = td.trim_margins(MARGINS)
+        self.assertEqual(sorted(t), ["command", "divisions", "generated_utc", "options", "system", "warnings"])
+        self.assertEqual((t["system"], t["options"]), ("Pyro", {"sort": "scu", "top": 3}))
+        self.assertEqual([d["key"] for d in t["divisions"]], ["within", "out"])
+        w, out = t["divisions"]
+        self.assertEqual(sorted(w), ["cargodeck", "from", "key", "left_out", "rows", "to", "totals"])
+        row = w["rows"][0]
+        self.assertEqual(sorted(row), sorted(list(td._MARGIN_ROW) + ["key"]))
+        self.assertNotIn("others", row["buy"])
+        self.assertEqual((row["buy"]["stock"]["level"], row["sell"]["stock"], row["cd"]),
+                         (4, None, {"rank": 2, "agrees": True, "fee_per_scu": 64}))
+        self.assertEqual((out["rows"][0]["via"], out["rows"][2]["via"], out["rows"][2]["jumps"]),
+                         (["Stanton Gateway"], None, None), "no path stays null")
+        self.assertEqual(sorted(w["left_out"]), sorted(["illegal", "unknown_legality", "unconfirmed", "no_stock",
+                                                        "manual_load", "not_station"]))
+        self.assertEqual(sorted(w["cargodeck"]), ["above", "above_more", "asks", "state"])
+        self.assertEqual(td.trim_margins(json.loads(json.dumps(t))), t, "trimmed again: the same")
+
+    def test_p10_a_hostile_answer(self):
+        bad = json.loads(json.dumps(MARGINS))
+        w = bad["divisions"][0]
+        w["rows"][0].update(extra="x", commodity="C" * 500, margin=float("nan"), margin_pct=True, more_buyers=None)
+        w["rows"][0]["buy"]["price"] = False
+        w["rows"] += [dict(w["rows"][1]) for _ in range(6)]                       # nine rows
+        w["surprise"], bad["secret"] = {"a": 1}, "x"
+        w["cargodeck"]["above"] = [dict(w["cargodeck"]["above"][0], rank=i) for i in range(5)]
+        w["cargodeck"]["above_more"] = 2
+        t = td.trim_margins(bad)
+        r = t["divisions"][0]["rows"][0]
+        self.assertEqual((len(r["commodity"]), r["margin"], r["margin_pct"], r["buy"]["price"], r["more_buyers"]),
+                         (60, None, None, None, None))
+        self.assertNotIn("extra", r)
+        self.assertNotIn("secret", t)
+        self.assertNotIn("surprise", t["divisions"][0])
+        self.assertEqual(len(t["divisions"][0]["rows"]), 3)
+        cd = t["divisions"][0]["cargodeck"]
+        self.assertEqual((len(cd["above"]), cd["above_more"]), (3, 4), "the reader's 2 and the 2 the trim cut")
+        self.assertEqual(td.trim_margins(dict(bad, divisions=[dict(bad["divisions"][0], cargodeck=dict(
+            w["cargodeck"], above_more=None)), bad["divisions"][1]]))["divisions"][0]["cargodeck"]["above_more"], 2)
+        third = dict(bad, divisions=bad["divisions"] + [dict(bad["divisions"][1], key="other")])
+        for obj in (third, dict(bad, divisions=bad["divisions"][::-1]), dict(bad, divisions=bad["divisions"][:1]),
+                    dict(bad, divisions="x"), dict(bad, divisions=[bad["divisions"][0], 5]), [], None, {"rows": []}):
+            self.assertIsNone(td.trim_margins(obj))
+
+
+class MarginPin(unittest.TestCase):
+    def answer(self):
+        return td.clean_answer({"schema": 3, "asked": "2026-12-18T10:05:00-08:00", "for": {"system": "Pyro"},
+                                "routes": None, "sell": None, "margins": {"exit": 0, "obj": MARGINS}, "market": None})
+
+    def test_mn1_a_margin_rows_key(self):
+        a = self.answer()
+        rows = [r for d in a["margins"]["obj"]["divisions"] for r in d["rows"]]
+        keys = [r["key"] for r in rows]
+        self.assertTrue(all(td.KEY_RE.fullmatch(k) for k in keys))
+        self.assertEqual(len(set(keys)), 6)
+        self.assertEqual(td.trim_margins(MARGINS)["divisions"][0]["rows"][0]["key"], keys[0], "stable")
+        r = rows[0]
+        self.assertEqual(td.margin_key(dict(r, commodity="TESTIUM")), r["key"], "letter case aside")
+        self.assertNotEqual(td.margin_key(dict(r, sell=rows[1]["sell"])), r["key"])
+        self.assertNotEqual(td.row_key("cd", [r], False), r["key"])
+        self.assertNotEqual(td.sell_key(r["commodity"], r["sell"]), r["key"])
+        bare = {"commodity": "Testium", "buy": {"place": "Teststation Alpha", "system": "Pyro"},
+                "sell": {"place": "Teststation Beta", "system": "PYRO"}}
+        self.assertEqual(td.margin_key(bare), td.margin_key(dict(bare, buy={"place": "teststation alpha",
+                                                                             "system": "pyro"})))
+
+    def test_mn2_the_pin_record_and_mark_done(self):
+        a = self.answer()
+        row = a["margins"]["obj"]["divisions"][1]["rows"][0]
+        rec = td.pin_record(a, row["key"], T0)
+        self.assertEqual((rec["source"], rec["per_scu"], rec["net"], rec["minutes"], rec["per_hour"], rec["cost"]),
+                         ("margins", 5200, None, None, None, None))
+        leg = rec["legs"][0]
+        self.assertEqual((leg["commodity"], leg["load"], leg["buy"]["place"], leg["buy"]["terminal"],
+                          leg["sell"]["system"], leg["sell"]["price"], leg["sell"]["src"]),
+                         ("Fixtonite", None, "Teststation Beta", "pyro/testbeta", "Stanton", 25200, "UEX"))
+        self.assertEqual(rec["done"], {"buy": None, "sell": None})
+        self.assertEqual(td.clean_pin(json.loads(json.dumps(rec))), json.loads(json.dumps(rec)), "kept as saved")
+        buy = {"kind": "commodity_buy", "commodity": "Fixtonite", "result": None}
+        sale = dict(buy, kind="commodity_sell")
+        done = td.mark_done(rec, [dict(sale, t=T0 + 30), dict(buy, t=T0 + 60), dict(sale, t=T0 + 120)])["done"]
+        self.assertEqual((td._epoch(done["buy"]), td._epoch(done["sell"])), (T0 + 60, T0 + 120))
+        self.assertIsNone(td.pin_record(a, "r" + "0" * 24, T0))
+
+
+class MarginRun(StandIn):
+    def test_p7_the_system_sent_and_the_retry_without_it(self):
+        desk = self.desk()
+        self.control_is(**{"routes:log": GOOD_M["routes:log"], "market": GOOD_M["market"],
+                           "margins:system": GOOD_M["margins"]})
+        self.run_once(desk, system="Pyro")
+        ms = [a for a in self.argvs() if a[0] == "margins"]
+        self.assertEqual(ms, [["margins", "--system", "Pyro"] + MARGINS_TAIL])
+        self.assertEqual((desk.answer["for"]["system"], desk.last["system"], desk.last["margins_exit"]), ("Pyro", "Pyro", 0))
+        self.assertIn("margins exit 0, system Pyro", self.lines[-1])
+        self.argv_log.unlink()
+        self.mono.t += 100
+        self.control_is(**{"routes:log": GOOD_M["routes:log"], "market": GOOD_M["market"],
+                           "margins:system": {"exit": 2, "raw": "unknown system Pyro\n"}, "margins:any": GOOD_M["margins"]})
+        self.run_once(desk, system="Pyro")
+        self.assertEqual([a for a in self.argvs() if a[0] == "margins"],
+                         [["margins", "--system", "Pyro"] + MARGINS_TAIL, ["margins"] + MARGINS_TAIL])
+        self.assertEqual((desk.answer["for"]["system"], desk.answer["margins"]["exit"], desk.last["system"]), (None, 0, None))
+        self.assertIn("margins exit 2>0, system Pyro>-", self.lines[-1])
+        self.argv_log.unlink()
+        self.mono.t += 100                     # an exit other than 2 is not asked again
+        self.control_is(**{"routes:log": GOOD_M["routes:log"], "market": GOOD_M["market"],
+                           "margins:system": {"exit": 3}, "margins:any": GOOD_M["margins"]})
+        self.run_once(desk, system="Pyro")
+        self.assertEqual(len([a for a in self.argvs() if a[0] == "margins"]), 1)
+        self.assertEqual(desk.answer["margins"], {"exit": 3, "reason": td.NO_DATA})
+        self.argv_log.unlink()
+        self.mono.t += 100                     # an unsafe system is never sent
+        self.run_once(desk, system="--rm")
+        self.assertEqual([a for a in self.argvs() if a[0] == "margins"], [["margins"] + MARGINS_TAIL])
+
+    def test_p9_the_mv4_table(self):
+        """Each of routes, sell, margins answered (A), failed (F) or not run (-): the run is kept, or fails and
+        leaves the good desk.json (plan T998 M-V4; the table is in dashboard/CLAUDE.md)."""
+        r_ok, r_fail, r_unknown = {"exit": 0, "out": "routes.json"}, {"exit": 3}, {"exit": 2}
+        s_ok, s_fail = {"exit": 0, "out": "sell.json"}, {"exit": 1}
+        m_ok, m_fail, m_four = {"exit": 0, "out": "margins.json"}, {"exit": 3}, {"exit": 4, "out": "margins.json"}
+        m_bad = {"exit": 0, "raw": json.dumps({"divisions": [{"key": "out"}, {"key": "within"}]})}
+        ship, none = "Test Hauler", None
+        cases = [  # (ship, routes, sell or None for no hold, margins, kept, reason or what the answer holds)
+            (ship, r_ok, None, m_fail, True, {"margins": {"exit": 3, "reason": td.NO_DATA}}),
+            (ship, r_fail, s_ok, m_fail, True, {"routes": {"exit": 3, "reason": td.NO_DATA}}),
+            (ship, r_fail, None, m_ok, True, {"routes": {"exit": 3, "reason": td.NO_DATA}, "sell": None}),
+            (ship, r_unknown, s_fail, m_ok, True, {"routes": {"exit": 2, "reason": td.UNKNOWN_SHIP}}),
+            (ship, r_fail, s_fail, m_fail, False, td.NO_DATA),
+            (ship, r_unknown, None, m_bad, False, td.UNKNOWN_SHIP),
+            (ship, r_ok, None, m_four, True, {"margins": {"exit": 4}}),
+            (none, None, s_ok, m_fail, True, {"routes": None}),
+            (none, None, None, m_ok, True, {"routes": None, "sell": None}),
+            (none, None, s_fail, m_ok, True, {"routes": None}),
+            (none, None, s_fail, m_fail, False, td.FAILED % 1),
+            (none, None, None, m_fail, False, td.NO_DATA),
+            (none, None, None, m_bad, False, td.UNREADABLE)]
+        desk = self.desk()
+        self.control_is(**GOOD_M)
+        self.run_once(desk)
+        good = self.desk_bytes()
+        for i, (sh, routes, sell, margins, kept, want) in enumerate(cases):
+            self.mono.t += 100
+            control = {"margins": margins, "market": GOOD_M["market"]}
+            if routes is not None:
+                control.update({"routes:log": routes, "routes:store": routes, "routes:none": routes})
+            if sell is not None:
+                control["sell"] = sell
+            self.control.write_text(json.dumps(control), encoding="utf-8")
+            self.assertEqual(self.run_once(desk, ship=sh, holds=[group()] if sell is not None else None), "started", i)
+            if kept:
+                self.assertTrue(desk.last["ok"], i)
+                on_disk = json.loads(self.desk_bytes())
+                self.assertEqual(on_disk, json.loads(json.dumps(desk.answer)), i)
+                self.assertEqual(td.read_answer(self.dir / "trade"), on_disk, "read back: %d" % i)
+                for k, v in want.items():
+                    got = on_disk[k]
+                    self.assertEqual({x: got[x] for x in v} if isinstance(v, dict) else got, v, (i, k))
+                self.assertEqual(desk.last["children"][-1], "market", i)
+                good = self.desk_bytes()
+            else:
+                self.assertEqual((desk.last["ok"], desk.failed["reason"]), (False, want), i)
+                self.assertEqual(self.desk_bytes(), good, "a run with no answer never replaces desk.json: %d" % i)
+                self.assertNotIn("market", desk.last["children"], i)
+
+    def test_mv6_schema_1_2_and_3(self):
+        self.control_is(**GOOD_M)
+        desk = self.desk()
+        self.run_once(desk, holds=[group()], system="Pyro")
+        three = json.loads(self.desk_bytes())
+        self.assertEqual((three["schema"], three["for"]["system"], three["margins"]["exit"]), (3, "Pyro", 0))
+        self.assertEqual(td.clean_answer(three), three)
+        two = {k: v for k, v in three.items() if k != "margins"}
+        two.update(schema=2, **{"for": {k: v for k, v in three["for"].items() if k != "system"}})
+        one = {k: v for k, v in two.items() if k != "sell"}
+        one.update(schema=1, **{"for": {k: v for k, v in two["for"].items() if k not in ("holds", "ship_how")}})
+        for old in (two, one, dict(two, margins=three["margins"], **{"for": three["for"]})):
+            got = td.clean_answer(old)
+            self.assertEqual((got["schema"], got["margins"], got["for"]["system"]), (3, None, None), old["schema"])
+            self.assertEqual(got["routes"], three["routes"])
+        only = dict(three, routes={"exit": 2, "reason": "no ship matches it"}, sell=None)
+        got = td.clean_answer(only)
+        self.assertEqual((got["routes"], got["sell"], got["margins"]), (only["routes"], None, three["margins"]))
+        failed = {"exit": 3, "reason": td.NO_DATA}
+        self.assertIsNone(td.clean_answer(dict(only, margins=failed)), "schema 3 with no child answered")
+        self.assertIsNone(td.clean_answer(dict(three, schema=2, routes=None, sell=None)), "schema 2 keeps its rule")
+        self.assertEqual(td.clean_failed(dict(failed, reason="x" * 500))["reason"], "x" * td.REASON_MAX)
+
+    def test_mv7_the_log_line_and_last(self):
+        self.control_is(**GOOD_M)
+        desk = self.desk()
+        self.run_once(desk, holds=[group()], system="Pyro")
+        line = next(x for x in self.lines if "a run for" in x)
+        self.assertIn("children routes+sell+margins+market, sell exit 0, margins exit 0, system Pyro", line)
+        self.assertEqual((desk.last["margins_exit"], desk.last["system"]), (0, "Pyro"))
+        for secret in ("Testium", "Fixtonite", "Mockite", "13000", "4100", "5200", "Teststation"):
+            self.assertNotIn(secret, line + json.dumps(desk.service_block(True)))
+
+    def test_p1_the_hint_carries_the_system_and_nothing_runs_without_an_ask(self):
+        self.control_is(**GOOD_M)
+        desk = self.desk()
+        h = desk.hint(True, None, None, None, system="Pyro")
+        self.assertEqual(h["system"], "Pyro")
+        self.assertIsNone(desk.hint(True, None, None, None, system='Py"ro')["system"])
+        self.assertIsNone(desk.hint(True, None, None, None)["system"])
+        self.assertEqual((desk.runs, self.argvs()), (0, []))
 
 
 if __name__ == "__main__":

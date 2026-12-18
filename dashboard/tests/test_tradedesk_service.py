@@ -41,7 +41,7 @@ class TradeCase(Case):
     def control_is(self, steps):
         self.control.write_text(json.dumps(steps), encoding="utf-8")
 
-    def svc(self, on=True, give=True, mode="live", ship="Test Hauler", place="Testport Gamma", **kw):
+    def svc(self, on=True, give=True, mode="live", ship="Test Hauler", place="Testport Gamma", system=None, **kw):
         if not self.inst.log.exists():
             self.inst.write_log(h.RUN_A.read_bytes())
         svc = Service(self.inst.data, self.inst.log, settings(trade={"enabled": on}, **kw), mode=mode,
@@ -52,6 +52,7 @@ class TradeCase(Case):
         self.drain(svc)
         svc._td_ship = lambda: (ship, "aboard" if ship else None)    # the log's ship and place, set by hand
         svc._td_place = lambda: place                                # (R-S3's sources)
+        svc._td_system = lambda: system                              # plan T998 M-V1's source, by hand too
         return svc
 
     @staticmethod
@@ -152,7 +153,7 @@ class Ask(TradeCase):
         self.assertEqual(svc.board_hints["trade"]["answer"]["asked"], on_disk["asked"])
         st, again = self.ask(svc)
         self.assertEqual((st, again["started"]), (200, False), "within 30 s: nothing starts")
-        self.assertEqual(svc._td.runs, 2)
+        self.assertEqual(svc._td.runs, 3, "routes, margins (plan T998: in every run) and market")
         self.assertIn("trade desk: a run for Test Hauler, start log", svc.paths.log.read_text(encoding="utf-8"))
 
     def test_p3_an_ask_carries_nothing(self):
@@ -162,10 +163,16 @@ class Ask(TradeCase):
             self.assertEqual(st, 400, body)
         self.assertEqual(svc._td.runs, 0)
 
-    def test_no_ship_is_409_and_starts_nothing(self):
+    def test_mv2_no_ship_and_no_hold_starts_margins_and_market(self):
+        # Plan T998 M-V2 (changed on purpose): this was a 409 "no ship known yet" that started nothing
+        self.control_is(dict(GOOD, margins={"exit": 0, "out": "margins.json"}))
         svc = self.svc(ship=None)
-        self.assertEqual(self.ask(svc), (409, {"error": td.NO_SHIP_ERROR}))
-        self.assertEqual(svc._td.runs, 0)
+        st, answer = self.ask(svc)
+        self.assertEqual((st, answer["started"]), (200, True))
+        self.ended(svc)
+        self.assertEqual(self.argvs(), [["margins"] + MARGINS_TAIL, MARKET_ARGV])
+        a = svc._td.answer
+        self.assertEqual((a["routes"], a["sell"], a["margins"]["exit"], a["for"]["ship"]), (None, None, 0, None))
 
     def test_p9_the_balance_read_is_the_budget_and_never_in_status(self):
         svc = self.svc()
@@ -253,7 +260,8 @@ class ShipAgreement(TradeCase):
         svc.board_hints.pop("last")                   # no ship at all: the hint says so, and a press is refused
         svc._td_hint()
         self.assertEqual((svc.board_hints["trade"]["ship"], svc.board_hints["trade"]["ship_how"]), (None, None))
-        self.assertEqual(self.ask(svc), (409, {"error": td.NO_SHIP_ERROR}))
+        st, again = self.ask(svc)                     # plan T998 M-V2 (changed on purpose): no 409 for no ship
+        self.assertEqual((st, again["started"]), (200, False), "refused only by the 30 s gap")
 
     def test_the_model_reads_the_service_hint(self):
         import test_views_desk as D
@@ -344,7 +352,7 @@ class Shape(TradeCase):
         svc._td_hint()                                # with the stand-in's ship (`svc` sets it after the first read)
         self.assertEqual(sorted(svc.board_hints["trade"]),
                          ["answer", "budget", "budget_read", "enabled", "failed", "hold", "pin", "ship", "ship_how",
-                          "since", "state"])
+                          "since", "state", "system"])
         self.assertEqual((svc.board_hints["trade"]["ship"], svc.board_hints["trade"]["ship_how"]),
                          ("Test Hauler", "aboard"))
         self.assertEqual(self.trade_msg(svc), {"enabled": True, "state": "idle", "since": None, "last": None})
@@ -409,6 +417,50 @@ GOOD3 = dict(GOOD, sell={"exit": 0, "out": "sell.json"})
 SELL = json.loads((HERE / "tradedesk_fixture" / "sell.json").read_text(encoding="utf-8"))
 SELL_TAIL = ["--auto-load", "--stations-only", "--systems", "all", "--top", "6", "--json"]
 MARKET_ARGV = ["market", "--auto-load", "--stations-only", "--systems", "all", "--top", "12", "--json", "--offline"]
+MARGINS_TAIL = ["--sort", "scu", "--auto-load", "--stations-only", "--top", "3", "--json"]   # plan T998 M-V3
+
+
+class MarginsService(TradeCase):
+    """Plan T998 stage MG2 in the service: the system a press sends (M-V1) and a press with no ship (M-V2)."""
+
+    def test_mv1_the_system_of_the_logs_newest_place(self):
+        from scdash.names import LocationNames
+        svc = self.svc()
+        del svc._td_system                            # the service's own method, not the test's stand-in
+        state = svc.reader.state
+        state.names = LocationNames({"LOC_T": {"name": "Teststation Alpha", "system": "Pyro"},
+                                     "LOC_U": {"name": "Teststation Beta", "system": 'Py"ro'},
+                                     "LOC_V": {"name": "Teststation Gamma"}})
+        state.location = {"code": "LOC_T", "left": 1797523200.0}
+        self.assertEqual(svc._td_system(), "Pyro", "a place left still gives its system")
+        for code in ("LOC_U", "LOC_V", "LOC_NONE", None, "", 5):
+            state.location = {"code": code, "left": None}
+            self.assertIsNone(svc._td_system(), repr(code))
+        state.location = None
+        self.assertIsNone(svc._td_system())
+        state.location = {"code": "LOC_T", "left": None}
+        svc._td_hint()
+        self.assertEqual(svc.board_hints["trade"]["system"], "Pyro")
+
+    def test_mv1_mv7_a_press_sends_the_system_and_the_log_says_no_figure(self):
+        self.control_is(dict(GOOD, **{"margins:system": {"exit": 0, "out": "margins.json"}}))
+        svc = self.svc(system="Pyro")
+        st, answer = self.ask(svc)
+        self.assertEqual((st, answer["started"]), (200, True))
+        self.ended(svc)
+        self.assertEqual([a for a in self.argvs() if a[0] == "margins"], [["margins", "--system", "Pyro"] + MARGINS_TAIL])
+        self.assertEqual((svc._td.answer["for"]["system"], self.trade_msg(svc)["last"]["system"]), ("Pyro", "Pyro"))
+        self.assertEqual(svc.board_hints["trade"]["answer"]["margins"]["exit"], 0)
+        log = svc.paths.log.read_text(encoding="utf-8")
+        self.assertIn("margins exit 0, system Pyro", log)
+        for secret in ("Testium", "Fixtonite", "4100", "13000", "Teststation"):
+            self.assertNotIn(secret, log + json.dumps(self.trade_msg(svc)))
+
+    def test_mv2_every_other_refusal_stays(self):
+        svc = self.svc(on=False, ship=None)
+        self.assertEqual(self.ask(svc)[0], 503)
+        svc = self.svc(give=None, ship=None)
+        self.assertEqual(self.ask(svc)[0], 503)
 
 
 class HoldCase(TradeCase):
@@ -470,15 +522,15 @@ class Hold(HoldCase):
         self.assertEqual(on_disk["for"]["holds"], [{"resource": "res-beryl", "commodity": "Beryl", "scu": 62.0}])
         self.assertEqual(on_disk["sell"]["obj"], json.loads(json.dumps(td.trim_sell(SELL))))
         self.assertEqual(svc.board_hints["trade"]["answer"]["for"]["holds"], on_disk["for"]["holds"])
-        self.assertEqual([a[0] for a in self.argvs()], ["routes", "sell", "market"])
+        self.assertEqual([a[0] for a in self.argvs()], ["routes", "sell", "margins", "market"])
         self.assertEqual(self.argvs()[1], ["sell", "--ship", "Test Hauler", "--from", "Testport Gamma", "--hold",
                                            "Beryl=62"] + SELL_TAIL)
         last = self.trade_msg(svc)["last"]
         self.assertEqual((last["sell_exit"], last["groups"], last["ship_how"], last["children"]),
-                         (0, 1, "aboard", ["routes", "sell", "market"]))
+                         (0, 1, "aboard", ["routes", "sell", "margins", "market"]))
         log = svc.paths.log.read_text(encoding="utf-8")
         line = next(x for x in log.splitlines() if "trade desk: a run for" in x)
-        self.assertIn("ship aboard, 1 group(s), children routes+sell+market, sell exit 0", line)
+        self.assertIn("ship aboard, 1 group(s), children routes+sell+margins+market, sell exit 0", line)
         for secret in ("Beryl", "62", "15000", "930000"):
             self.assertNotIn(secret, line)
             self.assertNotIn(secret, json.dumps(self.trade_msg(svc)))
@@ -541,18 +593,25 @@ class ShipChain(HoldCase):
         svc = self.svc()
         self.own_ship(svc)
         self.assertEqual(svc._td_ship(), (None, None))
-        self.assertEqual(self.ask(svc), (409, {"error": td.NO_SHIP_ERROR}), "no ship and no load: the 409 of today")
+        # plan T998 M-V2 (changed on purpose): no ship and no load was a 409; now margins alone, which answers
+        # nothing here (the control has no margins), so the run fails and nothing is written
+        st, first = self.ask(svc)
+        self.assertEqual((st, first["started"]), (200, True))
+        self.ended(svc)
+        self.assertEqual((self.argvs(), svc._td.failed["reason"]), ([["margins"] + MARGINS_TAIL], td.FAILED % 2))
+        svc._td._ended = None                         # the 30 s gap aside
+        self.argv_log.unlink()
         self.buy(svc, svc.clock.now() - 30)
         svc._td_turn()
         st, answer = self.ask(svc)
         self.assertEqual((st, answer["started"]), (200, True))
         self.ended(svc)
         self.assertEqual(self.argvs(), [["sell", "--from", "Testport Gamma", "--hold", "Beryl=62"] + SELL_TAIL,
-                                        MARKET_ARGV])
+                                        ["margins"] + MARGINS_TAIL, MARKET_ARGV])
         a = svc._td.answer
         self.assertEqual((a["routes"], a["for"]["ship"], a["for"]["ship_how"]), (None, None, None))
         self.assertEqual(self.trade_msg(svc)["last"]["ship_how"], "none")
-        self.assertIn("ship none, 1 group(s), children sell+market", svc.paths.log.read_text(encoding="utf-8"))
+        self.assertIn("ship none, 1 group(s), children sell+margins+market", svc.paths.log.read_text(encoding="utf-8"))
 
 
 class Gone(HoldCase):

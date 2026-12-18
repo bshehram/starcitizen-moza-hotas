@@ -5483,7 +5483,7 @@ class Service:
         pin = self.user_data.get("trade_pin") if isinstance(self.user_data, dict) else None
         ship, how = self._td_ship()                    # what a press now would send (review T951 F-e)
         hint = self._td.hint(self._td_on, pin if isinstance(pin, dict) else None, bal, tradelib._iso_local(at),
-                             ship, how, self._td_hold)
+                             ship, how, self._td_hold, self._td_system())
         if hint != self.board_hints.get("trade"):
             self.board_hints["trade"] = hint
             self._td_version += 1
@@ -5529,6 +5529,20 @@ class Service:
                 return info["name"], "last flown"
         return None, None
 
+    def _td_system(self):
+        """Plan T998 M-V1: the star system a press sends, the system the location table gives the newest place
+        the log named (`State.location["code"]`), whether or not that place is left (a system changes only
+        through a jump point); a name only when it passes `tradelib.safe_name`, else None (a place the table
+        does not know, none named yet: the reader's anywhere mode). The service keeps no list of systems: the
+        reader judges the name. The one source for both a press and `hints["trade"]["system"]`."""
+        state = self.reader.state
+        loc = state.location
+        code = loc.get("code") if isinstance(loc, dict) else None
+        if not isinstance(code, str) or not code:
+            return None
+        system = state.names.entry(code).get("system")
+        return system if tradelib.safe_name(system) else None
+
     def _td_place(self):
         """R-S3 step 1: the name of the log's place while it stands (the location not left), else None."""
         state = self.reader.state
@@ -5540,9 +5554,11 @@ class Service:
     def _api_trade_ask(self, req):
         """POST /api/trade/ask, exactly {} (plan T943 R-S1 to R-S4): a desk run for the ship and place the
         log's state gives, its budget the newest balance this run read from the game's stream (none when
-        none was read). Answers before the reader finishes: 200 {"ok", "started": true, "trade"}; 200 with
-        "started": false within 30 s of the last run's end; 409 while a run is under way or with no ship;
-        503 with the switch off (or no desk: a replay, the tests' fence) and while the log is caught up."""
+        none was read), and the star system the log places the user in (`_td_system`, plan T998 M-V1). A run
+        needs no ship (M-V2): with none it asks `sell` for the hold, `margins` and `market`. Answers before the
+        reader finishes: 200 {"ok", "started": true, "trade"}; 200 with "started": false within 30 s of the
+        last run's end; 409 while a run is under way; 503 with the switch off (or no desk: a replay, the tests'
+        fence) and while the log is caught up."""
         try:
             body_fields(req.json, ())
         except BadRequest as e:
@@ -5555,14 +5571,10 @@ class Service:
                 return 503, {"error": "still reading the log: ask again in a moment"}
             ship, how = self._td_ship()
             groups = tradelib.hold_groups(self._td_hold)         # plan T964 H-V2: what the press asks about
-            if ship is None and not tradelib.asked_holds(groups):
-                return 409, {"error": tradelib.NO_SHIP_ERROR}
             bal, at = self._td_balance if self._td_balance else (None, None)
-            got = self._td.ask(ship, self._td_place(), bal, tradelib._iso_local(at), groups, how)
+            got = self._td.ask(ship, self._td_place(), bal, tradelib._iso_local(at), groups, how, self._td_system())
             if got == "busy":
                 return 409, {"error": tradelib.BUSY_ERROR}
-            if got == "no_ship":
-                return 409, {"error": tradelib.NO_SHIP_ERROR}
             self._td_hint()
             return 200, {"ok": True, "started": got == "started", "trade": self._td_block()}
         return self._locked_change(do)

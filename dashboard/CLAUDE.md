@@ -6906,12 +6906,64 @@ its rules stay in it.
     never fails the run (`Desk._sell_end`: the answer, or `sell` with a reason). With no ship and a group the
     run is `sell` (no `--ship`; `--from` the log's place, else `--no-start`) and `market`; that run fails when
     `sell` gives nothing, since it has nothing else to show (a choice: it keeps a good `desk.json`). No ship
-    and no group: 409.
+    and no group: 409, until plan T998 stage MG2 (below), which removed it.
   - **`desk.json` schema 2** (`for.holds`, `for.ship_how`, `sell`; `routes` null with no ship), a schema 1
     file still read (`clean_answer`); `trim_sell` keeps the sell answer by name (H-V4; `stock` by `stock`,
     null from a reader older than stage SW1b; the best confirmed and best single rows kept past 6).
   - **The log line and `service.trade`'s `last`** (H-V7) add how the ship was known, the groups asked, the
     children that ran and the sell exit; never a commodity's name, an amount or a price.
+- **"The best margins", the service's half** (plan T998 stage MG2, Dec 18; `.claude/scbot/notes/T998/PLAN.md`,
+  git-ignored; M-V1 to M-V8, M-N1, M-N2). Nothing new is drawn by it (MG3 is the model, MG4 the page).
+  - **A run needs no ship** (M-V2). Its children by what the press knows: a ship: `routes`, `sell` with a hold
+    group, `margins`, `market`; no ship and a group: `sell`, `margins`, `market`; neither: `margins`,
+    `market`. The 409 "no ship known yet" is gone (`tradedesk.NO_SHIP_ERROR` with it); an ask is refused only
+    with the switch off or no desk (503), while a run is under way (409) and in the 30 s burst (200,
+    `started` false). `tradedesk.commands` never returns None now.
+  - **The margins child** (M-V1, M-V3): `trade.py margins [--system <S>] --sort scu --auto-load
+    --stations-only --top 3 [--no-cd] --json`, built by `commands` alone from `MARGIN_SORT` ("scu"),
+    `MARGIN_TOP` (3) and `MARGIN_CD` (True), the user's answers of Dec 18; 90 s limit. `<S>` is
+    `Service._td_system()`: the system the location table gives `State.location["code"]`, the place left or
+    not, only through `safe_name`, else none (the reader's anywhere mode); the service keeps no list of
+    systems. On the reader's exit 2 the child runs once more without `--system`. `hints["trade"]["system"]`
+    is what a press now would send. Never the balance (CIG's licence section 5, plan T1000).
+  - **When a run fails (M-V4).** Each of `routes`, `sell` and `margins` ends as an answer (exit 0 or 4 with an
+    object its trim reads) or as `{"exit", "reason"}` (`sell` keeps its `{"exit", "obj": null, "reason"}`).
+    The run fails, and leaves the answer in hand and `desk.json` alone, only when none of the three answered;
+    its reason is the first failed child's, in that order; `market` runs only in a run that is kept. Until MG2 a
+    failed `routes` failed the run. The table, with `test_tradedesk.MarginRun.test_p9_the_mv4_table` over
+    every row:
+
+    | routes | sell | margins | the run | desk.json after |
+    | --- | --- | --- | --- | --- |
+    | answered | any | any | kept | the new answer, a failed child with its reason |
+    | failed | answered | any | kept | new; `routes` `{"exit", "reason"}` |
+    | failed | failed or not run | answered | kept | new; `routes` `{"exit", "reason"}` |
+    | failed | failed or not run | failed | failed, `routes`' reason | unchanged |
+    | not run (no ship) | answered | any | kept | new; `routes` null |
+    | not run | not run (no group) | answered | kept | new; `routes` and `sell` null |
+    | not run | failed | answered | kept | new |
+    | not run | failed | failed | failed, `sell`'s reason | unchanged |
+    | not run | not run | failed | failed, `margins`' reason | unchanged |
+    | a fault in the run | | | failed ("exit ?") | unchanged |
+
+  - **`desk.json` schema 3** (M-V6): `for.system` (the `--system` of the margins child that ran last, null
+    after the retry or with none) and `margins`; `routes` may be a failed child's `{"exit", "reason"}`;
+    `clean_answer` reads schema 1, 2 and 3 (`margins` and `for.system` null in 1 and 2; schema 1 and 2 keep
+    their own rules for what makes an answer). `trim_margins` keeps the reader's answer by name (M-V5:
+    exactly two divisions, `within` then `out`, else "unreadable"; 3 rows a division, 4 asks, 3 `above` with
+    `above_more` counting the cut; `STATE.md`, "The trade desk", has every key).
+  - **A margin row's key and pin** (M-N1, M-N2): `margin_key` (kind "margin", the commodity, the two ends'
+    terminal keys); `pin_record` falls to `margin_pin` for one: `source` "margins", one leg with `load` null,
+    `net`, `minutes`, `per_hour`, `cost` null, `per_scu` the margin; `clean_pin` takes `source` "margins" and
+    `per_scu`; `mark_done` unchanged.
+  - **The log line and `last`** (M-V7) add ", margins exit <code>, system <S>" (a retry "2>0", "Pyro>-") and
+    `last.margins_exit`, `last.system`; never a commodity, an amount or a price.
+  - **The tests' fence** (M-V8): the stand-in answers `margins` from the invented
+    `tests/tradedesk_fixture/margins.json` (M-T8's example made whole, three rows a division), by the keys
+    `margins:system`, `margins:any`, else `margins`. Replace it with a copy of MG1's
+    `tools/trade_fixture/expected/margins.json` once that exists (the trim's tests read the fixture's figures).
+    Tests: `test_tradedesk.py` (`MarginCommands`, `MarginTrim`, `MarginPin`, `MarginRun`) and
+    `test_tradedesk_service.py` (`MarginsService`, and `Ask.test_mv2_no_ship_and_no_hold_starts_margins_and_market`).
   - **`POST /api/trade/gone`** (H-V6, `CHANGE`, exactly `{"lot", "gone"}`): "Not carrying" on one lot takes
     off the whole group of its resource (ids into `trade_gone`, at most 30), and `false` puts it back; 409 for
     an id not on the desk, 409 in a replay, 503 off. Kept across a restart in `state.json`.
