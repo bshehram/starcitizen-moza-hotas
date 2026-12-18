@@ -445,7 +445,8 @@ class StatusFile(Base):
         self.addCleanup(h.svc.shutdown)
         self.assertEqual(set(st), self.KEYS)
         self.assertEqual(set(st["sources"]), {"game", "stream", "stream_age_ms", "rig", "ab6",
-                                              "cockpit", "sdk_file", "base", "base_mode"})
+                                              "cockpit", "sdk_file", "base", "base_mode",
+                                              "stream_why"})              # T981 A5's key
         self.assertIs(st["sources"]["ab6"], True)
         self.assertEqual(set(st["gate"]), {"seated", "pilot", "spaceship", "front", "fresh"})
         self.assertEqual(set(st["counts"]), {"commands", "refused", "faults", "lapsed", "errors"})
@@ -1424,6 +1425,155 @@ class Console(Base):
             del order[:]
             service.make_service(self.tmp, dry=True, game=sources.Game(plist=lambda: []))
             self.assertEqual(order, [])
+
+
+# ------------------------------------------------------------- why there is no stream (plan T981 A5)
+
+CANARY = "canary-walnut-harbor"
+
+
+def strip_why(st):
+    """A status with `written` and `sources.stream_why` blanked, to compare the rest."""
+    return dict(st, written=None, sources=dict(st["sources"], stream_why=None))
+
+
+class StreamWhy(Base):
+    """status.json's `sources.stream_why`: the stream reader's `refused` or `off in game` while the
+    service waits for the stream, and nothing else changed by it."""
+
+    def waiting(self, answer=None, trace=False):
+        """A harness with no snapshot (waiting / stream) whose reader's status() is `answer` (a dict,
+        or a callable giving one); None: a reader with no status() at all, as before the stage."""
+        h = harness(tempfile.mkdtemp(dir=self.tmp), trace=trace)
+        h.reader.snap, h.reader.age = None, None
+        if answer is not None:
+            h.reader.status = answer if callable(answer) else (lambda: answer)
+        self.addCleanup(h.svc.shutdown)
+        return h
+
+    def test_each_word_and_the_state_why_effects_and_sends_the_same_as_without_it(self):
+        plain = self.waiting()
+        steps(plain, 2.0)
+        base_st = status(plain)
+        self.assertEqual((base_st["state"], base_st["why"]), ("waiting", "stream"))
+        self.assertIsNone(base_st["sources"]["stream_why"])
+        for word in ("refused", "off in game"):
+            with self.subTest(word=word):
+                h = self.waiting({"state": word, "reason": "fixed words"})
+                steps(h, 2.0)
+                st = status(h)
+                self.assertEqual(st["sources"]["stream_why"], word)
+                self.assertEqual((st["state"], st["why"]), ("waiting", "stream"))
+                self.assertEqual(strip_why(st), strip_why(base_st))
+                self.assertEqual(h.seen, plain.seen)                       # the governor's flags
+                self.assertEqual(h.fake.calls, plain.fake.calls)           # what the base was sent
+                self.assertIn("stream why=%s" % word.replace(" ", "_"), log_text(h.tmp))
+                self.assertSilent(h)
+        for other in ({"state": "waiting"}, {"state": "streaming"}, {"state": "idle"}, {},
+                      {"state": "no-schema", "reason": "the cached layout is not known to be this program file's"},
+                      lambda: 1 / 0, lambda: ["refused"]):
+            with self.subTest(other=other):
+                h = self.waiting(other)
+                steps(h, 2.0)
+                st = status(h)
+                self.assertIsNone(st["sources"]["stream_why"])
+                self.assertEqual(strip_why(st), strip_why(base_st))
+                self.assertNotIn("stream why=", log_text(h.tmp))
+
+    def test_asked_at_most_once_a_second_and_only_while_waiting_for_the_stream(self):
+        asked = []
+        h = self.waiting(lambda: (asked.append(h.clock()), {"state": "refused"})[1])
+        steps(h, 5.0)
+        self.assertGreaterEqual(len(asked), 4)
+        self.assertLessEqual(len(asked), 6)
+        for a, b in zip(asked, asked[1:]):
+            self.assertGreaterEqual(b - a, service.WHY_S - 1e-9)
+        self.assertEqual(status(h)["sources"]["stream_why"], "refused")
+        h.reader.snap, h.reader.age = fx.snapshot(boost_engaged=True), 0.02      # the stream is back
+        steps(h, 1.0)
+        n = len(asked)
+        steps(h, 3.0)
+        st = status(h)
+        self.assertNotEqual((st["state"], st["why"]), ("waiting", "stream"))
+        self.assertIsNone(st["sources"]["stream_why"])
+        self.assertEqual(len(asked), n)                       # not asked while not waiting for it
+        self.assertIn("stream why=-", log_text(h.tmp))
+        h.reader.snap, h.reader.age = None, None
+        steps(h, 1.0)
+        self.assertEqual(status(h)["sources"]["stream_why"], "refused")
+        h.table[0] = []                                        # the game gone: idle, no word
+        steps(h, 3.0)
+        st = status(h)
+        self.assertEqual(st["state"], "idle")
+        self.assertIsNone(st["sources"]["stream_why"])
+
+    def test_status_command_prints_the_word_beside_the_stream_lines(self):
+        import argparse
+        import contextlib
+        import io
+        h = self.waiting({"state": "off in game"})
+        steps(h, 1.0)
+        fh = service.take_lock(os.path.join(h.tmp, service.LOCK))
+        self.addCleanup(service.release_lock, fh)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = service.cmd_status(argparse.Namespace(data=h.tmp))
+        self.assertEqual(code, service.EXIT_OK)
+        lines = out.getvalue().splitlines()
+        i = next(n for n, line in enumerate(lines) if '"stream_age_ms"' in line)
+        self.assertEqual(lines[i + 1].strip(), '"stream_why": "off in game",')
+
+    def test_R3_the_passphrase_reaches_no_file(self):
+        """A stand-in reader whose game side holds the canary, through waiting (refused, then off in
+        game), a stretch of snapshots with the trace on and the game's end: the canary is in no file
+        under the data folder, before the service ends or after."""
+        from scdash import telemetry_auth
+        side = telemetry_auth.GameSide([("profile", telemetry_auth.Secret(CANARY))], True, 3100, False,
+                                       False, False, "read", {"profile": (1, 2), "user.cfg": None, "file": None})
+        word = ["refused"]
+
+        def auth():
+            return side
+
+        h = self.waiting(trace=True)
+
+        def reader_status():                  # as the real reader: it asks auth() and keeps words only
+            got = auth()
+            return {"state": word[0], "reason": "the game refused the passphrase from profile",
+                    "auth": "sent", "auth_source": got.candidates[0][0], "refused": 1,
+                    "game_side": {"enabled": got.enabled, "port": got.port, "external": got.external,
+                                  "triggers": got.triggers, "debug": got.debug, "profile": got.profile}}
+        h.reader.status = reader_status
+        h.reader.auth = auth
+        h.svc._make_stream = lambda port, running: sources.Stream(h.tmp, port, running, reader=h.reader,
+                                                                  auth=auth)
+        seen = []
+
+        def look():
+            for folder, _dirs, files in os.walk(h.tmp):
+                for name in files:
+                    with open(os.path.join(folder, name), "rb") as f:
+                        data = f.read()
+                    seen.append(name)
+                    self.assertNotIn(CANARY.encode("ascii"), data, name)
+                    self.assertNotIn(CANARY.encode("utf-16-le"), data, name)
+        steps(h, 3.0)
+        self.assertEqual(status(h)["sources"]["stream_why"], "refused")
+        look()
+        word[0] = "off in game"
+        steps(h, 2.0)
+        self.assertEqual(status(h)["sources"]["stream_why"], "off in game")
+        look()
+        h.reader.snap, h.reader.age = fx.snapshot(boost_engaged=True), 0.02
+        steps(h, 3.0)
+        look()
+        h.table[0] = []
+        steps(h, 3.0)
+        h.svc.shutdown()
+        look()
+        self.assertIn("status.json", seen)
+        self.assertTrue(any(n.startswith("scffb-") for n in seen))
+        self.assertTrue(any(n.startswith("trace-") for n in seen))
 
 
 if __name__ == "__main__":

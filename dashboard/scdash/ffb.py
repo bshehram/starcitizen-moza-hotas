@@ -100,6 +100,14 @@ ROWS = {
                                "Stopped after repeated faults of the base. Off, then On, starts it again."),
     ("idle", ""): ("No game", "rest", "The game is not running."),
 }
+# `waiting` / `stream` by the status's `sources.stream_why` (plan T981 stage A5): the service's reader
+# says why it has no stream when the game refused the passphrase or its telemetry service is off. Any
+# other value, a `sources` that is not an object, or no such key (a service from before the stage) keeps
+# ROWS' sentence. The word and the kind stay ROWS'.
+STREAM_WHY_TEXTS = {
+    "refused": "The game refused the telemetry passphrase.",
+    "off in game": "Game Telemetry is off in the game's options.",
+}
 
 # The effects this module has words for. It decides nothing about which effects exist: a status entry
 # may carry its own `label` and `text`, and a name with neither gets its own name as a label.
@@ -318,7 +326,9 @@ def read_settings(folder):
 
 def state_words(status, settings_word):
     """(known, word, kind, text) for a fresh status (None: not known). Only the pairs of `ROWS`, `active`
-    with `dry` a bool and `off` with why `settings` have words; any other pair is not known."""
+    with `dry` a bool and `off` with why `settings` have words; any other pair is not known. `waiting` /
+    `stream` takes its text from STREAM_WHY_TEXTS when the status's `sources.stream_why` is one of its
+    words (`stream_why`)."""
     if not isinstance(status, dict):
         return (False,) + NOT_KNOWN
     state, why = status.get("state"), status.get("why")
@@ -331,9 +341,20 @@ def state_words(status, settings_word):
         row = BAD_SETTINGS if settings_word == "invalid" else OFF
     else:
         row = ROWS.get((state, why))
+        if row is not None and (state, why) == ("waiting", "stream"):
+            text = STREAM_WHY_TEXTS.get(stream_why(status))
+            row = row[:2] + (text,) if text is not None else row
     if row is None:
         return (False,) + NOT_KNOWN
     return (True,) + row
+
+
+def stream_why(status):
+    """The status's `sources.stream_why` when it is one of STREAM_WHY_TEXTS' words, else None (a value of
+    another type or word, no `sources` object, no key)."""
+    sources = status.get("sources") if isinstance(status, dict) else None
+    value = sources.get("stream_why") if isinstance(sources, dict) else None
+    return value if isinstance(value, str) and value in STREAM_WHY_TEXTS else None
 
 
 def _own_words(value, longest, shortest):

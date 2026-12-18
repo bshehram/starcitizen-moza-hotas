@@ -271,6 +271,48 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   start and stop in the middle of a hold. At today's 40 % `grip` starts and sends as before
   (BENCH.md, the `grip` section).
 
+## The stream on 5.0: its port, the passphrase, and why it is missing (plan T981 stage A5, Dec 18)
+
+Built on the fakes, not reviewed, not yet run against a 5.0 game.
+
+- **The passphrase.** 5.0's stream wants a passphrase that the game keeps in its own files
+  `[PTU build 13461600, provisional]`, and is switched on in the game's Options ("Game Telemetry",
+  the user's choice of switch for LIVE day `[told, Dec 18]`). `sources.Stream` makes the reader with
+  `auth=sources.game_auth()`: a callable that reads `telemetry_auth.read_game_side(live, data)` afresh
+  at each call, `live` being the LIVE folder `config.live_folder()` gives (the one
+  `telemetry.default_exe` uses) and `data` the dashboard's data folder `config.DATA_DIR` (its rescue
+  file `telemetry/passphrase.txt`, plan T981 5.5, so one file serves both); no LIVE folder, no
+  `auth`: today's request. The reader (`dashboard/scdash/telemetry.py`) alone uses the text, inside
+  the one request's header. `sources.py` hands the callable on and reads only a GameSide's `port`:
+  it never looks at a candidate or calls `reveal()`, and nothing of the game's side but the word
+  below reaches `status.json`, the logs, the trace or a replay (`test_service.StreamWhy.
+  test_R3_the_passphrase_reaches_no_file`, a canary through a whole fake run). Under the fence no
+  real reader and no `game_auth` are made. `test_sources.FreshProcess`, the one test that makes a
+  real reader (in a child process, the game gate closed), now also reads the game's side once for
+  the port: read only, nothing printed.
+- **The port:** the settings' `stream_port` when set, else the game side's `port` (1024 to 65535,
+  from `user.cfg` or the environment `[PTU build 13461600, provisional]`), else 2942. The game's side
+  is asked when the stream is made (at each game launch, after `_to_idle`) and when the settings are
+  read again (`Stream.set_port`), not every tick; the reader is told only when the port in use
+  changes.
+- **`status.json`'s `sources.stream_why`:** `refused` or `off in game` (the reader's own state,
+  `sources.STREAM_WHYS`: the game refused the passphrase, or asked to slow down; its telemetry
+  service is off), else null. Asked of `Stream.why()` (one `status()` call, never raising) at most
+  every `service.WHY_S` (1 s) and only while the state is `waiting` / `stream`; null in every other
+  state. A changed word is written at once and logged (`stream why=refused`, `stream why=-`).
+  **No new state, no gate, nothing that mutes or scales an effect:** the state stays `waiting`,
+  `why` stays `stream`, and force feedback stays on (the user, Dec 14). `python ffb/scffb.py status`
+  prints it on the line under `stream_age_ms`. The dashboard (`dashboard/scdash/ffb.py`,
+  `STREAM_WHY_TEXTS`) words `waiting` / `stream` by it: "The game refused the telemetry
+  passphrase.", "Game Telemetry is off in the game's options.", else (null, an unknown value, or a
+  status without the key, from a service older than this) "Waiting for the game's telemetry
+  stream."; the word stays "No stream".
+- **A cached layout of another build** (A3's gate in the reader, `c915ed1`): `ffb/data/schema.json`
+  written under 4.10 is not used to connect once the program file changed; the reader is then
+  `no-schema` ("the cached layout is not known to be this program file's") until it has read the new
+  file, which shows here as `waiting` / `stream` with `stream_why` null, today's sentence. No word
+  of its own: only the two above have one (plan T981 5.7).
+
 ## Module map
 
 | File | What it does | Pure? |

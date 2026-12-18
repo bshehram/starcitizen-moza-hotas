@@ -41,8 +41,17 @@ game, and closes them when the game goes. Nothing here sends anything to a devic
   answer to Q1, so today `switch` is None). The foreground window's process id is asked at most
   once every FG_EVERY_S.
 - `Stream`: one `TelemetryReader` of the dashboard's, with a schema cache of our own
-  (`<data>/schema.json`, written by `write_json`), the port of the settings or 2942, and
-  `game_running` from `Game`. `latest()` passes through.
+  (`<data>/schema.json`, written by `write_json`), `game_running` from `Game`, and (plan T981
+  stage A5) the game's side as the reader's `auth`: `game_auth()`, a callable that reads
+  `telemetry_auth.read_game_side` afresh from the LIVE folder `config.live_folder()` gives (the
+  call `telemetry.default_exe` makes) and the dashboard's data folder (the rescue file of plan
+  T981 5.5), or None when no LIVE folder is known. This file hands the callable on and reads only
+  a GameSide's `port`: it never looks at a candidate, never calls `reveal()`, and keeps nothing.
+  The port: the settings' `stream_port` when set, else the game side's `port` (1024 to 65535),
+  else 2942; the game's side is asked for it when the stream is made and when the settings are
+  read again (`set_port`), not every tick. `latest()` passes through. `why()` is the reader's
+  state when it is one of STREAM_WHYS ("refused", "off in game"), else None: one `status()` call,
+  never raising.
 
 The fence (R19): with SCFFB_TEST set, `Game` finds no process unless a test hands in a stand-in
 list, and `Rig` and `Stream` refuse to make a real backend or reader (`Fenced`); the dashboard's
@@ -66,6 +75,11 @@ COCKPIT_PROCESS = "MOZADeviceService.exe"        # M1 read it (plan F11): the SD
 PLIST_S = 2.0                   # the process list at most this often while the game runs (R34)
 FG_EVERY_S = 0.2                # the foreground window at most 5 times a second
 SCHEMA_CACHE = "schema.json"
+DEFAULT_PORT = 2942             # the stream's port when neither the settings nor the game's side name one
+GAME_PORTS = (1024, 65535)      # a game side's port outside this is not one (telemetry_auth.PORT_RANGE)
+# The reader's states `Stream.why()` passes on (plan T981 stage A5): the game refused the passphrase
+# (or asked to slow down), or the game's server answers with its telemetry service off.
+STREAM_WHYS = ("refused", "off in game")
 MAX_CACHE_BYTES = 8 * 1024 * 1024
 DEVICE_NAMES = {"MTQ": "mtq", "AB6": "ab6"}     # limits.SWITCH's device word -> riginput's name
 MTQ = DEVICE_NAMES["MTQ"]
@@ -117,6 +131,36 @@ def _riginput():
 def _telemetry():
     from scdash import telemetry
     return telemetry
+
+
+def game_auth():
+    """The real reader's `auth` (plan T981 stage A5): a callable that reads the game's side afresh at
+    each call, `telemetry_auth.read_game_side(live, data)`, with `live` the LIVE folder
+    `config.live_folder()` gives (as for the program file, `telemetry.default_exe`) and `data` the
+    dashboard's data folder (`config.DATA_DIR`, where the rescue file of plan 5.5 would be); None
+    when no LIVE folder is known. Refused under the tests' fence. Nothing is read here."""
+    if fenced():
+        raise Fenced("no game side under the tests' fence")
+    from scdash import config, telemetry_auth
+    live = config.live_folder()
+    if live is None:
+        return None
+    data = config.DATA_DIR
+    return lambda: telemetry_auth.read_game_side(live, data)
+
+
+def side_port(auth):
+    """The port of the game's side `auth()` gives, when it is an int in GAME_PORTS (not a bool); None
+    when `auth` is None, raises, or gives no such port. Only `port` is read: never a candidate."""
+    if auth is None:
+        return None
+    try:
+        port = auth().port
+    except Exception:
+        return None
+    if isinstance(port, int) and not isinstance(port, bool) and GAME_PORTS[0] <= port <= GAME_PORTS[1]:
+        return port
+    return None
 
 
 def _process_list():
@@ -450,30 +494,55 @@ class Stream:
     """One telemetry reader, started at once; `reader` is a test's stand-in. Under the fence a real
     reader is refused."""
 
-    def __init__(self, data_dir, port=None, game_running=None, reader=None):
+    def __init__(self, data_dir, port=None, game_running=None, reader=None, auth=None):
+        """`auth`: the game's side for the real reader (None there: `game_auth()`); with a stand-in
+        `reader`, only what a test hands in (None: no game side at all)."""
         if reader is None:
             if fenced():
                 raise Fenced("no stream reader under the tests' fence")
             telemetry = _telemetry()
+            if auth is None:
+                auth = game_auth()
+        self._auth = auth
+        self._port, self._use = port, self._port_for(port)
+        if reader is None:
             reader = telemetry.TelemetryReader(
                 cache_path=str(Path(data_dir) / SCHEMA_CACHE), cache_write=write_json,
-                default_port=port or telemetry.DEFAULT_PORT, game_running=game_running)
+                default_port=self._use, game_running=game_running, auth=auth)
         self._reader = reader
-        self._port = port
         reader.start()
+
+    def _port_for(self, port):
+        """The port rule: the settings' port when set, else the game side's, else the default."""
+        if port is not None:
+            return port
+        game = side_port(self._auth)
+        if game is not None:
+            return game
+        return getattr(_telemetry(), "DEFAULT_PORT", DEFAULT_PORT) if not fenced() else DEFAULT_PORT
 
     def latest(self):
         """(snapshot or None, age or None), as the reader gives it."""
         return self._reader.latest()
 
     def set_port(self, port):
-        """The settings' port, or the default (None) again."""
-        if port == self._port:
+        """The settings' port, or None: the game side's (asked again here), else the default. The
+        reader is told only when the port in use changes."""
+        use = self._port_for(port)
+        if (port, use) == (self._port, self._use):
             return
-        self._port = port
-        if port is None:
-            port = getattr(_telemetry(), "DEFAULT_PORT", 2942) if not fenced() else 2942
-        self._reader.set_port(port)
+        self._port, self._use = port, use
+        self._reader.set_port(use)
+
+    def why(self):
+        """The reader's state when it is one of STREAM_WHYS, else None: one `status()` call, and None
+        when the reader has none, it raises, or it gives anything but a dict."""
+        try:
+            status = self._reader.status()
+            state = status.get("state") if isinstance(status, dict) else None
+            return state if isinstance(state, str) and state in STREAM_WHYS else None
+        except Exception:
+            return None
 
     def close(self):
         # Bound first and called after: the reader's own thread stop, not a base call (the fence

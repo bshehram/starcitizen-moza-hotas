@@ -40,6 +40,13 @@ every 2 s, removed when the service ends), `settings.json` (section 5.6, R31), `
 (touchdown's rest heights), `schema.json` (the stream reader's cache), `log/scffb-YYYYMMDD.log`
 and `log/effects-YYYYMMDD.jsonl` (R30, trimmed to 14 days and 20 MB), `trace/` (`--trace`, R33).
 
+**Why there is no stream** (plan T981 stage A5): while the state is `waiting` / `stream`, the
+stream's `why()` is asked at most every WHY_S, and its word (`refused` or `off in game`, the reader's
+state, `sources.STREAM_WHYS`) is status.json's `sources.stream_why`, null in every other state and
+for every other reader state; a change of the word is written at once and logged (`stream
+why=refused`, `stream why=-`). It is words only: no state, gate or effect follows it, and nothing of the
+game's side but the word reaches a file.
+
 **The trace's files** (T767): with `--trace`, one file per game launch,
 `trace/trace-YYYYMMDD-HHMMSS.jsonl` named by the UTC time the service saw the game start. It is
 opened at that transition (the log's `game running`) and closed at `game gone` and at the
@@ -117,6 +124,7 @@ IDLE_WAKE_S = 1.0               # idle: the stop file looked at this often
 STOP_CHECK_S = 0.5              # running: the stop file looked at this often
 SETTINGS_S = 2.0                # the settings' stamp looked at this often (R31)
 STATUS_S = 2.0                  # status.json at least this often (R29)
+WHY_S = 1.0                     # while waiting for the stream, its why asked at most this often (T981 A5)
 LOG_DAYS = 14
 LOG_MAX_BYTES = 20 * 1024 * 1024
 TRACE_DAYS = 14                 # trace files of this many UTC days kept (by the date in the name)
@@ -627,6 +635,7 @@ class Service:
         self.sdk_latched = False
         self.result = None
         self.state, self.why = None, None
+        self.stream_why, self._next_why = None, None    # the stream's why while waiting for it (T981 A5)
         self.looks = {}
         self._error_name = None
         self._called = False
@@ -736,6 +745,7 @@ class Service:
                 self._to_idle()
             self.looks = {}
             self.result = None
+            self.stream_why, self._next_why = None, None
             self._set_state("idle", "")
             delay = min(IDLE_WAKE_S, limits.IDLE_S)
         if now >= self._next_status:
@@ -927,6 +937,31 @@ class Service:
                     self._after(result, flags, None, now)
                 except Exception:
                     pass
+        try:
+            self._look_why(now)
+        except Exception:
+            pass
+
+    def _look_why(self, now):
+        """`stream_why` (plan T981 stage A5): while the state is waiting for the stream, the stream's
+        why() at most every WHY_S; None in every other state. Words only: a changed word is logged
+        and written at once, and nothing else follows from it."""
+        word = None
+        if (self.state, self.why) == ("waiting", "stream") and self.stream is not None:
+            if self._next_why is not None and now < self._next_why:
+                return
+            self._next_why = now + WHY_S
+            try:
+                got = self.stream.why()
+            except Exception:
+                got = None
+            word = got if isinstance(got, str) and got in sources.STREAM_WHYS else None
+        else:
+            self._next_why = None
+        if word != self.stream_why:
+            self.stream_why = word
+            self.logs.line("stream why=%s" % (word.replace(" ", "_") if word else "-"))
+            self._write_status()
 
     def _after(self, result, flags, inputs, now, looks=None):
         self.result = result
@@ -1114,6 +1149,8 @@ class Service:
             "muted": r.muted if r is not None and isinstance(r.muted, bool) else None,
             "sources": {"game": bool(self.game.running), "stream": bool(looks.get("stream")),
                         "stream_age_ms": int(age * 1000) if isinstance(age, (int, float)) else None,
+                        "stream_why": self.stream_why if (self.state, self.why) == ("waiting", "stream")
+                        and self.stream_why in sources.STREAM_WHYS else None,
                         "rig": bool(looks.get("rig")), "ab6": bool(looks.get("ab6")),
                         "cockpit": bool(self.game.cockpit),
                         "sdk_file": self.sdk_word, "base": "open" if self.base_open else "closed",

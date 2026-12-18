@@ -499,5 +499,182 @@ class FreshProcess(unittest.TestCase):
         self.assertEqual(json.loads(canary.stdout.strip().splitlines()[-1])["hits"], ["open"])
 
 
+# ------------------------------------------------------------------ the game's side (plan T981 A5)
+
+class Side:
+    """A stand-in GameSide: `port`, and candidates whose `reveal` is counted (it must stay 0)."""
+
+    def __init__(self, port, owner):
+        self.port = port
+        self.candidates = [("profile", owner.secret)]
+
+
+class Revealed:
+    def __init__(self):
+        self.calls = 0
+
+    def reveal(self):
+        self.calls += 1
+        return "never"
+
+
+class Auth:
+    """auth(): Side(port) each call, counted; `raises` makes it raise."""
+
+    def __init__(self, port=None, raises=False):
+        self.port, self.raises, self.calls = port, raises, 0
+        self.secret = Revealed()
+
+    def __call__(self):
+        self.calls += 1
+        if self.raises:
+            raise OSError("stand-in")
+        return Side(self.port, self)
+
+
+class RealReader:
+    """Stands in for TelemetryReader's class: records its keyword arguments."""
+    made = []
+
+    def __init__(self, **kw):
+        self.kw = kw
+        self.ports = []
+        RealReader.made.append(self)
+
+    def start(self):
+        pass
+
+    def set_port(self, port):
+        self.ports.append(port)
+
+
+def unfenced(auth):
+    """Patches for a 'real' reader outside the fence: the class above, `game_auth` giving `auth`."""
+    fake = type("T", (), {"TelemetryReader": RealReader, "DEFAULT_PORT": 2942})
+    return (mock.patch.object(sources, "fenced", lambda: False),
+            mock.patch.object(sources, "_telemetry", lambda: fake),
+            mock.patch.object(sources, "game_auth", lambda: auth))
+
+
+class PortRule(unittest.TestCase):
+    def make(self, port, auth):
+        RealReader.made.clear()
+        a, b, c = unfenced(auth)
+        with a, b, c:
+            s = sources.Stream(tempfile.gettempdir(), port, lambda: False)
+        return s, RealReader.made[-1]
+
+    def test_the_settings_port_first(self):
+        auth = Auth(3100)
+        _s, reader = self.make(3000, auth)
+        self.assertEqual(reader.kw["default_port"], 3000)
+        self.assertIs(reader.kw["auth"], auth)              # handed on, the same callable
+        self.assertEqual(auth.secret.calls, 0)
+
+    def test_else_the_game_sides_port(self):
+        auth = Auth(3100)
+        _s, reader = self.make(None, auth)
+        self.assertEqual(reader.kw["default_port"], 3100)
+        self.assertEqual(auth.calls, 1)                     # asked once, when the stream is made
+        self.assertEqual(auth.secret.calls, 0)
+
+    def test_else_2942(self):
+        for auth in (None, Auth(None), Auth(raises=True), Auth(80), Auth(70000), Auth(True), Auth("3100"),
+                     Auth(3100.0)):
+            with self.subTest(port=getattr(auth, "port", None)):
+                _s, reader = self.make(None, auth)
+                self.assertEqual(reader.kw["default_port"], 2942)
+                self.assertIs(reader.kw["auth"], auth)
+
+    def test_the_game_side_is_asked_again_when_the_settings_are_read_not_every_tick(self):
+        auth = Auth(3100)
+        s, reader = self.make(None, auth)
+        for _ in range(50):
+            s.why()
+        self.assertEqual(auth.calls, 1)                     # neither why() nor a tick asks it
+        auth.port = 3200
+        s.set_port(None)                                    # the settings read again, still null
+        self.assertEqual((auth.calls, reader.ports), (2, [3200]))
+        s.set_port(None)                                    # the same port: the reader is not told
+        self.assertEqual((auth.calls, reader.ports), (3, [3200]))
+        s.set_port(3000)
+        self.assertEqual(reader.ports, [3200, 3000])
+        auth.port = None
+        s.set_port(None)
+        self.assertEqual(reader.ports, [3200, 3000, 2942])
+        self.assertEqual(auth.secret.calls, 0)
+
+    def test_a_stand_in_reader_without_auth_keeps_todays_ports(self):
+        reader = Reader({"readings": {}})
+        s = sources.Stream("unused", None, lambda: True, reader=reader)
+        s.set_port(None)
+        s.set_port(3001)
+        s.set_port(None)
+        self.assertEqual(reader.ports, [3001, 2942])
+
+
+class GameAuth(unittest.TestCase):
+    def test_refused_under_the_fence(self):
+        with self.assertRaises(sources.Fenced):
+            sources.game_auth()
+
+    def test_none_without_a_live_folder_else_the_reader_of_live_and_the_dashboards_data(self):
+        from scdash import config, telemetry_auth
+        with mock.patch.object(sources, "fenced", lambda: False), \
+                mock.patch.object(config, "live_folder", lambda settings=None: None):
+            self.assertIsNone(sources.game_auth())
+        seen = []
+        with mock.patch.object(sources, "fenced", lambda: False), \
+                mock.patch.object(config, "live_folder", lambda settings=None: "LIVE-STAND-IN"), \
+                mock.patch.object(telemetry_auth, "read_game_side",
+                                  lambda live, data=None, environ=None: seen.append((live, data)) or "side"):
+            auth = sources.game_auth()
+            self.assertEqual(seen, [])                      # making it reads nothing
+            self.assertEqual(auth(), "side")
+        self.assertEqual(seen, [("LIVE-STAND-IN", config.DATA_DIR)])
+
+
+class StatusReader(Reader):
+    def __init__(self, answer):
+        super().__init__(None, None)
+        self.answer, self.asked = answer, 0
+
+    def status(self):
+        self.asked += 1
+        if isinstance(self.answer, type) and issubclass(self.answer, BaseException):
+            raise self.answer("stand-in")
+        return self.answer
+
+
+class Why(unittest.TestCase):
+    def why(self, answer):
+        reader = StatusReader(answer)
+        s = sources.Stream("unused", None, lambda: True, reader=reader)
+        got = s.why()
+        self.assertEqual(reader.asked, 1)                   # one status() call, never more
+        return got
+
+    def test_the_two_words(self):
+        self.assertEqual(self.why({"state": "refused", "reason": "x"}), "refused")
+        self.assertEqual(self.why({"state": "off in game"}), "off in game")
+        self.assertEqual(sources.STREAM_WHYS, ("refused", "off in game"))
+
+    def test_none_for_every_other_state(self):
+        for state in ("stopped", "starting", "idle", "loading", "no-schema", "waiting", "connected",
+                      "streaming", "", "Refused", "off", None, 5, ["refused"], ("off in game",)):
+            with self.subTest(state=state):
+                self.assertIsNone(self.why({"state": state}))
+        self.assertIsNone(self.why({}))
+
+    def test_none_when_status_raises_or_gives_no_dict(self):
+        for answer in (OSError, ValueError, KeyError, None, [], "refused", ["refused"], 7):
+            with self.subTest(answer=answer):
+                self.assertIsNone(self.why(answer))
+
+    def test_none_for_a_reader_with_no_status(self):
+        s = sources.Stream("unused", None, lambda: True, reader=Reader(None, None))
+        self.assertIsNone(s.why())
+
+
 if __name__ == "__main__":
     unittest.main()
