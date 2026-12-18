@@ -7130,6 +7130,23 @@ and there is no haul the desk is not cut whole; under a haul with nothing pinned
 leaves whole at 4.25 (R-G7). The rules are `style.css`'s block "the hold" (built tokens only; the classes
 `.thold`, `.thl`, `.thsell`, `.thb`, `.ths`, `.th__*`, `.tdroute`, `.tdb__empty`). Tests: `test_page_hold.py`.
 
+**The view Trade (plan T998 stage MG4 part P; placement A of the design T1001, the user's pick of Dec 18; DECISIONS
+VW-61 to VW-64).** `app.js`'s block before `tdBlocks`: `vTrade` (the view's head, then one desk frame `.td.mgv`:
+`mgHead`, tdHead's first line and the one Ask without the `for` line; `desk.fail` as one warning line, M-G10; then
+`mgBlock`), `mgDiv`, `mgRow`, `mgEnd` and `mgCheck` (the model's `word` and `detail` as given, amber with the warning
+icon exactly when `tone` is "warn"). The model is `views.trade_view`'s (part R; the contract is the MG4 brief's):
+`desk` (six keys: `_desk`'s `state`, `can_ask`, `ask_word`, `asked`, `busy`, and `fail`), `margins` (`margins_block`'s
+own return) and `off` (a string: the view's empty block "No trade desk" with it, alone; `off` and `desk` null: the same
+block with "?"; `margins` null: the head alone). `VIEW_LIST` lists Trade after Crafting with the coin; `SHORT_FEED` and
+`HANDS_FOOT_VIEWS` hold it, so the on-foot hands block goes before anything of the view's (KY-V20). What gives way is
+`MG_LV`, one flat table (M-G6, M-G7): 3.9 / 3.85 the third rows (out, within), 3.7 the sub-lines of rows 2 and 3, 3.5 /
+3.45 the second rows, 3.35 a note with no tone (state "ok"), 3.3 `left`, 3.2 `above`, 3.1 the fee line, 2.9 `age_note`,
+2.8 row 1's sub-lines, 2.6 the source line's sub, 2.4 the source line, 2.2 the caption line (state "ok"); a sub-line with
+a "warn" stock never. The rules are `style.css`'s block "the view Trade" (`.mg*`, tokens only; the two divisions side by
+side at `@container view (width >= 1500px)`). The rule `kiosk` (part R, `rules.py`) brings the view up by itself on foot
+within 15 minutes of a commodity kiosk's line. Tests: `test_page_trade.py` (with `TRADE_CAPTURES` the frames' captures,
+with `TRADE_MEASURED` one JSON line a frame in the design's probe's shape).
+
 ## The base color (2026-11-28)
 
 Built in stage A (its stage B, the setting on

@@ -862,7 +862,8 @@ class PageInTheBrowser(unittest.TestCase):
                "selling": ".act__head", "preflight": ".fail__head", "idle": ".idle__hello", "reference": ".rig",
                # AC3 part V: the blueprint table in the view's place with nothing picked (c5), the cards, or the empty
                # block of a service with no blueprint table (c6)
-               "crafting": ".otab, .bpcs, .empty"}
+               "crafting": ".otab, .bpcs, .empty",
+               "trade": ".td, .empty"}   # plan T998 MG4: the desk frame, or "No trade desk"
         for name in view_names():
             self.pick(name)
             self.assertTrue(self.page.wait("!!document.querySelector('#view-host > %s')" % own[name].replace(", ", ", #view-host > "), 5),

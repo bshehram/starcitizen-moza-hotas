@@ -577,9 +577,9 @@ class TallyRecentTest(unittest.TestCase):
     PID = "900000000003"
     # State.to_dict()'s keys on main at 2e0c937, before stage CB1 (a guard: tally_recent adds none), and
     # since T787 (plan T781 stage K3) `held`, the item in the user's hand, and since plan T964 stage SW2a
-    # `kiosk`, `kiosk_lists` and `lost`
+    # `kiosk`, `kiosk_lists` and `lost`, and since plan T998 stage MG4 (M-R3) `kiosk_t`
     TO_DICT_KEYS = ["alerts", "blueprints", "body", "bought", "contracts", "deaths", "feed", "hangar", "health",
-                    "held", "joysticks", "jumps", "kiosk", "kiosk_lists", "law", "left_server", "location", "lost",
+                    "held", "joysticks", "jumps", "kiosk", "kiosk_lists", "kiosk_t", "law", "left_server", "location", "lost",
                     "mined_t", "notable", "places", "plan",
                     "preflight", "profile", "quantum", "recoveries", "refinery", "rewards", "schema", "screenshots",
                     "server", "session", "ship", "ship_left", "ships_lost", "stay", "storage", "stream", "tally",

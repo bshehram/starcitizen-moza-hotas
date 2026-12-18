@@ -5465,10 +5465,64 @@ def contracts_view(ctx):
             "history": _guard(lambda: _history(ctx))}
 
 
+# ---------------------------------------------------------------------------- the view Trade (plan T998 MG4)
+#
+# Plan T998 M-R1, M-R4 (stage MG4, placement A): the best margins in a view of their own, picked by hand or by rule
+# `kiosk`. One desk, two views: the head is Cargo's desk's own (`_desk`), and the block is `margins_block` as MG3
+# built it, from the answer in hand. With the desk off, or no hint at all (a replay), the view says so in one of
+# the two sentences below, its only wording of its own.
+
+TRADE_OFF = "The trade desk is off. Turn it on in Settings, under Trade desk."
+TRADE_NO_HINT = "A replay has no trade desk: it never goes online."
+
+
+def _trade_desk(ctx):
+    """The view's `desk`: `_desk`'s five head values and `fail`, the desk's `note` when its `note_kind` is
+    "failed" (ruling c of the stage's brief), else None. None while the desk is off."""
+    d = _desk(ctx)
+    if d is None:
+        return None
+    out = {k: d[k] for k in ("state", "can_ask", "ask_word", "asked", "busy")}
+    out["fail"] = d["note"] if d["note_kind"] == "failed" else None
+    return out
+
+
+def _trade_margins(ctx, t):
+    """The view's `margins`: `margins_block` on the answer in hand (`_held`): its margins part's trimmed object
+    when that child answered (exit 0 or 4), else the failed child's reason (M-V4); the answer's `for.system`, the
+    hint's `system`, the desk's rule for "here", the clock, when it was asked and the pin's key."""
+    held = _held(t)
+    part = held.get("margins") if isinstance(held, dict) else None
+    answer = failed = None
+    if isinstance(part, dict):
+        ex, obj = part.get("exit"), part.get("obj")
+        if isinstance(obj, dict) and ex in (0, 4) and not isinstance(ex, bool):
+            answer = obj
+        else:
+            failed = _text(part.get("reason"), MAX_LINE) or "the reason is not known"
+    asked_t = parse_time(held.get("asked")) if isinstance(held, dict) else None
+    return margins_block(answer, _obj(_obj(held).get("for")).get("system"), t.get("system"),
+                         lambda n: _desk_here(ctx, n), failed, ctx.now, asked_t, _pin_key(t))
+
+
+def trade_view(ctx):
+    """The view Trade's model (dashboard/STATE.md "trade"): `{"view", "desk", "margins", "off"}`. With the
+    desk on, `desk` (`_trade_desk`) and `margins` (`_trade_margins`), each in a guard of its own (a fault costs
+    its key only), and `off` None; with the hint a dict whose `enabled` is not True, `desk` and `margins` None
+    and `off` TRADE_OFF; with no hint (a replay), the same with TRADE_NO_HINT."""
+    t = getattr(ctx, "trade", None)
+    if not isinstance(t, dict):
+        return {"view": "trade", "desk": None, "margins": None, "off": TRADE_NO_HINT}
+    if t.get("enabled") is not True:
+        return {"view": "trade", "desk": None, "margins": None, "off": TRADE_OFF}
+    return {"view": "trade", "desk": _guard(lambda: _trade_desk(ctx)),
+            "margins": _guard(lambda: _trade_margins(ctx, t)), "off": None}
+
+
 MODELS = {"now": now_view, "travel": travel_view, "mining": mining_view, "salvage": salvage_view,
           "combat": combat_view, "cargo": cargo_view, "mission": mission_view, "refinery": refinery_view,
           "selling": selling_view, "preflight": preflight_view, "idle": idle_view,
-          "contracts": contracts_view, "crafting": crafting_view}
+          "contracts": contracts_view, "crafting": crafting_view, "trade": trade_view}
 
 
 def model(ctx, view, chosen=None):

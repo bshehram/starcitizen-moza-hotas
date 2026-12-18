@@ -68,8 +68,9 @@ EMPTY = "empty then: top price"                                                 
 EMPTY_LEAD = "Read 11h ago with the terminal empty: 24,000 is the most it pays, and it pays less as it fills."
 NOSHIP_ASK = "No ship known yet: a press asks where your load sells."
 NOSHIP_SELL = "No ship known yet: routes need one; this answer is where your load sells."
-HELP = ("On: Cargo has a trade desk. Only a press of its button goes online, to UEX, sc-trade.tools and SC CargoDeck; "
-        "it sends your ship, its hold and the names of the commodities you carry, nothing else about you; your balance stays on this PC.")
+HELP = ("On: Cargo and Trade have a trade desk. Only a press of its button goes online, to UEX, sc-trade.tools and SC CargoDeck; "
+        "it sends your ship, its hold, the names of the commodities you carry and the star system you are in, nothing else about you; "
+        "your balance stays on this PC.")
 CAPTIONS = ("To sell", "by the log", "Not carrying", "earlier session", "paid before fees", "a SCU", "Sell at", "old answer", "no check",
             "about", "over what you paid", "under what you paid", "Pin this sale", "Pin", "Pinned", "jump", "here", "#", "Undo",
             "for an empty hold", "ok")

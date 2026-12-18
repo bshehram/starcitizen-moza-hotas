@@ -511,6 +511,142 @@ class BoughtRuleTest(unittest.TestCase):
         self.assertNotEqual(choose(p.st)["rule"], "bought")
 
 
+
+# ---------------------------------------------------------------------------- rule `kiosk` (plan T998 M-R2)
+
+DESK_ON = {"enabled": True, "state": "idle"}          # the trade hint with the desk on, nothing else in it
+OPEN_PIN = {"legs": [{"commodity": "Gold", "buy": {}, "sell": {}}], "done": {}}     # a trade pin with open steps
+
+
+def at_kiosk(p=None):
+    """On foot at ARC-L1, a commodity kiosk's offer list loaded (the line the kiosk logs on every opening)."""
+    p = p or Play().dock()
+    return p.ev(E.ShopOffer, shop="SCShop_Example", commodity="ResourceType.Waste")
+
+
+def kchoose(st, trade=DESK_ON, plan=None, pick=None, readouts=None):
+    return rules.choose(st, plan, pick, True, readouts, None, trade=trade)[0]
+
+
+class KioskRuleTest(unittest.TestCase):
+    """`kiosk` (plan T998 M-R2, stage MG4): Trade for 15 minutes of event time after a commodity kiosk's newest
+    line, in the game world, on foot, the trade desk on, no plan run current and no active contract; directly
+    after `trade_pin`, so every rule above it wins and only `else` loses; Now's key."""
+
+    def assertKiosk(self, st, trade=DESK_ON, **kw):
+        out = kchoose(st, trade, **kw)
+        self.assertEqual((out["rule"], out["name"]), ("kiosk", "trade"))
+        return out
+
+    def assertNotKiosk(self, st, trade=DESK_ON, rule="else", **kw):
+        out = kchoose(st, trade, **kw)
+        self.assertEqual(out["rule"], rule)
+        self.assertIsNone(rules._kiosk(rules.Facts(st, kw.get("plan"), True, trade=trade)),
+                          "the rule's own test, not only the order")
+
+    def test_the_rule_stands_directly_after_trade_pin_and_before_else(self):
+        names = [r[0] for r in rules.RULES]
+        self.assertEqual(names[-3:], ["trade_pin", "kiosk", "else"])
+        self.assertEqual(rules.KIOSK_VIEW_S, 900)
+        self.assertIn("trade", rules.VIEWS)
+        self.assertEqual(P.VIEWS[P.VIEWS.index("crafting") + 1], "trade", "directly after crafting")
+
+    def test_fits_at_0_and_900_seconds_and_not_at_901(self):
+        p = at_kiosk()
+        t = p.st.kiosk_t
+        self.assertEqual(p.st.session["last_t"], t)
+        self.assertKiosk(p.st)
+        self.assertKiosk(p.until(t + 900).st)
+        self.assertNotKiosk(p.until(t + 901).st)
+
+    def test_any_of_the_four_kiosk_lines_counts(self):
+        for cls, kw in ((E.KioskShip, {"vehicle_id": "900000000101"}),
+                        (E.KioskItem, {"shop": "x", "name": None, "boxes": ((2.0, 1),)}),
+                        (E.KioskLocation, {"location_id": "0"}),
+                        (E.ShopOffer, {"shop": "SCShop_Example", "commodity": "ResourceType.Waste"})):
+            with self.subTest(cls.__name__):
+                self.assertKiosk(Play().dock().ev(cls, **kw).st)
+
+    def test_the_why_and_the_key_are_now_s(self):
+        p = Play().dock()
+        before = kchoose(p.st)
+        self.assertEqual((before["rule"], before["context"]), ("else", "now:arc-l1"))
+        out = self.assertKiosk(at_kiosk(p).st)
+        self.assertEqual(out["context"], before["context"])
+        f = rules.Facts(p.st, None, True, trade=DESK_ON)
+        self.assertEqual(out["why"], "Used a commodity kiosk at %s" % rules._why_time(f, p.st.kiosk_t))
+        self.assertTrue(out["why"].startswith("Used a commodity kiosk at "), out["why"])
+
+    def test_not_seated(self):
+        st = at_kiosk(Play().dock().board()).st
+        self.assertTrue(rules.Facts(st, None, True).seated)
+        self.assertNotKiosk(st)
+
+    def test_not_with_the_desk_off_or_no_hint(self):
+        st = at_kiosk().st
+        for trade in (None, {"enabled": False}, {"enabled": "true"}, {"enabled": 1}, {}, "junk", ["enabled"]):
+            with self.subTest(trade=trade):
+                self.assertNotKiosk(st, trade)
+        self.assertNotEqual(rules.choose(st, None, None, True)[0]["rule"], "kiosk", "no trade argument at all")
+
+    def test_not_with_a_run_current_or_a_contract_active(self):
+        self.assertNotKiosk(at_kiosk().st, plan=RUN_ONLY)
+        self.assertNotKiosk(at_kiosk().accept(H, HAUL).st, rule="contract")
+
+    def test_not_without_a_kiosk_time(self):
+        st = Play().dock().st
+        self.assertIsNone(st.kiosk_t)
+        self.assertNotKiosk(st)
+
+    def test_not_outside_the_game_world(self):
+        p = at_kiosk()
+        p.ev(E.FrontEnd, reason="OnLobbyPostGameUnload")
+        self.assertIsNone(p.st.kiosk_t, "leaving the world clears it")
+        p.st.kiosk_t = p.st.session["last_t"]            # the rule's own check, with a time left set
+        self.assertNotKiosk(p.st, rule="menu")
+
+    def test_not_for_a_line_newer_than_the_session_s_last_event(self):
+        st = at_kiosk().st
+        st.kiosk_t = st.session["last_t"] + 1            # never the clock: only event times, in order
+        self.assertNotKiosk(st)
+
+    def test_every_rule_above_it_wins(self):
+        sold = at_kiosk(Play().dock().sell())
+        self.assertEqual(kchoose(sold.st)["rule"], "sold_here")
+        p = Play().dock().ev(E.SeatLeft, vehicle_class="ANVL_Liberator", vehicle_id="2")
+        refined = at_kiosk(p.ev(E.RefineryDone, count=1, station="ARC-L1 Station"))
+        self.assertEqual(kchoose(refined.st)["rule"], "refinery_here")
+        self.assertEqual(kchoose(at_kiosk(Play().dock().buy()).st)["rule"], "bought")
+        self.assertEqual(kchoose(at_kiosk().st, dict(DESK_ON, pin=OPEN_PIN))["rule"], "trade_pin")
+        # and each of them is a fit the kiosk would otherwise have (the kiosk's own test passes)
+        for st, trade in ((sold.st, DESK_ON), (refined.st, DESK_ON), (at_kiosk(Play().dock().buy()).st, DESK_ON),
+                          (at_kiosk().st, dict(DESK_ON, pin=OPEN_PIN))):
+            self.assertIsNotNone(rules._kiosk(rules.Facts(st, None, True, trade=trade)))
+
+    def test_a_pick_made_under_it_survives_its_end(self):
+        p = at_kiosk()
+        t = p.st.kiosk_t
+        rec = rules.pick(p.st, None, "mining")                   # picked while `kiosk` shows; pick() has no hint
+        self.assertEqual(kchoose(p.st, pick=rec)["name"], "mining")
+        out = kchoose(p.until(t + 901).st, pick=rec)
+        self.assertEqual((out["rule"], out["name"], out["picked"]), ("else", "mining", True))
+
+    def test_a_pick_made_before_it_survives_its_start(self):
+        p = Play().dock()
+        rec = rules.pick(p.st, None, "selling")
+        out = kchoose(at_kiosk(p).st, pick=rec)
+        self.assertEqual((out["rule"], out["name"], out["picked"], out["pick_dropped"]), ("kiosk", "selling", True, False))
+
+    def test_trade_is_pickable_by_hand_with_no_hint(self):
+        st = Play().dock().st
+        rec = rules.pick(st, None, "trade")
+        self.assertEqual(rec, {"view": "trade", "context": "now:arc-l1", "at": None})
+        rec = board.pick(st, None, "trade", True, T0, user={})
+        self.assertEqual((rec["view"], rec["context"]), ("trade", "now:arc-l1"))
+        out = rules.choose(st, None, rec, True)[0]
+        self.assertEqual((out["name"], out["picked"], out["rule"]), ("trade", True, "else"))
+
+
 # ---------------------------------------------------------------------------- the samples
 
 NEW = ("contracts", "operator", "bought")
@@ -610,6 +746,14 @@ class SamplesTest(unittest.TestCase):
         self.assertEqual((rec["view"], rec["context"]), ("contracts", key_of(B, H)))
         out = rules.choose(st, None, rec, True)[0]
         self.assertEqual((out["name"], out["picked"]), ("contracts", True))
+
+    def test_no_replay_chooses_trade_by_a_rule(self):
+        """Plan T998 M-R2: a replay has no trade hint, so rule `kiosk` never fits in one, whatever kiosk lines the
+        sample holds: no replay chooses `trade` by a rule, as committed, nothing patched."""
+        for path in sorted(lib.SAMPLES.glob("*.log")):
+            for name, kw in VARIANTS:
+                seq = replay(path, None, kw)[0]
+                self.assertFalse([s for s in seq if s[2] == "trade" or s[1] == "kiosk"], (path.name, name))
 
 
 # ---------------------------------------------------------------------------- the view on (stage TR2)

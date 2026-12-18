@@ -3816,3 +3816,60 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .tdb__empty { color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
 /* the route section while the hold has a group: the best and More routes, one unit that gives way together */
 .tdroute { display: grid; gap: var(--s-3); min-width: 0; }
+/* ---- the view Trade: the best margins (plan T998 stage MG4, M-G1 to M-G7; the design T1001 drew as placement A) ---- */
+/* the block: the desk frame's body on the view Trade, under the desk's head line */
+.mg { display: grid; gap: var(--s-3); min-width: 0; margin-top: var(--s-3); }
+.mg__h { display: flex; align-items: baseline; gap: var(--s-2) var(--s-4); flex-wrap: wrap; }
+.mg__cap { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--c-accent); }
+.mg__cap .i { font-size: 20px; }
+.mg__sys { color: var(--c-text); font-size: var(--t-m); font-weight: 500; font-stretch: var(--w-semi); }
+.mg__src { margin: 0; }
+.mg > .cln { margin: 0; }
+.mgv > .cln { margin: var(--s-2) 0 0; }   /* `desk.fail` under the head line (M-G10) */
+.mg__divs { display: grid; gap: var(--s-5); min-width: 0; }
+.mg__fees { margin: 0; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+/* a division: its caption on a hairline, the rows, "+N more", its small lines */
+.mgd { display: grid; gap: 2px; min-width: 0; align-content: start; }
+.mgd__h .cap { color: var(--c-text-2); }
+.mgd__empty { margin: 0; padding: var(--s-2) 0 var(--s-2) var(--s-3); color: var(--c-text); font-size: var(--t-m); }
+.mgd__left { margin: 0; padding-left: var(--s-3); color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.mgd > .cln { margin: 0; }
+.mgl { display: grid; min-width: 0; }
+/* a row: what and the trip | the percent, the check, the pin | the margin, "a SCU"; then the two ends */
+.mgr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: var(--s-4); row-gap: 2px; align-items: center;
+  padding: var(--s-3) 0 var(--s-3) var(--s-3); border-top: var(--hair); }
+.mgr:first-child { border-top: 0; }
+.mgr--warn { box-shadow: inset 3px 0 0 var(--c-warn); }
+.mgr--pinned { box-shadow: inset 3px 0 0 var(--c-accent); }
+.mgr--pinned .mgr__c { color: var(--c-accent); }
+.mgr__what { display: grid; gap: 2px; min-width: 0; align-content: start; }
+.mgr__c { font: 500 var(--t-xl)/1.1 var(--f-ui); font-stretch: var(--w-semi); }
+.mgr__trip { display: flex; align-items: baseline; gap: var(--s-2); color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.mgr__trip .i { align-self: center; flex: none; font-size: 18px; color: var(--c-text-3); }
+.mgr__money { display: flex; align-items: baseline; justify-content: end; gap: var(--s-2); white-space: nowrap; min-width: 6.2em; }
+.mgr__m { font: 600 var(--t-2xl)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text); }
+.mgr__u { color: var(--c-text-3); font-size: var(--t-s); }
+.mgr__act { display: flex; align-items: center; justify-content: end; gap: var(--s-3); white-space: nowrap; }
+.mgr__pct { color: var(--c-text-2); font-size: var(--t-s); }
+.mgr__act .pbtn--sm { min-height: 40px; }
+.mgr__ends { grid-column: 1 / -1; display: grid; gap: 2px; min-width: 0; margin-top: var(--s-1); }
+/* an end: the word | the place, its system, "here" (two lines, then an ellipsis) | price, age, source; the sub-line */
+.mge { display: grid; grid-template-columns: 3.1em minmax(0, 1fr) auto; column-gap: var(--s-2); align-items: baseline;
+  min-width: 0; font-stretch: var(--w-semi); }
+.mge__at { min-width: 0; color: var(--c-text); font-size: var(--t-m); }
+.mge__sys { color: var(--c-text-3); font-size: var(--t-s); }
+.mge__at .gc__here { font-size: var(--t-s); font-weight: 600; }
+.mge__keep { display: inline-flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; padding-left: var(--s-2); }
+.mge__p { color: var(--c-text); font-weight: 500; font-size: var(--t-m); }
+.mge__age, .mge__src { color: var(--c-text-3); font-size: var(--t-s); }
+.mge__age { min-width: 2.6em; text-align: right; }
+.mge__age--old { color: var(--c-warn); font-weight: 600; }
+.mge__sub { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 0 var(--s-3); min-width: 0;
+  color: var(--c-text-2); font-size: var(--t-s); }
+.mge__stock--warn { display: inline-flex; align-items: baseline; gap: var(--s-1); color: var(--c-warn); font-weight: 500; }
+.mge__stock--warn .i { align-self: center; font-size: 18px; stroke-width: 2.2; }
+.mge__others { color: var(--c-text-3); }
+/* the two divisions side by side where the view is wide enough (landscape, the terminal off) */
+@container view (width >= 1500px) {
+  .mg__divs { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--s-6); }
+}
