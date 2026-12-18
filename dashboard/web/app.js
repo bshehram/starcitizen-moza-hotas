@@ -3194,7 +3194,8 @@
      desk or a run drawn the trades' TR_ROWS_AT and TR_AT (cgTrades); under a haul the run's "Pinned <when> · <source>"
      and its Unpin button (`runWhen`, 2.42) and its head line whole (`runHead`, 2.41). Never: with no haul the desk's head
      and its button, and the best route while nothing is pinned; anywhere the run's "now" step and `changed`. A
-     model without `desk` and `run`, or with both null, draws Cargo as before (R-G1). */
+     model without `desk` and `run`, or with both null, draws Cargo as before (R-G1). Plan T964 adds `desk.hold`, the
+     block "To sell", after the head (tdHold, TD_HOLD_LV); a model without it draws the desk as before (H-M6). */
   const TD_LV = Object.freeze({
     free: Object.freeze({ own2: 7.9, own: 7.8, mk4: 7.6, rows4: 7.4, mk2: 5.3, rows2: 5.25, market: 5.2, best: null, bestPinned: 3.4,
                           desk: null, done: 3.9, title: null, sum: 2.2, open: 1.8,
@@ -3277,12 +3278,13 @@
       tdMeta(r, "tdr__meta"));
     return at === null || at === undefined ? n : countRow(n, at);
   }
-  // the best route: its caption and check, the commodity large, the net the largest figure with "Pin this run" under it
-  function tdBest(r, note, at, own) {
+  // the best route: its caption and check, the commodity large, the net the largest figure with "Pin this run" under it;
+  // `held`: the hold has a group, and the caption line says "for an empty hold" (plan T964 H-G3)
+  function tdBest(r, note, at, own, held) {
     const ck = cbObj(r.check);
     const over = r.over_balance === true;
     return tdCut(h("div", "tdb" + (ck && ck.tone === "warn" ? " tdb--warn" : ""),
-      h("div", "tdb__k", tdCap(own ? "Best by the reader" : "Best route"), tdCheck(ck) || h("span", "tdck tdck--none", "no check")),
+      h("div", "tdb__k", tdCap(own ? "Best by the reader" : "Best route"), held ? h("span", "tdb__empty", "for an empty hold") : null, tdCheck(ck) || h("span", "tdck tdck--none", "no check")),
       cbStr(note) ? h("div", "tdb__k", tdLine(note, true)) : null,
       h("div", "tdb__what", tdTitled(h("div", "tdb__c", tdQ(r.commodity)), r.commodity),
         h("div", "tdb__load", tdQ(r.load), cbStr(r.cost) || over ? [" · cost ", h("span", "num", tdQ(r.cost))] : null,
@@ -3388,6 +3390,159 @@
         h("span", "", "net ", h("b", "num", tdQ(r.net)), cbStr(r.net_how) ? [" ", h("span", "tdb__how", "(", r.net_how, ")")] : null),
         tdCheck(r.check)), lv.sum));
   }
+  /* ---- plan T964 stage SW5: the hold, "To sell" (H-G1 to H-G9; the design T969 the user chose on Dec 17, "Build it as
+     drawn"). `desk.hold` drawn inside the desk after its head and before "Best route" (H-G3): the loads the log says were
+     bought at a kiosk and not sold (never "aboard": VW-5), where each sells, about how much, how far that is trusted.
+     Every text is a key's value or one of H-G1's captions ("To sell", "by the log", "Not carrying", "earlier session",
+     "paid before fees", "a SCU", "Sell at", "old answer", "no check", "about", "over what you paid", "under what you
+     paid", "Pin this sale", "Pin", "Pinned", "jump", "here", "#", "Undo", "+N more", "for an empty hold", the desk's
+     "ok"); an unknown value is "?" in its place, and nothing of a model is set as markup. Looks by key only (H-G4),
+     never by a word of a value: a sell row's amber bar and boxed tag by `check.tone`; `ship_note`, a `check` with tone
+     "warn", a note's `note_tone` / `tone`, `gain_tone` (then "under what you paid") and `age_tone` in the warning look;
+     "here" by `here`, "earlier session" by `earlier`, "old answer" by `asked.stale`, "no check" on a lead with no
+     `check`; a group's note the find icon with `state` "ask", else the dot. The presses (H-G2), each once through
+     change(): "Not carrying" `POST /api/trade/gone` {"lot": the group's id, "gone": true}, disabled exactly when
+     `can_dismiss` is not true; Undo on `hold.gone` the same with false; a pin `POST /api/trade/pin` {"key": the row's
+     key}, a pinned row's {"key": null}, a pin with no key disabled. The biggest figure of a sell row is its total
+     ("about"), the gain under it (H-G9). What gives way is TD_HOLD_LV (H-G8). */
+  const TD_HOLD_LV = Object.freeze({
+    // no haul: while the hold has a group the route parts move up, so that they all give way before any of the first
+    // load (H-G5); the 1st load's lot line and its best row never; with a pin the hold leaves whole at 3.35
+    free: Object.freeze({ lines: 7.3, rows1: 5.18, more: 5.15, best: 5.1, g23rows: 5.0, g1rows34: 4.95, g1row2: 4.9, g23sell: 2.95,
+                          g23by: 4.8, hsub: 2.78, ssub: 2.8, by: 2.65, check: 2.62, notes: 2.33, yours: 2.32, dismiss: 2.35, pin: 2.3,
+                          firstPinned: 3.35 }),
+    // under a haul (R-G7): the contract's blocks keep their place and the desk still leaves whole at 4.25 (the user's
+    // "the contract wins"); inside it the route parts go first, then the hold's, from the edges in
+    haul: Object.freeze({ lines: 7.3, rows1: 4.345, more: 4.34, best: 4.335, g23rows: 4.33, g1rows34: 4.325, g1row2: 4.32, g23sell: 4.315,
+                          g23by: 4.31, hsub: 4.3, ssub: 4.3, by: 4.29, check: 4.29, notes: 4.28, yours: 4.28, dismiss: 4.27, pin: 4.27,
+                          firstPinned: 4.26 }),
+  });
+  // the trip: minutes and the jump mark; "?" for unknown minutes
+  function thTrip(r) {
+    return [h("span", "th__trip", icon("clock"), h("span", "num", tdQ(r.trip))), r.jump === true ? h("span", "th__trip", icon("jump"), "jump") : null];
+  }
+  // a price that never shrinks (H-G5): the price "a SCU", its age (amber with `age_tone` "warn"), its source
+  function thKeep(r, cls) {
+    return h("span", "th__keep " + cls, h("b", "num", tdQ(r.price)), h("span", "th__u", "a SCU"),
+      h("span", "num th__age" + (r.age_tone === "warn" ? " th__age--old" : ""), tdQ(r.age)), h("span", "th__src", tdQ(r.src)));
+  }
+  // the gain against what was paid: "over what you paid", or in the warning look "under what you paid" (by `gain_tone`)
+  function thGain(r) {
+    const warn = r.gain_tone === "warn";
+    return h("span", "th__gain" + (warn ? " th__gain--warn" : ""), warn ? icon("warn") : null, h("b", "num", tdQ(r.gain)),
+      " ", warn ? "under what you paid" : "over what you paid");
+  }
+  function thPin(r, big) {                    // "Pin this sale" on the best, "Pin" on the others; pinned: "Pinned", unpins
+    const on = r.pinned === true, key = cbStr(r.key);
+    const b = h("button", "pbtn pbtn--sm" + (big ? " th__pinb" : " pbtn--quiet tdpin"), icon("pin"), on ? "Pinned" : big ? "Pin this sale" : "Pin");
+    b.type = "button";
+    b.dataset.td = "pin";
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    if (!on && !key) b.disabled = true;
+    b.addEventListener("click", (e) => change("/api/trade/pin", { key: on ? null : key }, e.currentTarget, "The pin", null, e));
+    return b;
+  }
+  function thNotes(r) {                      // the check's notes, or an own row's `flags`, as the desk draws a row's notes
+    const ck = cbObj(r.check);
+    const notes = (ck ? (Array.isArray(ck.notes) ? ck.notes : []) : Array.isArray(r.flags) ? r.flags : []).filter((x) => cbStr(x));
+    return notes.length ? h("span", "tdr__notes", notes.map((x) => h("span", "", x))) : null;
+  }
+  // the best sell row: the place the largest text, the total the largest figure ("about", H-G9), the gain under it, the
+  // trip, the pin; `best_note` and `yours` under both columns
+  function thBest(r, note, lv, keep) {
+    const ck = cbObj(r.check);
+    return h("div", "thb" + (ck && ck.tone === "warn" ? " thb--warn" : "") + (r.pinned === true ? " thb--pinned" : ""),
+      h("div", "thb__at",
+        tdTitled(h("div", "thb__p clamp2", tdQ(r.place)), r.place),
+        h("div", "thb__sys", h("span", "thb__n num", "#", num(r.rank) ? String(r.rank) : "?"), h("span", "thb__s", tdQ(r.system)),
+          r.here === true ? h("span", "gc__here", "here") : null, thTrip(r), thNotes(r)),
+        thKeep(r, "thb__keep")),
+      h("div", "thb__money",
+        h("div", "thb__fetch", tdCap("about"), h("b", "num", tdQ(r.fetch))),
+        cbStr(r.takes) ? h("div", "thb__takes", r.takes) : null,
+        thGain(r),
+        tdCut(thPin(r, true), keep ? lv.pin : null)),
+      cbStr(note) ? h("div", "thb__line", tdLine(note, true)) : null,
+      cbStr(r.yours) ? tdCut(h("div", "thb__line", tdLine(r.yours, false, "coin")), lv.yours) : null);
+  }
+  // another sell row: rank, place, system, here; the price (never shrinks); the check and a small pin; the meta line
+  function thRow(r, at) {
+    const ck = cbObj(r.check);
+    const n = h("div", "ths" + (ck && ck.tone === "warn" ? " ths--warn" : "") + (r.pinned === true ? " ths--pinned" : ""),
+      h("span", "ths__n num", "#", num(r.rank) ? String(r.rank) : "?"),
+      h("div", "ths__at", tdTitled(h("span", "ths__p", tdQ(r.place)), r.place), h("span", "ths__sys", "· ", tdQ(r.system)),
+        r.here === true ? h("span", "gc__here", "here") : null),
+      thKeep(r, "ths__keep"),
+      h("div", "ths__act", tdCheck(ck), thPin(r, false)),
+      h("div", "ths__meta", h("span", "", tdCap("about"), " ", h("b", "num", tdQ(r.fetch))), cbStr(r.takes) ? h("span", "", r.takes) : null,
+        thGain(r), thTrip(r), thNotes(r)),
+      cbStr(r.yours) ? h("div", "ths__yours", tdLine(r.yours, false, "coin")) : null);
+    return at === null || at === undefined ? n : countRow(n, at);
+  }
+  // the sell part of a group in state "ok": its caption line, the best, the other rows, "+N more". The caption line (H-G1):
+  // SELL AT and `source.text` never shrink; `source.sub` gives way first (an ellipsis, whole in its title); "old answer"
+  // and the tag are one unit at the line's end, which wraps whole to a second line where the three do not fit on one
+  function thSell(g, lv, first, keep) {
+    const src = cbObj(g.source) || {}, asked = cbObj(g.asked), best = cbObj(g.best);
+    const ck = best ? cbObj(best.check) : null;
+    const rows = cbList(g.rows);
+    const list = h("div", "tdl", rows.map((r, i) => thRow(r, first ? (i === 0 ? lv.g1row2 : lv.g1rows34) : lv.g23rows)),
+      cgMore("td-more", num(g.more) ? g.more : 0, ""));
+    list.dataset.moreScope = "";
+    return h("div", "thsell",
+      h("div", "thsell__k", tdCap("Sell at"), h("b", "", tdQ(src.text)),
+        cbStr(src.sub) ? tdCut(tdTitled(h("span", "thsell__sub", src.sub), src.sub), lv.ssub) : null,
+        h("span", "thsell__end", asked && asked.stale === true ? tdCap([icon("clock"), "old answer"], "thsell__old") : null,
+          tdCheck(ck) || h("span", "tdck tdck--none", "no check"))),
+      best ? thBest(best, g.best_note, lv, keep) : null,
+      rows.length || (num(g.more) && g.more > 0) ? list : null);
+  }
+  // a group (one commodity): the lot line, bought and paid, the ship, the kiosk's check, the note; then its sell part
+  function thLot(g, lv, i, keep) {
+    const first = i === 0, line = g.state === "not_asked";
+    const ck = cbObj(g.check);
+    const dis = h("button", "pbtn pbtn--sm pbtn--quiet", icon("x"), "Not carrying");
+    dis.type = "button";
+    dis.dataset.td = "gone";
+    dis.disabled = g.can_dismiss !== true;
+    dis.addEventListener("click", (e) => change("/api/trade/gone", { lot: g.id, gone: true }, e.currentTarget, "The hold", null, e));
+    const head = h("div", "thl__k",
+      tdTitled(h("span", "thl__c", tdQ(g.commodity)), g.commodity), h("span", "thl__n num", tdQ(g.amount)),
+      cbStr(g.of) ? h("span", "thl__of", g.of) : null,
+      g.earlier === true ? tdCap("earlier session", "thl__early") : null,
+      tdCut(dis, first && !keep ? null : lv.dismiss));
+    const by = h("p", "thl__by", h("span", "", tdQ(g.bought)), cbStr(g.sold) ? h("span", "", g.sold) : null,
+      h("span", "", "paid before fees ", h("b", "num", tdQ(g.paid))), h("span", "", h("b", "num", tdQ(g.per_scu)), " a SCU"),
+      h("span", "thl__ship", icon("ship"), h("b", "", tdQ(g.ship))));
+    const n = h("div", "thl" + (line ? " thl--line" : "") + (first ? " thl--first" : ""), head,
+      tdCut(by, first ? (keep ? lv.by : null) : lv.g23by),
+      cbStr(g.ship_note) ? tdLine(g.ship_note, true, "ship") : null,
+      ck && cbStr(ck.text) ? tdCut(tdLine(ck.text, ck.tone === "warn", "check"), ck.tone === "warn" || !keep ? null : first ? lv.check : lv.g23by) : null,
+      cbStr(g.note) ? tdLine(g.note, g.note_tone === "warn", g.state === "ask" ? "find" : "dot") : null,
+      g.state === "ok" ? tdCut(thSell(g, lv, first, keep), first ? null : lv.g23sell) : null);
+    return line ? countRow(n, lv.lines) : n;      // the 1st group never gives way alone; with a pin the hold whole does
+  }
+  // the hold: its caption and sub-line, the undo, the groups, the notes, "+N more" (the groups the fit or the service
+  // left out); with a pinned run it leaves whole, never its caption alone (`firstPinned`)
+  function tdHold(hd, haul, pinned) {
+    const lv = haul ? TD_HOLD_LV.haul : TD_HOLD_LV.free;
+    const gone = cbObj(hd.gone), lots = cbList(hd.lots);
+    const undo = gone ? h("button", "pbtn pbtn--sm pbtn--quiet", icon("later"), "Undo") : null;
+    if (undo) {
+      undo.type = "button";
+      undo.dataset.td = "undo";
+      undo.addEventListener("click", (e) => change("/api/trade/gone", { lot: gone.id, gone: false }, e.currentTarget, "The hold", null, e));
+    }
+    const groups = h("div", "thlots", lots.map((g, i) => thLot(g, lv, i, !pinned)), cgMore("td-more", num(hd.more) ? hd.more : 0, ""));
+    groups.dataset.moreScope = "";
+    return tdCut(h("div", "thold",
+      h("div", "tdlist__h thold__h", tdCap([icon("box"), "To sell"], "thold__cap"), h("span", "thold__by", "by the log"),
+        cbStr(hd.sub) ? tdCut(tdTitled(h("span", "tdlist__sub", hd.sub), hd.sub), lv.hsub) : null),
+      gone ? h("div", "thold__gone", tdLine(tdQ(gone.text), false, "x"), undo) : null,
+      lots.length ? groups : null,
+      cbList(hd.notes).map((x) => tdCut(tdLine(tdQ(x.text), x.tone === "warn", "dot"), x.tone === "warn" ? null : lv.notes))),
+      pinned && lots.length ? lv.firstPinned : null);
+  }
   function tdBlocks(m, haul) {               // the pinned run, then the desk; none without the keys (R-G1, R-G3)
     const out = [];
     const run = cbObj(m.run), desk = cbObj(m.desk);
@@ -3397,11 +3552,18 @@
       const ok = d.state === "ok";
       const best = ok ? cbObj(d.best) : null;
       const own = !!cbObj(d.source) && d.source.kind === "own";
+      // plan T964 (H-G3, H-G8): the hold after the head; while it has a group the best route ("for an empty hold") and
+      // More routes are one unit that gives way before any of the first load, at the hold's levels
+      const hd = cbObj(d.hold), held = !!hd && cbList(hd.lots).length > 0;
+      const hl = x.haul ? TD_HOLD_LV.haul : TD_HOLD_LV.free;
+      const rlv = held ? Object.assign({}, lv, { rows1: hl.rows1, more: hl.more }) : lv;
       return tdCut(h("div", "", tdHead(d, ok),
-        best ? tdBest(best, d.best_note, x.pinned ? lv.bestPinned : lv.best, own) : null,
-        best ? tdMore(d, lv) : null,
+        hd ? tdHold(hd, x.haul, x.pinned) : null,
+        best && held ? tdCut(h("div", "tdroute", tdBest(best, d.best_note, null, own, true), tdMore(d, rlv)), hl.best) : null,
+        best && !held ? tdBest(best, d.best_note, x.pinned ? lv.bestPinned : lv.best, own, false) : null,
+        best && !held ? tdMore(d, rlv) : null,
         ok ? tdCut(tdMarket(d, lv), lv.market) : null,
-        ok ? tdCut(tdOwn(d, lv), lv.own) : null), lv.desk);
+        ok ? tdCut(tdOwn(d, lv), lv.own) : null), held && !x.pinned && !x.haul ? null : lv.desk);
     }));
     return out;
   }
@@ -8628,10 +8790,10 @@
     what: "Live frame rate, load, temperature and power beside the Events feed. Samples once a second while a dashboard window is open.",
     replay: "No system stats in a replay.",
   };
-  // The trade desk's help line (plan T943 R-G9: the sentence the user kept, Dec 17), the same in a replay, where the
-  // switch is disabled as System stats' is.
+  // The trade desk's help line (plan T943 R-G9: the sentence the user kept, Dec 17; plan T964 H-G7 adds the commodities'
+  // names, the user's yes of Dec 17), the same in a replay, where the switch is disabled as System stats' is.
   const SET_TD_HELP = "On: Cargo has a trade desk. Only a press of its button goes online, to UEX, sc-trade.tools and SC CargoDeck; " +
-    "it sends your ship, its hold and your balance as the budget, nothing else about you.";
+    "it sends your ship, its hold, your balance as the budget and the names of the commodities you carry, nothing else about you.";
   const SET_BASE = /^\d{1,3},\d{1,3},\d{1,3}$/;
   // The page's own reading of the color field, for the swatch alone: Apply always sends what was
   // typed, and the service decides (theme.parse_base).

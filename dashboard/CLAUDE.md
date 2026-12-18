@@ -90,7 +90,10 @@ What exists, each with its section below:
   the service runs the trade reader, `tools/trade.py`, as a child, keeps its trimmed answer in
   `data/trade/desk.json` and a pinned row in the user block (stage TD2, the service's half: "The trade desk"
   below); the views (TD3) and the page (TD4, after the design) are their own stages. `trade.enabled`, on by
-  default since Dec 17 (the user's choice; a bad value means off). TD2 built and tested with a stand-in for the reader.
+  default since Dec 17 (the user's choice; a bad value means off). TD2 built and tested with a stand-in for the reader. Since the evening of Dec 17, plan T964 (`.claude/scbot/notes/T964/PLAN.md`, git-ignored): the desk's
+  "To sell" block, what the log says was bought at a kiosk and not sold (`scdash/hold.py`) and where it sells
+  (`trade.py sell`), asked on the same press, on foot too; "Not carrying" (`POST /api/trade/gone`). Built,
+  reviewed (T977) and tested; not yet seen on the side monitor.
 
 A plain browser tab at `http://127.0.0.1:<port>/` is a full client but for the terminal ("A
 browser tab instead of the window"). The human-facing page is [`README.md`](README.md), with the
@@ -6858,8 +6861,43 @@ list's "+N more" with the model's `more`; never the desk's head with no haul, th
 run's now step or `changed`. Travel draws `run_there.text` last in "Your stops there", the pin icon before it. The
 settings pop-up's "Trade desk" part (`set-td-h`, radios `tradedesk`, `trade.enabled`), after "System stats", is
 drawn only while the message carries `service.trade` and disabled in a replay; its help is `SET_TD_HELP`, the
-sentence the user kept. The rules are `style.css`'s block "the trade desk", the mockup's `desk.css` without
+sentence the user kept with the commodities' names added (plan T964 H-G7, DECISIONS ST-20). The rules are `style.css`'s block "the trade desk", the mockup's `desk.css` without
 arrangement B, built tokens only. Tests: `test_page_desk.py` (stage TD4's part B).
+
+**The hold, "To sell" (plan T964 stage SW5, the design T969 the user chose "as drawn" on Dec 17; DECISIONS VW-59,
+VW-60).** With `desk.hold` (H-M1; null or absent: the desk exactly as before, H-M6), `tdBlocks` draws `tdHold` inside
+the desk after `tdHead` and before "Best route" (H-G3): the caption "To sell" (box icon) with "by the log" and
+`hold.sub` (an ellipsis, whole in its title); `gone.text` with "Undo" (`data-td="undo"`); the groups (`.thl`, one a
+commodity group, H-M2): the lot line (`commodity`, `amount`, `of`, the boxed caption "earlier session" exactly when
+`earlier`, "Not carrying" `data-td="gone"`, disabled exactly when `can_dismiss` is not true), the bought line
+(`bought`, `sold`, "paid before fees" `paid`, `per_scu` "a SCU", the ship), `ship_note` (always the warning look),
+`check` (the check icon; the warning look exactly with `tone` "warn"), `note` (the find icon with `state` "ask", else
+the dot; warning exactly with `note_tone` "warn"), and with `state` "ok" the sell part (`.thsell`): its caption line
+"Sell at", `source.text` (never shrinks), `source.sub` (gives way first, an ellipsis), then one unit `.thsell__end`
+holding "old answer" (exactly when `asked.stale`) and the best's check tag ("no check" with no `check`), which wraps
+whole to a second line where the three do not fit on one; the best sell row (`.thb`, H-M3: the place the largest
+text, two lines at most, "#" `rank`, `system`, "here" exactly when `here`, the trip and "jump", the check's notes;
+`price` "a SCU" with `age` (amber exactly with `age_tone` "warn") and `src`; at the right "about" and `fetch`, the
+block's largest figure (H-G9), `takes`, `gain` with "over what you paid", or the warning icon and "under what you
+paid" exactly with `gain_tone` "warn", and "Pin this sale"; `best_note` a warning line, `yours` with the coin); the
+other rows (`.ths`, in the source's order with their ranks, the check tag and a small "Pin", a meta line) and "+N
+more"; then the hold's `notes` (warning exactly with `tone` "warn") and the groups' "+N more". A sell row has the
+amber bar and boxed tag exactly when `check.tone` is "warn" (H-G4: looks by key only; a one-source row's tag reads
+"OK UEX alone" from `check.detail`). Presses through `change()` once each (H-G2): "Not carrying" `POST
+/api/trade/gone` `{"lot": <group id>, "gone": true}`, Undo the same with `false` and `gone.id`, a pin
+`POST /api/trade/pin` `{"key": <row key>}` (a pinned row's `{"key": null}`; no key: disabled). While `hold.lots` has
+an entry the best route's caption line carries "for an empty hold" (`tdBest`'s `held`) and the best route with
+"More routes" is one unit (`.tdroute`). What gives way is `TD_HOLD_LV` (H-G8, VW-60; no haul / under a haul): the
+4th to 6th loads' lines 7.3 / 7.3, the first more-route row 5.18 / 4.345, "More routes" 5.15 / 4.34, the route unit
+5.1 / 4.335, the 2nd and 3rd loads' other rows 5.0 / 4.33, the 1st load's rows past its first 4.95 / 4.325 and that
+first 4.9 / 4.32, the 2nd and 3rd loads' bought line and check 4.8 / 4.31 and their sell part 2.95 / 4.315, the sell
+caption's `source.sub` 2.8 / 4.3, `hold.sub` 2.78 / 4.3, the 1st load's bought line 2.65 / 4.29 and plain check
+2.62 / 4.29, "Not carrying" 2.35 / 4.27, the plain notes 2.33 / 4.28, `yours` 2.32 / 4.28, "Pin this sale" 2.3 /
+4.27; with a pinned run the hold whole 3.35 / 4.26, never its caption alone. Never: the 1st load's lot line and best
+row, `best_note`, `ship_note`, a warning check or note, `gone` with Undo. While a group stands, nothing is pinned
+and there is no haul the desk is not cut whole; under a haul with nothing pinned the contract wins and the desk
+leaves whole at 4.25 (R-G7). The rules are `style.css`'s block "the hold" (built tokens only; the classes
+`.thold`, `.thl`, `.thsell`, `.thb`, `.ths`, `.th__*`, `.tdroute`, `.tdb__empty`). Tests: `test_page_hold.py`.
 
 ## The base color (2026-11-28)
 

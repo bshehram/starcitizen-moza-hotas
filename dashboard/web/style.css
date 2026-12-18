@@ -3716,3 +3716,103 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 
 /* the reader's own and the market inside the one desk frame: each a section under a hairline */
 .td > .tdlist + .tdlist, .td > .tdb + .tdlist { margin-top: var(--s-1); }
+
+/* ---- the hold, "To sell" (plan T964 stage SW5, H-G1 to H-G9; the design T969 the user chose, Dec 17) ------------
+   Built tokens only (R-G12, H-G6): no color and no type size of its own, no text under --t-s; an icon's glyph size in
+   px is the one exception. Reuses .tdlist__h, .tdlist__sub, .cln, .tdck, .tdl and its container query, .td-more,
+   .tdr__notes, .gc__here, .pbtn, .tdpin. Prices, ages, sources, totals, gains, `takes` and tags never shrink (H-G5). */
+.thold { display: grid; gap: var(--s-2); min-width: 0; }
+.thold__h { padding-top: var(--s-2); }
+.thold__cap { color: var(--c-accent); display: inline-flex; gap: var(--s-2); align-items: center; }
+.thold__cap .i { font-size: 22px; }
+.thold__by { flex: none; color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.thold__gone { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
+.thold__gone > .cln { flex: 1 1 auto; margin: 0; min-width: 0; color: var(--c-text-2); }
+.thlots { display: grid; gap: var(--s-3); min-width: 0; }
+/* a group: the lot line, bought and paid, the ship, the kiosk's check, the note, the sell part */
+.thl { display: grid; gap: 2px; min-width: 0; }
+.thl + .thl { border-top: var(--hair); padding-top: var(--s-3); }
+.thl > .cln { margin: 0; }
+.thl__k { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }
+.thl__c { font: 500 var(--t-xl)/1.1 var(--f-ui); font-stretch: var(--w-semi); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thl__n { flex: none; font: 300 var(--t-xl)/1.1 var(--f-ui); font-stretch: var(--w-semi); white-space: nowrap; }
+.thl__of { flex: none; color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); white-space: nowrap; }
+.thl__early { flex: none; color: var(--c-text-2); border: var(--hair-2); padding: 3px 6px 2px; align-self: center; }
+.thl__k > .pbtn { margin-left: auto; flex: none; align-self: center; }
+.thl__by { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); line-height: 1.3; }
+.thl__by b { color: var(--c-text); font-weight: 500; }
+.thl__ship { display: inline-flex; gap: var(--s-2); align-items: baseline; }
+.thl__ship .i, .thl .cln .i { align-self: center; }
+.thl__ship .i { font-size: 20px; color: var(--c-text-3); }
+/* a group past the three a press asks about: its lot line one size down */
+.thl--line .thl__c, .thl--line .thl__n { font-size: var(--t-l); }
+/* the sell part: its caption line (SELL AT, the source, its sub-line, "old answer" and the best's tag) */
+.thsell { display: grid; gap: var(--s-1); min-width: 0; margin-top: var(--s-2); }
+.thsell__k { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); min-width: 0; font-size: var(--t-s);
+             font-stretch: var(--w-semi); color: var(--c-text-2); }
+.thsell__k > .cap, .thsell__k > b { flex: none; }
+.thsell__k > b { color: var(--c-text); font-weight: 500; }
+/* the sub-line gives way first (H-G1): no width of its own when the line breaks (basis 0), so it never pushes the end to
+   a second line; it then grows up to its own width, an ellipsis where the room is short */
+.thsell__sub { flex: 1000 1 0; max-width: max-content; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+               color: var(--c-text-3); }
+/* "old answer" and the tag: one unit that never shrinks and wraps whole; it takes what room the sub-line leaves, "old
+   answer" after the sub-line, the tag at the right */
+.thsell__end { flex: 1 0 auto; display: flex; align-items: baseline; gap: var(--s-3); }
+.thsell__end > .tdck { margin-left: auto; flex: none; }
+.thsell__old { flex: none; color: var(--c-warn); display: inline-flex; gap: var(--s-1); align-items: center; }
+.thsell__old .i { font-size: 20px; }
+/* the best sell row: the place (--t-2xl) left, the total (--t-3xl) right, as the best route's commodity and net (H-G9) */
+.thb { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-5); padding: var(--s-1) 0 var(--s-2); min-width: 0; }
+.thb--warn { box-shadow: inset 3px 0 0 var(--c-warn); padding-left: var(--s-4); }
+.thb__at { display: grid; gap: var(--s-1); min-width: 0; align-content: start; }
+.thb__p { font: 500 var(--t-2xl)/1.05 var(--f-ui); font-stretch: var(--w-semi); }
+.thb__sys { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-4); color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.thb__s { color: var(--c-text); }
+.thb__n { color: var(--c-text-3); font-size: var(--t-s); }
+.th__trip { display: inline-flex; gap: var(--s-1); align-items: baseline; white-space: nowrap; }
+.th__trip .i { align-self: center; font-size: 20px; color: var(--c-text-3); }
+.th__keep { display: inline-flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; flex: none; }
+.th__keep b { color: var(--c-text); font-weight: 500; }
+.th__u, .th__age, .th__src { color: var(--c-text-3); font-size: var(--t-s); }
+.th__age--old { color: var(--c-warn); font-weight: 600; }
+.thb__keep { font-size: var(--t-l); font-stretch: var(--w-semi); }
+.thb__keep .th__u, .thb__keep .th__age, .thb__keep .th__src { font-size: var(--t-m); }
+.thb__money { display: grid; justify-items: end; align-content: start; gap: var(--s-1); text-align: right; }
+.thb__fetch { display: flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; }
+.thb__fetch b { font: 300 var(--t-3xl)/.95 var(--f-ui); font-stretch: var(--w-semi); }
+.thb__takes { color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.th__gain { display: inline-flex; gap: var(--s-1); align-items: baseline; white-space: nowrap; color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.th__gain b { color: var(--c-text); font-weight: 500; }
+.th__gain--warn, .th__gain--warn b { color: var(--c-warn); }
+.th__gain--warn .i { align-self: center; font-size: 20px; }
+.thb__money .pbtn { margin-top: var(--s-1); }
+.thb__line { grid-column: 1 / -1; }
+.thb__line > .cln { margin: 0; }
+/* another sell row: rank, place, the price that never shrinks, the check and a small pin; the meta line */
+.ths { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto auto; column-gap: var(--s-4); row-gap: 2px; align-items: baseline;
+       padding: var(--s-2) 0; border-top: var(--hair); font-size: var(--t-m); font-stretch: var(--w-semi); min-width: 0; }
+.ths:first-child { border-top: 0; }
+.ths__n { color: var(--c-text-3); font-size: var(--t-s); text-align: right; }
+.ths__at { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; white-space: nowrap; }
+.ths__p { min-width: 2.5em; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.ths__sys { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--c-text-3); font-size: var(--t-s); }
+.ths__act { display: flex; align-items: center; gap: var(--s-3); justify-self: end; }
+.ths__meta { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-4); color: var(--c-text-2); font-size: var(--t-s); }
+.ths__meta b { color: var(--c-text); font-weight: 500; }
+.ths__meta .th__gain { font-size: var(--t-s); }
+.ths__yours { grid-column: 2 / -1; }
+.ths__yours > .cln { margin: 0; font-size: var(--t-s); }
+.ths--warn { box-shadow: inset 3px 0 0 var(--c-warn); }
+.ths--warn > .ths__n { padding-left: var(--s-2); }
+.ths--pinned .ths__n { color: var(--c-accent); }
+/* narrow lists: the check and the pin under the price */
+@container tdl (width < 760px) {
+  .ths { grid-template-columns: 1.6em minmax(0, 1fr) auto; }
+  .ths__act { grid-column: 3; grid-row: 2; }
+  .ths__meta { grid-column: 2 / 3; }
+}
+/* the route section's caption while the hold has a group (H-G3) */
+.tdb__empty { color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+/* the route section while the hold has a group: the best and More routes, one unit that gives way together */
+.tdroute { display: grid; gap: var(--s-3); min-width: 0; }

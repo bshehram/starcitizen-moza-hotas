@@ -41,9 +41,9 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-56
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-60
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-28
-6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-18 open §7)
+6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-20 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
@@ -1032,6 +1032,43 @@ blocks' data are the same, and the next change of any of them fits the view afre
 down:* a block that takes room from a view; a block only on the five activity views. Plan T781
 §4.6, §4.7, §4.11, KY-V16 to KY-V22.
 
+**VW-59. The trade desk's "To sell" block: what the log says is still carried, and where it sells (Dec 17, about
+7:21 PM; plan T964).** With the desk on, Cargo's desk draws, after its head and before "Best route", the block
+"To sell": each load the log says was bought at a kiosk and not sold (never "aboard" or "in the hold": the log
+cannot see the cargo grid, VW-5 stands; "by the log" beside the caption says where it comes from), with its amount,
+what was paid, the ship, the kiosk's own list as a check, and, after a press of the desk's one button (the same
+press that asks for routes), where it sells best: the place, its price a SCU with its age and source, the total,
+the gain over what was paid, and the other places under it. A load the log cannot follow is taken off with "Not
+carrying" (with an Undo), and a sell row can be pinned as the pinned run. While a load is listed the best route's
+caption line says "for an empty hold". *Who:* the user, Dec 17: the same button, ranked by what the load fetches,
+"Not carrying" with undo, earlier sessions' loads for 7 days (about 6:41 PM); the Designer's block (T969) "as
+drawn", with **the total as the biggest figure of a sell row and the gain under it**, from its captures (about
+7:21 PM). Their condition on the ranking: a price one source vouches for never leads over a confirmed one without a
+warning, in the warning look, with its age (plan T964 D10, H-M7). After their words of that evening on the
+kiosk's loading and unloading fees, every money figure of the block is before the kiosk's fees, and it says so
+where the total and the gain stand: on the sell part's caption line (the source's text ends "before fees") and on
+the bought line ("paid before fees"); no fee is worked out, since no rate is known (D17). An old price read at an empty terminal says so on its row and, when
+it leads, in a sentence under it (D18). The wording rules are the plan's (H-G1: the page's only captions; every
+other text is a key's value, "?" when unknown; looks by key only, H-G4). *Source:* `STATE.md`'s `cargo` `desk` row
+(`desk.hold`); plan T964 §5.7 and §6.1 (`.claude/scbot/notes/T964/PLAN.md`, git-ignored); the design
+`design/trade-hold/DESIGN.md`.
+
+**VW-60. What gives way on the desk with a load listed, and under a contract (Dec 17, about 7:21 PM; plan T964
+H-G8).** With a load in "To sell" and the screen out of room: **routes first** (the best route and "More routes" are
+one unit, "for an empty hold", and leave before any of the first load), then the other loads' rows, then the first
+load's other places; the first load's lot line and its best sell row (place, price, age, source, total, gain, tag)
+never, nor a warning line; Cargo's controls block and trades list give way before the 2nd and 3rd loads' best rows;
+the 4th to 6th loads' lines first of all. While a load is listed, nothing is pinned and there is no haul, the desk
+is never cut whole. With a pinned run the block leaves whole at 3.35, never its caption alone. **Under a contract
+with nothing pinned the contract wins:** the contract's blocks keep their place and the desk, the block and all,
+leaves whole at 4.25 where it does not fit (R-G7's rule), the one case in which a listed load may be out of sight; it
+comes back when the room does. *Who:* the user's two answers of Dec 17, about 7:21 PM: "Routes first" (as drawn,
+over keeping the routes longer at the loads' rows' cost) and "The contract" (over the load staying and the
+contract's stops, objectives and title giving way in landscape, up to 257 px over before). The levels are the
+design's `TD_HOLD_LV`, value for value (plan T964 H-G8: no haul 7.3, 5.18, 5.15, 5.1, 5.0, 4.95, 4.9, 4.8, 2.95,
+2.8, 2.78, 2.65, 2.62, 2.35, 2.33, 2.32, 2.3, with a pin 3.35; under a haul 7.3, then 4.345 down to 4.26 inside the
+desk's 4.25). *Source:* plan T964 §6.1 H-G8 and §8 Q-H1, Q-H2; `design/trade-hold/DESIGN.md`, "What gives way".
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
@@ -1726,6 +1763,14 @@ before. *Who:* the user (AskUserQuestion, the recommendation), over the same row
 (6 px spare) and over keeping the stacked parts at 14 px. The help sentence's words unchanged (the user kept them
 on Dec 17, about 8:36 AM). Measured and built in T957. *Source:* `.claude/scbot/notes/T957/HANDOFF.md`
 (git-ignored).
+
+**ST-20. The trade desk's help sentence names the commodities a press sends (Dec 17, about 6:41 PM; plan T964
+H-G7).** The "Trade desk" part's sentence (ST-19, plan T943 R-G9) now reads: "On: Cargo has a trade desk. Only a
+press of its button goes online, to UEX, sc-trade.tools and SC CargoDeck; it sends your ship, its hold, your balance
+as the budget and the names of the commodities you carry, nothing else about you." A press now also asks SC
+CargoDeck where each carried commodity sells, by its name alone: not the amount, not what was paid. *Who:* the
+user's yes to sending CargoDeck a commodity's name (Dec 17, about 6:41 PM, plan T964 Q3, the recommendation); the
+words are the plan's. *Source:* plan T964 §6.1 H-G7 and §8 Q3; `test_page_desk.py`'s `HELP`.
 
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the
