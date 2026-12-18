@@ -28,6 +28,28 @@ times out. It never switches the stream on: that is the user's step. It never wr
 dashboard/data/; the program file is only read, with full sharing, only by `load_schema`, and
 only while the game runs or once the file has not changed for a minute.
 
+**5.0's passphrase** (plan T981 stage A3, section 5.4). On 5.0 the game asks a client for
+`authorization: Bearer <passphrase>`. A reader made with `auth` (a callable returning
+`telemetry_auth.GameSide`, as `read_game_side` does) asks it before each attempt, sends the
+first text found that the game has not refused (no header when none is found: 4.10's request,
+byte for byte), and turns the game's answer into the states of section 5.4: `refused` (the
+game refused the text, wants one and none was found, or asked to slow down), `waiting` (the
+game has no passphrase yet) and `off in game` (its server answers, its telemetry service does
+not). A refused text is not sent again for REFUSED_FOR_S unless a source file's stamp changed,
+and while everything found is refused no socket is opened: the files are read again every
+AUTH_POLL_S. Without `auth` nothing is asked, nothing is sent and no answer is classified:
+today's reader. The text itself is only ever handed to `telemetry_h2.GrpcStream` as the
+`Secret` it came in: it is in no status value, reason, log line, exception or capture, and
+this file never calls `reveal()`.
+
+**A layout of another build is never used** (plan T981, the point A6 raised: the private-path
+filter of `telemetry_readings.py` matches field names, and a field the layout does not declare
+reaches `other` by its number, so a 5.0 stream read with 4.10's layout would put the player's
+name there as `actor.state.#9`). The layout follows the program file: a changed file is scanned
+again (once it may be read), and a cached layout `load_schema` hands back as "stale-cache" (the
+file missing, or there but giving no descriptors) is not used to connect; nor is a layout kept
+once its program file is gone.
+
 What has been seen of the live stream on this PC: two recordings made with `capture()` on
 2026-11-27 (5:31 PM and 6:03 PM, the Golem, the pilot's seat), read offline with this file's
 `read_capture` [seen 2026-11-27, recordings]: 15.0 snapshots a second, 96 bytes on foot and up
@@ -47,6 +69,7 @@ from collections import deque
 from datetime import datetime, timezone
 
 from . import config
+from . import telemetry_auth as auth_mod
 from . import telemetry_h2 as h2
 from . import telemetry_proto as proto
 from . import telemetry_readings as readings_mod
@@ -74,6 +97,26 @@ IDLE_S = 10.0              # how often a reader told the game is not running ask
 # ends the connection within about this, plus one read timeout. The gate is one attribute read
 # (`readouts.Readouts.allowed`), so asking it this often costs nothing.
 GATE_S = 1.0
+# 5.0's passphrase (plan T981 section 5.4): the waits after each of the game's answers, and how
+# long a text the game refused (or "no header") is not sent again unless a source file changed.
+NEXT_CANDIDATE_S = 2.0     # after a refused text: the next one not refused
+AUTH_POLL_S = 5.0          # everything found refused: the files are read again this often, no socket
+REFUSED_FOR_S = 60.0       # a refusal is forgotten after this, or when a source file's stamp changes
+SLOW_DOWN_S = 10.0         # "Too many wrong": no attempt for this long, whatever wakes the reader
+NOT_READY_S = 5.0          # "no passphrase yet"
+NOT_SERVED_S = 60.0        # the server answers, its telemetry service is off
+# The reader's fixed words for the game's answers; `%s` is one of telemetry_auth.SOURCES. Nothing
+# from a file or from the game is ever put in a reason.
+REASON_REFUSED = "the game refused the passphrase from %s"
+REASON_NONE_FOUND = "the game wants a passphrase and none was found"
+REASON_SLOW_DOWN = "the game asked to slow down"
+REASON_NOT_READY = "the game has no passphrase yet"
+REASON_NOT_SERVED = "the game's server answers and its telemetry service is off"
+_ANSWERS = {h2.SLOW_DOWN: ("slow", "refused", REASON_SLOW_DOWN),         # end class: kind, state, reason
+            h2.NOT_READY: ("not-ready", "waiting", REASON_NOT_READY),
+            h2.NOT_SERVED: ("not-served", "off in game", REASON_NOT_SERVED)}
+_WAITS = {"next": NEXT_CANDIDATE_S, "refused": AUTH_POLL_S, "slow": SLOW_DOWN_S,
+          "not-ready": NOT_READY_S, "not-served": NOT_SERVED_S}
 # Caps on what one snapshot may make the reader do (real snapshots: 3 top-level fields, an
 # events part of 4 bytes [CSR's captures, decoded here]). Breaking one drops the connection.
 MAX_TOP_FIELDS = 16
@@ -103,6 +146,56 @@ def retry_delay(failing_for, steps=RETRY_STEPS):
 # `State.stream`. The line parser this file once had wanted a level part and nothing after the
 # address, and the real line has neither, so it never matched [seen 2026-11-28, seven backups];
 # it was removed in stage 6b.
+
+
+def _candidates(side):
+    """The usable candidates of a GameSide: [(source, Secret)] in its order, each source one of
+    telemetry_auth.SOURCES and each text a real Secret (the rest is left out); [] for anything
+    else."""
+    try:
+        return [(source, bearer) for source, bearer in side.candidates
+                if source in auth_mod.SOURCES and isinstance(bearer, auth_mod.Secret)]
+    except Exception:
+        return []
+
+
+def _ask(auth):
+    """auth() as a GameSide, or None when it raised or gave something else ("nothing found")."""
+    try:
+        side = auth()
+    except Exception:
+        return None
+    return side if isinstance(side, auth_mod.GameSide) else None
+
+
+def _game_side_words(side):
+    """The switches of a GameSide for `status`, each checked to be what telemetry_auth makes:
+    True, False or None; a port 1024 to 65535 or None; one of its profile words or None."""
+    if side is None:
+        return None
+    flag = lambda v: v if v is True or v is False else None      # noqa: E731
+    port = side.port
+    ok = isinstance(port, int) and not isinstance(port, bool) and 1024 <= port <= 65535
+    return {"enabled": flag(side.enabled), "port": port if ok else None, "external": flag(side.external),
+            "triggers": flag(side.triggers), "debug": flag(side.debug),
+            "profile": side.profile if side.profile in auth_mod.PROFILE_WORDS else None}
+
+
+def _end_of(end):
+    """(grpc-status, class word) of how a stream ended, each checked; (None, None) when unknown."""
+    if not isinstance(end, h2.StreamClosed):
+        return None, None
+    status = end.status if isinstance(end.status, int) and not isinstance(end.status, bool) else None
+    return status, (end.klass if end.klass in h2.END_CLASSES else None)
+
+
+def _answer_words(klass, source, bearer):
+    """(state, reason) for an end the game classified, before any snapshot; None for any other."""
+    if klass == h2.PASSPHRASE:
+        return "refused", (REASON_REFUSED % source if bearer is not None else REASON_NONE_FOUND)
+    if klass in _ANSWERS:
+        return _ANSWERS[klass][1:]
+    return None
 
 
 class _Breach(Exception):
@@ -140,14 +233,32 @@ class TelemetryReader:
     stage 6b-A2: `_cycle` asks `game_running` a second time, after the schema load and before
     the socket is made (and reads the port again there), and `_read` asks it every GATE_S
     instead of every IDLE_S (the T036 review saw one attempt made after the gate had closed,
-    and a connection read on for 8.1 s)."""
+    and a connection read on for 8.1 s).
+
+    `auth` (plan T981 stage A3): None, today's reader (nothing asked, no passphrase sent, no
+    answer classified), or a callable returning a `telemetry_auth.GameSide`, called from the
+    reader's thread before each attempt (after the gate and the layout, before the socket); one
+    that raises, or gives anything else, is "nothing found". The first candidate the game has not
+    refused is sent; with no candidate at all, no header, which can be refused too. A refusal is
+    kept with the source files' stamps and the clock's time, and forgotten after REFUSED_FOR_S or
+    when a stamp differs. An end before any snapshot that the game classified (`telemetry_h2`'s
+    `StreamClosed.klass`) sets the state, the reason and the wait of section 5.4; everything else
+    takes today's ladder. `waiter`, when given, is the run loop's wait, `waiter(event, seconds)`,
+    ended at once by the event (tests: a fake clock); None is `event.wait(seconds)`."""
 
     def __init__(self, exe_path=None, cache_path=None, port=None, game_running=None,
                  schema=None, silent_s=SILENT_S, retry_steps=RETRY_STEPS,
                  read_timeout=READ_TIMEOUT_S, connect_timeout=CONNECT_TIMEOUT_S,
                  stale_s=STALE_S, settle_s=proto.SETTLE_S, clock=time.monotonic, wall=time.time,
-                 cache_write=None, default_port=DEFAULT_PORT):
+                 cache_write=None, default_port=DEFAULT_PORT, auth=None, waiter=None):
         self.exe_path = exe_path if exe_path is not None else default_exe()
+        self.auth = auth             # None: never asked, never a passphrase (4.10's request)
+        self.waiter = waiter         # waiter(event, seconds): the run loop's wait (tests: a fake clock)
+        self._refused = []           # [(Secret, or None for "no header"; stamps; clock time)]
+        self._refusal_reason = ""
+        self._hold_until = None      # "slow down": no attempt before this clock time
+        self._side_cands = []        # this attempt's candidates and stamps, from auth()
+        self._side_stamp = None
         self.cache_path = str(cache_path if cache_path is not None else SCHEMA_CACHE)
         self.cache_write = cache_write
         self.default_port = default_port   # None: no connection until set_port() gives one
@@ -181,7 +292,9 @@ class TelemetryReader:
         self._st = {"source": SOURCE, "state": "stopped", "reason": "", "port": DEFAULT_PORT,
                     "bytes": 0, "snapshots": 0, "decode_errors": 0, "protocol_errors": 0,
                     "connects": 0, "reconnects": 0, "refusals": 0, "events": 0,
-                    "events_dropped": 0, "schema": "", "schema_how": "", "missing_readings": []}
+                    "events_dropped": 0, "schema": "", "schema_how": "", "missing_readings": [],
+                    "auth": "none", "auth_source": None, "end_status": None, "end_class": None,
+                    "refused": 0, "layout": None, "game_side": None}
         self._st["port"] = default_port
         if port is not None:
             self.set_port(port)
@@ -344,6 +457,7 @@ class TelemetryReader:
         with self._lock:
             st = dict(self._st)
             st["missing_readings"] = list(st["missing_readings"])
+            st["game_side"] = dict(st["game_side"]) if st["game_side"] is not None else None
             st["connected"] = self._stream is not None
             st["age"] = round(self.clock() - self._raw_t, 3) if self._raw is not None else None
         return st
@@ -376,11 +490,21 @@ class TelemetryReader:
             elif kind == "idle":               # the game is not running
                 failing_since = None
                 delay = IDLE_S
+            elif kind == "hold":               # the game's "slow down" still holds
+                failing_since = None
+                hold = self._hold_until
+                delay = hold - now if hold is not None and hold > now else AUTH_POLL_S
+            elif kind in _WAITS:               # the game answered (plan 5.4): its own wait
+                failing_since = None
+                delay = _WAITS[kind]
             else:                              # "no-schema": nothing to try until it changes
                 delay = self.retry_steps[-1][1]
             if stop.is_set():
                 break
-            wake.wait(delay)
+            if self.waiter is not None:
+                self.waiter(wake, delay)
+            else:
+                wake.wait(delay)
             wake.clear()
         with self._lock:
             if self._run_ev is ev:
@@ -396,7 +520,8 @@ class TelemetryReader:
                 key = proto.exe_key(self.exe_path) if self.exe_path else None
             except OSError:
                 key = None
-            stale = key is not None and key != self._schema_key
+            # A changed program file, or one that is gone, makes a loaded layout stale.
+            stale = self._schema is not None and key != self._schema_key
             if stale or (self._schema is None and key != self._schema_tried):
                 allow = running is True or proto.settled(key, self.wall(), self.settle_s)
                 self._set(state="loading", reason="")
@@ -409,10 +534,17 @@ class TelemetryReader:
                     self._set(state="no-schema", reason="the program file changed; waiting for it to settle")
                     return False
                 self._schema_tried = key           # a file with no descriptors is not rescanned
+                if how == "stale-cache":           # a layout not known to be this file's: not used
+                    schema = None
+                    with self._lock:
+                        self._st.update(schema="", schema_how=how, missing_readings=[], layout=None)
                 self._schema, self._schema_key, self._schema_how = schema, key, how
                 self._compiled = None
         if self._schema is None:
-            self._set(state="no-schema", reason="no telemetry descriptors in the program file or cache")
+            if self._schema_how == "stale-cache":
+                self._set(state="no-schema", reason="the cached layout is not known to be this program file's")
+            else:
+                self._set(state="no-schema", reason="no telemetry descriptors in the program file or cache")
             return False
         if self._compiled is None:
             resp = self._schema.stream_response_type()
@@ -424,15 +556,17 @@ class TelemetryReader:
             ef = next((f for f in self._schema.messages[resp].values()
                        if f.name == readings_mod.EVENTS_PATH[0] and f.type == proto.T_MESSAGE
                        and not f.repeated), None)
+            layout = "new" if any(f.name == "header" for f in self._schema.messages[resp].values()) else "old"
             with self._lock:
                 self._compiled = (self._schema, resp, rdg, ef.number if ef else None,
                                   ef.type_name if ef else None)
                 self._st.update(schema=self._schema.hash, schema_how=self._schema_how,
-                                missing_readings=list(rdg.missing))
+                                missing_readings=list(rdg.missing), layout=layout)
         return True
 
     def _cycle(self, stop):
-        """One attempt: "ok" (snapshots came), "fail", "idle" or "no-schema"."""
+        """One attempt: "ok" (snapshots came), "fail", "idle" or "no-schema"; with `auth`, also
+        "hold" and "refused" (no socket) and the kinds of the game's answers in _WAITS."""
         running = None
         if self.game_running is not None:
             try:
@@ -462,10 +596,15 @@ class TelemetryReader:
                 return "idle"
         with self._lock:
             port = self._port or self.default_port
+        kind, source, bearer = self._choose()
+        if kind is not None:                 # held, or everything found refused: no socket
+            return kind
         self._set(state="waiting", port=port)
+        if self.auth is not None:
+            self._set(auth="none" if bearer is None else "sent", auth_source=source)
         try:
             stream = h2.GrpcStream(port, connect_timeout=self.connect_timeout,
-                                   read_timeout=self.read_timeout, connect=False)
+                                   read_timeout=self.read_timeout, connect=False, bearer=bearer)
         except (OSError, ValueError):
             self._set(reason="no socket")
             return "fail"
@@ -501,21 +640,81 @@ class TelemetryReader:
             self._st["reason"] = ""
         got = 0
         reason = ""
+        end = answer = None
         try:
-            got, reason = self._read(stream, stop)
+            got, reason, end = self._read(stream, stop)
         finally:
             stream.close()
+            status, klass = _end_of(end)
+            if not got and self.auth is not None and not stop.is_set():
+                answer = self._answer(klass, source, bearer)
             with self._lock:
                 self._stream = None
                 self._raw = None                 # live readings only: gone with the stream
                 self._cache = None
-                self._st["state"] = "waiting"
-                self._st["reason"] = reason
-        return "ok" if got else "fail"
+                self._st["state"], self._st["reason"] = answer[1:] if answer else ("waiting", reason)
+                if end is not None:
+                    self._st["end_status"], self._st["end_class"] = status, klass
+        if got:
+            return "ok"
+        return answer[0] if answer else "fail"
+
+    def _choose(self):
+        """What this attempt sends: (None, source, Secret), or (None, None, None) for no header;
+        or (kind, None, None) when no attempt is made now: "hold" while the game's "slow down"
+        lasts, "refused" while everything found is refused (the files are read again at the next
+        turn, AUTH_POLL_S later). Without `auth`: always no header, nothing asked."""
+        if self.auth is None:
+            return None, None, None
+        now = self.clock()
+        if self._hold_until is not None:
+            if now < self._hold_until:
+                return "hold", None, None
+            self._hold_until = None
+        side = _ask(self.auth)
+        cands = _candidates(side) if side is not None else []
+        stamp = side.stamp if side is not None else None
+        self._set(game_side=_game_side_words(side))
+        # Forgotten after REFUSED_FOR_S, or when a source file's stamp differs from the one held
+        # with the refusal; an auth() that failed says nothing about the files.
+        self._refused = [r for r in self._refused if now - r[2] < REFUSED_FOR_S
+                         and (side is None or r[1] == stamp)]
+        self._side_cands, self._side_stamp = cands, stamp
+        for source, bearer in (cands or [(None, None)]):
+            if not self._is_refused(bearer):
+                return None, source, bearer
+        self._set(state="refused", reason=self._refusal_reason)
+        return "refused", None, None
+
+    def _is_refused(self, bearer):
+        for held, _stamp, _t in self._refused:
+            if held is None if bearer is None else (held is not None and held == bearer):
+                return True
+        return False
+
+    def _answer(self, klass, source, bearer):
+        """(kind, state, reason) for an end before any snapshot that the game classified, keeping
+        a refusal of the passphrase (or of no header) and the hold of a "slow down"; None for
+        any other end (today's ladder)."""
+        words = _answer_words(klass, source, bearer)
+        if words is None:
+            return None
+        now = self.clock()
+        if klass == h2.PASSPHRASE:
+            self._refused.append((bearer, self._side_stamp, now))
+            self._refusal_reason = words[1]
+            with self._lock:
+                self._st["refused"] += 1
+            left = any(not self._is_refused(b) for _s, b in self._side_cands)
+            return ("next" if left else "refused",) + words
+        if klass == h2.SLOW_DOWN:
+            self._hold_until = now + SLOW_DOWN_S
+        return (_ANSWERS[klass][0],) + words
 
     def _read(self, stream, stop):
         """Pump the stream until it ends, goes silent, breaks a cap or is stopped.
-        Returns (snapshots, reason)."""
+        Returns (snapshots, reason, end): `end` is the StreamClosed of an end that was not a
+        protocol error, else None."""
         got = 0
         counted = 0
         last_msg = self.clock()
@@ -528,11 +727,11 @@ class TelemetryReader:
                 with self._lock:
                     self._st["protocol_errors"] += 1
                     self._st["bytes"] += stream.bytes_in - counted
-                return got, "protocol error: %s" % e.reason
+                return got, "protocol error: %s" % e.reason, None
             except h2.StreamClosed as e:
                 with self._lock:
                     self._st["bytes"] += stream.bytes_in - counted
-                return got, "stopped" if stop.is_set() else e.reason
+                return got, "stopped" if stop.is_set() else e.reason, e
             now = self.clock()
             with self._lock:
                 self._st["bytes"] += stream.bytes_in - counted
@@ -544,19 +743,19 @@ class TelemetryReader:
             except _Breach as e:
                 with self._lock:
                     self._st["protocol_errors"] += 1
-                return got, "protocol error: %s" % e
+                return got, "protocol error: %s" % e, None
             if msgs:
                 last_msg = now
             elif now - last_msg >= self.silent_s:
-                return got, "silent for %d s" % self.silent_s
+                return got, "silent for %d s" % self.silent_s, None
             if now - last_check >= GATE_S and self.game_running is not None:
                 last_check = now
                 try:
                     if self.game_running() is False:
-                        return got, "game not running"
+                        return got, "game not running", None
                 except Exception:
                     pass
-        return got, "stopped"
+        return got, "stopped", None
 
     def _take(self, msg, ev_no, now):
         """Keep `msg` as the newest snapshot, and its events part if it has one. Walks at most
@@ -596,7 +795,8 @@ class TelemetryReader:
 # --------------------------------------------------------------------------- captures
 
 def capture(seconds=60.0, port=DEFAULT_PORT, out_dir=None, schema=None, exe_path=None,
-            cache_path=None, max_bytes=CAPTURE_MAX_BYTES, stop=None, read_timeout=READ_TIMEOUT_S):
+            cache_path=None, max_bytes=CAPTURE_MAX_BYTES, stop=None, read_timeout=READ_TIMEOUT_S,
+            auth=None):
     """Record every raw message of a running stream to a file in dashboard/data/telemetry/,
     for later study. Opens a connection of its own (two clients can read at once [ref: CSR]).
     Blocks for up to `seconds`; call it only while the game runs (without a `schema` it reads
@@ -617,16 +817,21 @@ def capture(seconds=60.0, port=DEFAULT_PORT, out_dir=None, schema=None, exe_path
     (tests/tlm_helpers.py lines 159-169, `read_raw`), the file named for its UTC start time and
     made unique when taken, and the `started_utc` header key (sc_telemetry.py lines 964-977,
     `Recorder._open_file`). The magic, the descriptors in the header and the -n suffix are this
-    project's."""
+    project's.
+
+    `auth` (plan T981 stage A3), as the reader's: None is today's one attempt with no header.
+    With it, one attempt per candidate it finds (no header when none), each read until its first
+    message before any file is made: a refused passphrase goes on to the next candidate after
+    NEXT_CANDIDATE_S, and an end the game classified gives the reader's fixed words as the
+    reason (section 5.4), with no file. The passphrase is in no reason and nowhere in the file."""
     if not (isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536):
         raise ValueError("capture: port must be an int from 1 to 65535")
     if schema is None:
         schema, _ = proto.load_schema(exe_path or default_exe() or "", str(cache_path or SCHEMA_CACHE))
     result ={"path": None, "messages": 0, "bytes": 0, "seconds": 0.0, "reason": ""}
-    try:
-        stream = h2.GrpcStream(port, connect_timeout=CONNECT_TIMEOUT_S, read_timeout=read_timeout)
-    except (OSError, h2.StreamClosed, ValueError):
-        result["reason"] = "no answer on port %d (refused or timed out)" % port
+    stream, early, t_open, why = _capture_open(port, read_timeout, auth, seconds, stop)
+    if stream is None:
+        result["reason"] = why
         return result
     out_dir = str(out_dir or TELEMETRY_DIR)
     started = datetime.now(timezone.utc)
@@ -636,7 +841,7 @@ def capture(seconds=60.0, port=DEFAULT_PORT, out_dir=None, schema=None, exe_path
               "schema": schema.hash if schema else "",
               "descriptors": [[n, base64.b64encode(b).decode("ascii")] for n, b in
                               (schema.blobs if schema else [])]}
-    t0 = time.monotonic()
+    t0 = time.monotonic() if t_open is None else t_open
     fh = None
     try:
         os.makedirs(out_dir, exist_ok=True)
@@ -653,7 +858,15 @@ def capture(seconds=60.0, port=DEFAULT_PORT, out_dir=None, schema=None, exe_path
         fh.write(head)
         result["path"] = path
         written = fh.tell()
-        while True:
+        for t_got, m in early:                  # what came before the passphrase was known good
+            rec = struct.pack("<Id", len(m), t_got - t0) + m
+            if written + len(rec) > max_bytes:
+                result["reason"] = "size limit"
+                break
+            fh.write(rec)
+            written += len(rec)
+            result["messages"] += 1
+        while not result["reason"]:
             if stop is not None and stop.is_set():
                 result["reason"] = "stopped"
                 break
@@ -684,6 +897,43 @@ def capture(seconds=60.0, port=DEFAULT_PORT, out_dir=None, schema=None, exe_path
             fh.close()
         result["seconds"] = round(time.monotonic() - t0, 3)
     return result
+
+
+def _capture_open(port, read_timeout, auth, seconds, stop):
+    """(stream, early messages as [(monotonic time, bytes)], time its reading began, reason) for
+    capture(); stream None (and the reason) when there is nothing to record. Without `auth`:
+    today's one attempt, no header, nothing read yet, the time None."""
+    no_answer = "no answer on port %d (refused or timed out)" % port
+    choices = [(None, None)]
+    if auth is not None:
+        choices = _candidates(_ask(auth)) or [(None, None)]
+    why = no_answer
+    for i, (source, bearer) in enumerate(choices):
+        if i and (stop.wait(NEXT_CANDIDATE_S) if stop is not None else time.sleep(NEXT_CANDIDATE_S)):
+            return None, [], None, "stopped"
+        try:
+            stream = h2.GrpcStream(port, connect_timeout=CONNECT_TIMEOUT_S, read_timeout=read_timeout,
+                                   bearer=bearer)
+        except (OSError, h2.StreamClosed, ValueError):
+            return None, [], None, no_answer
+        if auth is None:
+            return stream, [], None, ""
+        t_open = time.monotonic()
+        early = []
+        try:
+            while (not early and time.monotonic() - t_open < seconds
+                   and not (stop is not None and stop.is_set())):
+                early = [(time.monotonic(), m) for m in stream.poll()]
+        except h2.StreamClosed as e:
+            stream.close()
+            klass = _end_of(e)[1]
+            words = _answer_words(klass, source, bearer)
+            why = words[1] if words else e.reason
+            if klass == h2.PASSPHRASE:
+                continue
+            return None, [], None, why
+        return stream, early, t_open, ""
+    return None, [], None, why
 
 
 def read_capture(capture_file, max_message=h2.MAX_MESSAGE):

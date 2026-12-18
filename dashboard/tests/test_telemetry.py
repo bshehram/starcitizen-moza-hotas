@@ -10,15 +10,19 @@ this file is this project's own.
 Every test is short: the game may be running on this PC while the suite runs.
 """
 import json
+import os
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import scdash_testlib as lib
 import test_telemetry_fake as fake
+import test_telemetry_proto as tp
 
 from scdash import telemetry as tm
+from scdash import telemetry_auth as ta
 from scdash import telemetry_h2 as h2
 from scdash import telemetry_proto as proto
 
@@ -685,6 +689,432 @@ class CaptureTest(ReaderCase):
             lib.write(p, b"not a capture")
             with self.assertRaises(ValueError):
                 tm.read_capture(p)
+
+# --------------------------------------------------------------------------- 5.0's passphrase
+# Plan T981 stage A3: the reader asks `auth` before each attempt, sends a passphrase through
+# telemetry_h2's bearer, and turns the game's answers into the states and waits of the plan's
+# section 5.4. Every text is invented; no real profile is read and no real port is used.
+
+CANARY = "canary-walnut-harbor"           # must appear in no status, reason, file or repr
+WRONG_A = "wrong-otter-lantern"
+WRONG_B = "wrong-heron-quarry"
+REGENERATED = "regen-maple-comet"
+NO_STAMP = {"profile": None, "user.cfg": None, "file": None}
+STAMP_1 = {"profile": (1_700_000_000_000_000_000, 8000), "user.cfg": None, "file": None}
+STAMP_2 = {"profile": (1_700_000_100_000_000_000, 8040), "user.cfg": None, "file": None}
+# Today's values (the reader before stage A3, run against this fake's trailers-only answer on
+# 2026-12-18), for the keys `status()` had then.
+TODAY_MISSING = ["crew_role", "oxygen_frac", "hunger", "thirst", "body_temperature_c", "doors_open",
+                 "doors_locked", "boost_engaged", "boost_reserves_frac", "boost_critical",
+                 "radar_altitude_m", "vertical_speed_mps", "shield_level", "shield_faces", "hull_health",
+                 "master_mode", "master_mode_spooled"]
+TODAY_FIRST_FRAMES = [(h2.SETTINGS, 0, 0), (h2.WINDOW_UPDATE, 0, 0), (h2.HEADERS, h2.F_END_HEADERS, 1),
+                      (h2.DATA, h2.F_END_STREAM, 1)]
+NEW_KEYS = {"auth", "auth_source", "end_status", "end_class", "refused", "layout", "game_side"}
+
+
+class FakeClock:
+    """The reader's clock and its wait (`waiter`). Time moves only when the reader waits, by
+    exactly the wait, and never past `limit`: a wait that would pass it parks (really waits)
+    until the limit is raised or the event is set, so a test looks at the reader at a known
+    moment."""
+
+    def __init__(self, start=1000.0):
+        self.now = start
+        self.limit = start
+        self.parked = threading.Event()
+        self._cond = threading.Condition()
+
+    def __call__(self):
+        return self.now
+
+    def wait(self, event, seconds):
+        with self._cond:
+            while self.now + seconds > self.limit + 1e-9 and not event.is_set():
+                self.parked.set()
+                self._cond.wait(0.02)
+            self.parked.clear()
+            if event.is_set():
+                return True
+            self.now += seconds
+        time.sleep(0.001)
+        return event.is_set()
+
+    def release(self, limit):
+        with self._cond:
+            self.parked.clear()
+            self.limit = limit
+            self._cond.notify_all()
+
+    def run_to(self, limit, timeout=30):
+        """Let time run to `limit`, and wait (really) until the reader parks there."""
+        self.release(limit)
+        return wait_for(self.parked.is_set, timeout)
+
+
+class FakeAuth:
+    """auth() for the reader: the GameSide it is set to, and the fake time of every call."""
+
+    def __init__(self, clock, *cands, stamp=None):
+        self.clock = clock
+        self.calls = []
+        self.set(*cands, stamp=stamp)
+
+    def set(self, *cands, stamp=None):
+        self.side = ta.GameSide([(s, ta.Secret(t)) for s, t in cands], True, None, None, None, None,
+                                "read", dict(stamp or NO_STAMP))
+
+    def __call__(self):
+        self.calls.append(self.clock())
+        return self.side
+
+
+class PassphraseTest(ReaderCase):
+    """Each test ends (tearDown) with the canary check of done-when 8: the canary is in no
+    `status()` taken while the test ran, no reason, no `repr` of the reader or of its
+    attributes, and no file under the test's data folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.clock = FakeClock()
+        self.tmp = lib.TempDir()
+        self.data = self.tmp.__enter__()
+        self.samples = []
+        self._sampling = threading.Event()
+        self._sampler = threading.Thread(target=self._sample, daemon=True)
+        self._sampler.start()
+
+    def _sample(self):
+        while not self._sampling.wait(0.005):
+            for r in list(self.readers):
+                self.samples.append(json.dumps(r.status()))
+
+    def tearDown(self):
+        try:
+            super().tearDown()
+        finally:
+            self._sampling.set()
+            self._sampler.join(5)
+            try:
+                texts = self.samples + [json.dumps(r.status()) for r in self.readers]
+                texts += [repr(r) for r in self.readers] + [repr(vars(r)) for r in self.readers]
+                self.assertTrue(self.samples or not self.readers)
+                for text in texts:
+                    self.assertNotIn(CANARY, text)
+                for f in self.data.rglob("*"):
+                    if f.is_file():
+                        self.assertNotIn(CANARY.encode("ascii"), f.read_bytes(), f)
+            finally:
+                self.tmp.__exit__(None, None, None)
+
+    def reader(self, port, **kw):
+        kw.setdefault("retry_steps", tm.RETRY_STEPS)
+        return super().reader(port, clock=self.clock, waiter=self.clock.wait,
+                              cache_path=self.data / "telemetry" / "schema.json", **kw)
+
+    def connect_times(self):
+        """The fake time of every connection the reader opens, in order."""
+        real = h2.GrpcStream.connect
+        times = []
+
+        def connect(stream):
+            times.append(self.clock.now)
+            return real(stream)
+        patch = mock.patch.object(h2.GrpcStream, "connect", connect)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return times
+
+    def snaps(self):
+        return [fake.snapshot(self.schema, n=i) for i in range(3)]
+
+    # 1
+    def test_without_auth_the_request_and_status_are_todays(self):
+        times = self.connect_times()
+        with fake.FakeServer(self.snaps(), modes=("trailers",), record_global=False) as srv:
+            r = self.reader(srv.port)
+            r.start()
+            self.assertTrue(wait_for(self.clock.parked.is_set, 5))
+            st = r.status()
+            today = {"source": "telemetry", "state": "waiting", "reason": "ended by the game (grpc-status 12)",
+                     "port": srv.port, "bytes": 98, "snapshots": 0, "decode_errors": 0, "protocol_errors": 0,
+                     "connects": 1, "reconnects": 0, "refusals": 0, "events": 0, "events_dropped": 0,
+                     "schema": self.schema.hash, "schema_how": "given", "missing_readings": TODAY_MISSING,
+                     "connected": False, "age": None}
+            self.assertEqual(set(st), set(today) | NEW_KEYS)
+            self.assertEqual({k: st[k] for k in today}, today)
+            self.assertEqual({k: st[k] for k in NEW_KEYS},
+                             {"auth": "none", "auth_source": None, "end_status": 12, "end_class": "not served",
+                              "refused": 0, "layout": "old", "game_side": None})
+            # Today's ladder, not the 60 s of "not served": with no auth nothing is classified.
+            self.assertTrue(self.clock.run_to(1012))
+            self.assertEqual(times, [1000.0, 1005.0, 1010.0])
+            self.assertEqual(srv.header_blocks, [h2.request_headers(srv.port)] * 3)
+            self.assertEqual(srv.auth_fields, [0, 0, 0])
+            self.assertEqual([f[1:] for f in srv.client_frames if f[0] == 0][:4], TODAY_FIRST_FRAMES)
+        # With auth and nothing found, against a 4.10 game side (no passphrase): the same bytes.
+        with fake.FakeServer(self.snaps(), record_global=False) as srv:
+            auth = FakeAuth(self.clock)
+            r = self.reader(srv.port, auth=auth)
+            r.start()
+            self.assertTrue(wait_for(lambda: r.status()["state"] == "streaming", 5), r.status())
+            self.assertEqual(srv.header_blocks, [h2.request_headers(srv.port)])
+            self.assertEqual(srv.auth_fields, [0])
+            self.assertEqual([f[1:] for f in srv.client_frames if f[0] == 0][:4], TODAY_FIRST_FRAMES)
+            st = r.status()
+            self.assertEqual((st["auth"], st["auth_source"], st["refused"]), ("none", None, 0))
+            self.assertEqual(st["game_side"], {"enabled": True, "port": None, "external": None,
+                                               "triggers": None, "debug": None, "profile": "read"})
+            self.assertEqual(len(auth.calls), 1)
+
+    # 2
+    def test_the_right_passphrase_from_the_profile_streams(self):
+        with fake.FakeServer(self.snaps(), passphrase=CANARY, record_global=False) as srv:
+            r = self.reader(srv.port, auth=FakeAuth(self.clock, ("profile", CANARY), stamp=STAMP_1))
+            r.start()
+            self.assertTrue(wait_for(lambda: r.status()["state"] == "streaming", 5), r.status())
+            st = r.status()
+            self.assertEqual((st["auth"], st["auth_source"], st["refused"], st["reason"]),
+                             ("sent", "profile", 0, ""))
+            self.assertEqual((srv.bearers, srv.auth_fields, srv.refused), ([CANARY], [1], 0))
+            self.assertIsNotNone(r.latest()[0])
+
+    # 3
+    def test_a_wrong_first_candidate_then_the_right_second(self):
+        times = self.connect_times()
+        with fake.FakeServer(self.snaps(), passphrase=CANARY, record_global=False) as srv:
+            r = self.reader(srv.port, auth=FakeAuth(self.clock, ("profile", WRONG_A), ("user.cfg", CANARY),
+                                                    stamp=STAMP_1))
+            r.start()
+            self.assertTrue(wait_for(self.clock.parked.is_set, 5))
+            st = r.status()
+            self.assertEqual((st["state"], st["reason"], st["refused"], st["end_status"], st["end_class"]),
+                             ("refused", "the game refused the passphrase from profile", 1, 16, "passphrase"))
+            self.clock.release(1100)
+            self.assertTrue(wait_for(lambda: r.status()["state"] == "streaming", 5), r.status())
+            st = r.status()
+            self.assertEqual(times, [1000.0, 1002.0])
+            self.assertEqual(srv.bearers, [WRONG_A, CANARY])
+            self.assertEqual((st["auth"], st["auth_source"], st["refused"]), ("sent", "user.cfg", 1))
+
+    # 4
+    def test_everything_wrong_and_no_file_changing_is_not_hammered(self):
+        times = self.connect_times()
+        with fake.FakeServer(self.snaps(), passphrase=CANARY, record_global=False) as srv:
+            auth = FakeAuth(self.clock, ("profile", WRONG_A), ("user.cfg", WRONG_B), stamp=STAMP_1)
+            r = self.reader(srv.port, auth=auth)
+            r.start()
+            self.assertTrue(self.clock.run_to(1300))
+            st = r.status()
+            self.assertEqual(st["state"], "refused")
+            self.assertIn(st["reason"], ("the game refused the passphrase from profile",
+                                         "the game refused the passphrase from user.cfg"))
+            self.assertEqual(len(times), len(srv.bearers))
+            self.assertEqual(srv.connections, len(times), "a socket opened while everything was refused")
+            self.assertEqual(st["refused"], len(times))
+            for text in (WRONG_A, WRONG_B):
+                at = [t for t, b in zip(times, srv.bearers) if b == text]
+                self.assertTrue(4 <= len(at) <= 6, (text, at))
+                gaps = [b - a for a, b in zip(at, at[1:])]
+                self.assertTrue(all(g >= 60.0 for g in gaps), (text, gaps))
+            self.assertEqual(set(srv.bearers), {WRONG_A, WRONG_B}, "no attempt without a header")
+            gaps = [b - a for a, b in zip(auth.calls, auth.calls[1:])]
+            self.assertLessEqual(max(gaps), 5.0 + 1e-9)
+            self.assertGreaterEqual(len(auth.calls), 59)
+            self.assertLessEqual(len(auth.calls), 75)
+            # wake() ends the wait at once, but a refused text is still not sent again.
+            n, calls = len(times), len(auth.calls)
+            r.wake()
+            self.assertTrue(wait_for(lambda: len(auth.calls) > calls and self.clock.parked.is_set(), 5))
+            self.assertEqual(len(times), n)
+
+    # 5
+    def test_none_found_against_a_game_that_wants_one_then_the_file_appears(self):
+        times = self.connect_times()
+        with fake.FakeServer(self.snaps(), passphrase=CANARY, record_global=False) as srv:
+            auth = FakeAuth(self.clock)
+            r = self.reader(srv.port, auth=auth)
+            r.start()
+            self.assertTrue(self.clock.run_to(1030))
+            st = r.status()
+            self.assertEqual((st["state"], st["reason"], st["auth"], st["auth_source"], st["refused"]),
+                             ("refused", "the game wants a passphrase and none was found", "none", None, 1))
+            self.assertEqual((times, srv.bearers), ([1000.0], [None]))
+            appeared = self.clock.now
+            auth.set(("file", CANARY), stamp={"profile": None, "user.cfg": None, "file": (1, 21)})
+            self.clock.release(1100)
+            self.assertTrue(wait_for(lambda: r.status()["state"] == "streaming", 5), r.status())
+            self.assertEqual(len(times), 2)
+            self.assertLessEqual(times[1] - appeared, 5.0)
+            st = r.status()
+            self.assertEqual((st["auth"], st["auth_source"]), ("sent", "file"))
+
+    def test_a_changed_source_file_lifts_a_refusal_at_once(self):
+        # The same text, refused, then the game takes it and the profile is written again: the
+        # stamp changed, so it is sent again at the next turn, not 60 s after the refusal.
+        times = self.connect_times()
+        with fake.FakeServer(self.snaps(), passphrase=CANARY, record_global=False) as srv:
+            auth = FakeAuth(self.clock, ("profile", WRONG_A), stamp=STAMP_1)
+            r = self.reader(srv.port, auth=auth)
+            r.start()
+            self.assertTrue(self.clock.run_to(1020))
+            self.assertEqual((r.status()["state"], times), ("refused", [1000.0]))
+            srv.set_passphrase(WRONG_A)
+            auth.set(("profile", WRONG_A), stamp=STAMP_2)
+            self.clock.release(1100)
+            self.assertTrue(wait_for(lambda: r.status()["state"] == "streaming", 5), r.status())
+            self.assertEqual(times, [1000.0, 1025.0])
+            self.assertEqual(srv.bearers, [WRONG_A, WRONG_A])
+
+    # 6
+    def test_a_regenerated_passphrase_comes_back_without_a_restart(self):
+        times = self.connect_times()
+        with fake.FakeServer(self.snaps(), passphrase=CANARY, record_global=False) as srv:
+            auth = FakeAuth(self.clock, ("profile", CANARY), stamp=STAMP_1)
+            r = self.reader(srv.port, auth=auth)
+            r.start()
+            self.assertTrue(wait_for(lambda: r.status()["state"] == "streaming", 5), r.status())
+            thread = r._thread
+            srv.set_passphrase(REGENERATED)
+            srv.drop()
+            self.assertTrue(self.clock.run_to(1020))
+            st = r.status()
+            self.assertEqual((st["state"], st["reason"], st["end_class"], st["refused"]),
+                             ("refused", "the game refused the passphrase from profile", "passphrase", 1))
+            self.assertEqual(len(times), 2, "the old text sent once, then held")
+            auth.set(("profile", REGENERATED), stamp=STAMP_2)
+            self.clock.release(1100)
+            self.assertTrue(wait_for(lambda: r.status()["state"] == "streaming", 5), r.status())
+            self.assertIs(r._thread, thread)
+            self.assertEqual(srv.bearers, [CANARY, CANARY, REGENERATED])
+            self.assertEqual(r.status()["auth_source"], "profile")
+
+    # 7
+    def answered(self, limit, **srv_kw):
+        times = self.connect_times()
+        srv = fake.FakeServer(self.snaps(), passphrase=WRONG_B, record_global=False, **srv_kw)
+        self.addCleanup(srv.close)
+        r = self.reader(srv.port, auth=FakeAuth(self.clock, ("profile", CANARY), stamp=STAMP_1))
+        r.start()
+        self.assertTrue(wait_for(self.clock.parked.is_set, 5))
+        first = r.status()
+        if limit:
+            self.assertTrue(self.clock.run_to(limit))
+        return r, first, times
+
+    def test_slow_down_waits_ten_seconds_whatever_wakes_it(self):
+        r, st, times = self.answered(0, refuse_status=8, refuse_message=fake.TOO_MANY_WRONG)
+        self.assertEqual((st["state"], st["reason"], st["end_status"], st["end_class"], st["refused"]),
+                         ("refused", "the game asked to slow down", 8, "slow down", 0))
+        r.wake()                               # the wait ends, the hold does not
+        self.assertTrue(self.clock.run_to(1035))
+        self.assertEqual(times, [1000.0, 1010.0, 1020.0, 1030.0])
+
+    def test_not_ready_waits_five_seconds(self):
+        r, st, times = self.answered(1012, refuse_status=None, refuse_message=fake.NO_PASSPHRASE_YET)
+        self.assertEqual((st["state"], st["reason"], st["end_status"], st["end_class"]),
+                         ("waiting", "the game has no passphrase yet", None, "not ready"))
+        self.assertEqual(times, [1000.0, 1005.0, 1010.0])
+
+    def test_not_served_is_off_in_game_for_sixty_seconds(self):
+        r, st, times = self.answered(1130, refuse_status=12, refuse_message="")
+        self.assertEqual((st["state"], st["reason"], st["end_status"], st["end_class"]),
+                         ("off in game", "the game's server answers and its telemetry service is off",
+                          12, "not served"))
+        self.assertEqual(times, [1000.0, 1060.0, 1120.0])
+
+    def test_an_auth_that_raises_is_nothing_found_and_the_thread_lives(self):
+        def broken():
+            raise OSError("no such file: " + CANARY)
+        with fake.FakeServer(self.snaps(), record_global=False) as srv:
+            r = self.reader(srv.port, auth=broken)
+            r.start()
+            self.assertTrue(wait_for(lambda: r.status()["state"] == "streaming", 5), r.status())
+            st = r.status()
+            self.assertEqual((st["auth"], st["auth_source"], st["game_side"]), ("none", None, None))
+            self.assertEqual(srv.auth_fields, [0])
+
+    # 8 (and the canary check of every test above, in tearDown)
+    def test_capture_takes_auth_and_keeps_no_passphrase(self):
+        out = self.data / "telemetry"
+        with fake.FakeServer(self.snaps(), rate=30.0, passphrase=CANARY, record_global=False) as srv, \
+                mock.patch.object(tm, "NEXT_CANDIDATE_S", 0.05):
+            good = tm.capture(seconds=0.8, port=srv.port, out_dir=out, schema=self.schema, read_timeout=0.2,
+                              auth=FakeAuth(self.clock, ("profile", WRONG_A), ("file", CANARY)))
+            refused = tm.capture(seconds=0.5, port=srv.port, out_dir=out, schema=self.schema, read_timeout=0.2,
+                                 auth=FakeAuth(self.clock, ("profile", WRONG_A), ("user.cfg", WRONG_B)))
+            none = tm.capture(seconds=0.5, port=srv.port, out_dir=out, schema=self.schema, read_timeout=0.2,
+                              auth=FakeAuth(self.clock))
+            self.assertEqual(srv.bearers, [WRONG_A, CANARY, WRONG_A, WRONG_B, None])
+        self.assertEqual(good["reason"], "time")
+        self.assertGreater(good["messages"], 5)
+        header, records = tm.read_capture(good["path"])
+        self.assertEqual(len(records), good["messages"])
+        self.assertEqual(records[0][1], self.snaps()[0])
+        self.assertEqual((refused["path"], refused["reason"]),
+                         (None, "the game refused the passphrase from user.cfg"))
+        self.assertEqual((none["path"], none["reason"]), (None, "the game wants a passphrase and none was found"))
+        self.assertEqual([p.name for p in out.iterdir()], [Path(good["path"]).name])
+        for res in (good, refused, none):
+            self.assertNotIn(CANARY, json.dumps(res))
+
+
+class LayoutOfAnotherBuildTest(unittest.TestCase):
+    """The point stage A6 raised (plan T981): a 5.0 stream read with 4.10's layout would put the
+    fields 4.10 does not declare in `other` by number, beyond the private-path filter. A cached
+    layout that is not known to be the program file's ("stale-cache") is never used to connect,
+    nor is a layout kept once its program file is gone."""
+
+    def setUp(self):
+        self.tmp = lib.TempDir()
+        self.dir = self.tmp.__enter__()
+        self.exe = str(self.dir / "StarCitizen.exe")
+        self.cache = str(self.dir / "data" / "telemetry" / "schema.json")
+        lib.write(self.exe, tp.synthetic_exe(fake.blobs()))
+        self.assertEqual(proto.load_schema(self.exe, self.cache)[1], "read")
+
+    def tearDown(self):
+        self.tmp.__exit__(None, None, None)
+
+    def run_reader(self, srv, until):
+        r = tm.TelemetryReader(exe_path=self.exe, cache_path=self.cache, port=srv.port, read_timeout=0.2,
+                               retry_steps=((None, 0.05),), game_running=lambda: True)
+        r.start()
+        try:
+            self.assertTrue(wait_for(lambda: until(r.status()), 5), r.status())
+            return r.status()
+        finally:
+            r.stop()
+            r.join(3)
+
+    def test_a_program_file_of_another_build_with_no_descriptors_is_not_read_with_the_cache(self):
+        lib.write(self.exe, bytes(300_000))         # another build whose scan gives nothing
+        self.assertEqual(proto.load_schema(self.exe, self.cache)[1], "stale-cache")
+        with fake.FakeServer([fake.snapshot(fake.make_schema())], record_global=False) as srv:
+            st = self.run_reader(srv, lambda s: s["state"] == "no-schema")
+            time.sleep(0.3)
+            self.assertEqual(srv.connections, 0)
+        self.assertEqual((st["schema"], st["schema_how"], st["layout"]), ("", "stale-cache", None))
+        self.assertEqual(st["reason"], "the cached layout is not known to be this program file's")
+
+    def test_a_layout_is_not_kept_once_its_program_file_is_gone(self):
+        with fake.FakeServer([fake.snapshot(fake.make_schema())], record_global=False) as srv:
+            r = tm.TelemetryReader(exe_path=self.exe, cache_path=self.cache, port=srv.port, read_timeout=0.2,
+                                   retry_steps=((None, 0.05),), game_running=lambda: True)
+            r.start()
+            try:
+                self.assertTrue(wait_for(lambda: r.status()["schema_how"] == "cache", 5), r.status())
+                self.assertTrue(wait_for(lambda: r.status()["state"] == "streaming", 5), r.status())
+                os.remove(self.exe)
+                srv.drop()                          # the next attempt asks for the layout again
+                self.assertTrue(wait_for(lambda: r.status()["state"] == "no-schema", 5), r.status())
+                n = srv.connections
+                time.sleep(0.4)
+                self.assertEqual(srv.connections, n)
+                self.assertEqual(r.status()["schema_how"], "stale-cache")
+            finally:
+                r.stop()
+                r.join(3)
 
 
 class PortFromLogTest(unittest.TestCase):
