@@ -224,7 +224,10 @@ Go ahead with these without asking:
 - editing this repo's files as a change needs, then committing and pushing to `main`;
 - updating memory, and writing SC Guide's store (`guide/data/user/`) and running `python tools/guide.py
   build`;
-- installing ordinary dev tools such as pip packages (tell me what you installed);
+- installing ordinary dev tools such as pip packages (tell me what you installed), through my
+  system-refresh kit (memory `system-refresh-kit` says where it is), which is how packages are managed on this PC
+  (my word of 2026-12-18): add the tool there under that repo's own `CLAUDE.md` rules, then install
+  it the kit's way;
 - searching the web, reading public pages, and fetching game data from the sources memory lists
   as scriptable;
 - starting crew members, up to eight running at once (*Running a crew*);
