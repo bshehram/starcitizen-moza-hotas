@@ -4948,12 +4948,15 @@ true (the default; `config.example.json` explains it) and a log is followed. Its
 `<the followed log's folder>/Bin64/<the name of game_process>` (LIVE\Bin64\StarCitizen.exe for the
 real service; `_ro_exe`), never `settings["live"]` or `config.default_live()`, so it never opens
 the real program file. A test instance has no such file, and **the gate asks that it exists**
-(one stat; below): the reader falls back to a layout cached in the data folder when the program
-file is missing (`telemetry_proto.load_schema`'s "stale-cache"), so before the fix round an
-instance whose data folder held `telemetry/schema.json` connected with no program file at all (the
-review T077, D, shown with a copy of a data folder and a fake server). A program file that exists
-but cannot be scanned still gets the cache; for the real service the file is the running game's
-own, there whenever the game runs [by reasoning].
+(one stat; below): before that gate, an instance whose data folder held `telemetry/schema.json`
+connected with no program file at all (the review T077, D, shown with a copy of a data folder and a
+fake server). One difference from before, on purpose (A3, `c915ed1`): a layout is used only while it
+is known to be the present program file's. A cached layout that `telemetry_proto.load_schema` hands
+back as `stale-cache` (the program file is missing, cannot be read, or gave the scan no layout) is not
+used, and a loaded layout is dropped once the program file is gone. The reader is then `no-schema` and
+loads the layout by itself once the file can be read. Before, it connected with the cached layout.
+With the program file in place and readable, nothing differs. For the real service the file is the
+running game's own, there whenever the game runs [by reasoning].
 **The switch fails closed** (`config.telemetry_setting`, the user's decision of 2026-11-29): a
 `telemetry` that is not an object, a key in it other than `enabled` (a misspelling), an `enabled`
 that is not true or false, or a `config.json` that cannot be read or is damaged at the start gives
