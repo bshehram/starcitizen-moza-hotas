@@ -1,0 +1,42 @@
+{
+  "sdk": {
+    "repo": "https://github.com/cig-oss/starcitizen-sdk",
+    "tag": "sc-5.0.4",
+    "commit": "6142464dc436238ea2b69ba714de5605272742ea",
+    "zip": "starcitizen-sdk-sc-5.0.4.zip",
+    "zip_sha256": "691f7e2c90d028431185fb01b2addba3d6f8c2f1b532f5392441d4b4dbefdfbc",
+    "game": "Star Citizen Alpha 5.0.0",
+    "schema": "sc.game.telemetry.v1",
+    "crates": "0.2.0"
+  },
+  "stardeck": {
+    "repo": "https://github.com/cig-oss/sc-stardeck-plugin",
+    "tag": "v1.0.1",
+    "commit": "8e7c47f9f8834e31eb4363d9aff0d7fbd1ffc78b",
+    "adapted": {
+      "crates/sc-streamdeck/src/game_install.rs": "755a60986348058e3274ba055e4b9f03ab08a7fa4e3853ed7d1ed9f2bbca4f7c"
+    }
+  },
+  "files": {
+    "LICENSE-CIG.txt": {
+      "from": "LICENSE",
+      "sha256": "0c8c5653507da2702ba365acb91acfc7faa9aba90262e61e332877b484e52cfa"
+    },
+    "NOTICE-CIG.txt": {
+      "from": "NOTICE",
+      "sha256": "2768e0b52437138d59fc10339c6837956302ba7eb9d89cd0b0b38fa206da678f"
+    },
+    "proto/sc/game/telemetry/v1/api.proto": {
+      "from": "crates/sc-telemetry-proto/proto/sc/game/telemetry/v1/api.proto",
+      "sha256": "85c348cc15324809d43e403554faf7ef18e73f792a7d3105b565582a6a8b1544"
+    },
+    "proto/sc/game/telemetry/v1/types.proto": {
+      "from": "crates/sc-telemetry-proto/proto/sc/game/telemetry/v1/types.proto",
+      "sha256": "52d0aa4ed484207633dca653a7a72a3fbc09ceac88e0cec52b2a4676f3c22eca"
+    },
+    "fields.toml": {
+      "from": "crates/sc-field-catalog/fields.toml",
+      "sha256": "e47cc7d622ee1146ff577b353a21efe1112b4f3ffa3a496859adab0b8fcd829c"
+    }
+  }
+}

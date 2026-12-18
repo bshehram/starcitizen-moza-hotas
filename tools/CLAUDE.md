@@ -1096,3 +1096,4 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
 - Card generator internals and layout knobs: [`../CLAUDE.md` §8](../CLAUDE.md).
 - Catalog refresh and why the source changed from starbinder to the game files: [`../CLAUDE.md` §7](../CLAUDE.md).
 - Actionmap correctness and the two-step check workflow: [`../CLAUDE.md` §10](../CLAUDE.md).
+- `scsdk.py`, `test_scsdk.py` and `scsdk_fixture/` (Cloud Imperium Games' SDK, pinned: check, status, update, build): [`../scsdk/CLAUDE.md`](../scsdk/CLAUDE.md).

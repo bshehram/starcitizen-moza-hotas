@@ -1,0 +1,17 @@
+# Invented for tools/test_scsdk.py: not Cloud Imperium Games' file.
+
+[[field]]
+id = "fx_speed"
+path = "vehicle.speed"
+label = "SPD"
+unit = "km/h"
+
+[[field]]
+id = "fx_fuel"
+path = "vehicle.fuel"
+label = "FUEL"
+
+[[field]]
+id = "fx_alt"
+path = "vehicle.altitude"
+label = "ALT"

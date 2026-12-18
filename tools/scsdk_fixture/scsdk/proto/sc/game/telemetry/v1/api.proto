@@ -1,0 +1,17 @@
+// Invented for tools/test_scsdk.py: not Cloud Imperium Games' file.
+syntax = "proto3";
+package test.fixture.v1;
+
+import "test/fixture/v1/types.proto";
+
+message StreamRequest {}
+
+message StreamResponse {
+  reserved 3;
+  test.fixture.v1.Header header = 1;
+  .test.fixture.v1.Vehicle vehicle = 2;
+}
+
+service Svc {
+  rpc Stream(StreamRequest) returns (stream StreamResponse) {}
+}
