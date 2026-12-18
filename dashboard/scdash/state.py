@@ -115,6 +115,11 @@ ACCEPT_BURST_S = 60.0
 VEHICLE_KINDS = {"quantum_target", "ship_retrieved", "seat_left", "stowed", "vehicle_destroyed"}
 # The events after which `bought` is worked out again from the trades.
 TRADE_KINDS = {"commodity_buy", "commodity_sell", "shop_result"}
+# Plan T964 H-S1 to H-S3 (stage SW2a): the commodity kiosk's block, its lists and the lost ships.
+KIOSK_HOLD_S = 900.0          # a kiosk ship line counts for a trade at most this long before it (event times)
+MAX_KIOSK_ITEMS = 40          # list lines kept for one list
+MAX_KIOSK_LISTS = 8           # ships whose newest list is kept; the oldest list goes first
+MAX_LOST = 20                 # lost ships kept
 # The notable kind of each cargo deck notice (`CargoDeck.what`), and its text (the alert's title).
 CARGO_NOTES = {"transfer_complete": ("cargo_transfer_complete", "Cargo Transfer Complete"),
                "obstruction": ("cargo_obstruction", "Cargo Transfer Interrupted: Loading Area Obstruction"),
@@ -390,6 +395,13 @@ class State:
         # MAX_UNKNOWN_STATES words); and the open commodity buy (`_bought_now`), or None.
         self.unknown_states = {}
         self.bought = None
+        # Plan T964 H-S1 / H-S3 (stage SW2a): the commodity kiosk now (`kiosk`: the ship it loads
+        # into, that line's time, the list lines read since), the newest list of each ship
+        # (`kiosk_lists`: vehicle id -> {"t", "stacks"}), and the user's ships logged destroyed
+        # (`lost`). `kiosk` is also reset on leaving the world and at a respawn.
+        self.kiosk = {"ship": None, "ship_t": None, "items": []}
+        self.kiosk_lists = {}
+        self.lost = []
         self._others = {}                                     # other players' names: never shown;
         self._others_re = None                                # a dict as an ordered set, oldest first
         self._forgotten_rx = None
@@ -513,6 +525,7 @@ class State:
         if in_world and self.session["game"] != "in_game":
             self.stay = None                       # left the world (the menu, a disconnect, a quit): the stay ends
             self._landed_in_play = False           # and the landing's standing with it (round 5e, NP-R62)
+            self._kiosk_reset()                    # plan T964 H-S1: and the kiosk's ship with them
         if self.mined_t is None and self._mining_seen(ev):
             self.mined_t = ev.t
         self._vehicle_facts(ev)
@@ -1546,6 +1559,11 @@ class State:
         self.ships_lost.append({"t": ev.t, "vehicle_id": ev.vehicle_id, "class": ev.vehicle_class,
                                 "reason": ev.reason})
         self._cap(self.ships_lost)
+        if ev.level_to >= DESTROYED:
+            # Plan T964 H-S3: a ship of the user's logged destroyed (not a crippling, which keeps the
+            # ship and what it holds), whatever the reason; the hold ends the lots in it.
+            self.lost.append({"vehicle_id": ev.vehicle_id, "class": ev.vehicle_class, "t": ev.t})
+            self._cap(self.lost, MAX_LOST)
         if ev.reason != "GameRules" and ev.level_to >= DESTROYED and self._tally_level(ev, "lost"):
             self.tally["lost"] += 1
         how = {"SelfDestruct": "self-destructed", "Ejection": "abandoned (ejection)",
@@ -1752,6 +1770,7 @@ class State:
     def _respawn(self, ev):
         inc = self._incident
         self._incident = None
+        self._kiosk_reset()                        # plan T964 H-S1
         death = {"t": inc["t"] if inc else ev.t, "respawn": ev.t,
                  "cause": inc["cause"] if inc else "unknown",
                  "items_lost": inc["items_lost"] if inc else 0}
@@ -2344,7 +2363,10 @@ class State:
         amount, unit = _quantity(ev.quantity)
         scu_ = amount if unit in ("", "SCU") else (amount / 100.0 if unit == "cSCU" and amount is not None else None)
         self._trade(ev, "commodity_sell", ev.shop, ev.resource_id, ev.amount, ev.quantity,
-                    {"box": ev.box, "commodity": name, "scu": scu_, "scu_verified": unit == "cSCU"})
+                    {"box": ev.box, "commodity": name, "scu": scu_, "scu_verified": unit == "cSCU",
+                     # plan T964 H-S2: the sale's own fields, and the kiosk's ship whatever `auto` is
+                     "auto": ev.auto_loading, "mode": ev.mode, "boxes_scu": ev.boxes_scu,
+                     "ship": self._kiosk_ship(ev.t)})
         what = "%s SCU of %s" % (scu(scu_), name or "a commodity") if scu_ is not None else (name or "a commodity")
         if scu_ is not None and unit != "cSCU":     # unverified: the number as logged, not called SCU (T183)
             what = "%s (%s%s as logged)" % (name or "a commodity", scu(amount), " " + unit if unit else "")
@@ -2356,9 +2378,43 @@ class State:
         scu_ = (amount / 100.0 if unit == "cSCU" else amount if unit in ("", "SCU") else None) if amount is not None else None
         per = ev.price / scu_ if scu_ else None
         self._trade(ev, "commodity_buy", ev.shop, ev.resource_id, ev.price, ev.quantity,
-                    {"commodity": name, "scu": scu_, "per_scu": per, "scu_verified": unit == "cSCU"})
+                    {"commodity": name, "scu": scu_, "per_scu": per, "scu_verified": unit == "cSCU",
+                     # plan T964 H-S2: a buy goes to the kiosk's ship only when it was auto-loaded
+                     "auto": ev.auto_loading, "ship": self._kiosk_ship(ev.t) if ev.auto_loading is True else None})
         what = "%s SCU of %s" % (scu(scu_), name or "a commodity") if scu_ is not None else (name or "a commodity")
         return MAJOR, "Bought %s for %s aUEC%s" % (what, money(ev.price), self._where(ev.shop))
+
+    # Plan T964 H-S1 (stage SW2a): the commodity kiosk's lines. None makes a feed line.
+    def _kiosk_reset(self):
+        self.kiosk = {"ship": None, "ship_t": None, "items": []}
+
+    def _kiosk_ship(self, t):
+        """The kiosk's ship for a trade at `t`: its id when its line was at most KIOSK_HOLD_S before
+        `t` (event times, never the clock), else None."""
+        k = self.kiosk
+        if k["ship"] is None or k["ship_t"] is None or t - k["ship_t"] > KIOSK_HOLD_S:
+            return None
+        return k["ship"]
+
+    def _on_kiosk_ship(self, ev):
+        self.kiosk = {"ship": ev.vehicle_id, "ship_t": ev.t, "items": []}
+
+    def _on_kiosk_item(self, ev):
+        items = self.kiosk["items"]
+        if len(items) < MAX_KIOSK_ITEMS:
+            items.append(round(sum(b * n for b, n in ev.boxes), 3))
+
+    def _on_kiosk_location(self, ev):
+        """The list read since the ship line is that ship's newest list when the place is the
+        kiosk's ship; another place (`LocationId[0]` [seen]) records none. The lines are used up in
+        every case; the kiosk's ship stays."""
+        k = self.kiosk
+        if k["ship"] is not None and ev.location_id == k["ship"]:
+            self.kiosk_lists.pop(ev.location_id, None)
+            self.kiosk_lists[ev.location_id] = {"t": ev.t, "stacks": sorted(k["items"])}
+            while len(self.kiosk_lists) > MAX_KIOSK_LISTS:
+                del self.kiosk_lists[next(iter(self.kiosk_lists))]
+        k["items"] = []
 
     def _on_refinery_sell(self, ev):
         # The line is made here, not returned, so that the kiosk's answer can change it in place
@@ -2562,6 +2618,12 @@ class State:
             "deaths": [_times(x) for x in self.deaths],
             "recoveries": [_times(x) for x in self.recoveries],
             "ships_lost": [_times(x) for x in self.ships_lost],
+            # Plan T964 H-S1 / H-S3 (stage SW2a)
+            "kiosk": {"ship": self.kiosk["ship"], "ship_t": iso(self.kiosk["ship_t"]),
+                      "items": list(self.kiosk["items"])},
+            "kiosk_lists": {vid: {"t": iso(x["t"]), "stacks": list(x["stacks"])}
+                            for vid, x in self.kiosk_lists.items()},
+            "lost": [_times(x) for x in self.lost],
             "screenshots": [_times(x) for x in self.screenshots],
             "storage": _times(self.storage),
             "left_server": [_times(x) for x in self.left_server],

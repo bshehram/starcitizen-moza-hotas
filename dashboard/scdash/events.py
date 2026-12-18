@@ -28,7 +28,7 @@ from typing import ClassVar, Optional
 
 from . import law
 from .records import UNREADABLE, RecordReader
-from .words import GAP, GAP_CHARS, bare
+from .words import GAP, GAP_CHARS, bare, clean_text
 
 
 # --------------------------------------------------------------------------- event types
@@ -343,6 +343,12 @@ class CommoditySell(Event):         # `SendCommoditySellRequest ... amount[..] r
     amount: float
     quantity: str                   # as logged: a bare number (unit not stated)
     box: Optional[str]
+    # Plan T964 H-E4 (stage SW2a): `autoLoading[1]` true, `[0]` false, else None; `transactionMode`'s
+    # text (at most MAX_MODE characters, None when absent); the total of the line's box pairs
+    # (size x count, None with none). Last, with defaults, so every older reader is unchanged.
+    auto_loading: Optional[bool] = None
+    mode: Optional[str] = None
+    boxes_scu: Optional[float] = None
 
 
 @_event("commodity_buy")
@@ -351,6 +357,27 @@ class CommodityBuy(Event):          # `SendCommodityBuyRequest ... price[..] res
     resource_id: str
     price: float
     quantity: str                   # as logged, with its unit
+    auto_loading: Optional[bool] = None     # plan T964 H-E4, as on CommoditySell
+    boxes_scu: Optional[float] = None
+
+
+# Plan T964 H-E1 to H-E3 (stage SW2a): the commodity kiosk's own lines [seen: the user's logs to
+# 2026-12-17]. None keeps the line's playerId, shopId or kioskId.
+@_event("kiosk_ship")
+class KioskShip(Event):             # `<...CommodityUIProvider::LoadSelectedShipBindings> Sending VehicleCargoDataRequest for vehicleEntityId[<id>]`
+    vehicle_id: str                 # the ship the kiosk loads into: a vehicle entity id, digits, as the state's ids
+
+
+@_event("kiosk_item")
+class KioskItem(Event):             # `<...::AddPlayerCommodityItem> AddingCommodityBox - ... shopName[..] commodityName[] Cargo Box Data:  [boxSize[2] | unitAmount[31]]`
+    shop: Optional[str]
+    name: Optional[str]             # commodityName: empty on every line seen, so None
+    boxes: tuple                    # ((size, count), ...) in the line's order, at most KIOSK_MAX_PAIRS
+
+
+@_event("kiosk_location")
+class KioskLocation(Event):         # `<...::ClSetSelectedPlayerLocationInfo> Selecting location with item(s) for LocationId[<id>]`
+    location_id: str                # the ship's id after a ship line; also `0` [seen]
 
 
 @_event("refinery_sell")
@@ -608,6 +635,7 @@ EVENT_TYPES = {cls.kind: cls for cls in [
     ItemStowed, MissionEnded,
     ObjectiveUpserted, MissionEndedPush, CargoDeck, HostileTerritory, MissionMarker,
     ShopBuy, ShopSell, ShopResult, CommoditySell, CommodityBuy, RefinerySell, RefineryResult, Rental, ShopOffer,
+    KioskShip, KioskItem, KioskLocation,
     FabricatorOpened, StorageCount, GadgetPlaced, Screenshot, Notice, ContractAccepted,
     ContractComplete, ObjectiveNew, ObjectiveComplete, ContractFailed, ContractWithdrawn,
     ObjectiveFailed, ObjectiveWithdrawn, Reward, CrimeStat, CrimeCommitted, CrimeAgainstYou, Fined,
@@ -616,12 +644,16 @@ EVENT_TYPES = {cls.kind: cls for cls in [
     ChannelLeft, Incapacitated, EmergencyServices, Injury, RegenSet, MedicalBed, Unreadable]}
 
 
+def _tuples(v):
+    """A JSON list as a tuple, a list inside it too (KioskItem.boxes: pairs); anything else as it is."""
+    return tuple(_tuples(x) for x in v) if isinstance(v, list) else v
+
+
 def event_from_dict(d):
     """The inverse of Event.to_dict (for replays and tests). A field added later with a default
-    (VehicleDestroyed.driver_id) may be missing from an older dict."""
+    (VehicleDestroyed.driver_id, the commodity lines' plan T964 fields) may be missing from an older dict."""
     cls = EVENT_TYPES[d["kind"]]
-    return cls(**{f.name: tuple(d[f.name]) if isinstance(d[f.name], list) else d[f.name]
-                  for f in fields(cls) if f.name in d})
+    return cls(**{f.name: _tuples(d[f.name]) for f in fields(cls) if f.name in d})
 
 
 # --------------------------------------------------------------------------- session identity
@@ -735,8 +767,15 @@ MARKER_RE = re.compile(r"missionId \[([^\]]{1,100})\], generator name \[([^\]]*)
 # "itemName[" made scan the text again from every one of them.
 FIELD_RES = {name: re.compile(r"\b%s\[([^\]]*)\]" % name) for name in
              ("shopName", "client_price", "itemName", "quantity", "amount", "price", "resourceGUID",
-              "result", "type", "commodityName")}
+              "result", "type", "commodityName", "autoLoading", "transactionMode")}
 BOX_RE = re.compile(r"boxSize\[([\d.]{1,30})\] \| unitAmount\[(\d{1,10})\]")
+# Plan T964 H-E1 / H-E3: anchored at the text's start (the tag is cut off), an id of 1 to 20 digits.
+# The same tags' other lines ("... Getting location manager ...", the `[Error]` "entityId[..] was not
+# found in location data") match neither, so they make no event.
+KIOSK_SHIP_RE = re.compile(r"Sending VehicleCargoDataRequest for vehicleEntityId\[(\d{1,20})\]")
+KIOSK_LOCATION_RE = re.compile(r"Selecting location with item\(s\) for LocationId\[(\d{1,20})\]")
+KIOSK_MAX_PAIRS = 8       # box pairs kept on a kiosk_item event (the most on a real line: 3 [seen])
+MAX_MODE = 40             # a sell line's transactionMode text ("ResourceContainer", "Entities" [seen])
 STORAGE_RE = re.compile(r"InventoryDataRequest Successful for .{0,300}?Inventory\[\d{1,20}:Location:(\d{1,20})\].{0,300}?Item Count:\[(\d+)\]")
 GADGET_RE = re.compile(r"placed '(Mining_Gadget_[A-Za-z0-9_]{1,120}?)_\d{1,20}' \[\d{1,20}\] (?:on entity '([A-Za-z0-9_]{1,120}?)_\d{1,20}'|loosely)")
 CELLS_RE = re.compile(r"^\s*(\d+) .{0,300}?name: (\S{1,200})")
@@ -1095,18 +1134,79 @@ def _h_shop_result(rec, base):
         return ShopResult(*base, _field("shopName", rec.text), result, _field("type", rec.text))
 
 
+def _box_pairs(text, limit=None):
+    """Plan T964: the line's `boxSize[b] | unitAmount[n]` pairs in order as (float, int), at most
+    `limit`; None when a pair's size is not a number ("1.2.3"). Never raises."""
+    out = []
+    for m in BOX_RE.finditer(text):
+        try:
+            size = _num(m.group(1))
+        except ValueError:
+            return None
+        out.append((size, int(m.group(2))))
+        if limit is not None and len(out) >= limit:
+            break
+    return out
+
+
+def _boxes_scu(text):
+    """Plan T964 H-E4: the total of the line's box pairs (size x count), or None with none (or a bad
+    one). The text is at most MAX_TEXT characters, so the pairs are bounded."""
+    pairs = _box_pairs(text)
+    return round(sum(b * n for b, n in pairs), 3) if pairs else None
+
+
+def _flag(text):
+    """`autoLoading[1]` -> True, `[0]` -> False, absent or anything else -> None."""
+    return {"1": True, "0": False}.get(text)
+
+
+def _cut(text, limit=MAX_FIELD):
+    """A text of the line cleaned (words.clean_text: no control or bidi character) and cut to
+    `limit`; None when absent or empty."""
+    if text is None:
+        return None
+    text = clean_text(text)[:limit]
+    return text or None
+
+
 def _h_commodity_sell(rec, base):
     shop, amount, rid, qty = (_field(k, rec.text) for k in ("shopName", "amount", "resourceGUID", "quantity"))
     if None not in (shop, amount, rid, qty):
         b = BOX_RE.search(rec.text)
         box = "%s x %s" % (b.group(2), b.group(1)) if b else None
-        return CommoditySell(*base, shop, rid, _num(amount), qty, box)
+        return CommoditySell(*base, shop, rid, _num(amount), qty, box, _flag(_field("autoLoading", rec.text)),
+                             _cut(_field("transactionMode", rec.text), MAX_MODE), _boxes_scu(rec.text))
 
 
 def _h_commodity_buy(rec, base):
     shop, price, rid, qty = (_field(k, rec.text) for k in ("shopName", "price", "resourceGUID", "quantity"))
     if None not in (shop, price, rid, qty):
-        return CommodityBuy(*base, shop, rid, _num(price), qty)
+        return CommodityBuy(*base, shop, rid, _num(price), qty, _flag(_field("autoLoading", rec.text)),
+                            _boxes_scu(rec.text))
+
+
+def _h_kiosk_ship(rec, base):
+    """Plan T964 H-E1: the ship a commodity kiosk loads into, chosen on the kiosk or again after a buy."""
+    m = KIOSK_SHIP_RE.match(rec.text)
+    if m:
+        return KioskShip(*base, m.group(1))
+
+
+def _h_kiosk_item(rec, base):
+    """Plan T964 H-E2: one line of the kiosk's list of the boxes in the selected place (a commodity's
+    stacks, its name empty on every line seen). A line with no box pair, or a bad one, is no event."""
+    boxes = _box_pairs(rec.text, KIOSK_MAX_PAIRS)
+    if boxes:
+        return KioskItem(*base, _cut(_field("shopName", rec.text)), _cut(_field("commodityName", rec.text)),
+                         tuple(boxes))
+
+
+def _h_kiosk_location(rec, base):
+    """Plan T964 H-E3: the place the kiosk's list was for (the ship's id after a ship line)."""
+    m = KIOSK_LOCATION_RE.match(rec.text)
+    if m:
+        return KioskLocation(*base, m.group(1))
 
 
 def _h_refinery_sell(rec, base):
@@ -1672,6 +1772,9 @@ TAG_HANDLERS = {
     "CEntityComponentShoppingProvider::RmShopFlowResponse": _h_shop_result,
     "CEntityComponentCommodityUIProvider::SendCommoditySellRequest": _h_commodity_sell,
     "CEntityComponentCommodityUIProvider::SendCommodityBuyRequest": _h_commodity_buy,
+    "CEntityComponentCommodityUIProvider::LoadSelectedShipBindings": _h_kiosk_ship,          # plan T964
+    "CEntityComponentCommodityUIProvider::AddPlayerCommodityItem": _h_kiosk_item,
+    "CEntityComponentCommodityUIProvider::ClSetSelectedPlayerLocationInfo": _h_kiosk_location,
     "CEntityComponentMiningShopUIProvider::OnRefineryRequest": _h_refinery_sell,
     "CEntityComponentMiningShopUIProvider::RmToken_RefineryTransactionResponse": _h_refinery_result,
     "CEntityComponentShoppingProvider::SendRentalRequest": _h_rental,

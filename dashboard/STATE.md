@@ -1820,6 +1820,54 @@ drawn under two classes, `grin_multitool_01` (18 draws) and `grin_multitool_01_d
 The tests are `tests/test_state_held.py`, over `tests/samples/held/held_tools.log` (a folder of its own,
 so that the tests replaying every sample do not take it up).
 
+**Plan T964 stage SW2a (H-E1 to H-E5, H-S1 to H-S4): the commodity kiosk's lines.** Three new events from
+lines of `CEntityComponentCommodityUIProvider` the service ignored before [seen: the user's logs to
+2026-12-17]: `kiosk_ship` (`vehicle_id`, digits as the state's vehicle ids) from `LoadSelectedShipBindings`'s
+`Sending VehicleCargoDataRequest for vehicleEntityId[<id>]`, logged when a ship is chosen on a commodity kiosk
+and again after each buy (that tag's "Getting location manager ..." line is no event); `kiosk_item` (`shop`,
+`name`, `boxes`) from `AddPlayerCommodityItem`'s `AddingCommodityBox ... shopName[..] commodityName[] Cargo Box
+Data:  [boxSize[b] | unitAmount[n]] ...`, one line of the kiosk's list of the boxes in the selected place, one
+line a commodity, with no commodity name (`commodityName[]` on all 1,796 lines seen, so `name` is null);
+`boxes` is the line's pairs in order as `(size, count)`, at most 8 (`events.KIOSK_MAX_PAIRS`; the most seen is
+3), and a line with no pair or a size that is no number is no event (the shop's offer list,
+`LoadShopInventoryData ... AddingCommodityBox`, stays `shop_offer`); and `kiosk_location` (`location_id`) from
+`ClSetSelectedPlayerLocationInfo`'s `Selecting location with item(s) for LocationId[<id>]`, the place the list
+was for: the ship's id after a ship line, and also `0` [seen] (that tag's `[Error]` "was not found in location
+data" line is no event). An id is 1 to 20 digits, else no event. `commodity_buy` gains `auto_loading` (true for
+`autoLoading[1]`, false for `[0]`, else null) and `boxes_scu` (the total of the line's box pairs, size x count,
+null with none or with a pair whose size is no number); `commodity_sell` gains `auto_loading`, `mode`
+(`transactionMode`'s text, cleaned, at most 40 characters, null when absent or empty) and `boxes_scu`; its `box`
+text is as before. The new fields come last with a default of null, so an older event dict reads as before. No
+new event or field keeps the line's `playerId`, `shopId` or `kioskId`; texts are cleaned (`words.clean_text`)
+and cut (`events.MAX_FIELD`).
+
+New top-level keys. **`kiosk`**: `{"ship", "ship_t", "items"}`, the kiosk now: `kiosk_ship` sets `ship` and
+`ship_t` and empties `items`; each `kiosk_item` appends its line's total (one number a line, the sum of size x
+count, at most 40 lines); `kiosk_location` uses `items` up in every case and, when its id is `ship`, records
+them as that ship's newest list. Leaving the world (the menu, a disconnect, a quit), a respawn and a new launch
+reset `kiosk`. **`kiosk_lists`**: vehicle id -> `{"t", "stacks"}` (the list's time and its line totals,
+sorted), the newest list of each ship, at most 8 ships (`state.MAX_KIOSK_LISTS`), the oldest list dropped first
+(a ship listed again moves to the newest place); a list for another place (`LocationId[0]`) is not recorded and
+the kiosk's ship stays; reset only with the session. The list can lag a buy by a few seconds (an empty list 2 s
+after a buy, the buy's boxes in the next one [seen 2026-12-07]); it is the kiosk's view, a check, not a
+record. **`lost`**: `{"vehicle_id", "class", "t"}` of each `vehicle_destroyed` line that the state takes for
+the user's own ship (its rule for `ships_lost`) **and** that reaches the destroyed level (`level_to` 2: a
+crippling keeps the ship and what it holds), whatever the reason, at most 20 (`state.MAX_LOST`), reset with the
+session. Commodity trade rows gain **`auto`** (the line's `auto_loading`) and **`ship`**: the kiosk's ship when
+its `kiosk_ship` line was at most 900 s before the trade line (`state.KIOSK_HOLD_S`, event times), else null,
+and on a buy only when `auto` is true (a manual buy goes to the local inventory, not the ship); a sale's `ship`
+follows the same 900 s rule whatever `auto` is. Sale rows also gain **`mode`** and **`boxes_scu`**. No existing
+key of a trade row, `bought` or the feed changes value, and the kiosk's events make no feed line.
+
+What the sale lines show [seen: every logged sale to 2026-12-17]: the 51 sales of refined ore at New Babbage's
+TDD have `autoLoading[0]`, `transactionMode[ResourceContainer]` (once `Entities`) and a bare `quantity` that
+equals the boxes' total in some lines and not in others (part-filled ore boxes); the one sale of kiosk-bought
+cargo out of a ship (2026-12-17) has `autoLoading[1]`, `transactionMode[ResourceContainer]`, a `quantity` equal
+to the boxes' total (31 x 2 = 62), the whole load in one line, the kiosk's ship line 11 s before it, the list
+before it showing the load and the list after it empty. The plan decides nothing on `auto_loading` or `mode`.
+The tests are `tests/test_state_kiosk.py`, over `tests/samples/kiosk/kiosk_hold.log` (invented lines in the
+real shapes, in a folder of its own like `held/`).
+
 ## The message and the endpoints
 
 *Added 2026-11-28 with the service's wiring (`scdash/service.py`, `scdash/server.py`), and
