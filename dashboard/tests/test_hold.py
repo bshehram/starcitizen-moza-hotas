@@ -94,8 +94,31 @@ class States(unittest.TestCase):
     def test_7_a_whole_sale_ends_the_lot(self):
         out = H([buy(0), sell(100, scu=62.0)])
         self.assertEqual((out["lots"], out["gone"], out["lost"]), ([], [], []))
-        out = H([buy(0), sell(100, scu=62.0, boxes=None)])
-        self.assertEqual(out["lots"], [], "a sale that is not sure still ends a lot it empties (H-H3)")
+
+    def test_7_d22_a_sale_that_is_not_sure_never_ends_a_lot(self):
+        for row in (sell(100, scu=62.0, boxes=None), sell(100, scu=80.0, boxes=None), sell(100, scu=62.0, boxes=24.0)):
+            out = H([buy(0), row])
+            lot = out["lots"][0]
+            self.assertEqual((lot["left"], lot["left_sure"], lot["ended"]), (0.0, False, None), row["scu"])
+            self.assertEqual(lot["sales"], [{"t": T + 100, "scu": 62.0, "sure": False}])
+        unsure = [buy(0), sell(100, scu=62.0, boxes=None)]
+        self.assertEqual(H(unsure + [sell(200, scu=5.0)])["lots"], [], "a sure sale ends it, finding nothing to take")
+        self.assertEqual(len(H(unsure + [sell(200, scu=5.0, boxes=None)])["lots"]), 1, "another unsure one does not")
+        out = H(unsure + [buy(150, scu=10.0), sell(200, scu=5.0)])
+        self.assertEqual([(x["left"], x["left_sure"]) for x in out["lots"]], [(5.0, True)],
+                         "the sure sale ends the emptied lot and takes its amount off the next")
+        lid = H(unsure)["lots"][0]["id"]
+        self.assertEqual(H(unsure, gone=[lid])["lots"], [], "Not carrying ends it")
+        self.assertEqual(H(unsure, lost=[{"vehicle_id": OX, "class": "DRAK_Golem_OX", "t": T + 300}])["lots"], [],
+                         "a logged loss of its ship ends it")
+        block = hold.summary_block(unsure, [], VEH)
+        self.assertEqual([(x["left"], x["left_sure"]) for x in block["lots"]], [(0.0, False)], "the summary keeps it")
+        carried_lots = hold.carry([block], NOW)
+        self.assertEqual([(x["left"], x["left_sure"]) for x in carried_lots], [(0.0, False)], "carried on")
+        self.assertEqual(len(H([], carried=carried_lots)["lots"]), 1)
+        self.assertEqual(H([], carried=carried_lots, now=NOW + 8 * 86400)["lots"], [], "the 7 days end it")
+        sure_block = hold.summary_block([buy(0), sell(100, scu=62.0)], [], VEH)
+        self.assertEqual(sure_block["lots"], [])
 
     def test_8_a_carried_lot_shows_as_earlier_and_drops_out_after_7_days(self):
         c = carried(2, left=40.0)
@@ -173,6 +196,37 @@ class Rules(unittest.TestCase):
             self.assertEqual(lot["seen"] and lot["seen"]["ok"], ok, (dt, stacks))
             self.assertEqual((lot["left"], lot["left_sure"], lot["ended"], lot["scu"]), (62.0, True, None, 62.0),
                              "P2: the list changes nothing but `seen`")
+
+    def test_d21_the_dec_7_list_lagging_only_the_newest_of_three_buys(self):
+        """Ruling D21, on the Dec 7 log's timings and amounts (invented ids): buys of 20, 40 and 20 SCU of three
+        commodities at +104.4, +139.1 and +174.7 s, a list at +176.6 s."""
+        a, b, c = BERYL, GOLD, "e0000103-0000-4000-8000-000000000103"
+        rows = [buy(104.4, a, 20.0, name="A"), buy(139.1, b, 40.0, name="B"), buy(174.7, c, 20.0, name="C")]
+
+        def oks(*stacks):
+            out = H(rows, {OX: ks(176.6, *stacks)})
+            self.assertEqual(out["notes"], [])
+            self.assertEqual([(x["left"], x["ended"]) for x in out["lots"]], [(20.0, None), (40.0, None), (20.0, None)],
+                             "the list changes nothing but `seen`")
+            return {x["commodity"]: x["seen"] and x["seen"]["ok"] for x in out["lots"]}
+        self.assertEqual(oks(20, 40), {"A": True, "B": True, "C": None}, "the case: after the second buy it matches")
+        self.assertEqual(oks(20), {"A": True, "B": None, "C": None}, "lagging two buys: the window's start")
+        self.assertEqual(oks(20, 20, 40), {"A": True, "B": True, "C": True}, "not lagging")
+        self.assertEqual(oks(40), {"A": False, "B": None, "C": None}, "no moment matches: a doubt on the settled lot")
+        self.assertEqual(oks(), {"A": False, "B": None, "C": None})
+        self.assertEqual(oks(20, 40, 20, 8), {"A": False, "B": None, "C": None})
+        late = H(rows, {OX: ks(234.7, 20, 40)})["lots"]
+        self.assertEqual({x["commodity"]: x["seen"]["ok"] for x in late}, {"A": False, "B": False, "C": False},
+                         "60 s after the last buy, nothing lags: a doubt on all three")
+
+    def test_d21_a_list_lagging_a_buy_after_a_sale(self):
+        rows = [buy(0), sell(500, boxes=30.0), buy(530, GOLD, 8.0, name="Gold")]
+        out = H(rows, {OX: ks(532, 32)})
+        self.assertEqual({x["commodity"]: x["seen"] and x["seen"]["ok"] for x in out["lots"]}, {"Beryl": True, "Gold": None},
+                         "matches after the sale, before the buy")
+        out = H(rows, {OX: ks(532, 62)})
+        self.assertEqual({x["commodity"]: x["seen"] and x["seen"]["ok"] for x in out["lots"]}, {"Beryl": None, "Gold": None},
+                         "matches at the window's start: both changed since")
 
     def test_h_h5_case_2_a_list_lagging_the_second_buy(self):
         rows = [buy(0, scu=20.0), buy(100, GOLD, 40.0, name="Gold")]

@@ -12,8 +12,11 @@ sold yet, worked out again from the state's trade rows each time it is asked (de
   ship selected on the kiosk at the sale, oldest first, then the others, oldest first; what is over goes on to
   the next lot; a sale that finds no open lot changes nothing (H-H3). It is sure only when the row's
   `scu_verified` is true or its boxes' total (`boxes_scu`) equals its amount within 0.01; a lot a sale that is
-  not sure was taken off has `left_sure` false. A sale whose amount cannot be read takes nothing and makes the
-  first lot it would reach `left_sure` false (the plan is silent on it; a sale with no amount is not sure).
+  not sure was taken off has `left_sure` false. **A sale that is not sure never ends a lot** (ruling D22): when
+  its number reaches what is left, the lot stays open with `left` 0 and `left_sure` false (its amount reads
+  "?") until a sure sale (which ends it as it reaches it, though it finds nothing left to take), "Not
+  carrying", a logged loss of its ship or the 7 days end it. A sale whose amount cannot be read takes nothing
+  and makes the first lot it would reach `left_sure` false (the plan is silent on it; it is not sure either).
 - **A lost ship** ends the lots in it bought before the loss, "lost" (H-H4): this session's lots by vehicle id,
   a carried lot by class. A lot whose id is in the user's `gone` list ends "gone"; such lots take no sale and no
   loss (the ids carry no time: a sale after the press then goes to the lots the user still carries); the `gone`
@@ -21,15 +24,17 @@ sold yet, worked out again from the state's trade rows each time it is asked (de
   when its id is taken out.
 - **The kiosk list is a check** (H-H5): for each ship only its list counts (the state keeps the newest), and it
   only sets `seen` and adds a note; it never makes, names, changes or ends a lot. The lots in the ship are
-  this session's by vehicle id and the carried ones by the ship's class. "All": the open lots in the ship at
-  the list's time, summed by resource. "Settled": the same as of `SETTLE_S` (60 s) before the list, and a lot
-  is settled when it was neither bought nor sold from in those 60 s. (1) The stacks are the same as all the
-  amounts (each within 0.5 SCU): every lot gets `seen.ok` true. (2) Else the same as the settled amounts: the
-  settled lots get `seen.ok` true, the others `seen` null. (3) Else the settled lots get `seen.ok` false, the
-  others `seen` null. So a list within 60 s of a buy can confirm that lot and never doubt it. Taking the
-  settled amounts as of 60 s before the list (the plan: the lots bought 60 s before it) gives the same for a
-  buy, and keeps a list that lags a sale from doubting the lot it was taken from. A list with stacks for a ship
-  with no open lot gives the note `unnamed`, unless the stacks are the settled amounts (a list lagging a sale).
+  this session's by vehicle id and the carried ones by the ship's class. A list can lag the log by seconds (plan
+  F5), so it is matched (each stack within 0.5 SCU of an amount, the lots summed by resource) against the lots'
+  amounts at every moment of the `SETTLE_S` (60 s) before it (ruling D21): at the list's own time, after each
+  buy or sale in the window, and at the window's start. (1) It matches at some moment: the lots in the ship that
+  were neither bought nor sold from after the latest moment that matches get `seen.ok` true, the others `seen`
+  null (the list lags them; at the list's own time that is every lot). (2) It matches at none: the lots
+  neither bought nor sold from in the 60 s get `seen.ok` false, the others `seen` null. So a list within 60 s
+  of a buy or a sale can confirm that lot and never doubts it. (The Dec 7 log: buys of 20, 40 and 20 SCU at
+  +104.4, +139.1 and +174.7 s, and a list at +176.6 s showing 20 and 40, the third buy not in it yet: it matches
+  the amounts after the second buy and confirms the first two.) A list with stacks for a ship with no open lot
+  gives the note `unnamed`, unless it matches at some moment (a list lagging a whole sale).
 
 Pure: no file, no clock but `now`, nothing of the service. Every function takes any JSON value without raising
 (`ledger.py`'s rule), and every walk is bounded: the state's trade list holds at most `MAX_TRADES` rows (only
@@ -243,12 +248,15 @@ def _take(pool, sale):
         if rest <= EMPTY_SCU:
             break
         take = min(rest, lot["left"])
-        lot["left"], rest = round(lot["left"] - take, 2), round(rest - take, 2)
-        lot["left_sure"] = lot["left_sure"] and sale["sure"]
-        lot["_changed"] = sale["t"]
-        lot["sales"] = (lot["sales"] + [{"t": sale["t"], "scu": round(take, 2), "sure": sale["sure"]}])[-MAX_SALES:]
+        if take > 0:
+            lot["left"], rest = round(lot["left"] - take, 2), round(rest - take, 2)
+            lot["left_sure"] = lot["left_sure"] and sale["sure"]
+            lot["_changed"] = sale["t"]
+            lot["sales"] = (lot["sales"] + [{"t": sale["t"], "scu": round(take, 2), "sure": sale["sure"]}])[-MAX_SALES:]
         if lot["left"] <= EMPTY_SCU:
-            lot["left"], lot["ended"] = 0.0, {"why": "sold", "t": sale["t"]}
+            lot["left"] = 0.0
+            if sale["sure"]:                       # ruling D22: only a sure sale ends a lot
+                lot["ended"] = {"why": "sold", "t": sale["t"]}
     return rest if rest > EMPTY_SCU else 0.0
 
 
@@ -292,21 +300,22 @@ def _same(a, b):
     return len(a) == len(b) and all(abs(x - y) <= MATCH_SCU for x, y in zip(sorted(a), sorted(b)))
 
 
-def _check(pool, ks, settled, notes):
-    """H-H5 at the list's time; `settled`: the amounts in the ship as of SETTLE_S before it."""
+def _check(pool, ks, moments, notes):
+    """H-H5 (ruling D21) at the list's time. `moments`: [(time, amounts)] of the lots in the ship at the window's
+    start and after each buy or sale in the SETTLE_S before the list, oldest first."""
     lots = [lot for lot in pool if lot["ended"] is None and lot["t"] <= ks["t"] and _in_ship(lot, ks)]
     stacks = ks["stacks"]
+    match = ks["t"] if _same(stacks, _amounts(lots)) else next(
+        (t for t, amounts in reversed(moments) if _same(stacks, amounts)), None)
     if not lots:
-        if stacks and not _same(stacks, settled):
+        if stacks and match is None:
             notes.append({"kind": "unnamed", "ship": {"id": ks["id"], "class": ks["class"]}, "t": ks["t"],
                           "stacks": list(stacks)})
         return
-    old = [lot for lot in lots if lot["_changed"] <= ks["t"] - SETTLE_S]
-    if _same(stacks, _amounts(lots)):
-        marks = [(lot, True) for lot in lots]
+    if match is not None:
+        marks = [(lot, True) for lot in lots if lot["_changed"] <= match]
     else:
-        ok = _same(stacks, settled)
-        marks = [(lot, ok) for lot in old]
+        marks = [(lot, False) for lot in lots if lot["_changed"] <= ks["t"] - SETTLE_S]
     for lot, ok in marks:                          # lists come in time order: the newest one counts
         lot["seen"] = {"t": ks["t"], "ok": ok, "stacks": list(stacks)}
 
@@ -336,8 +345,13 @@ def _run(carried, rows, lost, vehicles, lists, skip):
         events.append((ks["t"] - SETTLE_S, 3, i, "settle", ks))
         events.append((ks["t"], 4, i, "list", ks))
     events.sort(key=lambda e: e[:3])
-    rests, notes, settled = [], [], {}
-    for _, _, i, what, x in events:
+    rests, notes, moments = [], [], {}
+
+    def snap(k, ks, t):                            # the amounts in the list's ship at this moment (D21)
+        moments.setdefault(k, []).append(
+            (t, _amounts([lot for lot in pool if lot["ended"] is None and _in_ship(lot, ks)])))
+
+    for t, _, i, what, x in events:
         if what == "buy":
             if x["id"] not in skip and x["id"] not in ids:
                 ids.add(x["id"])
@@ -349,9 +363,13 @@ def _run(carried, rows, lost, vehicles, lists, skip):
         elif what == "lost":
             _lose(pool, x)
         elif what == "settle":
-            settled[i] = _amounts([lot for lot in pool if lot["ended"] is None and _in_ship(lot, x)])
+            snap(i, x, t)
         else:
-            _check(pool, x, settled.get(i, []), notes)
+            _check(pool, x, moments.get(i, []), notes)
+        if what in ("buy", "sale"):
+            for k, ks in enumerate(lists):
+                if k in moments and ks["t"] - SETTLE_S < t <= ks["t"]:
+                    snap(k, ks, t)
     return pool, rests, notes
 
 
@@ -482,10 +500,10 @@ def clean_block(h):
 
 
 def carried_lot(x, now):
-    """A carried lot (the ledger hint's) as a pool lot, or None: unreadable, sold, or bought more than 7 days
-    before `now` (no `now`: none is carried)."""
+    """A carried lot (the ledger hint's) as a pool lot, or None: unreadable, sold (nothing left, and sure: a lot
+    an unsure sale emptied stays, ruling D22), or bought more than 7 days before `now` (no `now`: none)."""
     c = _clean_lot(x)
-    if c is None or now is None or c["left"] <= EMPTY_SCU:
+    if c is None or now is None or (c["left"] <= EMPTY_SCU and c["left_sure"]):
         return None
     t = parse_time(c["t"])
     if t is None or now - t > HOLD_CARRY_S:
