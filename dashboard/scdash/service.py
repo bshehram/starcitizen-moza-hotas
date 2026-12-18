@@ -105,6 +105,7 @@ from . import gamepad as gamepadlib                         # T630: the Xbox con
 from . import closing as closinglib                         # plan T539 §5.8: the closing state's glance
 from . import ffb as ffblib                                 # plan T693 stage B3b-1: force feedback
 from . import tradedesk as tradelib                         # plan T943 stage TD2: the trade desk
+from . import hold as holdlib                               # plan T964 stage SW3: the hold, by the log
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
 
@@ -807,6 +808,8 @@ class ReplayFeeder(threading.Thread):
 #                                                 kept, and of the note keys only this one (None: none)
 #   ("trade_pin", record or None)                 the pinned trade run (plan T943 R-N2), replaced whole;
 #                                                 None unpins (the key then absent)
+#   ("trade_gone", [lot ids])                     the lots the user said are not carried (plan T964 H-V6),
+#                                                 set whole; the oldest past 30 gone; [] the key absent
 
 def _picks_of(out):
     p = out.get("picks")
@@ -875,7 +878,23 @@ def apply_user_op(user, op):
             out.pop("trade_pin", None)
         else:
             out["trade_pin"] = value
+    elif kind == "trade_gone":
+        ids = list(value)[-tradelib.MAX_GONE:]
+        if ids:
+            out["trade_gone"] = ids
+        else:
+            out.pop("trade_gone", None)
     return out
+
+
+def trade_gone_of(user):
+    """The user block's `trade_gone` (plan T964 H-V6): lot ids, each once, the newest MAX_GONE, in order."""
+    given = user.get("trade_gone") if isinstance(user, dict) else None
+    out = []
+    for x in given[-4 * tradelib.MAX_GONE:] if isinstance(given, list) else []:
+        if isinstance(x, str) and tradelib.LOT_RE.fullmatch(x) and x not in out:
+            out.append(x)
+    return out[-tradelib.MAX_GONE:]
 
 
 TRACKER_TAIL = 4 * ledgerlib.MAX_DISMISSED          # entries of tracker.dismissed looked at, from its end
@@ -988,9 +1007,15 @@ def user_block_from_file(raw):
             out["trade_pin"] = pin
         elif raw.get("trade_pin") is not None:
             left_out.append("a trade pin it could not read")
+    if "trade_gone" in raw:                        # plan T964 H-V6: the lots taken off the desk, ids only
+        gone = trade_gone_of(raw)
+        if gone:
+            out["trade_gone"] = gone
+        if not isinstance(raw.get("trade_gone"), list) or len(gone) < len(raw["trade_gone"]):
+            left_out.append("a lot id it could not read")
     size, extra = 0, 0
     for k, v in raw.items():
-        if k in ("timers", "view", "picks", "tracker", "dismissed", "trade_pin"):
+        if k in ("timers", "view", "picks", "tracker", "dismissed", "trade_pin", "trade_gone"):
             continue
         why = None
         if not isinstance(k, str) or len(k) > 64:
@@ -2156,6 +2181,7 @@ class Service:
         srv.route("POST", "/api/ffb", self._api_ffb, CHANGE)                  # plan T693 stage B3b-1: one setting
         srv.route("POST", "/api/trade/ask", self._api_trade_ask, CHANGE)      # plan T943 stage TD2: a desk run
         srv.route("POST", "/api/trade/pin", self._api_trade_pin, CHANGE)      # a row pinned, or none
+        srv.route("POST", "/api/trade/gone", self._api_trade_gone, CHANGE)    # plan T964 H-V6: a load not carried
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder
         srv.route("GET", "/api/catalog", self._api_catalog, READ)        # PLAN T277 stage P2: built once per run
         srv.route("GET", "/api/catalog/contracts", self._api_catalog_contracts, READ)   # stage FW3
@@ -5254,6 +5280,7 @@ class Service:
         self._td, self._td_fenced, self._td_on, self._td_why_off = None, False, False, None
         self._td_version = 0                      # one higher at each change of hints["trade"]
         self._td_balance = None                   # (balance, wall seconds) of the newest fresh reading this run
+        self._td_hold = None                      # plan T964 H-V1: the hold this turn (`hold.build`), or None
         block = self.settings.get("trade") if isinstance(self.settings.get("trade"), dict) else {}
         if self.mode != "live":
             self._td_why_off = "a replay"
@@ -5313,9 +5340,24 @@ class Service:
                 if marked is not pin:
                     self._change_user(("trade_pin", marked))
                     self.log.info("trade desk: a step of the pinned run marked done from the log")
+            self._td_hold_turn()
             self._td_hint()
         except Exception:                              # noqa: BLE001 - the desk's hint waits for the next turn
             self._error("the trade desk's turn")
+
+    def _td_hold_turn(self):
+        """Plan T964 H-V1: the hold worked out from the state, the ledger hint's carried lots and the user
+        block's `trade_gone` (`hold.build`), under a guard of its own: a fault costs `hints["trade"]["hold"]`
+        for the turn (None) and nothing else."""
+        try:
+            state = self.reader.state
+            ledger = self.board_hints.get("ledger")
+            self._td_hold = holdlib.build(state.trade, state.kiosk_lists, state.lost, state.vehicles,
+                                          ledger.get("lots") if isinstance(ledger, dict) else None,
+                                          trade_gone_of(self.user_data), self.clock.now())
+        except Exception:                              # noqa: BLE001 - the hold waits for the next turn
+            self._td_hold = None
+            self._error("the trade desk's hold")
 
     def _td_hint(self):
         """`board_hints["trade"]` (plan T943 section 6) made again, its count moved when it changed."""
@@ -5325,16 +5367,20 @@ class Service:
         pin = self.user_data.get("trade_pin") if isinstance(self.user_data, dict) else None
         ship, how = self._td_ship()                    # what a press now would send (review T951 F-e)
         hint = self._td.hint(self._td_on, pin if isinstance(pin, dict) else None, bal, tradelib._iso_local(at),
-                             ship, how)
+                             ship, how, self._td_hold)
         if hint != self.board_hints.get("trade"):
             self.board_hints["trade"] = hint
             self._td_version += 1
 
     def _td_ship(self):
-        """R-S3: (the reference table's name of the ship the user is aboard, "aboard"); else (the last ship
-        sat in, the closing state's class named by the reference table, "last flown"); else (None, None).
-        The one source of the ship for both a press (`_api_trade_ask`) and `hints["trade"]` (`_td_hint`),
-        so that the model shows the ship a press would send (review T951 F-e)."""
+        """Plan T964 H-V9 (it replaces R-S3's two steps), the first that gives a name: (1) the ship the user
+        is aboard, "aboard" (the reference table's name, else the state's own name, as before); (2) the ship
+        selected on a commodity kiosk within tradelib.KIOSK_SHIP_S (15 minutes; `State.kiosk`, its class from `State.vehicles`),
+        "on the kiosk": at a terminal the ship the cargo goes into; (3) the ship this session's state last
+        had the user aboard (`State.ship`, not aboard), "last aboard"; (4) the closing state's last ship,
+        "last flown"; else (None, None). Steps 2 to 4 give only a name of the reference table. The one
+        source of the ship for both a press (`_api_trade_ask`) and `hints["trade"]` (`_td_hint`), so that
+        the model shows the ship a press would send (review T951 F-e)."""
         state = self.reader.state
         sh = state.ship
         if isinstance(sh, dict) and sh.get("aboard"):
@@ -5342,6 +5388,18 @@ class Service:
             name = info.get("name") or sh.get("name")
             if isinstance(name, str) and name.strip():
                 return name, "aboard"
+        k = state.kiosk if isinstance(getattr(state, "kiosk", None), dict) else {}
+        vid, at = k.get("ship"), k.get("ship_t")
+        if vid is not None and type(at) in (int, float) and 0 <= self.clock.now() - at <= tradelib.KIOSK_SHIP_S:
+            v = state.vehicles.get(vid) if isinstance(state.vehicles, dict) else None
+            cls = v.get("class") if isinstance(v, dict) else None
+            info = (state.ref.ship(cls, None) or {}) if isinstance(cls, str) else {}
+            if isinstance(info.get("name"), str):
+                return info["name"], "on the kiosk"
+        if isinstance(sh, dict) and not sh.get("aboard"):
+            info = state.ship_info() or {}
+            if isinstance(info.get("name"), str):
+                return info["name"], "last aboard"
         last = self.board_hints.get("last")
         part = last.get("ship") if isinstance(last, dict) else None
         cls = part.get("v") if isinstance(part, dict) else None
@@ -5375,11 +5433,12 @@ class Service:
                 return 503, {"error": tradelib.OFF_ERROR}
             if self._busy_since is not None:
                 return 503, {"error": "still reading the log: ask again in a moment"}
-            ship = self._td_ship()[0]
-            if ship is None:
+            ship, how = self._td_ship()
+            groups = tradelib.hold_groups(self._td_hold)         # plan T964 H-V2: what the press asks about
+            if ship is None and not tradelib.asked_holds(groups):
                 return 409, {"error": tradelib.NO_SHIP_ERROR}
             bal, at = self._td_balance if self._td_balance else (None, None)
-            got = self._td.ask(ship, self._td_place(), bal, tradelib._iso_local(at))
+            got = self._td.ask(ship, self._td_place(), bal, tradelib._iso_local(at), groups, how)
             if got == "busy":
                 return 409, {"error": tradelib.BUSY_ERROR}
             if got == "no_ship":
@@ -5405,11 +5464,58 @@ class Service:
             if key is None:
                 self._change_user(("trade_pin", None))
             else:
-                rec = tradelib.pin_record(self._td.answer, key, now)
+                rec = tradelib.pin_record(self._td.answer, key, now, tradelib.hold_groups(self._td_hold))
                 if rec is None:
                     return 409, {"error": tradelib.STALE_KEY_ERROR}
                 self._change_user(("trade_pin", tradelib.mark_done(rec, ())))
             self._rec_mark("trade pin set" if key is not None else "trade pin cleared")
+            self._td_hint()
+            return 200, {"ok": True}
+        return self._locked_change(do)
+
+    def _api_trade_gone(self, req):
+        """POST /api/trade/gone, exactly {"lot": "h<24 hex>", "gone": true | false} (plan T964 H-V6). true:
+        the lot must be an open lot of the hold in hand, and the ids of every open lot of its resource (the
+        group the page draws as one) go into the user block's `trade_gone` (ids only, the oldest past 30
+        dropped), saved like a pick; false: the id must be in `trade_gone`, and it and every other id there
+        of the same resource among the hold's `gone` lots come out. Else 409, nothing changed. 409 in a
+        replay (as the settings route's), 503 with the switch off or no desk."""
+        try:
+            body = body_fields(req.json, ("lot", "gone"))
+            lot, gone = body["lot"], body["gone"]
+            if not isinstance(lot, str) or tradelib.LOT_RE.fullmatch(lot) is None:
+                raise BadRequest("lot must be a lot's id")
+            if not isinstance(gone, bool):
+                raise BadRequest("gone must be true or false")
+        except BadRequest as e:
+            return 400, {"error": str(e)}
+
+        def do(now):
+            if self.mode != "live":
+                return 409, {"error": tradelib.REPLAY_ERROR}
+            if self._td is None or not self._td_on:
+                return 503, {"error": tradelib.OFF_ERROR}
+            self._td_hold_turn()                       # the hold as the log stands now
+            h = self._td_hold if isinstance(self._td_hold, dict) else {}
+            ids = trade_gone_of(self.user_data)
+            if gone:
+                lots = [x for x in h.get("lots") or [] if isinstance(x, dict)]
+                hit = next((x for x in lots if x.get("id") == lot), None)
+                if hit is None:
+                    return 409, {"error": tradelib.GONE_ERROR}
+                add = [x["id"] for x in lots if x.get("resource") == hit.get("resource") and isinstance(x.get("id"), str)]
+                new = [x for x in ids if x not in add] + add
+            else:
+                if lot not in ids:
+                    return 409, {"error": tradelib.GONE_ERROR}
+                taken = [x for x in h.get("gone") or [] if isinstance(x, dict)]
+                hit = next((x for x in taken if x.get("id") == lot), None)
+                res = hit.get("resource") if hit else None
+                drop = {lot} | {x.get("id") for x in taken if res is not None and x.get("resource") == res}
+                new = [x for x in ids if x not in drop]
+            self._change_user(("trade_gone", new))
+            self._rec_mark("trade load not carried" if gone else "trade load carried again")
+            self._td_hold_turn()
             self._td_hint()
             return 200, {"ok": True}
         return self._locked_change(do)

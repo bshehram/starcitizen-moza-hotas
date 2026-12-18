@@ -6756,7 +6756,7 @@ the window in the light look. Beside the Designer's (`data/design/ffb/captures/`
 
 Stage TD2, the service's half (the plan is `.claude/scbot/notes/T943/PLAN.md`, git-ignored; shapes and answers:
 `STATE.md`, "The trade desk"). Module: `scdash/tradedesk.py`; wiring in `service.py` (`_setup_trade`, `_td_*`,
-`_api_trade_ask`, `_api_trade_pin`). It follows "Force feedback"'s pattern: the other tool runs as a child and
+`_api_trade_ask`, `_api_trade_pin`, `_api_trade_gone`). It follows "Force feedback"'s pattern: the other tool runs as a child and
 its rules stay in it.
 
 - **The dashboard's process connects nowhere.** `tradedesk.py` imports no network module and nothing of
@@ -6767,7 +6767,7 @@ its rules stay in it.
   is on it: an ask's body is exactly `{}`, a pin's key is only compared with the keys the service made. The ship
   and the place come from the log's state and pass only by `safe_name` (1 to 60 printable characters, no
   leading `-` or space, no quote or backslash). `Service._td_ship` gives the ship a press sends and where it came
-  from (aboard, else the closing state's last ship, `last flown`); `hints["trade"]` carries both (`ship`,
+  from (four steps since T964, below); `hints["trade"]` carries both (`ship`,
   `ship_how`), so the model's `for.ship` and `can_ask` match a press (review T951 F-e). The budget is the newest balance a fresh reading of the game's
   stream gave this run (`_td_balance`, set in `_td_turn`), a whole number above 0 or nothing: the user's answer
   to the plan's Q3 (Dec 17) made the balance the route budget, so it goes to CargoDeck's route finder through
@@ -6775,7 +6775,7 @@ its rules stay in it.
   else (`service.trade` and `status.trade` never carry it).
 - **The run is on a thread of its own** (`Desk._run`), never under the main loop's lock; the handler answers at
   once and the thread wakes the loop at its end. One at a time (409), none within 30 s of the last one's end
-  (`"started": false`), each child ended at its limit (180 s routes, 30 s market). The service ends no other
+  (`"started": false`), each child ended at its limit (180 s routes, 60 s sell, 30 s market). The service ends no other
   process. A run under way at a restart finishes by itself (it only writes the reader's own cache).
 - **The trim keeps keys by name** (`tradedesk`'s specs, the reader's own names); a key it does not know is
   dropped, a string scrubbed and cut to 60, a non-finite number or a bool where a number goes is null. A failed
@@ -6795,8 +6795,38 @@ its rules stay in it.
   answers 409 for `trade.enabled` there.
   `tests/tradedesk_standin.py` does what a control file (`SCDASH_TRADE_STANDIN`) says: print a fixture of
   `tests/tradedesk_fixture/` (invented figures), junk or N bytes, sleep, exit with a code, count request lines, or write one stderr line (`err`).
-- Tests: `python -m unittest test_tradedesk test_tradedesk_service` from `dashboard/tests` (52 tests, about
-  11 s); none starts the real reader.
+- **"Sell what you carry"** (plan T964 stage SW3, `.claude/scbot/notes/T964/PLAN.md` 5.5 and 5.6, git-ignored):
+  - **The hold** each turn (`_td_hold_turn`, inside `_td_turn`, under a guard of its own: a fault makes
+    `hints["trade"]["hold"]` null for the turn and nothing else): `hold.build` over the state's trade rows,
+    kiosk lists, lost ships and vehicles, the ledger hint's carried `lots` and the user block's `trade_gone`.
+  - **The ship a press sends** (H-V9, `_td_ship`, the first that gives a name): aboard; the ship selected on a
+    commodity kiosk within 15 minutes ("on the kiosk": at a terminal, the ship the cargo goes into); this
+    session's last ship ("last aboard"); the closing state's ("last flown"). Mid-session that last hint is
+    usually null: `_last_after_build` clears `board_hints["last"]` once a build draws a live balance and keeps
+    it so until the game is gone (and it is null with the recorder's switch off), so on foot in a session with
+    the stream on, steps 1 to 3 are what count.
+  - **The third child** (H-V2, H-V3): `hold_groups` groups the open lots with a named commodity by resource, the
+    largest paid first; `commands(..., holds)` asks about the first 3 by `asked_holds` (a name by `safe_name`
+    and no "=", an amount only as `scu_arg`'s text) and builds `sell` for each start `routes` may end up with,
+    so the sell sends the same `--ship` and start. It runs after `routes` and before `market`, 60 s limit, and
+    never fails the run (`Desk._sell_end`: the answer, or `sell` with a reason). With no ship and a group the
+    run is `sell` (no `--ship`; `--from` the log's place, else `--no-start`) and `market`; that run fails when
+    `sell` gives nothing, since it has nothing else to show (a choice: it keeps a good `desk.json`). No ship
+    and no group: 409.
+  - **`desk.json` schema 2** (`for.holds`, `for.ship_how`, `sell`; `routes` null with no ship), a schema 1
+    file still read (`clean_answer`); `trim_sell` keeps the sell answer by name (H-V4; `stock` by `stock`,
+    null from a reader older than stage SW1b; the best confirmed and best single rows kept past 6).
+  - **The log line and `service.trade`'s `last`** (H-V7) add how the ship was known, the groups asked, the
+    children that ran and the sell exit; never a commodity's name, an amount or a price.
+  - **`POST /api/trade/gone`** (H-V6, `CHANGE`, exactly `{"lot", "gone"}`): "Not carrying" on one lot takes
+    off the whole group of its resource (ids into `trade_gone`, at most 30), and `false` puts it back; 409 for
+    an id not on the desk, 409 in a replay, 503 off. Kept across a restart in `state.json`.
+  - **A sell row's pin** (H-N1, H-N2): `sell_key` (kind "sell", commodity, terminal); `pin_record(...,
+    groups)` falls to `sell_pin` for such a key: source "sell", `done.buy` already set to the group's newest
+    lot's buy time, so `mark_done` (unchanged) marks the sell step at the next counted sale. Every "paid" and
+    net is the log's price, before the kiosk's loading fees.
+- Tests: `python -m unittest test_tradedesk test_tradedesk_service` from `dashboard/tests` (79 tests, about
+  21 s); none starts the real reader (the stand-in answers `sell` from `tradedesk_fixture/sell.json`).
 
 **The page (stage TD4, design A "stacked" by T948, the plan's section 5).** `app.js`'s block "the trade desk and
 the pinned run" (`tdBlocks` and its `td*` helpers, before `vCargo`) draws Cargo's `run` (block key "run", `.td-run`)

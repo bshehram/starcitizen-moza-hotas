@@ -297,8 +297,8 @@ class Shape(TradeCase):
         svc = self.svc()
         svc._td_hint()                                # with the stand-in's ship (`svc` sets it after the first read)
         self.assertEqual(sorted(svc.board_hints["trade"]),
-                         ["answer", "budget", "budget_read", "enabled", "failed", "pin", "ship", "ship_how", "since",
-                          "state"])
+                         ["answer", "budget", "budget_read", "enabled", "failed", "hold", "pin", "ship", "ship_how",
+                          "since", "state"])
         self.assertEqual((svc.board_hints["trade"]["ship"], svc.board_hints["trade"]["ship_how"]),
                          ("Test Hauler", "aboard"))
         self.assertEqual(self.trade_msg(svc), {"enabled": True, "state": "idle", "since": None, "last": None})
@@ -339,7 +339,8 @@ class OverHttp(TradeCase):
         good = {"Origin": "http://127.0.0.1:%d" % svc.port, "Sec-Fetch-Site": "same-origin",
                 "Content-Type": "application/json", server.TOKEN_HEADER: svc.token}
         no_token = {k: v for k, v in good.items() if k != server.TOKEN_HEADER}
-        for path, body in (("/api/trade/ask", {}), ("/api/trade/pin", {"key": None})):
+        for path, body in (("/api/trade/ask", {}), ("/api/trade/pin", {"key": None}),
+                           ("/api/trade/gone", {"lot": "h" + "0" * 24, "gone": True})):    # plan T964 P6
             for hdr in (no_token, dict(good, **{server.TOKEN_HEADER: "wrong"}), dict(good, Origin="http://evil.example")):
                 self.assertEqual(h.request(svc.port, "POST", path, hdr, body)[0], 403, path)
             self.assertEqual(h.request(svc.port, "GET", path, {server.TOKEN_HEADER: svc.token,
@@ -347,10 +348,247 @@ class OverHttp(TradeCase):
         self.assertEqual(h.request(svc.port, "POST", "/api/trade/ask", good, {"x": 1})[0], 400)
         self.assertEqual(h.request(svc.port, "POST", "/api/trade/pin", good, {"key": 5})[0], 400)
         self.assertEqual(h.request(svc.port, "POST", "/api/trade/pin", good, {"key": None, "x": 1})[0], 400)
+        self.assertEqual(h.request(svc.port, "POST", "/api/trade/gone", good, {"lot": 5, "gone": True})[0], 400)
+        self.assertEqual(h.request(svc.port, "POST", "/api/trade/gone", good, {"lot": "h" + "0" * 24,
+                                                                               "gone": True})[0], 409)
         self.assertEqual(svc._td.runs, 0)
         st, _, out = h.request(svc.port, "POST", "/api/trade/ask", good, {})
         self.assertEqual((st, json.loads(out)["started"]), (200, True))
         svc._td.thread.join(60)
+
+
+# ------------------------------------------------------------------------------- plan T964 stage SW3
+
+GOOD3 = dict(GOOD, sell={"exit": 0, "out": "sell.json"})
+SELL = json.loads((HERE / "tradedesk_fixture" / "sell.json").read_text(encoding="utf-8"))
+SELL_TAIL = ["--auto-load", "--stations-only", "--systems", "all", "--top", "6", "--json"]
+MARKET_ARGV = ["market", "--auto-load", "--stations-only", "--systems", "all", "--top", "12", "--json", "--offline"]
+
+
+class HoldCase(TradeCase):
+    def buy(self, svc, t, res="res-beryl", name="Beryl", scu=62.0, per=15000.0, q="6200"):
+        """An invented counted kiosk buy in the state's trade rows (the shape `hold._buy` reads)."""
+        svc.reader.state.trade.append({"t": t, "kind": "commodity_buy", "result": None, "item": res, "commodity": name,
+                                       "scu": scu, "price": scu * per, "per_scu": per, "quantity": q,
+                                       "shop": "Testport Alpha", "auto": True, "ship": None})
+
+    def lots(self, svc):
+        return [(x["commodity"], x["left"]) for x in svc.board_hints["trade"]["hold"]["lots"]]
+
+    def own_ship(self, svc):
+        """The service's own H-V9 chain, not the tests' stand-in; nothing aboard, no kiosk, no closing state."""
+        del svc._td_ship
+        st = svc.reader.state
+        st.ship, st.kiosk = None, {"ship": None, "ship_t": None, "items": []}
+        svc.board_hints.pop("last", None)
+        cls = [c for c in ("DRAK_Golem_OX", "DRAK_Golem", "MISC_Prospector") if st.ref.ship(c, None)]
+        return st, [(c, st.ref.ship(c, None)["name"]) for c in cls]
+
+    def gone(self, svc, lot, value=True):
+        return svc._api_trade_gone(types.SimpleNamespace(json={"lot": lot, "gone": value}))
+
+
+class Hold(HoldCase):
+    def test_hv1_the_hold_is_in_the_hint_and_moves_the_version(self):
+        svc = self.svc()
+        self.assertEqual(svc.board_hints["trade"]["hold"]["lots"], [])
+        v = svc._td_version
+        self.buy(svc, svc.clock.now() - 60)
+        svc._td_turn()
+        self.assertEqual(self.lots(svc), [("Beryl", 62.0)])
+        self.assertGreater(svc._td_version, v, "a buy read moves the hint's count")
+        v = svc._td_version
+        svc._td_turn()
+        self.assertEqual(svc._td_version, v, "nothing new: the count stays")
+
+    def test_hv1_a_fault_of_the_hold_costs_the_hold_only(self):
+        svc = self.svc()
+        self.buy(svc, svc.clock.now() - 60)
+        with mock.patch.object(service.holdlib, "build", side_effect=RuntimeError("boom")):
+            svc._td_turn()
+        t = svc.board_hints["trade"]
+        self.assertIsNone(t["hold"])
+        self.assertEqual((t["enabled"], t["ship"], t["state"]), (True, "Test Hauler", "idle"), "the rest of the hint")
+        svc._td_turn()
+        self.assertEqual(self.lots(svc), [("Beryl", 62.0)], "the next turn has it again")
+
+    def test_done_when_3_an_ask_with_one_open_lot(self):
+        self.control_is(GOOD3)
+        svc = self.svc()
+        self.buy(svc, svc.clock.now() - 60)
+        svc._td_turn()
+        st, answer = self.ask(svc)
+        self.assertEqual((st, answer["started"]), (200, True))
+        self.ended(svc)
+        on_disk = json.loads((self.dir / "trade" / td.DESK_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(on_disk["for"]["holds"], [{"resource": "res-beryl", "commodity": "Beryl", "scu": 62.0}])
+        self.assertEqual(on_disk["sell"]["obj"], json.loads(json.dumps(td.trim_sell(SELL))))
+        self.assertEqual(svc.board_hints["trade"]["answer"]["for"]["holds"], on_disk["for"]["holds"])
+        self.assertEqual([a[0] for a in self.argvs()], ["routes", "sell", "market"])
+        self.assertEqual(self.argvs()[1], ["sell", "--ship", "Test Hauler", "--from", "Testport Gamma", "--hold",
+                                           "Beryl=62"] + SELL_TAIL)
+        last = self.trade_msg(svc)["last"]
+        self.assertEqual((last["sell_exit"], last["groups"], last["ship_how"], last["children"]),
+                         (0, 1, "aboard", ["routes", "sell", "market"]))
+        log = svc.paths.log.read_text(encoding="utf-8")
+        line = next(x for x in log.splitlines() if "trade desk: a run for" in x)
+        self.assertIn("ship aboard, 1 group(s), children routes+sell+market, sell exit 0", line)
+        for secret in ("Beryl", "62", "15000", "930000"):
+            self.assertNotIn(secret, line)
+            self.assertNotIn(secret, json.dumps(self.trade_msg(svc)))
+
+    def test_hv2_the_three_largest_groups_by_what_was_paid(self):
+        self.control_is(GOOD3)
+        svc = self.svc()
+        now = svc.clock.now()
+        for i, (name, scu, per) in enumerate((("Tin", 10.0, 100.0), ("Gold", 5.0, 9000.0), ("Iron", 50.0, 500.0),
+                                              ("Beryl", 62.0, 15000.0))):
+            self.buy(svc, now - 300 + i, res="res-" + name.lower(), name=name, scu=scu, per=per, q=str(i))
+        svc._td_turn()
+        self.ask(svc)
+        self.ended(svc)
+        self.assertEqual(self.argvs()[1][5:11], ["--hold", "Beryl=62", "--hold", "Gold=5", "--hold", "Iron=50"])
+
+
+class ShipChain(HoldCase):
+    """Plan T964 H-V8, P17: the ship a press sends when the user is not aboard, the built lists compared whole."""
+
+    def test_p17_a_after_a_kiosks_ship_line(self):
+        svc = self.svc()
+        st, ships = self.own_ship(svc)
+        (cls, name), (other, _) = ships[0], ships[1]
+        st.vehicles["900"] = {"class": cls}
+        svc.board_hints["last"] = {"ship": {"v": other}}
+        st.kiosk = {"ship": "900", "ship_t": svc.clock.now() - 60, "items": []}
+        self.assertEqual(svc._td_ship(), (name, "on the kiosk"))
+        self.buy(svc, svc.clock.now() - 30)
+        svc._td_turn()
+        self.assertEqual((svc.board_hints["trade"]["ship"], svc.board_hints["trade"]["ship_how"]), (name, "on the kiosk"))
+        self.control_is(dict(GOOD3, **{"routes:log": dict(GOOD["routes:log"])}))
+        self.ask(svc)
+        self.ended(svc)
+        self.assertEqual(self.argvs()[1], ["sell", "--ship", name, "--from", "Testport Gamma", "--hold", "Beryl=62"]
+                         + SELL_TAIL)
+        self.assertEqual(svc._td.answer["for"]["ship_how"], "on the kiosk")
+        st.kiosk["ship_t"] = svc.clock.now() - 16 * 60
+        self.assertNotEqual(svc._td_ship()[1], "on the kiosk", "past 15 minutes the kiosk's ship no longer counts")
+
+    def test_p17_b_after_leaving_a_ship_with_the_closing_state_naming_another(self):
+        svc = self.svc()
+        st, ships = self.own_ship(svc)
+        (cls, name), (other, other_name) = ships[0], ships[1]
+        svc.board_hints["last"] = {"ship": {"v": other}}
+        self.assertEqual(svc._td_ship(), (other_name, "last flown"))
+        st.ship = {"name": name, "vehicle_id": "901", "class": cls, "aboard": False, "seated": False, "t": 1.0,
+                   "own": True}
+        self.assertEqual(svc._td_ship(), (name, "last aboard"))
+        self.buy(svc, svc.clock.now() - 30)
+        svc._td_turn()
+        self.ask(svc)
+        self.ended(svc)
+        self.assertEqual(self.argvs()[0][:4], ["routes", "--ship", name, "--from"])
+        self.assertEqual(self.argvs()[1], ["sell", "--ship", name, "--from", "Testport Gamma", "--hold", "Beryl=62"]
+                         + SELL_TAIL)
+
+    def test_p17_c_no_ship_anywhere_and_one_open_lot(self):
+        self.control_is(GOOD3)
+        svc = self.svc()
+        self.own_ship(svc)
+        self.assertEqual(svc._td_ship(), (None, None))
+        self.assertEqual(self.ask(svc), (409, {"error": td.NO_SHIP_ERROR}), "no ship and no load: the 409 of today")
+        self.buy(svc, svc.clock.now() - 30)
+        svc._td_turn()
+        st, answer = self.ask(svc)
+        self.assertEqual((st, answer["started"]), (200, True))
+        self.ended(svc)
+        self.assertEqual(self.argvs(), [["sell", "--from", "Testport Gamma", "--hold", "Beryl=62"] + SELL_TAIL,
+                                        MARKET_ARGV])
+        a = svc._td.answer
+        self.assertEqual((a["routes"], a["for"]["ship"], a["for"]["ship_how"]), (None, None, None))
+        self.assertEqual(self.trade_msg(svc)["last"]["ship_how"], "none")
+        self.assertIn("ship none, 1 group(s), children sell+market", svc.paths.log.read_text(encoding="utf-8"))
+
+
+class Gone(HoldCase):
+    def setup_lots(self, svc):
+        now = 1797523200.0                              # fixed: the same log's rows after a restart (invented)
+        self.buy(svc, now - 300, scu=31.0, q="1")
+        self.buy(svc, now - 200, scu=31.0, q="2")
+        self.buy(svc, now - 100, res="res-tin", name="Tin", scu=5.0, per=100.0, q="3")
+        svc._td_turn()
+        return {x["commodity"] + str(x["scu"]) + str(x["t"]): x["id"] for x in svc.board_hints["trade"]["hold"]["lots"]}
+
+    def test_hv6_gone_and_its_undo_across_a_restart(self):
+        svc = self.svc()
+        ids = list(self.setup_lots(svc).values())
+        beryl = [x["id"] for x in svc.board_hints["trade"]["hold"]["lots"] if x["commodity"] == "Beryl"]
+        v = svc._td_version
+        st, answer = self.gone(svc, beryl[0])
+        self.assertEqual((st, answer["ok"]), (200, True))
+        self.assertIn("view", answer)
+        self.assertEqual(sorted(svc.user_data["trade_gone"]), sorted(beryl), "the whole group of the resource")
+        self.assertEqual(self.lots(svc), [("Tin", 5.0)])
+        self.assertEqual(sorted(x["id"] for x in svc.board_hints["trade"]["hold"]["gone"]), sorted(beryl))
+        self.assertGreater(svc._td_version, v)
+        svc.close()
+        svc2 = self.svc()
+        self.assertEqual(sorted(svc2.user_data["trade_gone"]), sorted(beryl), "kept across a restart")
+        self.setup_lots(svc2)                           # the same log's rows again
+        self.assertEqual(self.lots(svc2), [("Tin", 5.0)])
+        st, _ = self.gone(svc2, beryl[1], False)
+        self.assertEqual(st, 200)
+        self.assertNotIn("trade_gone", svc2.user_data, "the group's ids all out")
+        self.assertEqual(sorted(self.lots(svc2)), [("Beryl", 31.0), ("Beryl", 31.0), ("Tin", 5.0)])
+        self.assertEqual(len(ids), 3)
+
+    def test_p6_what_is_refused_changes_nothing(self):
+        svc = self.svc()
+        lots = self.setup_lots(svc)
+        tin = next(v for k, v in lots.items() if k.startswith("Tin"))
+        for body in ({"lot": 5, "gone": True}, {"lot": tin}, {"lot": tin, "gone": True, "x": 1}, {"lot": tin, "gone": "yes"},
+                     {"lot": "H" + tin[1:], "gone": True}, {"lot": tin + "0", "gone": True}, [], None):
+            self.assertEqual(svc._api_trade_gone(types.SimpleNamespace(json=body))[0], 400, body)
+        self.assertEqual(self.gone(svc, "h" + "0" * 24), (409, {"error": td.GONE_ERROR}), "no lot has that id")
+        self.assertEqual(self.gone(svc, tin, False), (409, {"error": td.GONE_ERROR}), "not taken off")
+        self.assertNotIn("trade_gone", svc.user_data)
+        self.assertEqual(len(self.lots(svc)), 3)
+        self.assertEqual(self.gone(self.svc(on=False), tin), (503, {"error": td.OFF_ERROR}))
+        self.assertEqual(self.gone(self.svc(mode="replay"), tin), (409, {"error": td.REPLAY_ERROR}))
+
+    def test_a_damaged_trade_gone_is_cleaned(self):
+        self.assertEqual(service.trade_gone_of({"trade_gone": ["h" + "a" * 24, "x", 5, "h" + "a" * 24,
+                                                               "h" + "b" * 24]}), ["h" + "a" * 24, "h" + "b" * 24])
+        ids = ["h%024x" % i for i in range(40)]
+        self.assertEqual(service.trade_gone_of({"trade_gone": ids}), ids[-30:])
+        for bad in (None, {"trade_gone": "x"}, {"trade_gone": {"a": 1}}):
+            self.assertEqual(service.trade_gone_of(bad), [])
+        self.assertEqual(service.apply_user_op({"trade_gone": ["h" + "a" * 24]}, ("trade_gone", [])), {})
+
+
+class SellPinService(HoldCase):
+    def test_hn2_a_sell_row_pinned_and_its_sell_step_marked_by_a_later_sale(self):
+        self.control_is(GOOD3)
+        svc = self.svc()
+        t_buy = svc.clock.now() - 600
+        self.buy(svc, t_buy)
+        svc._td_turn()
+        self.ask(svc)
+        self.ended(svc)
+        row = svc._td.answer["sell"]["obj"]["holds"][0]["cargodeck"]["rows"][0]
+        st, _ = self.pin(svc, row["key"])
+        self.assertEqual(st, 200)
+        pin = svc.user_data["trade_pin"]
+        self.assertEqual((pin["source"], pin["legs"][0]["load"]), ("sell", 62.0))
+        self.assertEqual(td._epoch(pin["done"]["buy"]), int(t_buy), "the buy step is done from the start")
+        self.assertIsNone(pin["done"]["sell"])
+        svc.reader.state.trade.append({"t": svc.clock.now() + 5, "kind": "commodity_sell", "result": None,
+                                       "item": "res-beryl", "commodity": "Beryl", "scu": 62.0, "boxes_scu": 62.0})
+        svc._td_turn()
+        self.assertIsNotNone(svc.user_data["trade_pin"]["done"]["sell"], "the next counted sale marks the sell step")
+        self.assertEqual(svc.board_hints["trade"]["hold"]["lots"], [], "and the sale ends the lot")
+        route = svc._td.answer["routes"]["obj"]["cargodeck"]["rows"][0]
+        self.assertEqual(self.pin(svc, route["key"])[0], 200)
+        self.assertEqual(svc.user_data["trade_pin"]["source"], "cd", "one pin at a time: a route pin replaces it")
 
 
 if __name__ == "__main__":

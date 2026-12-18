@@ -1,0 +1,325 @@
+{
+ "command": "sell",
+ "generated_utc": "2026-12-18T02:31:12Z",
+ "options": {
+  "systems": [
+   "stanton",
+   "pyro",
+   "nyx"
+  ],
+  "auto_load": true,
+  "stations_only": true,
+  "illegal": false,
+  "unconfirmed": false,
+  "top": 6
+ },
+ "ship": {
+  "name": "Test Hauler",
+  "qt_speed": 240000000.0,
+  "qt_how": "game",
+  "max_box": 32
+ },
+ "start": {
+  "place": "Testport Gamma",
+  "key": "stanton/test-gamma",
+  "how": "--from"
+ },
+ "holds": [
+  {
+   "commodity": "Beryl",
+   "key": "beryl",
+   "scu": 62.0,
+   "illegal": false,
+   "cargodeck": {
+    "state": "ok",
+    "reason": null,
+    "note": null,
+    "asked_utc": "2026-12-18T02:31:10Z",
+    "age_min": 0.0,
+    "patch": "4.10.3",
+    "total": 22,
+    "best_confirmed": 2,
+    "best_single": 1,
+    "passed": 7,
+    "left_out": {
+     "outside_systems": 0,
+     "unknown_place": 1,
+     "illegal": 0,
+     "unknown_legality": 0,
+     "manual_load": 3,
+     "not_station": 9
+    },
+    "rows": [
+     {
+      "rank": 1,
+      "place": "Testport Alpha",
+      "system": "Pyro",
+      "terminal": "pyro/test-alpha",
+      "price": 20000.0,
+      "source": "UEX",
+      "ts_utc": "2026-12-18T01:40:00Z",
+      "age_h": 10.6,
+      "origins": [
+       "UEX"
+      ],
+      "stock": {
+       "level": 1,
+       "name": "empty",
+       "src": "UEX",
+       "age_h": 10.6
+      },
+      "demand": null,
+      "takes": 62.0,
+      "fetch": 1240000.0,
+      "minutes": 21.0,
+      "jumps": 1,
+      "auto_load": true,
+      "verdict": "ok",
+      "detail": null,
+      "notes": [
+       "one source"
+      ],
+      "ours": {
+       "price": 20000.0,
+       "src": "UEX",
+       "age_h": 10.6,
+       "flags": []
+      }
+     },
+     {
+      "rank": 2,
+      "place": "Testport Beta",
+      "system": "Stanton",
+      "terminal": "stanton/test-beta",
+      "price": 18900.0,
+      "source": "Player Scan",
+      "ts_utc": "2026-12-18T01:40:00Z",
+      "age_h": 0.9,
+      "origins": [
+       "UEX",
+       "scan"
+      ],
+      "stock": {
+       "level": 4,
+       "name": "medium",
+       "src": "scan",
+       "age_h": 0.9
+      },
+      "demand": null,
+      "takes": 62.0,
+      "fetch": 1171800.0,
+      "minutes": 22.0,
+      "jumps": 1,
+      "auto_load": true,
+      "verdict": "ok",
+      "detail": null,
+      "notes": [],
+      "ours": {
+       "price": 18900.0,
+       "src": "UEX",
+       "age_h": 0.9,
+       "flags": []
+      }
+     },
+     {
+      "rank": 3,
+      "place": "Testport Gamma",
+      "system": "Stanton",
+      "terminal": "stanton/test-gamma",
+      "price": 18500.0,
+      "source": "UEX",
+      "ts_utc": "2026-12-18T01:40:00Z",
+      "age_h": 2.0,
+      "origins": [
+       "UEX",
+       "SCTT"
+      ],
+      "stock": null,
+      "demand": null,
+      "takes": 62.0,
+      "fetch": 1147000.0,
+      "minutes": 23.0,
+      "jumps": 1,
+      "auto_load": true,
+      "verdict": "differs",
+      "detail": "ours 16,000",
+      "notes": [],
+      "ours": {
+       "price": 18500.0,
+       "src": "UEX",
+       "age_h": 2.0,
+       "flags": []
+      }
+     },
+     {
+      "rank": 4,
+      "place": "Testport Delta",
+      "system": "Nyx",
+      "terminal": "nyx/test-delta",
+      "price": 18000.0,
+      "source": "UEX",
+      "ts_utc": "2026-12-18T01:40:00Z",
+      "age_h": 3.0,
+      "origins": [
+       "UEX"
+      ],
+      "stock": null,
+      "demand": null,
+      "takes": 62.0,
+      "fetch": 1116000.0,
+      "minutes": 24.0,
+      "jumps": 1,
+      "auto_load": true,
+      "verdict": "ok",
+      "detail": null,
+      "notes": [
+       "one source"
+      ],
+      "ours": {
+       "price": 18000.0,
+       "src": "UEX",
+       "age_h": 3.0,
+       "flags": []
+      }
+     },
+     {
+      "rank": 5,
+      "place": "Testport Epsilon",
+      "system": "Stanton",
+      "terminal": "stanton/test-epsilon",
+      "price": 17500.0,
+      "source": "UEX",
+      "ts_utc": "2026-12-18T01:40:00Z",
+      "age_h": 4.0,
+      "origins": [
+       "UEX"
+      ],
+      "stock": null,
+      "demand": null,
+      "takes": 62.0,
+      "fetch": 1085000.0,
+      "minutes": 25.0,
+      "jumps": 1,
+      "auto_load": true,
+      "verdict": "ok",
+      "detail": null,
+      "notes": [],
+      "ours": {
+       "price": 17500.0,
+       "src": "UEX",
+       "age_h": 4.0,
+       "flags": []
+      }
+     },
+     {
+      "rank": 6,
+      "place": "Testport Zeta",
+      "system": "Pyro",
+      "terminal": "pyro/test-zeta",
+      "price": 17000.0,
+      "source": "UEX",
+      "ts_utc": "2026-12-18T01:40:00Z",
+      "age_h": 5.0,
+      "origins": [
+       "UEX"
+      ],
+      "stock": null,
+      "demand": null,
+      "takes": 62.0,
+      "fetch": 1054000.0,
+      "minutes": 26.0,
+      "jumps": 1,
+      "auto_load": true,
+      "verdict": "ok",
+      "detail": null,
+      "notes": [],
+      "ours": {
+       "price": 17000.0,
+       "src": "UEX",
+       "age_h": 5.0,
+       "flags": []
+      }
+     },
+     {
+      "rank": 7,
+      "place": "Testport Eta",
+      "system": "Stanton",
+      "terminal": "stanton/test-eta",
+      "price": 16500.0,
+      "source": "UEX",
+      "ts_utc": "2026-12-18T01:40:00Z",
+      "age_h": 6.0,
+      "origins": [
+       "UEX",
+       "scan"
+      ],
+      "stock": null,
+      "demand": null,
+      "takes": 62.0,
+      "fetch": 1023000.0,
+      "minutes": 27.0,
+      "jumps": 1,
+      "auto_load": true,
+      "verdict": "ok",
+      "detail": null,
+      "notes": [],
+      "ours": {
+       "price": 16500.0,
+       "src": "UEX",
+       "age_h": 6.0,
+       "flags": []
+      }
+     }
+    ]
+   },
+   "rows": [
+    {
+     "rank": 1,
+     "place": "Testport Beta",
+     "system": "Stanton",
+     "terminal": "stanton/test-beta",
+     "price": 18800.0,
+     "src": "UEX",
+     "ts_utc": "2026-12-17T23:00:00Z",
+     "age_h": 3.0,
+     "age_mark": null,
+     "flags": [],
+     "origins": [
+      "UEX",
+      "scan"
+     ],
+     "stock": {
+      "level": 4,
+      "name": "medium",
+      "src": "scan",
+      "age_h": 0.9
+     },
+     "demand": null,
+     "takes": 62.0,
+     "fetch": 1165600.0,
+     "minutes": 22.0,
+     "jumps": 1,
+     "auto_load": true,
+     "notes": []
+    }
+   ],
+   "passed": 1,
+   "left_out": {
+    "illegal": 0,
+    "unknown_legality": 0,
+    "unconfirmed": 2,
+    "manual_load": 3,
+    "not_station": 9
+   }
+  }
+ ],
+ "sources": {
+  "uex": {
+   "age_h": 0.1
+  }
+ },
+ "warnings": [],
+ "time_model": {
+  "assumed": true
+ }
+}
