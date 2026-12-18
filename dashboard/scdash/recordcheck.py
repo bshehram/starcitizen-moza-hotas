@@ -599,7 +599,7 @@ def _rules(ctx, *controls):
     rs = [r for r in ctx.results if r["control"] in controls]
     # B2 (`not_ours`): the changes no rig press made, as evidence lines after the presses' only; they are
     # never a verdict of the item (no press: the item has not come up, as before)
-    theirs = [r for r in getattr(ctx, "not_ours", ()) if r["control"] in controls]
+    theirs = [r for r in ctx.not_ours if r["control"] in controls]
     if not rs:
         return NOT_YET
     ev = ["%s %s: %s%s" % (r["time"], r["control"], r["verdict"], (" (%s)" % r["why"]) if r["why"] else "") for r in rs]
