@@ -794,8 +794,12 @@ later. Until it succeeds no estimate shows: one fetched for another build is nev
 
 Then `python dashboard/reference/site_places.py --check` (the place reader behind `briefs.hand.json`
 `sites`, about 30 s): when it fails, run it without `--check`, read what it says changed (a word, a new
-place, a new folder in `_meta.open_folders`), and correct its vocabulary or the hand file's `sites`
-entries before committing `reference/site_places.json`.
+place, a new folder in `_meta.open_folders`), and correct its vocabulary, its `TWINS`, or the hand file's
+`sites` entries (with each entry's `n` and `expect.counts`' four site figures) and the pins in
+`tests/test_site_places.py`, before committing `reference/site_places.json`. A changed `briefs.hand.json`
+moves the reference tables' input hash, so run `build_reference.py` again after it. For 5.0 (T988, Dec 18) the
+`TWINS` part is done on `main`, and `.claude/scbot/notes/T988/live_day_hand.py` makes the hand-file part,
+checking LIVE's new tables first and writing nothing if they differ from the PTU's.
 
 | Table | The caveat |
 | --- | --- |

@@ -53,8 +53,8 @@ Usage (from the project root, after build_reference.py):
 Stops with a non-zero exit, writing nothing, when the build has no site template record, no container
 names one, briefs.json is for another build, or no site key has a place of its own: nothing is written
 from an empty read. When --check fails after a patch: run the tool, read what it says changed (a word,
-a new place, a new folder in `open_folders`), and correct VOCABULARY or the hand file's entries before
-committing the table. Needs the game installed and a zstd decoder, as build_reference.py does.
+a new place, a new folder in `open_folders`), and correct VOCABULARY, TWINS or the hand file's entries (with
+each entry's `n` and expect.counts' four site figures) before committing the table. Needs the game installed and a zstd decoder, as build_reference.py does.
 Made from the T468 sweep's scripts (2026-12-08): the scan, the composition and the rule as one tool.
 """
 import argparse
@@ -153,7 +153,13 @@ CLASSES = (
 # Siblings the naming rules miss, each read first (source "instances"): the key reads the places of each twin and
 # of every placed key `<twin>_<more>`. A template named for Pyro V with no moon letter carries the planet tag and no
 # moon tag; its twin is the one placed template of its kind on a Pyro V moon [game, template tags, the T468 sweep,
-# 2026-12-08]. That the moon-less template resolves to it is [verify], as every "instances" reading is.
+# 2026-12-08]. A distribution center's refinery wing named after its center has no placed template of its own; its
+# twin is the placed generic refinery wing, DC_Stan_Sublocation_RefinaryWing (the record's own spelling), whose tags it
+# holds all of, with the center's company, name, lawfulness and planet tags beside them [game, template tags of builds
+# 4.10.201.48085 and 5.0.205.26720, read 2026-12-18, T988]. The four below are site keys on 5.0 only [PTU 5.0 build
+# 13461600, provisional]: on 4.10 no contract names them, so the table there does not change. Magnolia's refinery
+# wing, a site key on both builds, is left to the class reading (on 5.0 these four are its class's members). That a
+# center's wing resolves to the generic one is [verify], as every "instances" reading is.
 TWINS = {
     'Outpost_Col_M_Pyro_HH_scrp_Pyro5': (
         ('Outpost_Col_M_Pyro_HH_scrp_Pyro5b',),
@@ -164,6 +170,18 @@ TWINS = {
     'Outpost_Colonial_Ruin_Medium_Pyro_Occupied_Pyro5': (
         ('Outpost_Colonial_Ruin_Medium_Pyro_Occupied_Pyro5a', 'Outpost_Colonial_Ruin_Medium_Pyro_Occupied_Pyro5b'),
         'its tags are those of the occupied medium ruins on Pyro V moons less their moon tag'),
+    'DC_Stan_Aban_S1_Dupree_ManuF_RefineryWing': (
+        ('DC_Stan_Sublocation_RefinaryWing',),
+        "its tags are the generic refinery wing's and its center's company, name, lawfulness and planet tags"),
+    'DC_Stan_Greycat_S1_ComplexB_RefineryWing': (
+        ('DC_Stan_Sublocation_RefinaryWing',),
+        "its tags are the generic refinery wing's and its center's company, name, lawfulness and planet tags"),
+    'DC_Stan_Hurston_S1_Cassillo_RefineryWing': (
+        ('DC_Stan_Sublocation_RefinaryWing',),
+        "its tags are the generic refinery wing's and its center's company, name, lawfulness and planet tags"),
+    'DC_Stan_Hurston_S1_Farnesway_RefineryWing': (
+        ('DC_Stan_Sublocation_RefinaryWing',),
+        "its tags are the generic refinery wing's and its center's company, name, lawfulness and planet tags"),
 }
 
 
