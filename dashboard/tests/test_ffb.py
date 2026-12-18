@@ -493,7 +493,7 @@ class StreamWhy(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertLessEqual(len(text), longest)
                 self.assertTrue(ffb.WORDS_RE.fullmatch(text))
-        self.assertEqual(set(ffb.STREAM_WHY_TEXTS), {"refused", "off in game"})
+        self.assertEqual(set(ffb.STREAM_WHY_TEXTS), {"refused", "off in game", "no bridge"})
 
 
 if __name__ == "__main__":

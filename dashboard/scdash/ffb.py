@@ -107,6 +107,7 @@ ROWS = {
 STREAM_WHY_TEXTS = {
     "refused": "The game refused the telemetry passphrase.",
     "off in game": "Game Telemetry is off in the game's options.",
+    "no bridge": "The telemetry bridge is not built, failed its check, or keeps exiting.",
 }
 
 # The effects this module has words for. It decides nothing about which effects exist: a status entry
