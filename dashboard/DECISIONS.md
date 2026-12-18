@@ -2402,6 +2402,19 @@ the terminal on). *Who:* the user (form A, the words, "Dry run" only in place of
 installed: Dec 13, about 6:19 PM; no rig mute: about 6:26 PM); the Designer's looks and words (T717). Built in
 T737 and T739. *Source:* `design/ffb/DESIGN.md`, Part 1; the plan's §7.
 
+**TM-28. The stream's reader is chosen by `telemetry.source`: `own`, `both` or `sdk` (Dec 18; plan T1009
+stage S4a).** `own` (the default until the plan's stage S6) is the dashboard's own decoder, unchanged;
+`both` runs CIG's bridge beside it and compares, the page still fed by `own`; `sdk` is the bridge alone,
+with no passphrase in Python (the switches read alone, `telemetry_auth.read_switches`) and no fallback.
+`telemetry.capture` has the bridge record in `both` and `sdk`. A wrong value means off, as for `enabled`.
+In `sdk`, and for the shadow in `both`, the gate's second way in opens with no log announcement when the
+game runs, the program file is there, the switches do not say telemetry is off and the bridge passes its
+check, on the switches' port or 2942: no passphrase count is asked for, since the bridge reads the profile
+and reports its own `no-passphrase`. Under the tests' fence a reader the service makes points at a program
+that does not exist. *Who:* the plan (Architect, T1009) and the lead's rulings of Dec 18, about 12:20 to
+12:25 PM (the fence path, the block's keys, the second way in). Built in T1017. *Source:* T1009's PLAN.md
+4.3 to 4.6; this file's CLAUDE.md, "Which reader".
+
 ## 11. The Claude terminal
 
 **TL-1. A real terminal in the page, running Claude Code and nothing else**, started by the dashboard

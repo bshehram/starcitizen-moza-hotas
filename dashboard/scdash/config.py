@@ -81,7 +81,11 @@ DEFAULTS = {
     # The game's own telemetry stream (stage 6b-B): read when the game has
     # started it and its log announced it (the user's launcher variable); false leaves
     # the stream alone whatever the game does. The port comes from the game's log, never from here.
-    "telemetry": {"enabled": True},
+    # Plan T1009 stage S4a: `source` chooses the reader ("own", the dashboard's own decoder;
+    # "both", that one feeding the page with CIG's bridge beside it, compared; "sdk", the bridge
+    # alone), `capture` has the bridge record the stream (both and sdk only). Read through
+    # telemetry_source() and telemetry_capture(), which fall back to these.
+    "telemetry": {"enabled": True, "source": "own", "capture": False},
     # Stage M2: the rig's own buttons, read only, while the game runs, for
     # the operator mode; since stage H1 read as USB HID devices (scdash/riginput.py),
     # built and measured at 0.18 to 0.25 % of one core (by the PC's load, game closed). Off: switching it on waits for stage H2 and is
@@ -439,25 +443,57 @@ def telemetry_setting(kind, raw):
     """The `telemetry` block from what `read_config` gave (`kind`, `raw`): {"enabled": bool}, and
     "refused" (a few fixed words on why it is off) when the file's value could not be used. Off,
     with "refused", for: a file that could not be read or is damaged; a `telemetry` that is not an
-    object; a key in it other than `enabled` (a misspelling such as "Enabled" or "enable"; keys
-    starting with "_" are comments); an `enabled` that is not true or false ("false", 0, null).
-    No `telemetry`, or one with no `enabled` key, is the default (on). The words name no value
-    and no key from the file: the service puts them in `status` and its log."""
+    object; a key in it other than `enabled`, `source` and `capture` (a misspelling such as
+    "Enabled" or "enable"; keys starting with "_" are comments); an `enabled` that is not true or
+    false ("false", 0, null); a `source` that is not one of TELEMETRY_SOURCES (plan T1009 stage
+    S4a); a `capture` that is not true or false. No `telemetry`, or one with no `enabled` key, is
+    the default (on). `source` and `capture` are in the block only when the file names them (so a
+    file that names neither gives today's block); read them with telemetry_source() and
+    telemetry_capture(), which give DEFAULTS' value for a block without them. The words name no
+    value and no key from the file: the service puts them in `status` and its log."""
     if kind in ("unreadable", "damaged"):
         return {"enabled": False, "refused": "%s could not be read at the start (%s); with the file unusable "
                                              "the stream is left alone" % (CONFIG_NAME, raw)}
     if kind != "object" or not isinstance(raw, dict) or "telemetry" not in raw:
-        return dict(DEFAULTS["telemetry"])
+        return {"enabled": DEFAULTS["telemetry"]["enabled"]}
     block = raw["telemetry"]
     if not isinstance(block, dict):
         why = "telemetry in %s is not an object" % CONFIG_NAME
-    elif any(not (isinstance(k, str) and (k == "enabled" or k.startswith("_"))) for k in block):
+    elif any(not (isinstance(k, str) and (k in TELEMETRY_KEYS or k.startswith("_"))) for k in block):
+        # The words stay today's (test_readouts_service pins them, R-S10), though source and
+        # capture are keys too since plan T1009 S4a.
         why = "telemetry in %s has a key other than enabled" % CONFIG_NAME
     elif "enabled" in block and not isinstance(block["enabled"], bool):
         why = "telemetry.enabled in %s is not true or false" % CONFIG_NAME
+    elif "source" in block and not (isinstance(block["source"], str) and block["source"] in TELEMETRY_SOURCES):
+        why = "telemetry.source in %s is not own, both or sdk" % CONFIG_NAME
+    elif "capture" in block and not isinstance(block["capture"], bool):
+        why = "telemetry.capture in %s is not true or false" % CONFIG_NAME
     else:
-        return {"enabled": block.get("enabled", DEFAULTS["telemetry"]["enabled"])}
+        out = {"enabled": block.get("enabled", DEFAULTS["telemetry"]["enabled"])}
+        for key in ("source", "capture"):
+            if key in block:
+                out[key] = block[key]
+        return out
     return {"enabled": False, "refused": why + "; a wrong value means off"}
+
+
+TELEMETRY_KEYS = ("enabled", "source", "capture")
+TELEMETRY_SOURCES = ("own", "both", "sdk")
+
+
+def telemetry_source(block):
+    """The reader `block` (telemetry_setting's) chooses: one of TELEMETRY_SOURCES; DEFAULTS' for a
+    block without a usable `source`."""
+    s = block.get("source") if isinstance(block, dict) else None
+    return s if isinstance(s, str) and s in TELEMETRY_SOURCES else DEFAULTS["telemetry"]["source"]
+
+
+def telemetry_capture(block):
+    """Whether `block` (telemetry_setting's) asks the bridge to record: True or False; DEFAULTS'
+    for a block without a usable `capture`."""
+    c = block.get("capture") if isinstance(block, dict) else None
+    return c if isinstance(c, bool) else DEFAULTS["telemetry"]["capture"]
 
 
 # Stage M2: the rig's buttons fail closed as the telemetry switch does,

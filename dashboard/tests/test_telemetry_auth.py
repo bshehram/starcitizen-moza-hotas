@@ -933,5 +933,112 @@ class OpenedOnlyWhenChanged(Case):
         self.assertEqual(list(ta._STORE), [str(w) for w in files[3:] + files[1:2] + files[:1]])
 
 
+# ---------------------------------------------------------------------------- read_switches (plan T1009 S4a)
+
+class Switches_Only(Case):
+    """`read_switches` (plan T1009 stage S4a, R-P7): the switches `read_game_side` gives for the same
+    files, no candidate, nothing of the passphrase in what it returns or in what the module keeps, and
+    R16's rule (an unchanged file opened once). Every passphrase is invented."""
+
+    age = staticmethod(OpenedOnlyWhenChanged.age)
+    all_three_aged = OpenedOnlyWhenChanged.all_three_aged
+    counted = OpenedOnlyWhenChanged.counted
+
+    def setUp(self):
+        super().setUp()
+        ta._forget()
+        self.addCleanup(ta._forget)
+
+    def switches(self, environ=None, around=None):
+        spy = Spy(around)
+        with mock.patch.object(ta.winutil, "open_shared", spy.open_shared):
+            side = ta.read_switches(self.f.live, {} if environ is None else environ)
+        return side, [e[1] for e in spy.events if e[0] == "open"]
+
+    def test_s1_the_same_switches_as_read_game_side(self):
+        cases = [
+            ([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1"), ("LocalServicesAccess", "external"),
+              ("GameTelemetryTriggerActions", "0"), ("GameTelemetryDebugInfo", "yes")],
+             "%s = %s\n%s = 3001\n" % (ta.PASSPHRASE_CVAR, OTHER, ta.PORT[0]), {}),
+            ([("GameTelemetryEnabled", "0")], "server.game.telemetry.enabled = 1\n", {"GRPC_CLIENT_SERVER_PORT": "4001"}),
+            ([], None, {"SERVER_GAME_TELEMETRY_ENABLED": "off"}),
+        ]
+        for i, (pairs, cfg, env) in enumerate(cases):
+            ta._forget()
+            self.f.cfg.unlink(missing_ok=True)
+            self.f.put_profile(pairs)
+            if cfg is not None:
+                self.f.put_cfg(cfg)
+            self.f.put_rescue(THIRD + "\n")
+            full = ta.read_game_side(self.f.live, self.f.data, env)
+            ta._forget()
+            only, _ = self.switches(env)
+            self.assertEqual(only.candidates, [], i)
+            for name in ("enabled", "port", "external", "triggers", "debug", "profile"):
+                self.assertEqual(getattr(only, name), getattr(full, name), (i, name))
+            self.assertEqual(only.stamp, dict(full.stamp, file=None), "no rescue file is looked for (%d)" % i)
+        self.f.profile.unlink()
+        self.f.cfg.unlink(missing_ok=True)
+        ta._forget()
+        side, opened = self.switches()
+        self.assertEqual((side.profile, side.enabled, side.port, opened), ("missing", None, None, []))
+        self.f.put_profile(data=b"<Attributes><Attr name=")
+        self.assertEqual(self.switches()[0].profile, "unreadable")
+
+    def test_s2_a_canary_passphrase_is_in_nothing_it_returns_or_keeps(self):
+        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")])
+        self.f.put_cfg("%s = %s\n%s = 3000\n" % (ta.PASSPHRASE_CVAR, OTHER, ta.PORT[0]))
+        self.f.put_rescue(THIRD + "\n")
+        for where in (self.f.profile, self.f.cfg, self.f.rescue):
+            self.age(where)
+        for _ in range(3):
+            side, _ = self.switches()
+        self.assertEqual((side.enabled, side.port), (True, 3000))
+        with ta._STORE_LOCK:
+            kept = list(ta._STORE.items())
+        self.assertTrue(kept, "the reads are kept (R16)")
+        self.assertTrue(all(isinstance(k, tuple) and k[0] == "switches" for k, _ in kept), kept)
+        blob = repr(side) + repr(side._asdict()) + repr(kept)
+        for name, value in vars(ta).items():
+            if not name.startswith("__") and not callable(value) and not isinstance(value, type(ta)):
+                blob += repr(value)
+        for canary in (CANARY, OTHER, THIRD):
+            self.assertNotIn(canary, blob)
+        self.assertFalse(any(isinstance(v, ta.Secret) for _, kv in kept for v in (kv.digest.secret,)
+                             if kv.digest is not None), "no Secret is kept")
+
+    def test_s3_an_unchanged_file_is_opened_once_over_ten_calls(self):
+        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")])
+        self.f.put_cfg("%s = 3000\n" % ta.PORT[0])
+        for where in (self.f.profile, self.f.cfg):
+            self.age(where)
+        opened = []
+        for _ in range(10):
+            side, names = self.switches()
+            opened += names
+        self.assertEqual(sorted(opened), ["attributes.xml", "user.cfg"])
+        self.assertEqual((side.enabled, side.port), (True, 3000))
+        self.f.put_cfg("%s = 3002\n" % ta.PORT[0])
+        self.age(self.f.cfg, 5)
+        side, names = self.switches()
+        self.assertEqual((names, side.port), (["user.cfg"], 3002), "a changed file is opened again")
+
+    def test_s4_the_two_reads_never_share_a_kept_read(self):
+        self.all_three_aged()
+        self.switches()
+        full, opened = self.counted()
+        self.assertEqual(texts(full), [("profile", CANARY), ("user.cfg", OTHER), ("file", THIRD)])
+        self.assertEqual(opened, ALL_OPENED, "read_game_side reads its own files: no switches-only read reused")
+        only, opened = self.switches()
+        self.assertEqual((only.candidates, opened), ([], []), "and the other way: its own kept read")
+
+    def test_s5_never_raises(self):
+        with mock.patch.object(ta, "_read", side_effect=RuntimeError("invented")):
+            self.f.put_profile([("GameTelemetryEnabled", "1")])
+            side = ta.read_switches(self.f.live, {})
+        self.assertEqual(side.candidates, [])
+        self.assertEqual(ta.read_switches(object(), {}).profile, "missing")
+
+
 if __name__ == "__main__":
     unittest.main()

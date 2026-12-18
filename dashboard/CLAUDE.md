@@ -5163,6 +5163,71 @@ beside them) [seen 2026-11-29]:
 | Fix round: a good layout cached in `data/telemetry`, no program file: `no layout` ("no program file beside the game's log"), no connection in 8 s | 8 s | 0 connections (before the fix: connected, `stale-cache`, T077's probe) |
 | Fix round: `config.json` damaged at the start: `off` with the reason, one log line, no connection in 3 s | 3 s | 0 connections |
 
+### Which reader: `own`, `both` or `sdk` (plan T1009 stage S4a, 2026-12-18)
+
+`telemetry.source` (`config.telemetry_source(block)`; `TELEMETRY_SOURCES`) chooses the reader the
+service's `readouts.Readouts` holds, and `telemetry.capture` (`config.telemetry_capture`) whether CIG's
+bridge records. `config.telemetry_setting` refuses a wrong `source` or `capture` as it refuses a wrong
+`enabled` (off, fixed words), and puts the two keys in the block only when `config.json` names them,
+so a file that names neither gives today's block (`DEFAULTS["telemetry"]` holds all three; the default
+source stays `own` until plan T1009's stage S6). The plan is `.claude/scbot/notes/T1009/PLAN.md` 4.3
+to 4.6 (git-ignored); `telemetry_sdk.py` (`SdkReader`, `Comparer`) is stage S3's.
+
+- **`own`**: everything above, byte for byte (R-S10): the same constructor calls, the same status keys
+  (no `source` in `status`'s block or the reader's), the same log lines.
+- **`sdk`**: the reader is an `SdkReader` (the bridge `scsdk/bin/scbridge.exe` as a child, started only
+  while the gate is open) and Python reads no passphrase (R-P7): `game_side()` reads the switches
+  through `telemetry_auth.read_switches` (R16's rule, a store of its own that keeps no `Secret`), its
+  `found` None ("not known": every reader of it treats None so, no caution and no wording from it),
+  and its `built` whether the bridge passes `telemetry_sdk.check_program` (`Readouts.bridge_built`,
+  made again when the program's, `build.json`'s or the manifest's size or write time moves). No
+  `read_game_side` and no `TelemetryReader` in this mode, and no fallback to them (R-P9).
+- **`both`**: the old reader feeds the page as in `own`; an `SdkReader` (the shadow) runs beside it
+  with a gate of its own (`Readouts.allow(on, port, bridge=)`, `shadow_allowed`), and a `Comparer`
+  is stepped after each `sample()` (a raise counted in `compare_errors`, never reaching the model;
+  differing pairs written to `<data>/telemetry/compare/`). The model, the page, the records and the
+  log are `own`'s for the same input but for the comparer's lines and the status blocks (R-P8,
+  `test_readouts_source.SameModel`).
+- **The gate's second way in for the bridge** (the lead's ruling of 2026-12-18; `_ro_bridge_port`,
+  called by `_ro_side_port` in `sdk` and by `_ro_shadow_gate` for the shadow in `both`): with no
+  announcement in the log, the gate opens when the game runs, the program file is there, the switches
+  do not say Game Telemetry is off and the bridge is built; the port is the switches' own, else 2942.
+  No passphrase count is asked for: the bridge reads the profile itself, and its `no-passphrase` state
+  is the condition `refused`. In `sdk` with the bridge not built the gate stays shut, its detail
+  "CIG's bridge is not built". `own`'s second way is unchanged (a passphrase found).
+- **The condition `no bridge`**: the `SdkReader`'s state of that name (`not built`, `hash differs`,
+  `pin differs`, `no layout`, `exits`) is the condition in `sdk` (`_ro_condition_of`), with its reason
+  in the log line and in `status`'s words ("no bridge: CIG's bridge cannot run: not built"). In `both`
+  the shadow's is one WARNING line per run of the game ("telemetry: no bridge beside the reader (...)")
+  and the comparer's `no_bridge` count; the condition is the old reader's.
+- **Lines** (`_ro_bridge_turn`): one INFO line per bridge start and exit (its `starts` and `exits`
+  moving), at most `READOUTS_BRIDGE_LINES` (20) per run of the game; in `both` one WARNING the first
+  time the comparer counts a difference (the first differing path's name only) and the comparer's
+  summary (`telemetry: stream compare: paired=... first_s=...`) as an INFO line at the game's exit
+  and at the stop (`_ro_summary`). Counts, fixed words and field names only.
+- **The capture**: with `capture` true and a source other than `own`, the bridge records to
+  `<data>/telemetry/capture/<UTC yyyymmdd-hhmmss>.sctlm`, one name per run of the service, the folder
+  made by `_ro_capture_file` (no link on the way); the service deletes nothing there.
+- **`status`**: the block gains `source` (not in `own`), the reader's status `telemetry_source`,
+  `bridge` (the `SdkReader`'s own status: state, reason, the hello line's `bridge` with `sdk_tag`,
+  `frames`, `gap_total`, `starts`, `exits`, ...), and in `both` `shadow_allowed` and `compare`
+  (`paired`, `same`, `differ`, `missed`, `no_bridge`, `files`, `diff_paths`, `errors`). `scdash.py
+  status` prints `Source`, `Bridge` and (in `both`) `Compare` lines under `Telemetry`
+  (`_telemetry_source_words`); none in `own`. `telemetry-facts` prints `Source:` under its title; in
+  `sdk` its part 3 reads the switches only and says the passphrase facts are the bridge's
+  (`scbridge facts`), which no function of `telemetry_sdk.py` runs yet (R-P10 keeps the start there).
+- **Stage B's** `Readouts.contract()` and `fields()` pass through to the `SdkReader` in `sdk`, else None.
+- **The tests' fence**: under `SCDASH_TEST_NO_GAME` a `both` or `sdk` reader the service makes gets
+  `FENCED_BRIDGE` (a name in the data folder's `telemetry/` that nothing makes) as its program, so it
+  sits at `no bridge` / `not built` and starts nothing, with one start-up WARNING ("... the stream's
+  bridge is never started (the tests' fence)"). Tests that need a bridge hand a `Readouts` in, with
+  S3's fake bridge through `bridge=` (`program`, `build`, `manifest`, `popen`, `waiter`).
+
+Tests: `python -m unittest discover -s dashboard/tests -p "test_readouts_source.py"` (19, about 10 s:
+what each source makes, R-P7, R-P8, `no bridge`, the summary, the capture, the refusals, `found` None,
+the second way in, the fence in process and in a spawned instance), and `test_telemetry_auth.py`'s
+`Switches_Only`, `test_telemetry_facts.py`'s `SourceSdk`.
+
 ### Measured (stage 6b-B, 2026-11-29) [seen]
 
 Taken the way stage 3's were (`/api/status`: `cpu_s`, private working set), 12:03 to 12:36 PM, in

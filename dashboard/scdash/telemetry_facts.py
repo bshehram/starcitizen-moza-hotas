@@ -63,6 +63,7 @@ CUT = 240                   # a printed line's length at most, after the mask
 PIECE = 1 << 20             # the log is read in pieces of this size
 LONG = 64 * 1024            # a longer line is kept in its first LONG bytes
 MASK = "<masked>"
+SOURCES = ("own", "both", "sdk")          # the dashboard's telemetry.source (config.TELEMETRY_SOURCES)
 SERVICE_LOG = "service.log"
 GENERATED = re.compile(r"[a-z]+(-[a-z]+)+")       # the game's generated shape [PTU: `pilot-vanguard-missile`]
 
@@ -259,12 +260,19 @@ def read_ours(data_dir, since):
 
 # ---------------------------------------------------------------------------- the report
 
-def facts(log_file, live_dir, data_dir, service_lines=(), environ=None):
+def facts(log_file, live_dir, data_dir, service_lines=(), environ=None, source="own"):
     """(exit code, [lines]) for the command: the four parts of the module's text. `log_file` is the
     game's log, `live_dir` the game's LIVE folder (its profile and user.cfg), `data_dir` the
     dashboard's data folder (service.log, and the rescue file), `service_lines` the status lines
-    `scdash.py` made, `environ` the environment for the switches (None: this process's)."""
-    out = ["Telemetry facts, read from files only (nothing here connects to the game)", ""]
+    `scdash.py` made, `environ` the environment for the switches (None: this process's).
+
+    `source` (plan T1009 stage S4a): the dashboard's `telemetry.source`, printed under the title.
+    With "sdk" the game's side is read switches only (`telemetry_auth.read_switches`: Python reads
+    no passphrase there, R-P7), and the passphrase's facts are the bridge's (`scbridge facts`), which
+    this command could run only through a function of `telemetry_sdk.py` (R-P10): S3 gave none, so
+    part 3 says so instead of reading them."""
+    out = ["Telemetry facts, read from files only (nothing here connects to the game)",
+           "Source: %s" % (source if source in SOURCES else "own"), ""]
     log_file = Path(log_file)
     try:
         log = read_log(log_file)
@@ -301,7 +309,7 @@ def facts(log_file, live_dir, data_dir, service_lines=(), environ=None):
         out.append("  No line holds: %s" % ", ".join(missing))
     out.append("")
 
-    out += _game_side(live_dir, data_dir, environ, first, last)
+    out += _game_side(live_dir, data_dir, environ, first, last, source)
     out.append("")
 
     out.append("4. Our side")
@@ -322,9 +330,14 @@ def facts(log_file, live_dir, data_dir, service_lines=(), environ=None):
     return 0, out
 
 
-def _game_side(live_dir, data_dir, environ, first, last):
-    """Part 3: the game's side, as `telemetry_auth.read_game_side` gives it."""
-    side = telemetry_auth.read_game_side(live_dir, data_dir, environ)._asdict()
+def _game_side(live_dir, data_dir, environ, first, last, source="own"):
+    """Part 3: the game's side, as `telemetry_auth.read_game_side` gives it; with `source` "sdk" as
+    `telemetry_auth.read_switches` gives it, and no passphrase read (`facts`)."""
+    sdk = source == "sdk"
+    if sdk:
+        side = telemetry_auth.read_switches(live_dir, environ)._asdict()
+    else:
+        side = telemetry_auth.read_game_side(live_dir, data_dir, environ)._asdict()
     out = ["3. The game's side (read from %s)" % (live_dir if live_dir is not None else "no LIVE folder")]
     for name in ("enabled", "port", "external", "triggers", "debug"):
         value = side[name]
@@ -342,6 +355,10 @@ def _game_side(live_dir, data_dir, environ, first, last):
         if source == "profile":
             words += ": %s" % relation(t, first, last)
         out.append("  %-12s %s" % (label, words))
+    if sdk:
+        out.append("  Passphrase: not read here (source sdk: CIG's bridge reads it). Its facts come from")
+        out.append("    `scbridge facts`, which telemetry_sdk.py has no function to run yet (stage S3 gave none)")
+        return out
     out.append("  Passphrase, per source (never its text):")
     held = {source: _shape(secret) for source, secret in side["candidates"]}
     for i, source in enumerate(telemetry_auth.SOURCES):

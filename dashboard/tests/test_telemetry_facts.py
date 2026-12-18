@@ -347,5 +347,33 @@ class TheCommand(unittest.TestCase):
         self.assertIn("profile    found, 17 characters, shape: other", buf.getvalue())
 
 
+class SourceSdk(unittest.TestCase):
+    """Plan T1009 stage S4a: the source under the title; with "sdk" the game's side read switches
+    only (read_game_side never called), and no passphrase fact from Python. Invented values."""
+
+    def test_sdk_reads_the_switches_only_and_says_where_the_passphrase_facts_are(self):
+        import tempfile
+        from unittest import mock
+        from scdash import telemetry_auth, telemetry_facts
+        with tempfile.TemporaryDirectory(prefix="scdash-facts-sdk-") as d:
+            d = Path(d)
+            log = d / "Game.log"
+            log.write_bytes(b"<2026-12-18T20:00:00.000Z> Invented first line\n")
+            (d / "user.cfg").write_text("server.game.telemetry.enabled = 1\nserver.game.telemetry.passphrase = "
+                                        "canary-facts-sdk\n", encoding="utf-8")
+            with mock.patch.object(telemetry_auth, "read_game_side", side_effect=AssertionError("read_game_side")):
+                code, out = telemetry_facts.facts(log, d, d / "data", environ={}, source="sdk")
+            own_code, own = telemetry_facts.facts(log, d, d / "data", environ={})
+        text = "\n".join(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(out[1], "Source: sdk")
+        self.assertIn("  enabled      True", text)
+        self.assertIn("Passphrase: not read here (source sdk", text)
+        self.assertNotIn("found, ", text)
+        self.assertNotIn("canary-facts-sdk", text)
+        self.assertEqual(own[1], "Source: own")
+        self.assertIn("user.cfg   found, 16 characters, shape: generated", "\n".join(own))
+
+
 if __name__ == "__main__":
     unittest.main()

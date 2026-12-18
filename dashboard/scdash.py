@@ -664,6 +664,36 @@ def _telemetry_words(t):
                        ("external", "the game's local services accept other computers")):
         if side.get(key) is True:
             text += "\n  Caution   %s" % words
+    return text + _telemetry_source_words(t)
+
+
+def _telemetry_source_words(t):
+    """Plan T1009 stage S4a: the reader's source and the bridge, as lines under the condition, only
+    when the block names a source other than "own" (an "own" block is today's, and so are its
+    lines): `Source`, then `Bridge` (its state, reason, SDK tag, frames, gaps and exits), and in
+    "both" `Compare` (the comparer's counters). Counters and fixed words only."""
+    source = t.get("source")
+    if source not in ("both", "sdk"):
+        return ""
+    num = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else 0      # noqa: E731
+    word = lambda v: v if isinstance(v, str) and v else "?"                          # noqa: E731
+    text = "\n  Source    %s" % {"both": "both (the dashboard's own reader feeds the page; CIG's bridge "
+                                          "runs beside it, compared)",
+                                  "sdk": "sdk (CIG's bridge feeds the page)"}[source]
+    reader = t.get("reader") if isinstance(t.get("reader"), dict) else {}
+    br = reader.get("bridge") if isinstance(reader.get("bridge"), dict) else None
+    if br is None:
+        text += "\n  Bridge    none made"
+    else:
+        hello = br.get("bridge") if isinstance(br.get("bridge"), dict) else {}
+        reason = br.get("reason") if isinstance(br.get("reason"), str) and br.get("reason") else ""
+        text += "\n  Bridge    %s%s; sdk %s; frames %d; gaps %d; exits %d" % (
+            word(br.get("state")), " (%s)" % reason if reason else "", word(hello.get("sdk_tag")),
+            num(br.get("frames")), num(br.get("gap_total")), num(br.get("exits")))
+    cmp_ = reader.get("compare") if isinstance(reader.get("compare"), dict) else None
+    if source == "both" and cmp_ is not None:
+        text += "\n  Compare   paired %d, same %d, differ %d, missed %d, no bridge %d" % tuple(
+            num(cmp_.get(k)) for k in ("paired", "same", "differ", "missed", "no_bridge"))
     return text
 
 
@@ -701,7 +731,10 @@ def cmd_telemetry_facts(args):
             lines += ("Status: Telemetry %s" % _telemetry_words(clean_all(st["telemetry"]))).split("\n")
         else:
             lines.append("The service runs on port %d; its status has no telemetry block" % info["port"])
-    code, out = telemetry_facts.facts(log, live, paths.data, service_lines=[x.strip() for x in lines])
+    from scdash import config as configlib
+    source = configlib.telemetry_source(settings.get("telemetry"))
+    code, out = telemetry_facts.facts(log, live, paths.data, service_lines=[x.strip() for x in lines],
+                                      source=source)
     for line in out:
         print(line)
     return code
@@ -732,6 +765,8 @@ def _telemetry_condition_words(t):
     if cond == "no layout":
         why = detail or reason
         return "no layout to read the stream with%s" % (": %s" % why if why else "")
+    if cond == "no bridge":                        # plan T1009 S4a: CIG's bridge cannot run (source sdk)
+        return "no bridge: CIG's bridge cannot run%s" % (": %s" % reason if reason else "")
     if cond == "streaming":
         text = "streaming on port %s%s" % (port, " (no new readings)" if reader.get("stale") else "")
     elif cond == "waiting":

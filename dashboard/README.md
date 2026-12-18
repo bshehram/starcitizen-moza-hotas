@@ -1020,6 +1020,15 @@ start (`Select-String -Path "<your LIVE folder>\Game.log" -Pattern GameTelemetry
 session` means the launcher was started without the variable; `off: ...` names the setting that
 turned it off. *Again:* `setx` writes the same value again.
 
+**Which reader reads the stream** (`telemetry.source` in `data/config.json`): `"own"` (the default) is
+the dashboard's own reader. `"both"` keeps that reader on the page and runs CIG's own client, the bridge
+built in `scsdk/` (see `scsdk/README.md`), beside it, comparing the two and writing one line of counts to
+`data/service.log` when the game exits; `"sdk"` puts the bridge alone on the page. Any other word turns
+the stream off, as a wrong `enabled` does. With `"both"` or `"sdk"`, `"capture": true` has the bridge
+record the stream to `data/telemetry/capture/` (one file per start of the dashboard, at most 512 MB;
+it holds everything the stream sends, your handle too, and stays on this PC); delete the files you no
+longer need. `status` shows `Source` and `Bridge` lines under `Telemetry` for either.
+
 ## Optional: the rig reader (MOZA only)
 
 With the MOZA rig, the dashboard can read which operator mode your seat is in from the rig's own

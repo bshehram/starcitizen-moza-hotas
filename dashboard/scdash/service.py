@@ -176,6 +176,13 @@ READOUTS_SIDE_PROFILE = ("read", "missing", "unreadable")
 # The two cautions of plan T981 5.6, each one WARNING line per run of the game: the game's side key and the words.
 READOUTS_CAUTIONS = (("triggers", "the game's Trigger Actions option is on"),
                      ("external", "the game's local services accept other computers"))
+# Plan T1009 stage S4a: the bridge's start and exit lines logged at most this often per run of the game;
+# under the tests' fence (GAME_FENCE_ENV) the bridge of a `both` or `sdk` reader the service makes is
+# this name in the data folder's telemetry folder, a file nothing makes, so its check says "not built"
+# and nothing is ever started; the capture's folder under the data folder.
+READOUTS_BRIDGE_LINES = 20
+FENCED_BRIDGE = "scdash-test-fenced-bridge.exe"
+CAPTURE_FOLDER = "capture"
 RIG_JOIN_SECONDS = 1.0                           # stage M2: the stop waits this long for the rig's reader (it ends within a poll)
 RIG_LOG_LINES = 20                               # ... and logs at most this many condition lines per run of the game
 RIG_PRESS_WAIT_SECONDS = 0.05                    # ... and a press waiting for the loop is taken this soon
@@ -3214,8 +3221,21 @@ class Service:
 
         With none made, `_ro_why_off` says why, for `status`: "config", "replay" or "no log";
         `_ro_refused` holds config.telemetry_setting's words when the setting was refused (a wrong
-        value, or a config.json that could not be read at the start, means off)."""
+        value, or a config.json that could not be read at the start, means off).
+
+        Plan T1009 stage S4a: `telemetry.source` (`config.telemetry_source`) is handed to the
+        `Readouts` ("own" is all of the above, byte for byte); with `telemetry.capture` true and a
+        source other than "own", the bridge records to `<data>/telemetry/capture/<UTC
+        yyyymmdd-hhmmss>.sctlm`, one file per run of the service (the folder made here; nothing in
+        it is ever deleted by the service). A `Readouts` handed in says its own source (its
+        `source`), else the setting's counts. Under the tests' fence a `both` or `sdk` reader made
+        here gets FENCED_BRIDGE as its program, so no test instance can start CIG's bridge."""
         block = self.settings.get("telemetry") or {}
+        self._ro_source = config.telemetry_source(block)
+        if given is not None and getattr(given, "source", None) in config.TELEMETRY_SOURCES:
+            self._ro_source = given.source
+        self._ro_capture = None          # the capture file handed to the bridge, or None
+        self._ro_fenced = False          # the bridge pointed at FENCED_BRIDGE (the tests' fence)
         self._ro_enabled = block.get("enabled") is True if isinstance(block, dict) else False
         self._ro_refused = block.get("refused") if isinstance(block, dict) and isinstance(block.get("refused"), str) else None
         self.readouts = None
@@ -3232,12 +3252,26 @@ class Service:
             self._ro_why_off = "config"
         elif self.log_path is None:
             self._ro_why_off = "no log"
-        else:
+        elif self._ro_source == "own":
             self.readouts = readoutslib.Readouts(exe_path=self._ro_exe,
                                                  cache_path=self.paths.telemetry / "schema.json",
                                                  cache_write=self._write_layout,
                                                  live_dir=self.log_path.parent,
                                                  data_dir=self.paths.telemetry.parent)
+        else:
+            bridge = None
+            if os.environ.get(GAME_FENCE_ENV):
+                bridge = {"program": self.paths.telemetry / FENCED_BRIDGE}
+                self._ro_fenced = True
+            if config.telemetry_capture(block):
+                self._ro_capture = self._ro_capture_file()
+            self.readouts = readoutslib.Readouts(exe_path=self._ro_exe,
+                                                 cache_path=self.paths.telemetry / "schema.json",
+                                                 cache_write=self._write_layout,
+                                                 live_dir=self.log_path.parent,
+                                                 data_dir=self.paths.telemetry.parent,
+                                                 source=self._ro_source, capture_file=self._ro_capture,
+                                                 bridge=bridge, compare_dir=self.paths.telemetry / "compare")
         self._ro_model = None            # the model the last turn sampled: replaced whole, never changed in place
         self._ro_version = 0             # moves each time that model changes (a board input)
         self._ro_base = None             # follower.sessions when the game process appeared (the gate's third condition)
@@ -3256,6 +3290,28 @@ class Service:
         self._ro_side = None
         self._ro_side_t = None
         self._ro_warned = set()
+        # Plan T1009 stage S4a (`_ro_bridge_turn`): the bridge's start and exit counts last seen, the
+        # lines logged of them in this run of the game, the shadow's `no bridge` warned in this run,
+        # the comparer's first difference warned (once per run of the service), and whether the game
+        # ran on the last turn (its exit is the comparer's summary line).
+        self._ro_bridge_counts = (0, 0)
+        self._ro_bridge_lines = 0
+        self._ro_nb_warned = False
+        self._ro_diff_warned = False
+        self._ro_game_was = False
+
+    def _ro_capture_file(self):
+        """`<data>/telemetry/capture/<UTC yyyymmdd-hhmmss>.sctlm` for this run of the service, its
+        folder made (no junction or link on the way, as `_write` asks); None when it cannot be."""
+        folder = self.paths.telemetry / CAPTURE_FOLDER
+        try:
+            if self._linked(folder, include_self=True):
+                return None
+            folder.mkdir(parents=True, exist_ok=True)
+        except Exception:                              # noqa: BLE001 - no capture rather than no stream
+            self._error("making the stream's capture folder")
+            return None
+        return folder / (time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + ".sctlm")
 
     def _write_layout(self, path, obj):
         """The stream's layout cache (data/telemetry/schema.json), written for the reader from its
@@ -3284,11 +3340,16 @@ class Service:
                 "config": "telemetry.enabled is false in %s" % config.CONFIG_NAME, "replay": "a replay",
                 "no log": "no log is followed"}.get(self._ro_why_off, self._ro_why_off))
             return
+        if self._ro_fenced:                            # plan T1009 stage S4a
+            self.log.warning("%s is set: the stream's bridge is never started (the tests' fence)", GAME_FENCE_ENV)
         try:
             self.readouts.start()
         except Exception:                              # noqa: BLE001 - the dashboard runs without the stream
             self._error("starting the stream's reader")
             return
+        if self._ro_source != "own":                   # plan T1009 stage S4a: which reader, said once
+            self.log.info("telemetry: source %s%s", self._ro_source,
+                          "; the bridge records to the capture folder" if self._ro_capture is not None else "")
         self.log.info("telemetry: on; the stream is read only on a port this run of the game announces in its log,"
                       " or, on 5.0, when the game's own files say telemetry is on and hold a passphrase")
 
@@ -3297,6 +3358,7 @@ class Service:
         closed. It never blocks; not called under the service's lock."""
         if self.readouts is None:
             return
+        self._ro_summary()                             # plan T1009 stage S4a: "both"'s line at the stop
         try:
             self.readouts.stop()
         except Exception:                              # noqa: BLE001 - the stop goes on
@@ -3381,6 +3443,8 @@ class Service:
         side = self._ro_side
         if not isinstance(side, dict) or side.get("enabled") is False:
             return None
+        if self._ro_source == "sdk":
+            return self._ro_bridge_port()
         found = side.get("found")
         if isinstance(found, bool) or not isinstance(found, int) or found < 1:
             return None
@@ -3388,6 +3452,93 @@ class Service:
         if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
             port = READOUTS_DEFAULT_PORT
         return port
+
+    def _ro_bridge_port(self):
+        """The gate's second way in for CIG's bridge (plan T1009 stage S4a, the lead's ruling of
+        Dec 18): in `sdk` mode (`_ro_side_port`) and for the shadow in `both` (`_ro_shadow_gate`), the
+        game's side as last read says Game Telemetry is not off (`enabled` not False, from the
+        switches-only read in `sdk`) and the bridge passes its check (`built`: built, its hash, its
+        pin). No passphrase count is asked for: the bridge reads the profile itself, and says
+        `no-passphrase` (the condition "refused") when there is none. The port is the game's side's
+        own, else READOUTS_DEFAULT_PORT; None when the way is shut. The gate's other conditions (the
+        game runs, the program file) are `_ro_gate`'s, unchanged."""
+        side = self._ro_side
+        if not isinstance(side, dict) or side.get("enabled") is False or side.get("built") is not True:
+            return None
+        port = side.get("port")
+        if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
+            port = READOUTS_DEFAULT_PORT
+        return port
+
+    def _ro_shadow_gate(self, on, port):
+        """`both`: the shadow's (on, port). The reader's gate when it is open; else open on
+        `_ro_bridge_port` when the game runs, the log announced nothing this run and the program
+        file is there (`_ro_gate`'s conditions with the bridge's second way); else shut."""
+        if on:
+            return True, port
+        if self.game_running is not True or self._ro_announced()[0]:
+            return False, None
+        try:
+            there = self._ro_exe is not None and os.path.isfile(self._ro_exe)
+        except Exception:                              # noqa: BLE001 - not known to be there: shut
+            there = False
+        b_port = self._ro_bridge_port() if there else None
+        return (b_port is not None), b_port
+
+    def _ro_bridge_turn(self, ro):
+        """Plan T1009 stage S4a, each turn with a `both` or `sdk` reader: one INFO line for each start
+        and each exit of the bridge (its `starts` and `exits` counters moving), at most
+        READOUTS_BRIDGE_LINES per run of the game; in `both`, one WARNING line per run of the game when
+        the shadow is `no bridge` (the model stays the reader's), and one the first time the comparer
+        counts a difference (the first differing path's name only); at the game's exit, the
+        comparer's summary line (`_ro_summary`). Counters, fixed words and field names only."""
+        running = self.game_running is True
+        if self._ro_game_was and not running:
+            self._ro_summary()
+            self._ro_bridge_lines = 0
+            self._ro_nb_warned = False
+        self._ro_game_was = running
+        read = getattr(ro, "bridge_status", None)
+        st = read() if callable(read) else None
+        if not isinstance(st, dict):
+            return
+        num = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0   # noqa: E731
+        starts, exits = num(st.get("starts")), num(st.get("exits"))
+        was_starts, was_exits = self._ro_bridge_counts
+        self._ro_bridge_counts = (starts, exits)
+        for kind, now_n, was_n in (("started", starts, was_starts), ("exited", exits, was_exits)):
+            if now_n > was_n and self._ro_bridge_lines < READOUTS_BRIDGE_LINES:
+                self._ro_bridge_lines += 1
+                self.log.info("telemetry: the bridge %s (%s %d since the service started)", kind,
+                              "start" if kind == "started" else "exit", now_n)
+        if self._ro_source != "both":
+            return
+        if st.get("state") == "no bridge" and not self._ro_nb_warned:
+            self._ro_nb_warned = True
+            reason = clean_text(str(st.get("reason") or ""))[:60]
+            self.log.warning("telemetry: no bridge beside the reader%s; the page reads the dashboard's own reader",
+                             " (%s)" % reason if reason else "")
+        cmp_read = getattr(ro, "compare_status", None)
+        cmp_ = cmp_read() if callable(cmp_read) else None
+        if isinstance(cmp_, dict) and num(cmp_.get("differ")) > 0 and not self._ro_diff_warned:
+            self._ro_diff_warned = True
+            paths = cmp_.get("diff_paths") if isinstance(cmp_.get("diff_paths"), list) else []
+            first = clean_text(str(paths[0]))[:80] if paths else "?"
+            self.log.warning("telemetry: stream compare: the bridge's frame differs from the reader's (first at %s)",
+                             first)
+
+    def _ro_summary(self):
+        """`both`: the comparer's one line (plan T1009 4.4) as an INFO line of the service's log, at the
+        game's exit and at the stop. Counts only."""
+        if self._ro_source != "both" or self.readouts is None:
+            return
+        read = getattr(self.readouts, "compare_summary", None)
+        try:
+            line = read() if callable(read) else None
+        except Exception:                              # noqa: BLE001 - no line rather than a fault
+            line = None
+        if isinstance(line, str) and line:
+            self.log.info("telemetry: %s", clean_text(line)[:240])
 
     def _ro_side_turn(self):
         """Each turn, before the gate: the game's side read again (`Readouts.game_side()`, a few
@@ -3444,6 +3595,9 @@ class Service:
             return "no program file beside the game's log"
         if gate == "off in game":
             return "the game's side says Game Telemetry is off"
+        if (gate == "not announced" and self._ro_source == "sdk" and isinstance(self._ro_side, dict)
+                and self._ro_side.get("built") is False):
+            return "CIG's bridge is not built"         # plan T1009 S4a: the second way in needs it
         return None
 
     def _ro_condition_of(self, gate, model, reader_status):
@@ -3463,6 +3617,8 @@ class Service:
         state = reader_status.get("state") if isinstance(reader_status, dict) else None
         if state == "no-schema":
             return "no layout"
+        if state == "no bridge":                       # plan T1009 S4a: CIG's bridge cannot run (source sdk)
+            return "no bridge"
         if state in ("refused", "off in game"):        # plan T981 A3's states: the game's answer
             return state
         return "waiting"
@@ -3482,7 +3638,10 @@ class Service:
         try:
             self._ro_side_turn()
             on, port, gate = self._ro_gate()
-            ro.allow(on, port)
+            if self._ro_source == "both":
+                ro.allow(on, port, bridge=self._ro_shadow_gate(on, port))
+            else:
+                ro.allow(on, port)
             in_game = self.reader.state.session.get("game") == "in_game"
             if in_game and not self._ro_in_game:
                 # The stream is said to be silent until the character spawns [ref: T029's notes],
@@ -3496,6 +3655,7 @@ class Service:
             if on and seen is None and len(self._ro_warned) < len(READOUTS_CAUTIONS):
                 seen = ro.status()                     # streaming: the reader's game_side, for the cautions only
             self._ro_caution_turn(seen)
+            self._ro_bridge_turn(ro)
         except Exception:                              # noqa: BLE001 - the turn goes on without readings
             self._error("the stream's readings")
             model = None
@@ -3517,7 +3677,7 @@ class Service:
         opened gate on its own thread, so on the turn that opens it its reason is the one it gave
         while shut ("game not running"), which would be false (the review T077, F1)."""
         st = reader_status if isinstance(reader_status, dict) else {}
-        if condition not in ("waiting", "no layout", "refused", "off in game") or st.get("state") == "idle":
+        if condition not in ("waiting", "no layout", "refused", "off in game", "no bridge") or st.get("state") == "idle":
             return ""
         return clean_text(str(st.get("reason") or ""))[:120]
 
@@ -3539,7 +3699,7 @@ class Service:
             return
         detail = self._ro_detail(gate)
         if detail is None and reader_status is None and condition in ("waiting", "no layout", "streaming",
-                                                                       "refused", "off in game"):
+                                                                       "refused", "off in game", "no bridge"):
             try:
                 reader_status = self.readouts.status()
             except Exception:                          # noqa: BLE001 - the line goes without the reason
@@ -3576,6 +3736,8 @@ class Service:
         out = {"enabled": self._ro_enabled, "why_off": self._ro_why_off, "announced": announced, "port": port,
                "condition": self._ro_condition_of(gate, self._ro_model, reader), "detail": self._ro_detail(gate),
                "stale_turns": self._ro_stale_turns, "lost": self._ro_lost, "reader": reader}
+        if self._ro_source != "own":                   # plan T1009 S4a; an "own" block is today's
+            out["source"] = self._ro_source
         # Plan T981 stage A4: the game's side (fixed words and numbers, never a text), and how many
         # passphrases the gate's last read found; present only once one is known, so a reader made
         # without the game's folder (4.10's tests, a replay) gives today's block.
@@ -6851,7 +7013,12 @@ def _side_words(side):
     out["port"] = port if isinstance(port, int) and not isinstance(port, bool) and 1024 <= port <= 65535 else None
     out["profile"] = side.get("profile") if side.get("profile") in READOUTS_SIDE_PROFILE else None
     found = side.get("found")
-    out["found"] = found if isinstance(found, int) and not isinstance(found, bool) and found >= 0 else 0
+    if found is None and "found" in side:              # plan T1009 S4a: "sdk" reads no passphrase: not known
+        out["found"] = None
+    else:
+        out["found"] = found if isinstance(found, int) and not isinstance(found, bool) and found >= 0 else 0
+    if "built" in side:                                # "both" and "sdk": whether CIG's bridge passes its check
+        out["built"] = side.get("built") is True
     return out
 
 

@@ -216,6 +216,93 @@ def read_game_side(live_dir, data_dir=None, environ=None):
                         {"profile": None, "user.cfg": None, "file": None})
 
 
+def read_switches(live_dir, environ=None):
+    """The game's switches without its passphrase (plan T1009 stage S4a, R-P7): a GameSide whose
+    `candidates` is always `[]`, with the `enabled`, `port`, `external`, `triggers` and `debug`,
+    the `profile` word and the stamp `read_game_side(live_dir, None, environ)` gives for the same
+    files (its stamp's "file" always None: no rescue file is looked for). For the dashboard's `sdk`
+    source, where CIG's bridge reads the passphrase itself and Python never holds it.
+
+    The profile and `user.cfg` are read under the same rule (R16: a file is opened only when its
+    write time or size changed), with a store of their own: what is kept of a file is its pair, its
+    stamp and the values of the names SWITCHES and PORT list, never a `Secret` and never the
+    passphrase's text, so a kept read of `read_game_side`'s is never handed out here and one of
+    this function's never there. The game keeps the switches in the same file as the passphrase, so
+    the file's bytes pass through this call; nothing of them is kept past it but those values.
+    Reads only, and never raises."""
+    nothing = GameSide([], None, None, None, None, None, "unreadable",
+                       {"profile": None, "user.cfg": None, "file": None})
+    try:
+        environ = os.environ if environ is None else environ
+        live = _folder(live_dir)
+        stamp = {"profile": None, "user.cfg": None, "file": None}
+        switch_attrs = [attr for _cfg, _env, attr in SWITCHES.values()]
+        cfg_names = [name.lower() for name, _env, _attr in SWITCHES.values()] + [PORT[0].lower()]
+
+        def attrs_only(data):              # the profile's switches; the attributes parsed go with the call
+            attrs = _profile_attrs(data)
+            return None if attrs is None else _Digest(None, {n: attrs[n] for n in switch_attrs if n in attrs})
+
+        def cfg_only(data):                # user.cfg's switches and port, nothing else of the file
+            cfg = _cfg_values(data)
+            return _Digest(None, {n: cfg[n] for n in cfg_names if n in cfg})
+
+        def kept_read(where, cap, digest):
+            # `_read_kept`'s rule, under a key of this function's own ("switches", place): a kept
+            # read is reused when the file's (write time, size) is the pair taken before it.
+            key = ("switches", str(where))
+            pair = settled = None
+            try:
+                st = os.stat(where)
+                pair = (st.st_mtime_ns, st.st_size)
+                settled = time.time_ns() - st.st_mtime_ns >= SETTLED_NS
+            except (FileNotFoundError, NotADirectoryError):
+                _keep(key, None)
+                return None, None, "missing"
+            except Exception:
+                pair = None
+            if pair is not None:
+                with _STORE_LOCK:
+                    kept = _STORE.get(key)
+                    if kept is not None and kept.pair == pair:
+                        _STORE.move_to_end(key)
+                        return kept.digest, kept.stamp, "read"
+            data, got_stamp, word = _read(where, cap)
+            made = None
+            if data is not None:
+                made = digest(data)
+                if made is None:
+                    word = "unreadable"
+            data = None
+            _keep(key, _Kept(pair, got_stamp, made) if word == "read" and pair is not None and settled else None)
+            return made, got_stamp, word
+
+        got, profile = None, "missing"
+        if live is not None:
+            got, stamp["profile"], profile = kept_read(live.joinpath(*PROFILE), PROFILE_CAP, attrs_only)
+        attrs = got.values if got is not None else {}
+        cfg = {}
+        if live is not None:
+            for name in USER_CFG:
+                got, kept_stamp, word = kept_read(live / name, USER_CFG_CAP, cfg_only)
+                if word == "missing":
+                    continue
+                stamp["user.cfg"] = kept_stamp
+                if got is not None:
+                    cfg = got.values
+                break
+        switches = {}
+        for field, (cfg_name, env_name, attr) in SWITCHES.items():
+            from_profile = _access if field == "external" else _bool
+            switches[field] = _first(_bool(cfg.get(cfg_name.lower())), _bool(_env(environ, env_name)),
+                                     from_profile(attrs.get(attr)))
+        port = _first(_port(cfg.get(PORT[0].lower())), _port(_env(environ, PORT[1])))
+        return GameSide([], switches["enabled"], port, switches["external"], switches["triggers"],
+                        switches["debug"], profile, stamp)
+    except Exception:                       # a last resort, as read_game_side's
+        return nothing
+
+
 # ---------------------------------------------------------------------------- the parts
 
 def _read_game_side(live_dir, data_dir, environ):
