@@ -106,6 +106,13 @@ def safe_name(name):
             and not name.startswith(("-", " ")) and not any(c in name for c in "\"'`\\"))
 
 
+def safe_commodity(name):
+    """H-V2: a commodity's name goes on the command line (`--hold NAME=SCU`) only when it passes `safe_name` and
+    holds no "=", which would split `NAME=SCU` wrongly. The one rule: `asked_holds` and the views' model of the
+    hold (`views._hold_asked`, review T977 finding B) both use it."""
+    return bool(safe_name(name)) and "=" not in name
+
+
 def budget_arg(balance):
     """The balance as the reader's `--budget`: the text of a whole number from 1 to MAX_BUDGET, or None
     (no budget: a bool, a float, a negative number, zero and anything else)."""
@@ -134,14 +141,14 @@ def scu_arg(v):
 def asked_holds(holds):
     """H-V2: the groups a press asks about, [{"resource", "commodity", "scu": text}]: of the first MAX_HOLDS
     given ({"resource", "commodity", "scu"}, as `hold_groups` makes them), each whose commodity passes
-    `safe_name` (and holds no "=", which would split `NAME=SCU` wrongly) and whose amount passes `scu_arg`.
-    A group that fails is not asked about, and the one after it does not take its place."""
+    `safe_commodity` (`safe_name`, and no "=") and whose amount passes `scu_arg`. A group that fails is not
+    asked about, and the one after it does not take its place. The views' model asks this function too."""
     out = []
     for g in (list(holds[:MAX_HOLDS]) if isinstance(holds, (list, tuple)) else []):
         if not isinstance(g, dict):
             continue
         name, scu = g.get("commodity"), scu_arg(g.get("scu"))
-        if safe_name(name) and "=" not in name and scu is not None:
+        if safe_commodity(name) and scu is not None:
             out.append({"resource": g.get("resource") if isinstance(g.get("resource"), str) else None,
                         "commodity": name, "scu": scu})
     return out

@@ -26,6 +26,7 @@ from . import operatormode
 from . import pickgroups
 from . import plan as planlib
 from . import readouts as readoutslib
+from . import tradedesk as tradelib                 # plan T964 H-V2: what a press asks about, the service's own rule
 from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
 from .catalogs import LAW_WORDS, SETTING_WORDS
 from .names import is_marker, norm
@@ -3278,18 +3279,23 @@ def _desk(ctx):
 
 HOLD_SUB = "From the log's kiosk buys and sales; the log cannot see the cargo grid."
 SELL_OLD_H = 6                  # D7: a sell price older than this many hours is in the warning look
-MAX_HOLD_ASKED = 3              # H-V2: a press asks where the three largest loads sell
+MAX_HOLD_ASKED = tradelib.MAX_HOLDS     # H-V2: a press asks where the three largest loads sell
 MAX_HOLD_GROUPS = 6             # H-M1: the three a press asks about, then three more as lines; `more` the rest
 MAX_HOLD_NOTES = 3              # H-M1's `notes`
 MAX_SELL_ROWS = 3               # a group's `rows` after `best`; `more` counts the rest
 MAX_SELL_NOTES = 4              # a sell row's `check.notes`, an own row's `flags`
-MAX_HOLD_SCU = 999999.99        # H-V2: an amount the service puts on a command line ("^[0-9]{1,6}(\.[0-9]{1,2})?$")
 HOLD_SRC = {"cd": "CargoDeck's prices, checked, before fees", "own": "The reader's own prices, before fees"}
 HOLD_SRC_SUB = "minutes assumed, no fuel counted"
 HOLD_NOTE = {"unnamed": "The reference table does not name this commodity.",
              "not_asked": "Not asked about: a press asks for the three largest loads.",
              "ask": "A press of the desk's button asks where this sells.",
              "none": "No auto-loading station or city is known to buy this."}
+# Why a press would not ask about a group (H-V2, review T977 finding B): past the three largest (the plan's
+# sentence), a name the service does not put on a command line (`tradedesk.safe_commodity`: "E'tam", "Xa'Pyen"),
+# or no amount it can send (`tradedesk.scu_arg`; a lot whose sale was not proven, ruling D22, has 0 left).
+HOLD_NOT_ASKED = {"past": HOLD_NOTE["not_asked"],
+                  "name": "Not asked about: the desk cannot send this name to the trade reader.",
+                  "amount": "Not asked about: the log does not say how much of this is left."}
 HOLD_OWN = "CargoDeck did not answer (%s); these are the reader's own prices."
 HOLD_CD_NO_ROW = "CargoDeck listed no auto-loading station or city for this; these are the reader's own prices."
 HOLD_MANUAL = "bought with manual loading: the log does not say where the boxes are"
@@ -3334,19 +3340,32 @@ def _hold_groups(lots):
     return sorted(groups, key=lambda g: -worth(g))
 
 
-def _askable(g):
-    """Would a press ask about this group (H-V2): a named commodity, and an amount above 0 that fits the command
-    line's form. The service also passes the name through `tradedesk.safe_name`; the reference table's names
-    pass it."""
-    if g[0].get("commodity") in (None, "?") or not isinstance(g[0].get("commodity"), str):
-        return False
-    left = sum(_num(x.get("left")) or 0 for x in g)
-    return 0 < round(left, 2) <= MAX_HOLD_SCU
+def _hold_asked(h):
+    """What a press of the desk's button would ask about now (H-V2), worked out by the service's own functions on
+    the same hold (`hints["trade"]["hold"]` is the service's `hold.build` answer): `tradedesk.hold_groups`, then
+    `tradedesk.asked_holds` (of the first three, each whose name passes `safe_commodity` and whose amount passes
+    `scu_arg`; the one after a group that fails does not take its place). Returns (the set of resources a press
+    asks about, {resource: the service's group} for every group it lists). One rule, so that the model never says
+    a press asks about a load the service will not send, nor offers a press that can only be refused (review T977
+    finding B)."""
+    listed = tradelib.hold_groups(h) if isinstance(h, dict) else []
+    return {g["resource"] for g in tradelib.asked_holds(listed)}, {g["resource"]: g for g in listed}
+
+
+def _not_asked_why(g, asked, listed):
+    """None when a press would ask about this group, else why not: "name", "amount" or "past" (HOLD_NOT_ASKED)."""
+    res, name = g[0].get("resource"), g[0].get("commodity")
+    if res in asked:
+        return None
+    if not tradelib.safe_commodity(name):
+        return "name"
+    if res not in listed or tradelib.scu_arg(listed[res]["scu"]) is None:
+        return "amount"
+    return "past"
 
 
 def _hold_askable(t):
-    h = _hold_hint(t)
-    return bool(h) and any(_askable(g) for g in _hold_groups(_items(h.get("lots"))))
+    return bool(_hold_asked(_hold_hint(t))[0])
 
 
 def _figures(g):
@@ -3502,6 +3521,13 @@ def _single(row):
                 MAX_LINE)
 
 
+def _confirmed(row, origins):
+    """H-M7: a CargoDeck row that may lead with no sentence: verdict `ok` on two origins or more (review T977
+    finding C: the answer's `best_confirmed` is taken only when its row is that)."""
+    c = row.get("check")
+    return isinstance(c, dict) and c.get("verdict") == "ok" and len(origins) >= 2
+
+
 def _hold_lead(made, kind, part):
     """H-M7: (best, best_note, the rows that do not lead). `made`: [(row model, origins)] in the source's
     order; `part`: the reader's hold (its `best_confirmed` and `best_single`)."""
@@ -3510,7 +3536,8 @@ def _hold_lead(made, kind, part):
     if kind == "cd":
         cd = _obj(part.get("cargodeck"))
         bc, bs = _whole(cd.get("best_confirmed")), _whole(cd.get("best_single"))
-        at = next((i for i, (r, o) in enumerate(made) if bc is not None and r["rank"] == bc), None)
+        at = next((i for i, (r, o) in enumerate(made) if bc is not None and r["rank"] == bc and _confirmed(r, o)),
+                  None)                       # a best_confirmed that is not `ok` on two origins counts as none
         single = next((i for i, (r, o) in enumerate(made) if bs is not None and r["rank"] == bs), None)
         if at is None and single is not None:
             note, at = _single(made[single][0]), single
@@ -3555,8 +3582,8 @@ def _sell_parts(t):
     return parse_time(a.get("asked")), out, reason
 
 
-def _hold_group(ctx, g, index, t, sell, pin_key):
-    """H-M2: one group (`index` its place among the groups a press would ask about, None for one it would not)."""
+def _hold_group(ctx, g, why, t, sell, pin_key):
+    """H-M2: one group (`why`: None when a press would ask about it, else why not, `_not_asked_why`)."""
     lot, fig = g[0], _figures(g)
     name = _text(lot.get("commodity")) or "?"
     res = holdlib.resource(lot.get("resource"))
@@ -3594,7 +3621,7 @@ def _hold_group(ctx, g, index, t, sell, pin_key):
         state = "ok"
     elif res in parts and reason is not None:
         state = "failed"
-    elif index is None or index >= MAX_HOLD_ASKED:
+    elif why is not None:
         state = "not_asked"
     else:
         state = "ask"
@@ -3623,7 +3650,9 @@ def _hold_group(ctx, g, index, t, sell, pin_key):
                               "stale": asked_t is None or ctx.now - asked_t >= DESK_STALE_S},
                        best=best, best_note=note, rows=others[:MAX_SELL_ROWS], more=max(0, len(others) - MAX_SELL_ROWS))
     out["state"] = state
-    if state in HOLD_NOTE:
+    if state == "not_asked":
+        out["note"] = HOLD_NOT_ASKED[why]
+    elif state in HOLD_NOTE:
         out["note"] = HOLD_NOTE[state]
     out["note_kind"] = state if out["note"] else None
     return out
@@ -3672,13 +3701,11 @@ def _desk_hold(ctx, t):
         return None
     groups = _hold_groups(_items(h.get("lots")))
     sell, pin_key = _sell_parts(t), _pin_key(t)
-    shown, n = [], 0
+    asked, listed = _hold_asked(h)
+    shown = []
     for g in groups:
-        index = None
-        if _askable(g):
-            index, n = n, n + 1
         if len(shown) < MAX_HOLD_GROUPS:
-            m = _guard(lambda: _hold_group(ctx, g, index, t, sell, pin_key))
+            m = _guard(lambda: _hold_group(ctx, g, _not_asked_why(g, asked, listed), t, sell, pin_key))
             if m is not None:
                 shown.append(m)
     notes, gone = _hold_notes(ctx, h), _hold_gone(ctx, h)

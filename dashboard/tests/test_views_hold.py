@@ -8,6 +8,10 @@ are the plans' examples. One test for each state of plan 3.3 (1 to 20), each row
 examples of 5.7, and the properties P11, P12, P14, P16, P18 and P19. H-M10 as the lead's ruling D20 has it: a
 stock level 1 gets no note; an old lead gets "Read 11h ago: the kiosk may pay less now, ..." when H-M7 gave none.
 
+Review T977's findings B and C (fix round T978): the model asks the service's own functions what a press asks
+about (`tradedesk.hold_groups`, `asked_holds`, `safe_commodity`, `scu_arg`), and takes the answer's
+`best_confirmed` only when its row is `ok` on two origins or more (`NotAskedTest`, `BestConfirmedTest`).
+
 `hold_cargo_model()` gives Cargo's model for one load with sell rows in hand (a row on two origins, rows on one,
 a stock note, a `yours`): stage SW5's page test imports it.
 
@@ -20,7 +24,7 @@ from unittest import mock
 import scdash_testlib as lib  # noqa: F401  (puts dashboard/ on sys.path)
 import test_views_desk as TD
 import test_views_trade as TV
-from scdash import views
+from scdash import tradedesk, views
 
 RES, RES2 = "93c8b7df-d6ac-4b4f-a115-b0e3afc238b8", "a1000000-0000-4000-8000-000000000002"
 SHIPS = {"DRAK_Golem_OX": "Drake Golem OX", "ANVL_C8R_Pisces_Rescue": "Anvil C8R Pisces Rescue"}
@@ -489,6 +493,95 @@ class PropertiesTest(Case):
         own = self.group(hint(hold(lot()), answer([part([], [orow(1, "Area18", 18000)])])))
         self.assertTrue(own["source"]["text"].endswith("before fees"))
         self.assertNotIn("after", repr(g))
+
+
+class NotAskedTest(Case):
+    """Review T977 finding B: what a press asks about is the service's own rule (H-V2), so a load it will not send
+    never reads "A press of the desk's button asks where this sells.", before or after a press, and with no ship
+    a press that can only be refused (409, "no ship known yet") is not offered."""
+    NAME = "Not asked about: the desk cannot send this name to the trade reader."
+    AMOUNT = "Not asked about: the log does not say how much of this is left."
+    PAST = "Not asked about: a press asks for the three largest loads."
+    ASK = "A press of the desk's button asks where this sells."
+    # three of the reference table's names fail the command line's rule [seen, T977]; "=" would split NAME=SCU
+    REFUSED = ("E'tam", "Xa'Pyen", 'CO<font size="%d">2</font>', "Be=ryl")
+
+    def test_a_name_the_service_does_not_send(self):
+        for name in self.REFUSED:
+            for ans in (None, answer(parts=[], holds=[])):      # before a press, and after one that left it out
+                g = self.group(hint(hold(lot(commodity=name, res=RES2)), ans))
+                self.assertEqual((g["state"], g["note"], g["note_kind"], g["note_tone"], g["best"], g["rows"]),
+                                 ("not_asked", self.NAME, "not_asked", None, None, []), (name, ans is None))
+
+    def test_no_ship_and_only_such_a_load_offers_no_press(self):
+        d = self.cargo(hint(hold(lot(commodity="E'tam", res=RES2)), None, ship=None, ship_how=None),
+                       seated=False)["desk"]
+        self.assertEqual((d["can_ask"], d["note"], d["note_kind"]),
+                         (False, "Sit in a ship once: the desk needs to know the hold.", "no_ship"))
+        d = self.cargo(hint(hold(lot(commodity="E'tam", res=RES2), lot(2)), None, ship=None, ship_how=None),
+                       seated=False)["desk"]               # beside a load the service sends, the press is offered
+        self.assertEqual((d["can_ask"], d["note"], [g["state"] for g in d["hold"]["lots"]]),
+                         (True, "No ship known yet: a press asks where your load sells.", ["not_asked", "ask"]))
+
+    def test_the_next_load_does_not_take_its_place(self):
+        """As `asked_holds`: of the three largest, the one the service cannot send is left off, and the fourth
+        largest stays unasked."""
+        lots = [lot(1, "E'tam", RES2, per=9000.0)] + [
+            lot(i, "C%d" % i, "a1000000-0000-4000-8000-%012d" % (10 + i), per=1000.0 * (8 - i)) for i in (2, 3, 4)]
+        h = self.hold(hint(hold(*lots)))
+        self.assertEqual([(g["commodity"], g["state"], g["note"]) for g in h["lots"]],
+                         [("E'tam", "not_asked", self.NAME), ("C2", "ask", self.ASK), ("C3", "ask", self.ASK),
+                          ("C4", "not_asked", self.PAST)])
+
+    def test_no_amount_to_send(self):
+        """Ruling D22: a lot whose sale was not proven has 0 left, not sure; the service sends no amount for it."""
+        g = self.group(hint(hold(lot(left=0.0, sure=False, sales=[{"t": BUY_T + 60, "scu": 62.0, "sure": False}])),
+                            None))
+        self.assertEqual((g["amount"], g["state"], g["note"]), ("?", "not_asked", self.AMOUNT))
+        d = self.cargo(hint(hold(lot(left=0.0, sure=False)), None, ship=None, ship_how=None), seated=False)["desk"]
+        self.assertFalse(d["can_ask"])
+
+    def test_the_same_answer_as_the_service_for_every_name(self):
+        for name in self.REFUSED + ("Beryl", "Laranite (Raw)", "-x", " Beryl", "a" * 60, "a" * 61, "Be\\ryl",
+                                    "Be`ryl", 'Be"ryl'):
+            h = hold(lot(commodity=name))
+            sent = bool(tradedesk.asked_holds(tradedesk.hold_groups(h)))
+            self.assertEqual(self.group(hint(h, None))["state"] == "ask", sent, name)
+            d = self.cargo(hint(h, None, ship=None, ship_how=None), seated=False)["desk"]
+            self.assertEqual(d["can_ask"], sent, name)
+
+    def test_the_model_asks_the_services_function(self):
+        """No copy of the rule in the views: what `tradedesk.asked_holds` keeps is what reads "ask"."""
+        lots = [lot(i, "C%d" % i, "a1000000-0000-4000-8000-%012d" % (10 + i)) for i in (1, 2)]
+        real = tradedesk.asked_holds
+        with mock.patch.object(tradedesk, "asked_holds", lambda gs: [g for g in real(gs) if g["commodity"] == "C2"]):
+            got = [(g["commodity"], g["state"]) for g in self.hold(hint(hold(*lots)))["lots"]]
+        self.assertEqual(got, [("C1", "not_asked"), ("C2", "ask")])
+
+
+class BestConfirmedTest(Case):
+    """Review T977 finding C (H-M7): the answer's `best_confirmed` leads with no sentence only when its row is
+    `ok` on two origins or more; any other row it names counts as none, and H-M7's sentence then applies."""
+
+    def test_a_row_on_one_origin_named_best_confirmed(self):
+        rows = [srow(1, "Rod's Fuel 'N Supplies", 20000, ("UEX",), age_h=1.0), srow(2, "Everus Harbor", 18900)]
+        for bs, want in ((1, (1, "No price is backed by a second source: this one is UEX's alone, 1h old.")),
+                         (None, (1, "None of these rows passes the check."))):
+            g = self.group(hint(hold(lot()), answer([part(rows, bc=1, bs=bs)])))
+            self.assertEqual((g["best"]["rank"], g["best_note"]), want, bs)
+            self.assertEqual([r["rank"] for r in g["rows"]], [2])
+
+    def test_a_row_that_fails_the_check_named_best_confirmed(self):
+        rows = [srow(1, "Rod's Fuel 'N Supplies", 20000, verdict="differs"), srow(2, "Everus Harbor", 18900)]
+        g = self.group(hint(hold(lot()), answer([part(rows, bc=1, bs=None)])))
+        self.assertEqual((g["best"]["rank"], g["best"]["check"]["verdict"], g["best_note"]),
+                         (1, "differs", "None of these rows passes the check."))
+
+    def test_a_confirmed_row_still_leads(self):
+        rows = [srow(1, "Rod's Fuel 'N Supplies", 20000, ("UEX",), age_h=1.0), srow(2, "Everus Harbor", 18900)]
+        g = self.group(hint(hold(lot()), answer([part(rows, bc=2, bs=1)])))
+        self.assertEqual((g["best"]["rank"], g["best_note"]),
+                         (2, "Rank 1, Rod's Fuel 'N Supplies at 20,000, rests on UEX alone, 1h old; " + TWO))
 
 
 class GuardTest(Case):
