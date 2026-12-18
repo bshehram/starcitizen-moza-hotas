@@ -15,13 +15,24 @@ Rules this file keeps, and why:
   but the one empty request. The socket is private (`__sock`), no function here takes a path, a
   method or a host, and only `telemetry.py` imports this module (tests check all three).
 - **Loopback only.** It connects to 127.0.0.1 and nowhere else; only the port can vary.
+- **The passphrase rides in that one frame and nowhere else** (5.0 builds; plan T981 stage A2).
+  `GrpcStream(..., bearer=...)` takes an object whose `reveal()` gives the text, checks it with
+  this file's own copy of the rule (1 to 128 characters, each 0x20 to 0x7E, no space first or
+  last; else `ValueError("bad passphrase")`, which names none of it) and keeps it in a private
+  attribute. The request is then today's block followed by one field, `authorization: Bearer
+  <text>`, as an HPACK literal never indexed (RFC 7541's mark for a secret), and
+  `_check_outgoing` compares the whole HEADERS payload with a literal it builds itself from that
+  text. With no bearer the bytes sent are today's, byte for byte. Nothing here formats, logs or
+  returns the text, and a PING answer can only echo a ping the game sent, so no other frame can
+  carry it.
 - **Every byte is untrusted, and the caps are sized to the real stream**, about 700 bytes per
   snapshot, 15 to 18 snapshots and about 13 KB a second [ref: CSR's captures, decoded here]:
   frames over 16 KB, header blocks over 16 KB, messages over 32 KB, more than 512 KB, 100
   messages, 500 frames or 500 socket reads in one second, a flood of pings or settings,
   compressed messages and server push all end the connection with a ProtocolError. Nothing here
   waits without a timeout. Text the server chose never leaves this file: only numbers do
-  (a grpc-status, a GOAWAY or reset code).
+  (a grpc-status, a GOAWAY or reset code), and this file's own word for why a stream ended
+  (`StreamClosed.klass`, from fixed phrases searched for in the trailers, then the number).
 
 How the game's side behaves is second-hand: the game runs gRPC C++ 1.49.2 (its include path is
 in the program file [game]), and other tools report it streams 14 to 18 snapshots a second
@@ -78,11 +89,18 @@ _RATE_CAPS = (MAX_FRAMES_PER_S, MAX_BYTES_PER_S, MAX_PINGS_PER_S, MAX_SETTINGS_P
 
 class StreamClosed(Exception):
     """The stream is over: the game closed it, reset it, or the socket failed. `reason` is a
-    short text of this file's own words and numbers, never text the server sent."""
+    short text of this file's own words and numbers, never text the server sent.
 
-    def __init__(self, reason):
+    For an end that arrived as trailers (a HEADERS frame with END_STREAM), `status` is the
+    grpc-status number when it was readable and `klass` this file's word for the end (see
+    END_CLASSES), or None; for any other end both are None. The server's own text is kept in
+    no attribute: the trailers are searched for fixed phrases and only the word leaves."""
+
+    def __init__(self, reason, status=None, klass=None):
         super().__init__(reason)
         self.reason = reason
+        self.status = status
+        self.klass = klass
 
 
 class ProtocolError(StreamClosed):
@@ -175,6 +193,51 @@ def _grpc_status(raw):
     return int(m.group(1)) if m else None
 
 
+# Why a stream ended, in this file's own words (plan T981 section 5.3), for StreamClosed.klass.
+# The phrases are the 5.0 server's own [PTU build 13461600, provisional: read from the program
+# file's strings by T979; re-check on LIVE], matched as ASCII bytes anywhere in the trailer
+# block and before any number: gRPC C++ sends grpc-message as a plain literal with its spaces
+# kept [seen 2026-12-18 from a grpcio server in stage A2's evidence run; the game's own server
+# not yet met]. Which numbers the game sends with them is not in its strings [verify, LIVE]; the
+# numbers below are gRPC's own codes.
+SLOW_DOWN, NOT_READY, PASSPHRASE, NOT_SERVED = "slow down", "not ready", "passphrase", "not served"
+END_CLASSES = (SLOW_DOWN, NOT_READY, PASSPHRASE, NOT_SERVED)
+_END_PHRASES = ((b"Too many wrong", SLOW_DOWN),        # the game's limit on wrong passphrases
+                (b"no passphrase yet", NOT_READY),     # the game is still making one
+                (b"Missing or wrong", PASSPHRASE))     # none sent, or the wrong one
+_END_CODES = {8: SLOW_DOWN,          # RESOURCE_EXHAUSTED
+              16: PASSPHRASE,        # UNAUTHENTICATED
+              7: PASSPHRASE,         # PERMISSION_DENIED
+              12: NOT_SERVED,        # UNIMPLEMENTED: the server runs, the telemetry service does not
+              14: NOT_READY}         # UNAVAILABLE
+
+
+def _end_class(raw, code):
+    """This file's word for the end a trailer block reports, or None: phrases first, then the
+    grpc-status number. Only the word is returned, never a part of the block."""
+    for phrase, word in _END_PHRASES:
+        if phrase in raw:
+            return word
+    return _END_CODES.get(code)
+
+
+MAX_PASSPHRASE = 128     # [PTU] the setting's text: "Up to 128 characters"
+
+
+def _passphrase_ok(text):
+    """This file's own copy of the rule for a passphrase [PTU: "up to 128 printable ASCII
+    characters, with no space at either end"]: a str of 1 to 128 characters, each 0x20 to 0x7E,
+    no space first or last. Written here, not imported: this file imports nothing of ours."""
+    return (type(text) is str and 0 < len(text) <= MAX_PASSPHRASE
+            and text[0] != " " and text[-1] != " " and all(" " <= c <= "~" for c in text))
+
+
+def _bearer_field(text):
+    """The one header field a passphrase adds to the request: `authorization` (static index 23)
+    as a literal never indexed, then `Bearer <text>` as a plain string without Huffman."""
+    return hpack_int(23, 4, 0x10) + hpack_str("Bearer " + text)
+
+
 class GrpcStream:
     """One call of the telemetry stream on 127.0.0.1:<port>. `poll()` waits up to
     `read_timeout` for bytes and returns the complete gRPC messages that arrived.
@@ -187,14 +250,31 @@ class GrpcStream:
     256 KB window is offered and topped up as data is read, instead of 2 GB; HEADERS and
     CONTINUATION blocks are tracked and capped; DATA before the response headers, push promises,
     bad padding, bad SETTINGS and PING sizes, and floods are protocol errors; the end of the
-    stream is reported once, after the messages that came with it."""
+    stream is reported once, after the messages that came with it. This project's own (plan
+    T981 stage A2): a passphrase, `bearer`, adds one field after the block, and an end that
+    comes as trailers carries its grpc-status and this file's word for it."""
 
     def __init__(self, port, connect_timeout=2.0, read_timeout=1.0, max_message=MAX_MESSAGE,
-                 connect=True):
+                 connect=True, bearer=None):
         """With connect=False only the socket is made; call connect() next. That lets another
         thread close() a stream that is still connecting: on Windows a refused connection to
-        a loopback port takes about 2 s [seen 2026-11-27], and close() ends it at once."""
+        a loopback port takes about 2 s [seen 2026-11-27], and close() ends it at once.
+
+        `bearer` is None (the request is today's, byte for byte) or an object whose `reveal()`
+        returns the passphrase as a str. A text that breaks the rule (see `_passphrase_ok`), or
+        a bearer with no such method, raises ValueError("bad passphrase") before any socket is
+        made, with no part of the text in it."""
         _authority(port)                 # validates the port
+        text = None
+        if bearer is not None:
+            try:
+                text = bearer.reveal()
+            except Exception:
+                text = None
+            if not _passphrase_ok(text):
+                text = None
+                raise ValueError("bad passphrase")   # raised outside the except: no context kept
+        self.__bearer = text             # private; read only by connect() and _check_outgoing()
         self.port = port
         self.max_message = max_message
         self.connect_timeout = connect_timeout
@@ -207,6 +287,8 @@ class GrpcStream:
         self._in_headers = False
         self._header_bytes = 0
         self._end = None
+        self._end_status = self._end_klass = None
+        self._pings_owed = []            # payloads of the game's pings not yet answered
         self._closed = False
         self._close_lock = threading.Lock()
         self._sent_preface = self._sent_headers = self._sent_request = False
@@ -230,7 +312,8 @@ class GrpcStream:
             self._write(PREFACE
                         + frame(SETTINGS, 0, 0, _SETTINGS)
                         + frame(WINDOW_UPDATE, 0, 0, struct.pack(">I", WINDOW - 65535))
-                        + frame(HEADERS, F_END_HEADERS, 1, request_headers(self.port))
+                        + frame(HEADERS, F_END_HEADERS, 1, request_headers(self.port)
+                                + (b"" if self.__bearer is None else _bearer_field(self.__bearer)))
                         + frame(DATA, F_END_STREAM, 1, _EMPTY_REQUEST))
             self.__sock.settimeout(self.read_timeout)
         except BaseException:
@@ -300,6 +383,19 @@ class GrpcStream:
                         + b"\x0f\x10\x10application/grpc\x00\x02te\x08trailers"
                         + b"\x00\x14grpc-accept-encoding\x08identity"
                         + b"\x00\x0auser-agent\x10scdash-telemetry")
+                # A passphrase given at construction adds one field after the block, written
+                # out here too, from the text kept then and checked again by the same rule:
+                # never indexed, name = static index 23 (`authorization`), then a plain string
+                # [RFC 7541 6.2.3, Appendix A]. "Bearer " and 128 characters are 135 bytes at
+                # most, so the length takes one byte up to 126 and two from 127.
+                text = self.__bearer
+                if text is not None:
+                    if not (type(text) is str and 0 < len(text) <= 128 and text[0] != " "
+                            and text[-1] != " " and all(" " <= c <= "~" for c in text)):
+                        raise SendRefused("bad passphrase")
+                    value = b"Bearer " + text.encode("ascii")
+                    want += (b"\x1f\x08" + (bytes([len(value)]) if len(value) < 0x7F
+                                            else bytes([0x7F, len(value) - 0x7F])) + value)
                 if self._sent_headers or sid != 1 or flags != F_END_HEADERS or payload != want:
                     raise SendRefused("a request other than the stream")
                 self._sent_headers = True
@@ -314,11 +410,18 @@ class GrpcStream:
                 if sid != 0 or not (payload == ours and flags == 0 or payload == b"" and flags == F_ACK):
                     raise SendRefused("other settings")
             elif ftype == WINDOW_UPDATE:
-                if sid not in (0, 1) or ln != 4 or flags:
+                # The increment is never more than the window offered (the reader tops it up by
+                # what it has read), so its 4 bytes are a number up to WINDOW (0x40000) and
+                # cannot carry three characters of anything.
+                if (sid not in (0, 1) or ln != 4 or flags
+                        or not 0 < int.from_bytes(payload, "big") <= WINDOW):
                     raise SendRefused("a bad window update")
             elif ftype == PING:
-                if sid != 0 or ln != 8 or flags != F_ACK:
+                # Only an answer, and only to a ping the game sent: its 8 bytes are an echo,
+                # so nothing of ours can ride in them.
+                if sid != 0 or ln != 8 or flags != F_ACK or payload not in self._pings_owed:
                     raise SendRefused("a ping that is not an answer")
+                self._pings_owed.remove(payload)
             else:
                 raise SendRefused("frame type %d" % ftype)
 
@@ -337,7 +440,7 @@ class GrpcStream:
         """Complete gRPC messages that arrived within one read timeout (maybe none).
         Raises StreamClosed (or ProtocolError) when the stream is over."""
         if self._end is not None:
-            raise StreamClosed(self._end)
+            raise self._ended()
         if self._closed:
             raise StreamClosed("closed")
         try:
@@ -366,8 +469,12 @@ class GrpcStream:
             self._count(_R_FRAMES)
             self._frame_in(ftype, flags, sid, payload, msgs)
         if self._end is not None and not msgs:
-            raise StreamClosed(self._end)
+            raise self._ended()
         return msgs
+
+    def _ended(self):
+        """The end, as a StreamClosed with its grpc-status and class when it came as trailers."""
+        return StreamClosed(self._end, self._end_status, self._end_klass)
 
     def _frame_in(self, ftype, flags, sid, payload, msgs):
         ln = len(payload)
@@ -389,6 +496,7 @@ class GrpcStream:
                 code = _grpc_status(payload)
                 self._end = ("ended by the game (grpc-status %d)" % code if code is not None
                              else "ended by the game (no readable grpc-status)")
+                self._end_status, self._end_klass = code, _end_class(payload, code)
         elif ftype == CONTINUATION:
             if not self._in_headers or sid != 1:
                 raise ProtocolError("stray continuation")
@@ -413,6 +521,7 @@ class GrpcStream:
                 raise ProtocolError("bad ping")
             if not flags & F_ACK:
                 self._count(_R_PINGS)
+                self._pings_owed.append(payload)
                 self._write(frame(PING, F_ACK, 0, payload))
         elif ftype == GOAWAY:
             code = int.from_bytes(payload[4:8], "big") if ln >= 8 else -1

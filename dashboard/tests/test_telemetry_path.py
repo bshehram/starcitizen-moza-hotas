@@ -13,6 +13,10 @@ The guarantee is structural, and this file tests each layer:
    telemetry files takes a path, host, method or endpoint, the client has one socket write and
    one connect, and nothing reaches into the private socket.
 3. **The wire** (runtime): every path any fake server in the run was asked for.
+4. **The passphrase** (5.0 builds, plan T981 stage A2; `BearerTest`): a bearer adds one field
+   after today's block, the check compares the whole frame with a literal of its own, no
+   other frame can carry the text, only valid texts are taken, and a text shaped like a
+   second header block is still one value: one request, one path.
 
 Each of the three mutations the stage 6 review got past the first version is tested: a path
 parameter named `endpoint`, a second module sending its own HEADERS on the stream's socket, and
@@ -390,6 +394,176 @@ class WireTest(unittest.TestCase):
                 c.close()
         self.assertEqual(bad_paths(srv.paths), [OTHER_PATH])
         self.assertNotIn(OTHER_PATH, fake.PATHS_SEEN)
+
+
+# --------------------------------------------------------------------------- the passphrase
+
+def todays_block(port):
+    """The request's header block as it was before the passphrase, written out."""
+    auth = b"127.0.0.1:%d" % port
+    return (b"\x83\x86\x04\x3a/sc.game.telemetry.v1.GameTelemetryService/TelemetryStream"
+            + b"\x01" + bytes([len(auth)]) + auth
+            + b"\x0f\x10\x10application/grpc\x00\x02te\x08trailers"
+            + b"\x00\x14grpc-accept-encoding\x08identity"
+            + b"\x00\x0auser-agent\x10scdash-telemetry")
+
+
+def first_messages(port, bearer=None, n=1):
+    s = h2.GrpcStream(port, read_timeout=0.1, bearer=bearer)
+    got = []
+    try:
+        for _ in range(50):
+            got += s.poll()
+            if len(got) >= n:
+                break
+    finally:
+        s.close()
+    return got
+
+
+class BearerTest(unittest.TestCase):
+    """Plan T981 stage A2: the passphrase rides in the one HEADERS frame, after today's block,
+    and nowhere else (R1, R2, R4, R7)."""
+
+    def test_without_a_bearer_the_bytes_are_todays(self):
+        with fake.FakeServer([b"hello"], record_global=False) as srv:
+            self.assertTrue(first_messages(srv.port))
+            self.assertTrue(first_messages(srv.port, bearer=None))
+        self.assertEqual(srv.header_blocks, [todays_block(srv.port)] * 2)
+        self.assertEqual(srv.auth_fields, [0, 0])
+
+    def test_the_two_examples(self):
+        long = ("canary-walnut-harbor-" * 7)[:128]
+        for text, field in (("ab-cd", bytes.fromhex("1f 08 0c 42 65 61 72 65 72 20 61 62 2d 63 64")),
+                            (long, b"\x1f\x08\x7f\x08Bearer " + long.encode("ascii"))):
+            with self.subTest(length=len(text)):
+                self.assertEqual(h2._bearer_field(text), field)
+                with fake.FakeServer([b"hello"], passphrase=text, record_global=False) as srv:
+                    self.assertTrue(first_messages(srv.port, fake.Bearer(text)))
+                self.assertEqual(srv.header_blocks, [todays_block(srv.port) + field])
+                self.assertEqual((srv.auth_fields, srv.bearers, srv.refused), ([1], [text], 0))
+
+    def test_only_valid_texts_are_taken(self):
+        class Raises:
+            def reveal(self):
+                raise RuntimeError(fake.CANARY)
+        bad = ("", "x" * 129, " canary-walnut", "canary-walnut ", "canary\twalnut", "canary\rwalnut",
+               "canary\nwalnut", "caf\u00e9-walnut", "canary\x7fwalnut", "canary\x00walnut",
+               b"canary-walnut", None, 12345)
+        with fake.FakeServer([b"hello"], record_global=False) as srv:
+            for bearer in [fake.Bearer(t) for t in bad] + [fake.CANARY, Raises()]:
+                with self.subTest(bearer=repr(getattr(bearer, "_text", bearer))[:12]):
+                    with self.assertRaises(ValueError) as cm:
+                        h2.GrpcStream(srv.port, bearer=bearer)
+                    e = cm.exception
+                    self.assertEqual((type(e), e.args), (ValueError, ("bad passphrase",)))
+                    self.assertIsNone(e.__context__)
+                    self.assertIsNone(e.__cause__)
+                    for t in ("canary", "walnut", "x" * 20):
+                        self.assertNotIn(t, fake.anywhere(e))
+            time.sleep(0.3)
+        self.assertEqual(srv.connections, 0)
+        for good in ("x", "~", "walnut harbor", "x" * 128, "!" + " " * 126 + "!"):
+            s = h2.GrpcStream(fake.free_port(), connect=False, bearer=fake.Bearer(good))
+            self.assertNotIn(good if len(good) > 2 else "walnut", repr(s))
+            s.close()
+
+    def test_the_bearers_bytes_go_in_the_one_headers_frame_only(self):
+        text = fake.CANARY
+        field = h2._bearer_field(text)
+        value = ("Bearer " + text).encode("ascii")
+        with fake.FakeServer([b"hello"], passphrase=text, record_global=False) as srv:
+            s = h2.GrpcStream(srv.port, read_timeout=0.1, bearer=fake.Bearer(text))
+            try:
+                got = []
+                for _ in range(50):
+                    got += s.poll()
+                    if got:
+                        break
+                self.assertTrue(got)
+                for bad in (h2.frame(h2.HEADERS, h2.F_END_HEADERS, 1, todays_block(srv.port) + field),
+                            h2.frame(h2.HEADERS, h2.F_END_HEADERS, 3, todays_block(srv.port) + field),
+                            h2.frame(h2.HEADERS, h2.F_END_HEADERS, 3, field),
+                            h2.frame(h2.CONTINUATION, h2.F_END_HEADERS, 1, field),
+                            h2.frame(h2.DATA, 0, 1, b"\0" + len(value).to_bytes(4, "big") + value),
+                            h2.frame(h2.DATA, h2.F_END_STREAM, 1, value),
+                            h2.frame(h2.SETTINGS, 0, 0, value[:24]),
+                            h2.frame(h2.WINDOW_UPDATE, 0, 1, text.encode()[:4]),
+                            h2.frame(h2.WINDOW_UPDATE, 0, 0, text.encode()[-4:]),
+                            h2.frame(h2.PING, h2.F_ACK, 0, text.encode()[:8]),
+                            h2.frame(h2.PING, h2.F_ACK, 0, value[:8]),
+                            h2.frame(h2.PING, 0, 0, text.encode()[:8]),
+                            h2.frame(h2.RST_STREAM, 0, 1, text.encode()[:4]),
+                            h2.frame(h2.GOAWAY, 0, 0, b"\0" * 8 + value)):
+                    with self.assertRaises(h2.SendRefused):
+                        s._write(bad)
+            finally:
+                s.close()
+            time.sleep(0.2)
+        self.assertEqual((srv.paths, srv.auth_fields), ([h2.STREAM_PATH], [1]))
+        # Before the request: a stream with a bearer may not send today's block alone, one
+        # without may not add a field, and one with a bearer may not send another's.
+        start = h2.PREFACE + h2.frame(h2.SETTINGS, 0, 0, h2._SETTINGS)
+        for bearer, block in ((fake.Bearer(text), todays_block(4321)),
+                              (None, todays_block(4321) + field),
+                              (fake.Bearer(text), todays_block(4321) + h2._bearer_field(text + "-x"))):
+            s = h2.GrpcStream(4321, connect=False, bearer=bearer)
+            try:
+                with self.assertRaises(h2.SendRefused):
+                    s._write(start + h2.frame(h2.HEADERS, h2.F_END_HEADERS, 1, block))
+            finally:
+                s.close()
+
+    def test_real_answers_still_pass_the_check(self):
+        # A ping's echo and the window updates the reader sends as it reads are still let out.
+        with fake.FakeServer([b""], modes=("pingflood",), record_global=False) as srv:
+            s = h2.GrpcStream(srv.port, read_timeout=0.1, bearer=fake.Bearer(fake.CANARY))
+            with self.assertRaises(h2.ProtocolError) as cm:
+                for _ in range(50):
+                    s.poll()
+            s.close()
+            time.sleep(0.2)
+        self.assertEqual(cm.exception.reason, "flood")
+        self.assertGreaterEqual(sum(1 for _, t, f, _ in srv.client_frames if t == h2.PING and f == h2.F_ACK), 5)
+        big = b"x" * 30000
+        with fake.FakeServer([big], rate=10.0, record_global=False) as srv:
+            got = first_messages(srv.port, fake.Bearer(fake.CANARY), n=8)
+            time.sleep(0.2)
+        self.assertEqual(len(got), 8)
+        self.assertGreaterEqual(sum(1 for _, t, _, _ in srv.client_frames if t == h2.WINDOW_UPDATE), 3)
+
+    def test_a_bearer_made_of_a_second_header_block(self):
+        # The attack: a text whose bytes read as a second :path field were the value to end
+        # early. Its length prefix keeps it one value: still one request, one path.
+        second = bytes([0x44]) + h2.hpack_str(OTHER_PATH)   # literal, incremental, :path
+        self.assertTrue(all(0x20 <= b <= 0x7E for b in second))
+        text = second.decode("ascii")
+        with fake.FakeServer([b"hello"], passphrase=text, record_global=False) as srv:
+            self.assertTrue(first_messages(srv.port, fake.Bearer(text)))
+            time.sleep(0.1)
+        self.assertEqual((srv.paths, srv.auth_fields, srv.bearers), ([h2.STREAM_PATH], [1], [text]))
+        self.assertNotIn(OTHER_PATH, fake.PATHS_SEEN)
+        # A whole second request block as text is not a passphrase at all.
+        with self.assertRaises(ValueError):
+            h2.GrpcStream(4321, connect=False,
+                          bearer=fake.Bearer(h2.request_headers(4321).decode("latin-1")))
+
+    def test_the_check_builds_its_own_field(self):
+        tree = ast.parse((DASH / "scdash" / "telemetry_h2.py").read_text(encoding="utf-8"))
+        fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_check_outgoing")
+        for name in ("_bearer_field", "hpack_", "request_headers", "_passphrase_ok", "MAX_PASSPHRASE"):
+            self.assertNotIn(name, ast.unparse(fn))
+        # Rebinding the builder at run time to send another text: the check refuses.
+        real = h2._bearer_field
+        with fake.FakeServer([b"hello"], record_global=False) as srv:
+            try:
+                h2._bearer_field = lambda text: real(text + "-x")
+                with self.assertRaises(h2.SendRefused):
+                    h2.GrpcStream(srv.port, bearer=fake.Bearer(fake.CANARY))
+            finally:
+                h2._bearer_field = real
+            time.sleep(0.2)
+        self.assertEqual(srv.paths, [])
 
 
 class RunWideTest(unittest.TestCase):

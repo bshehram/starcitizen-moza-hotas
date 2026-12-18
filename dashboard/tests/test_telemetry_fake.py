@@ -317,7 +317,8 @@ def snapshot(schema, n=0, balance=123456, event=None, seated=True, extra_vehicle
 # A few HPACK static-table entries [RFC 7541 Appendix A], enough to read the client's request.
 STATIC = {1: (":authority", ""), 2: (":method", "GET"), 3: (":method", "POST"), 4: (":path", "/"),
           5: (":path", "/index.html"), 6: (":scheme", "http"), 7: (":scheme", "https"),
-          8: (":status", "200"), 31: ("content-type", ""), 58: ("user-agent", "")}
+          8: (":status", "200"), 23: ("authorization", ""), 31: ("content-type", ""),
+          58: ("user-agent", "")}
 PATHS_SEEN = []          # every :path any fake server was ever asked for, across all tests
 
 
@@ -386,6 +387,27 @@ RESPONSE_HEADERS = b"\x88" + b"\x0f\x10" + bytes([16]) + b"application/grpc"
 TRAILERS = (b"\x00" + bytes([11]) + b"grpc-status" + bytes([2]) + b"12"
             + b"\x00" + bytes([12]) + b"grpc-message" + bytes([40]) + b"EVIL TEXT FROM THE SERVER " + b"x" * 14)
 
+# The 5.0 server's own words for a refused passphrase [PTU build 13461600, provisional: read from
+# the program file's strings by T979]. Which grpc-status goes with each is not in the strings.
+WRONG_PASSPHRASE = "Missing or wrong telemetry passphrase. Send 'authorization: Bearer <passphrase>'."
+TOO_MANY_WRONG = "Too many wrong telemetry passphrases. Retry after one second."
+NO_PASSPHRASE_YET = "Game telemetry has no passphrase yet. Retry later."
+
+
+def trailers(status=None, message="", only=True):
+    """A trailer block in the form a gRPC C++ server writes it [seen 2026-12-18 from grpcio
+    1.86.1 in stage A2's evidence run, plan T981]: a trailers-only answer (`only`) starts with
+    :status 200 (indexed) and the content type (a literal with incremental indexing, new name);
+    then grpc-status (left out when None) and grpc-message, each a literal without indexing,
+    new name, no Huffman, the message's spaces kept. Plain trailers, after the response
+    headers, carry only the last two."""
+    m = message.encode("ascii") if isinstance(message, str) else bytes(message)
+    out = b"\x88\x40\x0ccontent-type\x10application/grpc" if only else b""
+    if status is not None:
+        s = str(status).encode("ascii")
+        out += b"\x00\x0bgrpc-status" + h2.hpack_int(len(s), 7, 0) + s
+    return out + b"\x00\x0cgrpc-message" + h2.hpack_int(len(m), 7, 0) + m
+
 
 class FakeServer:
     """The game's side of the stream on 127.0.0.1:<free port>. Each accepted connection plays
@@ -415,10 +437,29 @@ class FakeServer:
     nodheaders  DATA before any HEADERS
     compressed  a gRPC message flagged as compressed
     refuse   the connection is closed at once
+
+    The passphrase (5.0 builds, plan T981 stage A2): with `passphrase` set, a request whose
+    header block lacks exactly one field `authorization: Bearer <passphrase>` gets a
+    trailers-only answer with `refuse_status` (None leaves the number out) and `refuse_message`,
+    whatever its mode, and the connection is closed. `set_passphrase()` changes it mid-run and
+    `drop()` ends the open streams (both: the game's Regenerate). Per request the server records
+    `auth_fields` (how many authorization fields), `bearers` (the text after "Bearer " of the one
+    field, else None) and `header_blocks` (the raw HEADERS payload); `refused` counts refusals.
+    The texts tests give it are invented.
     """
 
     def __init__(self, messages=(), rate=18.0, modes=("normal",), max_message=h2.MAX_MESSAGE,
-                 record_global=True, port=0):
+                 record_global=True, port=0, passphrase=None, refuse_status=16,
+                 refuse_message=WRONG_PASSPHRASE):
+        self.passphrase = passphrase
+        self.refuse_status = refuse_status
+        self.refuse_message = refuse_message
+        self.auth_fields = []
+        self.bearers = []
+        self.header_blocks = []
+        self.refused = 0
+        self._drop_gen = 0
+        self._drop_end = None
         self.record_global = record_global
         self.messages = list(messages)   # replaced whole by play(), never changed in place
         self.held = False                # hold(True): every connection open and silent
@@ -459,6 +500,29 @@ class FakeServer:
     def hold(self, on=True):
         """True: every connection stays open and nothing more is sent, until hold(False)."""
         self.held = bool(on)
+
+    def set_passphrase(self, text):
+        """From the next request on, the server wants `text` (None: no passphrase at all). Open
+        streams go on until drop()."""
+        self.passphrase = text
+
+    def drop(self, status=None, message=""):
+        """End the open streams. With `status` None every open connection is closed at once;
+        with a number, each stream in the normal mode ends with plain trailers carrying it and
+        `message` (within one send interval), then its connection is closed, and connections in
+        other modes are not touched."""
+        self._drop_end = None if status is None else (status, message)
+        self._drop_gen += 1
+        if status is None:
+            for c in list(self._conns):
+                try:
+                    c.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def _authorized(self, auth):
+        want = self.passphrase
+        return want is None or auth == ["Bearer " + want]
 
     def close(self):
         self._stop.set()
@@ -529,19 +593,32 @@ class FakeServer:
                 conn.close()
                 return
             done = False
+            auth = []
             while not done:
                 ftype, flags, sid, payload = self._read_frame(conn, idx)
                 if ftype == h2.HEADERS:
+                    self.header_blocks.append(payload)
                     for name, value in hpack_decode(payload):
                         if name == ":path":
                             self.paths.append(value)
                             if self.record_global:
                                 PATHS_SEEN.append(value)
+                        elif name == "authorization":
+                            auth.append(value)
+                    self.auth_fields.append(len(auth))
+                    self.bearers.append(auth[0][7:] if len(auth) == 1 and auth[0].startswith("Bearer ")
+                                        else None)
                 if ftype == h2.DATA and flags & h2.F_END_STREAM:
                     done = True
             conn.settimeout(None)
             threading.Thread(target=self._drain, args=(conn, idx), daemon=True).start()
             conn.sendall(frame(h2.SETTINGS, 0, 0) + frame(h2.SETTINGS, h2.F_ACK, 0))
+            if not self._authorized(auth):
+                self.refused += 1
+                conn.sendall(frame(h2.HEADERS, h2.F_END_HEADERS | h2.F_END_STREAM, 1,
+                                   trailers(self.refuse_status, self.refuse_message)))
+                time.sleep(0.3)
+                return
             getattr(self, "_mode_" + mode)(conn)
         except (OSError, ConnectionError):
             pass
@@ -557,10 +634,18 @@ class FakeServer:
 
     def _mode_normal(self, conn):
         self._headers(conn)
+        gen = self._drop_gen
         gap = 1.0 / self.rate
         nxt = time.monotonic()
         k = 0
         while not self._stop.is_set():
+            if self._drop_gen != gen:                # drop(): end this stream
+                end = self._drop_end
+                if end is not None:
+                    conn.sendall(frame(h2.HEADERS, h2.F_END_HEADERS | h2.F_END_STREAM, 1,
+                                       trailers(end[0], end[1], only=False)))
+                    self._stop.wait(0.3)
+                return
             msgs = self.messages                     # read once: play() may replace it meanwhile
             if msgs and not self.held:
                 conn.sendall(data_frames(msgs[k % len(msgs)]))
@@ -667,6 +752,52 @@ def free_port():
     return port
 
 
+class Bearer:
+    """A stand-in for stage A1's Secret: the one method GrpcStream uses. Tests give it invented
+    texts only."""
+
+    def __init__(self, text):
+        self._text = text
+
+    def reveal(self):
+        return self._text
+
+    def __repr__(self):
+        return "Bearer(...)"
+
+
+CANARY = "canary-walnut-harbor"             # an invented passphrase
+INVENTED = "walnut harbor says no"         # invented server text
+
+
+def end_of(port, bearer=None, polls=40):
+    """(messages, the StreamClosed the stream ended with, or None) for one stream to the fake."""
+    s = h2.GrpcStream(port, read_timeout=0.1, bearer=bearer)
+    got = []
+    try:
+        for _ in range(polls):
+            got += s.poll()
+            if len(got) >= 2:
+                break
+    except h2.StreamClosed as e:
+        return got, e
+    finally:
+        s.close()
+    return got, None
+
+
+def anywhere(e):
+    """Everything an exception carries, as text."""
+    return repr((str(e), repr(e), e.args, sorted((k, repr(v)) for k, v in vars(e).items())))
+
+
+def assert_text_nowhere(test, e, message):
+    """`message`, its first and its last 12 characters are in nothing `e` carries."""
+    text = anywhere(e)
+    for part in (message, message[:12], message[-12:]):
+        test.assertNotIn(part, text)
+
+
 # --------------------------------------------------------------------------- self-tests
 
 class HelperTest(unittest.TestCase):
@@ -683,6 +814,159 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(names[":path"], h2.STREAM_PATH)
         self.assertEqual(names[":method"], "POST")
         self.assertEqual(names[":authority"], "127.0.0.1:2942")
+
+    def test_trailers_are_in_grpcios_form(self):
+        # The bytes grpcio 1.86.1 sent for an abort with UNAUTHENTICATED and this message (stage
+        # A2's evidence run, 2026-12-18).
+        seen = bytes.fromhex(
+            "88 40 0c 63 6f 6e 74 65 6e 74 2d 74 79 70 65 10 61 70 70 6c 69 63 61 74 69 6f 6e 2f"
+            " 67 72 70 63 00 0b 67 72 70 63 2d 73 74 61 74 75 73 02 31 36 00 0c 67 72 70 63 2d 6d"
+            " 65 73 73 61 67 65 26 4d 69 73 73 69 6e 67 20 6f 72 20 77 72 6f 6e 67 20 74 65 6c 65"
+            " 6d 65 74 72 79 20 70 61 73 73 70 68 72 61 73 65 2e")
+        self.assertEqual(trailers(16, "Missing or wrong telemetry passphrase."), seen)
+        self.assertEqual(dict(hpack_decode(trailers(8, TOO_MANY_WRONG, only=False))),
+                         {"grpc-status": "8", "grpc-message": TOO_MANY_WRONG})
+
+
+class EndClassTest(unittest.TestCase):
+    """Plan T981 section 5.3: an end that comes as trailers is classified by fixed phrases
+    first, then the number; only our word and the number leave telemetry_h2."""
+
+    ROWS = (                                         # (grpc-status or None, message, klass)
+        (8, TOO_MANY_WRONG, "slow down"),
+        (3, TOO_MANY_WRONG, "slow down"),            # a phrase with a number outside the table
+        (16, TOO_MANY_WRONG, "slow down"),           # the phrase wins over the number
+        (14, NO_PASSPHRASE_YET, "not ready"),
+        (2, NO_PASSPHRASE_YET, "not ready"),
+        (None, NO_PASSPHRASE_YET, "not ready"),      # no readable number at all
+        (16, WRONG_PASSPHRASE, "passphrase"),
+        (7, WRONG_PASSPHRASE, "passphrase"),
+        (8, WRONG_PASSPHRASE, "passphrase"),         # the phrase wins over 8
+        (99, WRONG_PASSPHRASE, "passphrase"),
+        (8, INVENTED, "slow down"),                  # numbers with invented text
+        (16, INVENTED, "passphrase"),
+        (7, INVENTED, "passphrase"),
+        (12, INVENTED, "not served"),
+        (14, INVENTED, "not ready"),
+        (2, INVENTED, None),
+        (0, INVENTED, None),
+        (None, INVENTED, None),
+    )
+
+    def test_each_row_of_the_table(self):
+        for status, message, klass in self.ROWS:
+            with self.subTest(status=status, message=message[:16]):
+                s = h2.GrpcStream(free_port(), connect=False)
+                try:
+                    s._frame_in(h2.HEADERS, h2.F_END_HEADERS | h2.F_END_STREAM, 1,
+                                trailers(status, message), [])
+                    with self.assertRaises(h2.StreamClosed) as cm:
+                        s.poll()
+                finally:
+                    s.close()
+                e = cm.exception
+                self.assertIs(type(e), h2.StreamClosed)
+                self.assertEqual((e.status, e.klass), (status, klass))
+                self.assertEqual(e.reason, "ended by the game (no readable grpc-status)" if status is None
+                                 else "ended by the game (grpc-status %d)" % status)
+                self.assertIn(e.klass, h2.END_CLASSES + (None,))
+                assert_text_nowhere(self, e, message)
+
+    def test_plain_trailers_after_messages(self):
+        # A stream that ran and then ended with trailers: the messages first, then the end.
+        s = h2.GrpcStream(free_port(), connect=False)
+        try:
+            msgs = []
+            s._frame_in(h2.HEADERS, h2.F_END_HEADERS, 1, RESPONSE_HEADERS, msgs)
+            s._frame_in(h2.DATA, 0, 1, grpc_message(b"one"), msgs)
+            s._frame_in(h2.HEADERS, h2.F_END_HEADERS | h2.F_END_STREAM, 1,
+                        trailers(12, INVENTED, only=False), msgs)
+            self.assertEqual(msgs, [b"one"])
+            with self.assertRaises(h2.StreamClosed) as cm:
+                s.poll()
+        finally:
+            s.close()
+        self.assertEqual((cm.exception.status, cm.exception.klass), (12, "not served"))
+        assert_text_nowhere(self, cm.exception, INVENTED)
+
+    def test_other_ends_carry_no_status_or_class(self):
+        for ftype, payload in ((h2.GOAWAY, struct.pack(">II", 1, 16)), (h2.RST_STREAM, struct.pack(">I", 8))):
+            s = h2.GrpcStream(free_port(), connect=False)
+            try:
+                s._frame_in(ftype, 0, 1 if ftype == h2.RST_STREAM else 0, payload, [])
+                with self.assertRaises(h2.StreamClosed) as cm:
+                    s.poll()
+            finally:
+                s.close()
+            self.assertEqual((cm.exception.status, cm.exception.klass), (None, None))
+        for cls in (h2.StreamClosed, h2.ProtocolError, h2.SendRefused):
+            e = cls("x")
+            self.assertEqual((e.reason, e.status, e.klass, e.args), ("x", None, None, ("x",)))
+
+
+class PassphraseFakeTest(unittest.TestCase):
+    """The fake game side wants a passphrase, refuses, changes it and drops streams."""
+
+    def test_the_fake_wants_the_exact_field(self):
+        with FakeServer([b"hello"], passphrase=CANARY, refuse_status=16, record_global=False) as srv:
+            got, e = end_of(srv.port)
+            self.assertEqual((got, e.status, e.klass), ([], 16, "passphrase"))
+            got, e = end_of(srv.port, Bearer("canary-walnut-harbour"))
+            self.assertEqual((got, e.status, e.klass), ([], 16, "passphrase"))
+            assert_text_nowhere(self, e, WRONG_PASSPHRASE)
+            got, e = end_of(srv.port, Bearer(CANARY))
+            self.assertEqual(got[:2], [b"hello", b"hello"])
+        self.assertEqual(srv.refused, 2)
+        self.assertEqual(srv.auth_fields, [0, 1, 1])
+        self.assertEqual(srv.bearers, [None, "canary-walnut-harbour", CANARY])
+        self.assertEqual(srv.paths, [h2.STREAM_PATH] * 3)
+
+    def test_the_status_and_message_are_the_tests_choice(self):
+        with FakeServer([b"hello"], passphrase=CANARY, refuse_status=None,
+                        refuse_message=NO_PASSPHRASE_YET, record_global=False) as srv:
+            got, e = end_of(srv.port, Bearer("canary-other"))
+        self.assertEqual((got, e.status, e.klass), ([], None, "not ready"))
+
+    def test_a_new_passphrase_and_a_dropped_stream(self):
+        new = "canary-walnut-harbor-two"
+        with FakeServer([b"hello"], passphrase=CANARY, record_global=False) as srv:
+            s = h2.GrpcStream(srv.port, read_timeout=0.1, bearer=Bearer(CANARY))
+            try:
+                got = []
+                for _ in range(40):
+                    got += s.poll()
+                    if got:
+                        break
+                self.assertTrue(got)
+                srv.set_passphrase(new)
+                srv.drop()
+                with self.assertRaises(h2.StreamClosed) as cm:
+                    for _ in range(100):
+                        s.poll()
+                self.assertEqual((cm.exception.status, cm.exception.klass), (None, None))
+            finally:
+                s.close()
+            got, e = end_of(srv.port, Bearer(CANARY))
+            self.assertEqual((got, e.klass), ([], "passphrase"))
+            got, e = end_of(srv.port, Bearer(new))
+            self.assertTrue(got)
+            # A drop that ends the stream with trailers the test chooses.
+            s = h2.GrpcStream(srv.port, read_timeout=0.1, bearer=Bearer(new))
+            try:
+                got = []
+                for _ in range(40):
+                    got += s.poll()
+                    if got:
+                        break
+                srv.drop(16, WRONG_PASSPHRASE)
+                with self.assertRaises(h2.StreamClosed) as cm:
+                    for _ in range(100):
+                        s.poll()
+            finally:
+                s.close()
+        self.assertEqual((cm.exception.status, cm.exception.klass), (16, "passphrase"))
+        self.assertEqual(srv.bearers, [CANARY, CANARY, new, new])
+        self.assertEqual(srv.refused, 1)
 
 
 if __name__ == "__main__":
