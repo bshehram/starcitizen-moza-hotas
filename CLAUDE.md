@@ -1440,7 +1440,7 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > **State on the branch `prep-5.0-toggle-a`, 2026-12-18, for 5.0's LIVE day:** MTQ toggle A's six
 > door and port actions move from `spaceship_general` to `seat_general` (`reference/ISSUES.md` item
 > 41); counts unchanged, 124 bindings + 16 clears across 23 actionmaps (`spaceship_general` keeps
-> *Flight / Systems Ready*). Step 1, game closed (about 6:40 AM): against LIVE's 4.10 files 138 OK,
+> *Flight / Systems Ready*). Step 1, game closed (about 6:29 AM): against LIVE's 4.10 files 138 OK,
 > 0 unknown, 6 wrong-map (the six: 4.10 defines them in `spaceship_general` and `vehicle_general`),
 > 0 multi-bind, exit 1, as expected on the branch; against the PTU build 13461600 (`--p4k` the PTU's
 > `Data.p4k`) 144 OK, 0 unknown, 0 wrong-map, 0 multi-bind, exit 0; the two ghost lists the same in
