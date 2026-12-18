@@ -46,6 +46,7 @@ impl Drop for Scratch {
 /// CIG's mock, run on a thread of its own so that a test can block on a child process.
 pub struct MockThread {
     pub addr: String,
+    live: std::sync::Arc<std::sync::Mutex<Option<Counters>>>,
     stop: Option<mpsc::Sender<()>>,
     done: Option<std::thread::JoinHandle<Counters>>,
 }
@@ -54,19 +55,27 @@ impl MockThread {
     pub fn start(build: impl FnOnce(MockServerBuilder) -> MockServerBuilder + Send + 'static) -> Self {
         let (addr_tx, addr_rx) = mpsc::channel();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let live = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let shared = std::sync::Arc::clone(&live);
         let done = std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
             runtime.block_on(async move {
                 let mock = build(MockServer::builder()).start().await;
                 addr_tx.send(mock.addr().to_string()).expect("addr");
                 while stop_rx.try_recv() == Err(mpsc::TryRecvError::Empty) {
+                    *shared.lock().expect("counters") = Some(mock.counters());
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
                 mock.counters()
             })
         });
         let addr = addr_rx.recv_timeout(Duration::from_secs(10)).expect("the mock starts");
-        Self { addr, stop: Some(stop_tx), done: Some(done) }
+        Self { addr, live, stop: Some(stop_tx), done: Some(done) }
+    }
+
+    /// The mock's counters as of its last look (every 20 ms), while it runs.
+    pub fn counters(&self) -> Counters {
+        self.live.lock().expect("counters").clone().unwrap_or_default()
     }
 
     pub fn finish(mut self) -> Counters {

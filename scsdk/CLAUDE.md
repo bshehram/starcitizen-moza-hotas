@@ -9,7 +9,7 @@ is [`README.md`](README.md). The tool is [`../tools/scsdk.py`](../tools/scsdk.py
 
 **Where it stands (Dec 18 2026, stages S1 and S2, T1003 and T1007):** the copies and the pin are
 written; `check`, `status`, `update` and `build` are built and tested; the bridge (`bridge/`) builds
-from source and its 21 tests pass against CIG's mock; nothing uses it yet (S3 and S4 wire it into
+from source and its 31 tests pass against CIG's mock (21 at S2; review T1008's fix round and stage S2b added ten, T1010); its commands are `run`, `facts`, `layout`, `dump` and `version` (`bridge/README.md`); nothing uses it yet (S3 and S4 wire it into
 the dashboard and the force feedback service; it has never met the game). The user accepted CIG's licence for this project and the copies in this
 public repo on Dec 18 (plan T1000 section 12) **[told]**.
 
@@ -121,7 +121,10 @@ plan 7.8; `tools/scguide/patch.py` is not this folder's).
 
 `build` refuses with exit 3 while `StarCitizen.exe` runs (or when `tasklist` cannot be read), and
 exits 2 when `cargo` (PATH, else `<CARGO_HOME>/bin`) or `protoc` (PATH, or `PROTOC`) is missing or
-there is no `bridge/Cargo.toml`, and exits 1 when the bridge is not pinned (`bridge_faults`). Then
+there is no `bridge/Cargo.toml`, and exits 1, before cargo runs and with nothing written, when a copy of
+CIG's files is missing or not the manifest's (`copy_faults`, the same `MISSING` / `HASH-DIFF` lines as
+`check`: `build.rs` compiles `proto/` into the program, review T1008 F4) or the bridge is not pinned
+(`bridge_faults`). Then
 `cargo build --release --locked` and `cargo test --release --locked` in `bridge/`, cargo's build
 folder outside the repo (`CARGO_TARGET_DIR`, else `<temp>/scsdk-bridge-target`); only when both pass
 are `scbridge.exe` and `scbridge-mock.exe` copied into `bin/` and `bin/build.json` written last
@@ -132,8 +135,8 @@ exit code. A cold build is about a minute here **[seen, T1007]**. Rust and
 
 ## Tests
 
-`python tools/test_scsdk.py` (56 tests, under a second **[seen, T1007, Dec 18]**; the six
-added by T1007 run `build` with a stand-in for cargo). They read the
+`python tools/test_scsdk.py` (57 tests, under a second **[seen, T1010, Dec 18]**; the six
+added by T1007 and the one by T1010 run `build` with a stand-in for cargo). They read the
 real folder without writing to it (`check` passes, the manifest's form, the five names, LF and
 `git check-attr` saying `text: unset`, the counts above while the pin is sc-5.0.4, the
 `.gitignore` line), and work on copies of `../tools/scsdk_fixture/` in temporary folders for the

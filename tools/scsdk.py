@@ -333,14 +333,8 @@ def build_faults(bin_dir, commit):
 
 # -- check ---------------------------------------------------------------------------------------
 
-def cmd_check(folder=SCSDK_DIR, out=print):
-    try:
-        m = load_manifest(folder)
-    except ValueError as e:
-        out("MANIFEST %s %s" % (MANIFEST_NAME, e))
-        return 1
-    sdk, files = m["sdk"], m["files"]
-    commit = sdk["commit"]
+def copy_faults(folder, files):
+    """The `MISSING` and `HASH-DIFF` lines for the copies of CIG's files the manifest lists."""
     faults = []
     for name, entry in files.items():
         path = folder / name
@@ -350,6 +344,18 @@ def cmd_check(folder=SCSDK_DIR, out=print):
         got = file_sha256(path)
         if got != entry["sha256"]:
             faults.append("HASH-DIFF %s: %s, the manifest says %s" % (name, got[:12], entry["sha256"][:12]))
+    return faults
+
+
+def cmd_check(folder=SCSDK_DIR, out=print):
+    try:
+        m = load_manifest(folder)
+    except ValueError as e:
+        out("MANIFEST %s %s" % (MANIFEST_NAME, e))
+        return 1
+    sdk, files = m["sdk"], m["files"]
+    commit = sdk["commit"]
+    faults = copy_faults(folder, files)
     if (folder / "bridge" / "Cargo.toml").exists():
         faults += bridge_faults(folder / "bridge", commit)
     built = False
@@ -1044,6 +1050,15 @@ def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which,
         out("MANIFEST %s %s" % (MANIFEST_NAME, e))
         return 1
     commit = m["sdk"]["commit"]
+    # The copies first: build.rs compiles scsdk/proto/ into the program, so a proto that is not the
+    # manifest's would build, and build.json would name the pin for a program made from other files
+    # (review T1008, F4).
+    faults = copy_faults(folder, m["files"])
+    if faults:
+        for line in faults:
+            out(line)
+        out("scsdk build: the copies of CIG's files are not the manifest's: nothing built")
+        return 1
     faults = bridge_faults(bridge, commit)
     if faults:
         for line in faults:

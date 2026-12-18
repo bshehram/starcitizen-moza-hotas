@@ -11,7 +11,7 @@
 use std::sync::LazyLock;
 
 use prost::Message;
-use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor, SerializeOptions};
+use prost_reflect::{DescriptorPool, DynamicMessage, Kind, MessageDescriptor, SerializeOptions};
 use sc_field_catalog::{format, Surface, Value as FieldValue, FIELDS};
 use sc_telemetry_client::{ConnectionStatus, TrackedContract};
 use serde_json::json;
@@ -225,6 +225,118 @@ pub fn contract(tracked: Option<&TrackedContract>) -> Result<String, String> {
         None => "null".to_owned(),
     };
     Ok(format!("{{\"t\":\"contract\",\"revision\":{revision},\"details\":{details}}}"))
+}
+
+/// The `gap` of a frame: how many sequence numbers lie between it and the last frame printed (0
+/// for the first, and when the number did not rise). One rule for `run` and `dump`.
+pub fn gap(last: Option<u64>, seq: u64) -> u64 {
+    match last {
+        Some(prev) if seq > prev => seq - prev - 1,
+        _ => 0,
+    }
+}
+
+/// Protobuf's own word for a field's type, in lower case.
+fn type_word(kind: &Kind) -> &'static str {
+    match kind {
+        Kind::Double => "double",
+        Kind::Float => "float",
+        Kind::Int64 => "int64",
+        Kind::Uint64 => "uint64",
+        Kind::Int32 => "int32",
+        Kind::Fixed64 => "fixed64",
+        Kind::Fixed32 => "fixed32",
+        Kind::Bool => "bool",
+        Kind::String => "string",
+        Kind::Message(_) => "message",
+        Kind::Bytes => "bytes",
+        Kind::Uint32 => "uint32",
+        Kind::Enum(_) => "enum",
+        Kind::Sfixed32 => "sfixed32",
+        Kind::Sfixed64 => "sfixed64",
+        Kind::Sint32 => "sint32",
+        Kind::Sint64 => "sint64",
+    }
+}
+
+fn text(value: &str) -> String {
+    serde_json::to_string(value).expect("a string")
+}
+
+/// `{"t":"layout",...}`, the line of `scbridge layout` (plan T1009 4.2), made from [`POOL`]:
+/// every message and enum whose full name starts with the schema's package, in the pool's order,
+/// a message's fields in declaration order. `hash` is the first 16 hex digits of the SHA-256 of
+/// [`DESCRIPTOR`]; `optional` is the field's `proto3_optional` flag only; `oneof` the index of a
+/// real oneof (a proto3 `optional` field's own synthetic oneof is `null`); an enum maps each
+/// number to its value's name as the protos write it (the first name, where two share a number).
+/// Written by hand, not through `serde_json::Value`, so that the order is the descriptor's.
+pub fn layout() -> String {
+    let prefix = format!("{}.", crate::SCHEMA);
+    let hash = crate::sha256::hex(DESCRIPTOR);
+    let mut out = format!(
+        "{{\"t\":\"layout\",\"schema\":{},\"hash\":{},\"frame\":{},\"contract\":{},\"messages\":{{",
+        text(crate::SCHEMA),
+        text(&hash[..16]),
+        text(FRAME_MESSAGE),
+        text(CONTRACT_MESSAGE)
+    );
+    for (n, message) in POOL.all_messages().filter(|m| m.full_name().starts_with(&prefix)).enumerate() {
+        if n > 0 {
+            out.push(',');
+        }
+        out.push_str(&text(message.full_name()));
+        out.push_str(":[");
+        for (i, field) in message.fields().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            let proto = field.field_descriptor_proto();
+            let optional = proto.proto3_optional();
+            let kind = field.kind();
+            let type_name = match &kind {
+                Kind::Message(d) => d.full_name().to_owned(),
+                Kind::Enum(d) => d.full_name().to_owned(),
+                _ => String::new(),
+            };
+            let oneof = match (optional, proto.oneof_index) {
+                (false, Some(index)) => index.to_string(),
+                _ => "null".to_owned(),
+            };
+            out.push_str(&format!(
+                "{{\"name\":{},\"number\":{},\"type\":\"{}\",\"type_name\":{},\"repeated\":{},\"optional\":{},\"oneof\":{}}}",
+                text(field.name()),
+                field.number(),
+                type_word(&kind),
+                text(&type_name),
+                field.is_list() || field.is_map(),
+                optional,
+                oneof
+            ));
+        }
+        out.push(']');
+    }
+    out.push_str("},\"enums\":{");
+    for (n, e) in POOL.all_enums().filter(|e| e.full_name().starts_with(&prefix)).enumerate() {
+        if n > 0 {
+            out.push(',');
+        }
+        out.push_str(&text(e.full_name()));
+        out.push_str(":{");
+        let mut seen = Vec::new();
+        for value in e.values() {
+            if seen.contains(&value.number()) {
+                continue;
+            }
+            if !seen.is_empty() {
+                out.push(',');
+            }
+            seen.push(value.number());
+            out.push_str(&format!("\"{}\":{}", value.number(), text(value.name())));
+        }
+        out.push('}');
+    }
+    out.push_str("}}");
+    out
 }
 
 #[cfg(test)]

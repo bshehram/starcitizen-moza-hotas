@@ -23,9 +23,13 @@ struct Bridge {
 }
 
 fn bridge(live: &Scratch, addr: String) -> Bridge {
+    bridge_every(live, addr, supervisor::LOOK_EVERY)
+}
+
+fn bridge_every(live: &Scratch, addr: String, look_every: Duration) -> Bridge {
     let (tx, lines) = mpsc::unbounded_channel();
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
-    let options = Options { addr, fields: false, capture: None, look_every: supervisor::LOOK_EVERY };
+    let options = Options { addr, fields: false, capture: None, capture_max: None, look_every };
     let finder = Finder::new(live.0.clone());
     let done = tokio::spawn(supervisor::run(options, finder, tx, async move {
         let _ = stop_rx.await;
@@ -93,12 +97,25 @@ async fn failure(name: &str, setup: impl FnOnce(MockServerBuilder) -> MockServer
     live.profile("invented-failure-words", 5);
     let mock = setup(MockServer::builder().frames(scbridge::sample::invented_frames(6)).passphrase("invented-failure-words")).start().await;
     let mut b = bridge(&live, mock.addr().to_string());
-    b.until(Duration::from_secs(15), "a disconnect and a later connect", |l| {
-        l.iter().position(|v| is_state(v, "disconnected")).is_some_and(|d| l[d..].iter().any(|v| is_state(v, "connected")))
+    b.until(Duration::from_secs(15), "a disconnect, a later connect and the line after it", |l| {
+        l.iter().position(|v| is_state(v, "disconnected")).is_some_and(|d| {
+            l[d..].iter().position(|v| is_state(v, "connected")).is_some_and(|c| l.len() > d + c + 1)
+        })
     })
     .await;
     let d = b.seen.iter().find(|v| is_state(v, "disconnected")).unwrap().clone();
     assert_eq!(d["why"], why, "{name}: {d}");
+    // Plan 7.3: the contract line comes right after each connect, the reconnect's too (M5 of
+    // review T1008: on a reconnect CIG's latch holds the same revision, so only the connect
+    // prints it).
+    let mut connects = 0;
+    for (i, v) in b.seen.iter().enumerate() {
+        if let (true, Some(next)) = (is_state(v, "connected"), b.seen.get(i + 1)) {
+            assert_eq!(next["t"], "contract", "{name}: the line after a connect: {:?}", b.seen);
+            connects += 1;
+        }
+    }
+    assert!(connects >= 2, "{name}: {connects} connects followed by a line: {:?}", b.seen);
     assert!(mock.counters().trigger_calls.is_empty());
     b.stop().await;
 }
@@ -191,4 +208,47 @@ fn the_descriptor_and_cigs_types_agree_on_a_full_frame() {
     let line = scbridge::wire::frame(0, &typed, true).expect("a line");
     let parsed = check_line(&line);
     assert!(parsed["frame"]["vehicle"]["state"]["flight"]["instruments"]["altitude"].is_number());
+}
+
+#[tokio::test]
+async fn a_new_passphrase_after_a_refusal_waits_cigs_gap_before_its_first_call() {
+    // M2 of review T1008: the task spawned after a refusal is told so (`after_rejection`), and
+    // CIG's task then waits AUTH_RETRY_GAP (1 s) before its first call. The passphrase is looked
+    // for every 50 ms here, so the time from the change to `connecting` shows the gap.
+    let live = Scratch::new("gap");
+    let file = live.profile("wrong-invented-gap-words", 30);
+    let mock = MockServer::builder().frames(scbridge::sample::invented_frames(1000)).passphrase("right-invented-gap-words").start().await;
+    let mut b = bridge_every(&live, mock.addr().to_string(), Duration::from_millis(50));
+    b.until(Duration::from_secs(10), "unauthenticated", |l| l.iter().any(|v| is_state(v, "unauthenticated"))).await;
+    let at = b.seen.len();
+    std::fs::write(&file, std::fs::read_to_string(&file).unwrap().replace("wrong-invented-gap-words", "right-invented-gap-words")).unwrap();
+    let changed = std::time::Instant::now();
+    b.until(Duration::from_secs(7), "connecting after the change", |l| l[at..].iter().any(|v| is_state(v, "connecting"))).await;
+    let waited = changed.elapsed();
+    let gap = sc_telemetry_client::stream::AUTH_RETRY_GAP;
+    assert!(waited >= gap - Duration::from_millis(100), "the first call after a refusal came {waited:?} after the change (CIG's gap {gap:?})");
+    b.until(Duration::from_secs(7), "connected", |l| l[at..].iter().any(|v| is_state(v, "connected"))).await;
+    b.stop().await;
+}
+
+#[tokio::test]
+async fn a_contract_line_over_256_kib_is_not_printed() {
+    // M4 of review T1008: the 256 KiB cap holds for every line, not only frames. The first frame
+    // carries a contract whose title is 300 KiB: neither its frame nor its contract line is printed
+    // (check_line refuses a line over the cap, so a printed one fails in `until`).
+    let live = Scratch::new("big");
+    live.profile("invented-big-words", 5);
+    let mut frames = scbridge::sample::invented_frames(20);
+    let contract = frames[0].actor.as_mut().unwrap().state.as_mut().unwrap().tracked_contract.as_mut().unwrap();
+    contract.details.as_mut().unwrap().title = "x".repeat(300 * 1024);
+    let mock = MockServer::builder().frames(frames).passphrase("invented-big-words").start().await;
+    let mut b = bridge(&live, mock.addr().to_string());
+    b.until(Duration::from_secs(10), "frames", |l| l.iter().filter(|v| v["t"] == "frame").count() >= 5).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    while let Ok(line) = b.lines.try_recv() {
+        b.seen.push(check_line(&line));
+    }
+    assert!(!b.seen.iter().any(|v| v["t"] == "contract" && v["revision"] == scbridge::sample::CONTRACT_REVISION),
+            "the big contract was printed");
+    b.stop().await;
 }

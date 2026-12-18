@@ -639,6 +639,31 @@ class Build(FixtureCase):
         self.assertTrue(lines[0].startswith("REV-DIFF"), lines)
         self.assertEqual(calls, [])
 
+    def test_a_copy_that_is_not_the_manifests_stops_the_build_before_cargo(self):
+        # Review T1008 F4: build.rs compiles scsdk/proto/ into the program, so a changed or missing
+        # copy stops the build before cargo runs, and nothing is written.
+        files = self.manifest()["files"]
+        proto = next(n for n in files if n.endswith(".proto"))
+        other = next(n for n in files if n != proto)
+        for change in ("changed", "missing"):
+            with self.subTest(change=change):
+                self.bridge()
+                path = self.dir / (proto if change == "changed" else other)
+                kept = path.read_bytes()
+                if change == "changed":
+                    path.write_bytes(kept + b"// an invented comment\n")
+                else:
+                    path.unlink()
+                runner, calls, target = self.fake_cargo()
+                code, lines = self.build(runner, target)
+                path.write_bytes(kept)
+                self.assertEqual(code, 1, lines)
+                word = "HASH-DIFF " + proto if change == "changed" else "MISSING " + other
+                self.assertTrue(lines[0].startswith(word), lines)
+                self.assertIn("nothing built", lines[-1])
+                self.assertEqual(calls, [])
+                self.assertFalse((self.dir / "bin").exists())
+
     def test_no_protoc(self):
         self.bridge()
         runner, calls, target = self.fake_cargo()

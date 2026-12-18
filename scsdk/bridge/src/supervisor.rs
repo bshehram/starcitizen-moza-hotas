@@ -61,6 +61,10 @@ pub struct Options {
     pub fields: bool,
     /// Write each printed frame to this capture file (CIG's format: length-delimited frames).
     pub capture: Option<PathBuf>,
+    /// Once the capture file holds this many bytes no more frames are written to it (one warning
+    /// on stderr); frames go on being printed. `None`: no cap. So the file ends at most one frame
+    /// past it.
+    pub capture_max: Option<u64>,
     /// How often to look for the passphrase.
     pub look_every: Duration,
 }
@@ -127,6 +131,8 @@ pub async fn run<S: Sink>(options: Options, mut finder: Finder, mut sink: S, sto
     let mut refused: Vec<Passphrase> = Vec::new();
     let mut rejected_last = false;
     let mut said_none: Option<&'static str> = None;
+    let mut captured: u64 = 0;
+    let mut said_full = false;
 
     loop {
         let (status_rx, frames_rx, contract_rx) = match session.as_mut() {
@@ -219,17 +225,23 @@ pub async fn run<S: Sink>(options: Options, mut finder: Finder, mut sink: S, sto
                 let frame = s.rx.frames.borrow_and_update().clone();
                 let Some(frame) = frame else { continue };
                 let seq = frame.header.as_ref().map_or(0, |h| h.sequence);
-                let gap = match s.last_seq {
-                    Some(prev) if seq > prev => seq - prev - 1,
-                    _ => 0,
-                };
+                let gap = wire::gap(s.last_seq, seq);
                 match wire::frame(gap, &frame, options.fields) {
                     Ok(line) if line.len() <= wire::MAX_LINE => {
                         sink.line(&line)?;
                         s.last_seq = Some(seq);
                         if let Some(out) = capture.as_mut() {
-                            out.write_all(&frame.encode_length_delimited_to_vec())?;
-                            out.flush()?;
+                            if options.capture_max.is_some_and(|max| captured >= max) {
+                                if !said_full {
+                                    tracing::warn!(bytes = captured, "the capture file reached --capture-max-bytes: no more frames are written to it");
+                                    said_full = true;
+                                }
+                            } else {
+                                let record = frame.encode_length_delimited_to_vec();
+                                out.write_all(&record)?;
+                                out.flush()?;
+                                captured += record.len() as u64;
+                            }
                         }
                     }
                     // Not printed: its sequence number counts in the next frame's gap.

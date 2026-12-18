@@ -10,9 +10,13 @@
 //! - [`supervisor`] runs CIG's game task, spawns it again only with a passphrase not yet refused
 //!   (R-S6), and prints the lines.
 //! - [`wire`] makes the lines: a frame as JSON from the descriptor of `scsdk/proto/` (R-S5).
+//! - [`addr`] refuses an `--addr` that is not loopback, before any connect.
 
+pub mod addr;
+pub mod dump;
 pub mod profile;
 pub mod sample;
+pub mod sha256;
 pub mod supervisor;
 pub mod wire;
 
