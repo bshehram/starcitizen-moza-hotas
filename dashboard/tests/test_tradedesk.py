@@ -82,11 +82,11 @@ class StandIn(unittest.TestCase):
 class Commands(unittest.TestCase):
     def test_p4_the_built_lists_whole(self):
         got = td.commands("Test Hauler", "Testport Gamma", 2000000, "S/tools/trade.py", python="PY")
-        tail = ["--budget", "2000000", "--auto-load", "--systems", "all", "--top", "10", "--json"]
+        tail = ["--budget", "2000000", "--auto-load", "--stations-only", "--systems", "all", "--top", "10", "--json"]
         base = ["PY", "-B", "S/tools/trade.py", "routes", "--ship", "Test Hauler"]
         self.assertEqual(got["routes"], [("log", base + ["--from", "Testport Gamma"] + tail),
                                          ("store", base + tail), (None, base + ["--no-start"] + tail)])
-        self.assertEqual(got["market"], ["PY", "-B", "S/tools/trade.py", "market", "--auto-load", "--systems", "all",
+        self.assertEqual(got["market"], ["PY", "-B", "S/tools/trade.py", "market", "--auto-load", "--stations-only", "--systems", "all",
                                          "--top", "12", "--json", "--offline"])
         self.assertEqual(td.commands("Test Hauler", None, None, "s")["routes"][0][1][0], sys.executable)
 

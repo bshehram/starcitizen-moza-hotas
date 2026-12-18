@@ -101,11 +101,12 @@ def commands(ship, place, balance, script, python=None):
         return None
     base = [python or sys.executable, "-B", str(script)]
     budget = budget_arg(balance)
-    tail = (["--budget", budget] if budget is not None else []) + ["--auto-load", "--systems", "all",
+    tail = (["--budget", budget] if budget is not None else []) + ["--auto-load", "--stations-only", "--systems", "all",
                                                                       "--top", "10", "--json"]
     starts = ([("log", ["--from", place])] if safe_name(place) else []) + [("store", []), (None, ["--no-start"])]
     return {"routes": [(how, base + ["routes", "--ship", ship] + start + tail) for how, start in starts],
-            "market": base + ["market", "--auto-load", "--systems", "all", "--top", "12", "--json", "--offline"]}
+            "market": base + ["market", "--auto-load", "--stations-only", "--systems", "all", "--top", "12",
+                                    "--json", "--offline"]}
 
 
 def run_child(argv, cwd, timeout, popen=subprocess.Popen):

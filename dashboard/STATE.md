@@ -2842,9 +2842,9 @@ T951 F-f). Off: `service.trade` is `{"enabled": false}`, both routes answer 503,
 "asking", "since": <ISO or null>, "last": {"when", "ok", "took_s", "requests"} | null}`. Never the balance.
 
 **A desk run** (`POST /api/trade/ask`, exactly `{}`): `<python> -B <repo>/tools/trade.py routes --ship <ship>
-<start> [--budget <N>] --auto-load --systems all --top 10 --json`, `<start>` tried in order while the reader
-exits 2: `--from <the log's place>`, none (the Guide's store), `--no-start`; then `market --auto-load --systems all
---top 12 --json --offline`. `<ship>`: the reference table's name of the ship the user is aboard, else the last
+<start> [--budget <N>] --auto-load --stations-only --systems all --top 10 --json`, `<start>` tried in order while the reader
+exits 2: `--from <the log's place>`, none (the Guide's store), `--no-start`; then `market --auto-load --stations-only --systems all
+--top 12 --json --offline` (`--stations-only` on both since Dec 17: the user's standing rule, no outposts). `<ship>`: the reference table's name of the ship the user is aboard, else the last
 ship sat in (the closing state's class); `Service._td_ship` gives it with where it came from, "aboard" or "last
 flown", and is the one source of the ship for a press and for `hints["trade"]` (review T951 F-e). `<N>`: the newest balance a fresh reading of the game's stream gave this
 run (the user's answer to the plan's Q3, Dec 17), left out when none was read. Every name only by
