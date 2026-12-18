@@ -1576,5 +1576,162 @@ class StreamWhy(Base):
         self.assertTrue(any(n.startswith("trace-") for n in seen))
 
 
+# ---------------------------------------------- which reader: stream_source (plan T1009 stage S4b)
+
+MAIN_SOURCES = ["game", "stream", "stream_age_ms", "stream_why", "rig", "ab6", "cockpit", "sdk_file",
+                "base", "base_mode"]                 # status.json's `sources` on main, in its order
+SUMMARY = "stream compare: paired=3 same=3 differ=0 missed=0 bridge_frames=9 bridge_gap=0 no_bridge=0 first_s=0.5"
+
+
+class FakeStream:
+    """Stands in for sources.Stream's class: records how the service made it."""
+    made = []
+    plays = True                                 # False: no snapshot at all (None, None)
+    word = None                                  # what why() gives
+
+    def __init__(self, *args, **kw):
+        self.args, self.kw = args, kw
+        self.source = kw.get("source", "own")
+        self.snap, self.age = (fx.snapshot(boost_engaged=True), 0.02) if FakeStream.plays else (None, None)
+        self.word = FakeStream.word
+        self.closed, self.ports = 0, []
+        FakeStream.made.append(self)
+
+    def latest(self):
+        return (self.snap, self.age) if self.snap is not None else (None, self.age)
+
+    def set_port(self, port):
+        self.ports.append(port)
+
+    def why(self):
+        return self.word
+
+    def compare(self):
+        return {"paired": 3, "same": 3, "differ": 0, "missed": 0, "no_bridge": 0, "diff_paths": [],
+                "errors": 0} if self.source == "both" else None
+
+    def summary(self):
+        return SUMMARY if self.source == "both" else None
+
+    def close(self):
+        self.closed += 1
+
+
+class StreamSource(Base):
+    """The service hands the settings' `stream_source` to sources.Stream, makes the stream again
+    when it changes, says it in status.json outside `own`, and logs `both`'s summary line."""
+
+    def make(self, settings_obj=None, word=None, snap=True):
+        FakeStream.made.clear()
+        FakeStream.plays, FakeStream.word = snap, word
+        patch = mock.patch.object(sources, "Stream", FakeStream)
+        patch.start()
+        self.addCleanup(patch.stop)
+        tmp = tempfile.mkdtemp(dir=self.tmp)
+        if settings_obj is not None:
+            with open(os.path.join(tmp, "settings.json"), "w", encoding="utf-8") as fh:
+                json.dump(settings_obj, fh)
+        clock = tl.Clock(1000.0)
+        table = [list(GAME_TABLE)]
+        backend = Backend({"mtq": bit(17)})
+        fake = base.FakeBase(clock, info=service.DRY_INFO)
+        svc = service.Service(
+            tmp, dry=True, clock=clock, wall=lambda: 1.8e9 + clock(), sleep=lambda s: None,
+            cpu=lambda: 0.0, game=sources.Game(plist=lambda: table[0]),
+            make_rig=lambda: sources.Rig(lambda: backend, clock=clock), make_base=lambda: fake)
+        svc.start()
+        h = H(svc, clock, table, backend, None, fake, tmp, [])
+        self.addCleanup(svc.shutdown)
+        return h
+
+    def test_own_is_handed_on_and_status_is_mains(self):
+        for obj in (None, {}, {"stream_source": "own"}, {"stream_source": "SDK"}):
+            with self.subTest(settings=obj):
+                h = self.make(obj)
+                steps(h, 3.0)
+                self.assertEqual([s.source for s in FakeStream.made], ["own"])
+                made = FakeStream.made[0]                  # called as on main, `source` added
+                self.assertEqual(made.args, (h.svc.data, None, h.svc.game.is_running))
+                self.assertEqual(made.kw, {"source": "own"})
+                st = status(h)
+                self.assertEqual(list(st["sources"]), MAIN_SOURCES)          # no key of S4b's
+                self.assertNotIn("stream source=", log_text(h.tmp))
+                self.assertNotIn("stream compare:", log_text(h.tmp))
+
+    def test_both_status_keys_and_the_summary_at_the_games_exit(self):
+        h = self.make({"stream_source": "both"})
+        steps(h, 3.0)
+        self.assertEqual([s.source for s in FakeStream.made], ["both"])
+        st = status(h)
+        self.assertEqual(list(st["sources"]), MAIN_SOURCES + ["stream_source", "stream_compare"])
+        self.assertEqual(st["sources"]["stream_source"], "both")
+        self.assertEqual(st["sources"]["stream_compare"], FakeStream.made[0].compare())
+        self.assertEqual(st["state"], "active")                  # the old reader feeds it as in own
+        self.assertIn("stream source=both", log_text(h.tmp))
+        self.assertNotIn(SUMMARY, log_text(h.tmp))
+        h.table[0] = []                                          # the game exits
+        steps(h, 3.0)
+        self.assertEqual(log_text(h.tmp).count(SUMMARY), 1)
+        self.assertEqual(FakeStream.made[0].closed, 1)
+        self.assertIsNone(status(h)["sources"]["stream_compare"])  # no stream open
+        h.svc.shutdown()
+        self.assertEqual(log_text(h.tmp).count(SUMMARY), 1)      # nothing open at the stop
+
+    def test_both_summary_at_the_services_stop(self):
+        h = self.make({"stream_source": "both"})
+        steps(h, 1.0)
+        h.svc.shutdown()
+        text = log_text(h.tmp)
+        self.assertEqual(text.count(SUMMARY), 1)
+        self.assertLess(text.index(SUMMARY), text.index("end cpu="))
+
+    def test_sdk_no_bridge_waits_on_the_stream_and_plays_nothing(self):
+        h = self.make({"stream_source": "sdk"}, word="no bridge", snap=False)
+        steps(h, 3.0)
+        self.assertEqual([s.source for s in FakeStream.made], ["sdk"])
+        st = status(h)
+        self.assertEqual((st["state"], st["why"]), ("waiting", "stream"))
+        self.assertEqual(st["sources"]["stream_why"], "no bridge")
+        self.assertEqual(st["sources"]["stream_source"], "sdk")
+        self.assertNotIn("stream_compare", st["sources"])
+        self.assertIn("stream why=no_bridge", log_text(h.tmp))
+        self.assertSilent(h)
+        self.assertNotIn("stream compare:", log_text(h.tmp))
+
+    def test_a_changed_stream_source_remakes_the_stream_once(self):
+        h = self.make()
+        steps(h, 3.0)
+        first = FakeStream.made[0]
+        write_settings(h, {"stream_source": "both"})
+        steps(h, 3.0)
+        self.assertEqual([s.source for s in FakeStream.made], ["own", "both"])
+        self.assertEqual((first.closed, FakeStream.made[1].closed), (1, 0))
+        self.assertEqual(status(h)["state"], "active")
+        steps(h, 10.0)
+        self.assertEqual(len(FakeStream.made), 2)                # once, not at every read
+        write_settings(h, {"stream_source": "both", "master": 50})   # another key: no remake
+        steps(h, 3.0)
+        self.assertEqual(len(FakeStream.made), 2)
+        write_settings(h, {"stream_source": "sdk"})
+        steps(h, 3.0)
+        self.assertEqual([s.source for s in FakeStream.made], ["own", "both", "sdk"])
+        text = log_text(h.tmp)
+        self.assertEqual(text.count(SUMMARY), 1)                 # the closed `both` stream's line
+        self.assertEqual((text.count("stream source=both"), text.count("stream source=sdk")), (1, 1))
+        self.assertLess(text.index("stream source=sdk"), text.index(SUMMARY))   # logged, then closed
+
+    def test_a_changed_stream_source_with_the_game_closed_makes_nothing_until_it_runs(self):
+        h = self.make()
+        steps(h, 1.0)
+        h.table[0] = []                                          # the game exits: no stream
+        steps(h, 3.0)
+        write_settings(h, {"stream_source": "sdk"})
+        steps(h, 3.0)
+        self.assertEqual([s.source for s in FakeStream.made], ["own"])
+        h.table[0] = list(GAME_TABLE)
+        steps(h, limits.IDLE_S + 3.0)                            # the idle look finds it
+        self.assertEqual([s.source for s in FakeStream.made], ["own", "sdk"])
+
+
 if __name__ == "__main__":
     unittest.main()

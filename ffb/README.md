@@ -30,6 +30,13 @@ the effects to change as they are tuned.
   one environment variable set, and it comes with caveats worth reading first: see
   [the dashboard's README](../dashboard/README.md#optional-the-telemetry-stream). Without it the
   service waits and sends nothing.
+- **Which reader reads the stream** is `stream_source` in `ffb/data/settings.json`, edited by hand:
+  `own` (the default, and what a file without the key means) is the dashboard's own reader, as
+  before; `sdk` reads the stream through CIG's own client, the bridge in `scsdk/`, which has to be
+  built on the PC first (see [its README](../scsdk/README.md)); `both` runs the two side by side and
+  logs one line comparing them each time the game exits. Any other value counts as `own`. With
+  `sdk` and no working bridge the status says `no bridge` and the service waits: it never falls back
+  to the other reader.
 
 ## Setup
 

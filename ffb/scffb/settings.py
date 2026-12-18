@@ -11,9 +11,13 @@
 - `master` and every `strength` are 0 to 100: a number outside is clamped; a value of another type
   (a bool, a string, NaN or an infinity included) is the default. `enabled` and each effect's `on`
   are JSON booleans: one that is there and is anything else (1, "true", null) is false, never the
-  default. `stream_port` is null or a port number from 1 to 65535, else the default (null). An
-  unknown key, at the top, in `effects` or inside an effect, is ignored and counted
-  (`Settings.unknown`).
+  default. `stream_port` is null or a port number from 1 to 65535, else the default (null).
+  `stream_source` (plan T1009 stage S4b) is one of STREAM_SOURCES, the reader the stream is made
+  with (`sources.Stream`), else the default `own`, refused as a wrong `stream_port` is. It is
+  written only when it is not `own`, so a file written with the default is the file of before the
+  stage, byte for byte, and a `both` or `sdk` survives `scffb.py set` (which rewrites the file
+  through `to_obj`). An unknown key, at the top, in `effects` or inside an effect, is ignored and
+  counted (`Settings.unknown`), and is not written back.
 - A file that is not JSON, not an object, not a regular file (a folder, a link), larger than
   MAX_BYTES, of another `schema` than 1, or not readable is "invalid": `load` then gives back the
   `previous` settings it was handed (the last good ones, or the defaults at the start) with
@@ -56,16 +60,21 @@ NAMES = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch"
 # Effects off by default: `tractor` (section 13.10.3, N5: off until the user reports that the
 # throw on js1 2 works in the Golem OX). `buffet` was too until section 13.6 (M3 gave its numbers).
 DEFAULT_OFF = ("tractor",)
-TOP_KEYS = ("schema", "enabled", "master", "stream_port", "effects")
+TOP_KEYS = ("schema", "enabled", "master", "stream_port", "effects", "stream_source")
+# `stream_source`'s words (plan T1009 4.5): today's reader, both side by side (a comparer logs), or
+# the SDK reader alone. The first is the default.
+STREAM_SOURCES = ("own", "both", "sdk")
 EFFECT_KEYS = ("on", "strength")
 
 EffectSetting = namedtuple("EffectSetting", "on strength")
 OFF = EffectSetting(False, 0.0)
 
 
-class Settings(namedtuple("Settings", "enabled master stream_port effects unknown")):
+class Settings(namedtuple("Settings", "enabled master stream_port effects unknown stream_source",
+                          defaults=(STREAM_SOURCES[0],))):
     """`effects` is a tuple of (name, EffectSetting) in NAMES order; `unknown` the count of
-    unknown keys the file had."""
+    unknown keys the file had; `stream_source` one of STREAM_SOURCES (last, with its default, so a
+    Settings made with the five fields of before is one)."""
     __slots__ = ()
 
     def effect(self, name):
@@ -100,6 +109,9 @@ def from_obj(obj):
     port = obj.get("stream_port")
     if not (isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535):
         port = None
+    source = obj.get("stream_source")
+    if not (isinstance(source, str) and source in STREAM_SOURCES):
+        source = DEFAULTS.stream_source
     given = obj.get("effects")
     given = given if isinstance(given, dict) else {}
     unknown += sum(1 for k in given if k not in NAMES)
@@ -112,7 +124,7 @@ def from_obj(obj):
         effects.append((name, EffectSetting(on if isinstance(on, bool) else False,
                                             _pct(entry.get("strength", default.strength),
                                                  default.strength))))
-    return Settings(enabled, master, port, tuple(effects), unknown)
+    return Settings(enabled, master, port, tuple(effects), unknown, source)
 
 
 def _plain(number):
@@ -121,10 +133,13 @@ def _plain(number):
 
 def to_obj(settings):
     """The JSON object of `settings`, in the file's shape."""
-    return {"schema": SCHEMA, "enabled": settings.enabled, "master": _plain(settings.master),
-            "stream_port": settings.stream_port,
-            "effects": {n: {"on": e.on, "strength": _plain(e.strength)}
-                        for n, e in settings.effects}}
+    obj = {"schema": SCHEMA, "enabled": settings.enabled, "master": _plain(settings.master),
+           "stream_port": settings.stream_port,
+           "effects": {n: {"on": e.on, "strength": _plain(e.strength)}
+                       for n, e in settings.effects}}
+    if settings.stream_source != DEFAULTS.stream_source:     # the default is not written (module text)
+        obj["stream_source"] = settings.stream_source
+    return obj
 
 
 def stamp(path):
