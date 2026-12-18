@@ -1,0 +1,28 @@
+Ship: Drake Golem OX | From: Everus Harbor (--from) | Systems: all | any loading | stations and cities only
+Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:50 PM | CD 5, fetched 6:57 PM | times local
+
+Laranite (Raw), 62 SCU: where it sells
+CargoDeck's highest sell prices [ref CD: patch 4.10.3, from the file prices_laranite.json, 9 sell terminals in all] - any loading
+#  sell at        system   aUEC/SCU  src   demand  takes    fetch   min  jumps  check
+1  Lorville       Stanton     3,900  scan       ?     62  241,800   9.2      0  differs: ours 3,700 SCTT 1h, SCTT + scan, 30m
+2  Checkmate      Pyro        3,600  UEX        ?     62  223,200  25.4      1  ok, UEX alone, 3h
+3  Area18 / TDD   Stanton     3,200  UEX      500     62  198,400  10.7      0  ok, UEX + SCTT, 2h
+4  Everus Harbor  Stanton     3,150  scan      40     40  126,000     4      0  unconfirmed, SCTT + scan, 1h; load > demand
+Left out of CargoDeck's rows: 1 at a place the reader cannot match (no proof it is a station); 1 at outposts or places of unknown kind.
+Best confirmed: #3 (two sources or more agree).
+Best single: #2.
+The reader's own figures:
+#  sell at       system   aUEC/SCU  age       src  demand  takes    fetch   min  jumps  origins
+1  Checkmate     Pyro        3,600  3h fresh  UEX     600     62  223,200  25.4      1  UEX alone
+2  Area18 / TDD  Stanton     3,200  2h fresh  UEX     400     62  198,400  10.7      0  UEX + SCTT
+Left out: 2 on unconfirmed prices (--unconfirmed).
+
+Gold, 20 SCU: where it sells
+CargoDeck: not asked (no --cd-file for this commodity).
+The reader's own figures:
+#  sell at        system   aUEC/SCU  age       src                   demand  takes    fetch   min  jumps  origins
+1  Area18 / TDD   Stanton     7,000  3h fresh  UEX [sources differ]     300     20  140,000  10.5      0  UEX alone
+2  Everus Harbor  Stanton     6,500  4h fresh  UEX                      120     20  130,000     4      0  UEX alone
+
+fetch is the listed price times what the terminal takes, before the kiosk's loading and unloading fees (no source states them); the kiosk has the last word.
+Minutes are assumed; no fee or fuel is counted; the kiosk has the last word.

@@ -8,6 +8,9 @@
             [--no-start]
     python tools/trade.py market [--systems a,b|all] [--auto-load] [--stations-only] [--illegal]
             [--unconfirmed] [--min-change PCT] [--top N]
+    python tools/trade.py sell --hold NAME=SCU [--hold NAME=SCU ...] [--ship SHIP] [--from PLACE | --no-start]
+            [--systems a,b|all] [--auto-load] [--stations-only] [--illegal] [--unconfirmed] [--top N]
+            [--no-cd | --cd-file FILE ...]
     python tools/trade.py list (places | commodities | ships) [--system S]
     python tools/trade.py status
     python tools/trade.py refresh [--full]
@@ -34,6 +37,13 @@ to all systems (with a start, to the start's).
 
 `market` (plan T943 R-T1, R-T2; `sctrade.market`) lists the commodities whose best sell price is
 furthest from UEX's own average at that terminal, largest change first; exit codes as `find`'s.
+
+`sell` (plan T964 H-T1 to H-T8; `sctrade.sell`, `sctrade.render_sell`) answers "where does this load
+sell": SC CargoDeck's `get_commodity_prices` for each commodity (`fetch.ask_prices`: one POST and one
+retry at most per commodity, none within 5 minutes for the same arguments, none with `--offline`; the
+request carries the commodity's name, `auto_load_only` and `limit` alone), each row checked against the
+reader's own figures, then the reader's own sell figures. At most 3 `--hold`; exit 2 for a bad one; exit 4
+when CargoDeck did not answer for a hold. `--cd-file` (once per commodity) reads saved answers.
 
 Seams with the other stages (R-C3), lazily imported so that a missing module answers "not built yet":
 - stage C: `sctrade.fetch.ensure_fresh(cache_dir, now, prices=..., full=...) -> {source: state}`, the
@@ -129,6 +139,18 @@ def parse_args(argv):
     g = a.add_mutually_exclusive_group()
     g.add_argument('--no-cd', action='store_true')          # T938 R-V7: CargoDeck not asked, its table not printed
     g.add_argument('--cd-file')                             # T938 R-V7: CargoDeck's table from a saved answer
+    a = sub.add_parser('sell', parents=[common])            # T964 H-T1
+    a.add_argument('--hold', action='append', required=True)
+    a.add_argument('--ship')
+    a.add_argument('--from', dest='start')
+    a.add_argument('--no-start', action='store_true')
+    a.add_argument('--systems')
+    for flag in ('--auto-load', '--stations-only', '--illegal', '--unconfirmed'):
+        a.add_argument(flag, action='store_true')
+    a.add_argument('--top', type=int, default=6)
+    g = a.add_mutually_exclusive_group()
+    g.add_argument('--no-cd', action='store_true')
+    g.add_argument('--cd-file', action='append')
     a = sub.add_parser('market', parents=[common])          # T943 R-T1
     a.add_argument('--systems')
     for flag in ('--auto-load', '--stations-only', '--illegal', '--unconfirmed'):
@@ -161,6 +183,18 @@ def check_options(args):
     """Options that conflict or are out of range: exit 2 before anything is fetched or read."""
     if args.cmd == 'routes' and args.no_start and args.start:
         raise Usage('--no-start cannot be given with --from: give one or the other.')   # T943 R-T4
+    if args.cmd == 'sell':                                  # T964 H-T1
+        if args.no_start and args.start:
+            raise Usage('--no-start cannot be given with --from: give one or the other.')
+        if args.top < 1:
+            raise Usage(f'--top must be 1 or more: {args.top}')
+        sell = importlib.import_module('sctrade.sell')
+        if len(args.hold) > sell.MAX_HOLDS:
+            raise Usage(f'At most {sell.MAX_HOLDS} --hold: {len(args.hold)} given.')
+        try:
+            args.holds = [sell.parse_hold(h) for h in args.hold]
+        except ValueError as e:
+            raise Usage(str(e))
     if args.cmd == 'market':
         if not math.isfinite(args.min_change) or args.min_change < 0:
             raise Usage(f'--min-change must be a percent of 0 or more: {args.min_change:g}')
@@ -285,12 +319,14 @@ def run(args, ds, now, warnings, jargs, tz, say, cache_dir):
             for line in render.status(ds, label, tz, cd):
                 say(line)
         return 4 if warnings else 0
-    if args.cmd in ('prices', 'find', 'list', 'market'):
+    if args.cmd in ('prices', 'find', 'list', 'market', 'sell'):
         code = no_data(ds, cache_dir, cache.SOURCES, say)
         if code:
             return code
     if args.cmd == 'market':
         return run_market(args, ds, warnings, tz, say)
+    if args.cmd == 'sell':
+        return run_sell(args, ds, warnings, tz, say, cache_dir)
     if args.cmd == 'prices':
         terms = ds.resolve_place(args.place)
         c = ds.resolve_commodity(args.commodity) if args.commodity else None
@@ -394,6 +430,72 @@ def run_market(args, ds, warnings, tz, say):
     for k in ('generated_utc', 'sources', 'warnings'):
         result[k] = base[k]
     return finish(args, ds, warnings, market.text(result, ds, tz), result, say)
+
+
+def run_sell(args, ds, warnings, tz, say, cache_dir):
+    """T964 H-T1 to H-T6: `sell`, through `sctrade.sell` and `sctrade.render_sell`."""
+    sell = importlib.import_module('sctrade.sell')
+    render_sell = importlib.import_module('sctrade.render_sell')
+    cargodeck = importlib.import_module('sctrade.cargodeck')
+    holds = []
+    for name, scu in args.holds:
+        key = ds.resolve_commodity(name)
+        if key in [k for k, _s in holds]:
+            say(f"--hold {ds.commodities[key]['name']} is given twice.")
+            return 2
+        holds.append((key, scu))
+    ship = ds.ship(args.ship) if args.ship else None
+    if args.no_start:
+        start = None
+    elif args.start:
+        place = ds.terminals[ds.resolve_place(args.start)[0]]['place']
+        start = {'place': place, 'name': ds.places[place]['name'], 'how': '--from'}
+    elif ship and ship['at']:
+        start = {'place': ship['at'], 'name': ds.places[ship['at']]['name'], 'how': 'store'}
+    else:
+        say('Where the load starts from is not known: give it with --from PLACE, or --no-start.')
+        return 2
+    options = {'systems': systems_for(ds, args.systems, []), 'auto_load': args.auto_load,
+               'stations_only': args.stations_only, 'illegal': args.illegal, 'unconfirmed': args.unconfirmed,
+               'top': args.top}
+    answers = {}
+    files = []
+    for f in args.cd_file or []:
+        a = cargodeck.load_prices_file(f)
+        files.append(a)
+    for key, _scu in holds:
+        name = ds.commodities[key]['name']
+        if args.no_cd:
+            answers[key] = cargodeck.prices_result('off', '--no-cd')
+        elif args.cd_file:
+            hit = next((a for a in files if a['commodity'] and names.norm_commodity(a['commodity']) == key), None)
+            failed = next((a for a in files if a['state'] == 'failed'), None)
+            answers[key] = hit or failed or cargodeck.prices_result('skipped', 'no --cd-file for this commodity')
+        else:
+            try:
+                cd_args = cargodeck.price_args(name, args.auto_load)
+            except ValueError as e:
+                answers[key] = cargodeck.prices_result('failed', f'arguments: {cargodeck.clean(str(e), 120)}')
+                continue
+            fetch = optional('sctrade.fetch', 'C')
+            answers[key] = fetch.ask_prices(cache_dir, ds.now, cd_args, offline=args.offline)
+    result = sell.build(ds, holds, ship, start, options, answers)
+    base = render.json_doc('sell', {}, ds, [], warnings)
+    failed = [h for h in result['holds'] if sell.failed(h)]
+    lines = [f"WARNING: CargoDeck did not answer for {h['commodity']} ({h['cargodeck']['reason']}); "
+             "its rows below are the reader's own" for h in failed]
+    result['generated_utc'] = base['generated_utc']
+    result['sources'] = base['sources']
+    result['warnings'] = lines + list(warnings)
+    result['time_model'] = base['time_model']
+    if args.json:
+        say(json.dumps(result, ensure_ascii=False, indent=1))
+    else:
+        for w in result['warnings']:
+            say(w)
+        result['data_line'] = render.data_line(ds, tz)
+        say(render_sell.text(result, tz, ds.now))
+    return 4 if result['warnings'] else 0
 
 
 def ask_cd(args, ds, ship, options, cache_dir):

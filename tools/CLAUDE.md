@@ -275,7 +275,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   B, T934 stage C; SC CargoDeck's route finder, checked row by row, and the leading scan: plan T938,
   `.claude/scbot/notes/T938/PLAN.md`, built as T939, T940 and T941 on 2026-12-17). For a session asked "prices at a place", "who buys or sells a commodity best",
   "a good route for this ship". Standard library only; the package's docstrings are the reference.
-  - **Seven commands:** `prices <place> [--commodity C] [--all]`; `find <commodity> (--buy | --sell)
+  - **Eight commands:** `prices <place> [--commodity C] [--all]`; `find <commodity> (--buy | --sell)
     [--system S] [--near PLACE] [--top N] [--unconfirmed]`; `routes --ship SHIP [--from PLACE | --no-start] [--scu N]
     [--max-box N] [--qt-speed MM_S] [--budget AUEC] [--systems a,b|all] [--legs 1|2|both]
     [--sort hour|profit] [--top N] [--illegal] [--any-stock] [--unconfirmed] [--auto-load]
@@ -293,7 +293,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `--from`, the store's place not read, `start` null, no row counting a trip to its first terminal, `+start`
     and `to start` printed `?`, `From: ? (--no-start)`, and `--systems` all systems unless given);
     `market [--systems a,b|all] [--auto-load] [--stations-only] [--illegal] [--unconfirmed] [--min-change PCT]
-    [--top N]` (below); `list (places | commodities | ships)`; `status` (each
+    [--top N]` (below); `sell --hold NAME=SCU [--hold ...] [--ship SHIP] [--from PLACE | --no-start] [--systems a,b|all]
+    [--auto-load] [--stations-only] [--illegal] [--unconfirmed] [--top N] [--no-cd | --cd-file FILE ...]` (below);
+    `list (places | commodities | ships)`; `status` (each
     cache file's age, each source's counts and left-out reasons, the names one source gives alone, the
     time model); `refresh [--full]`. Every command takes `--json` (one object, R-O4), `--offline` (no
     socket), `--refresh` (the three price files treated as expired), `--max-age-days N` (30),
@@ -325,7 +327,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - **The cache** is `guide/data/ref/trade/` (git-ignored), nine files `{"_meta", "data"}` written
     through a temporary file and a rename: the listings expire after 60 minutes, UEX's prices after 15 and
     CargoDeck's reports after 5 (plan T938 R-H1, since 2026-12-17; until then 60 and 15; kept 30 days, merged), the
-    six lists after 7 days. A tenth file, `cd_routes.json`, holds CargoDeck's route-finder answers: parsed rows
+    six lists after 7 days. A tenth file, `cd_routes.json`, holds CargoDeck's route-finder answers (and an eleventh, `cd_prices.json`,
+    `sell`'s `get_commodity_prices` answers, kept the same way and read back through `cargodeck.parse_saved_prices`): parsed rows
     only, newest first, at most 20 entries, none older than a day, each read back through the same check and
     cleaning as a fresh answer (`cargodeck.parse_saved`, review T942 F5): an entry that fails it is no saved
     answer, the result's `note` says so, and the next write leaves it out. A command first
@@ -361,7 +364,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     licenses; its free pages make one in the browser from a key in their script. The tool never calls
     them, never sends, makes or stores a token of any kind, never calls the site's server-time endpoint
     and never drives a browser at its pages (no headless Edge: that would be reading the licensed part
-    by machine), and nothing of CargoDeck's but `/api/reports` and that one `tools/call` to `/mcp`. An open endpoint that answers
+    by machine), and nothing of CargoDeck's but `/api/reports` and the `tools/call` of its two tools to `/mcp`. An open endpoint that answers
     400, 401 or 403 stops its source with `closed (R-P4)`: do not change the tool to get past it. The
     site's terms forbid republishing or reproducing its material, so no real copy of any source's data
     goes in a tracked file: `trade_fixture/`, the tests and every example in the docs use invented
@@ -392,6 +395,31 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     what the command does not cover. Before the leading scan (R-X) the reader kept UEX's older figure beside a
     fresh CargoDeck scan that no other source backed within 10 % (the one-source rule, R-M5), and so once
     priced a Pyro run lower than CargoDeck did [seen, 2026-12-17, 7:16 AM; plan T938 found it].
+  - **`sell`** (plan T964 H-T1 to H-T8, `.claude/scbot/notes/T964/PLAN.md` sections 4 and 13, built as T966 on
+    2026-12-17; `sctrade/sell.py`, whose docstring has the rule, and `render_sell.py`): where a load already aboard
+    sells. **A second CargoDeck tool, and why:** the route finder plans a new purchase from a buy terminal's stock
+    and cannot carry a load that is aboard (plan F10, D5), so `sell` asks `get_commodity_prices` (`cargodeck.PRICES_TOOL`;
+    `cargodeck.TOOLS` holds the only two names ever sent), once a commodity, through the same allowed POST
+    (`fetch.ask_prices`, `cargodeck.prices_body`). **What the request carries:** exactly `commodity` (the reader's own
+    name of it), `auto_load_only` and `limit` 20; never the amount, the price paid, the ship, the place or a budget
+    (the user's yes of Dec 17 to sending the name, plan Q3). The same arguments not asked again within 5 minutes,
+    none with `--offline` (a saved answer of any age, else `not asked`), at most two POSTs a commodity (the ask and
+    one retry), so six for three holds. CargoDeck's rows keep its order; a row is left out only by the filters, each
+    counted in `cargodeck.left_out` (`outside_systems`, `unknown_place`: a station the reader cannot match, plan D6;
+    `illegal`, `unknown_legality`, `manual_load`, `not_station`); each kept row has `cdcheck`'s sell-end verdict,
+    its `origins` (`UEX`, `SCTT`, `scan`: CargoDeck's player scans; a CargoDeck row whose source is "UEX" is origin
+    `UEX` and adds nothing beside UEX's own report, P15), the note `one source` with one origin, `age_h` the newest
+    among them; `best_confirmed` the first `ok` row with two origins, `best_single` the first `ok` row (H-T8). The
+    reader's own sell figures follow (its `rows`, the same filters plus `--unconfirmed`, counted in the hold's
+    `left_out`). `demand` null for 0; `takes` the smaller of the SCU and a known demand; `fetch` = `takes` x price,
+    before the kiosk's loading and unloading fees (charged on the buy and the sale, [told] Dec 17; no source states
+    them, none is assumed); `minutes` the reader's estimate to the terminal plus its unloading (`routes.handle_min`),
+    null with `--no-start` or no `--ship`; `jumps` null with no start. Exit 2 for a bad `--hold` (NAME=SCU, SCU above
+    0, at most 100,000, two decimals), a fourth one, a commodity given twice or not known, `--no-start` with `--from`,
+    `--top` below 1, no start known; 4 when CargoDeck did not answer for a hold (the first line `WARNING: CargoDeck did
+    not answer for <commodity> (<reason>)`, the reader's rows still printed). The fixture's answer is the invented
+    `trade_fixture/cd_mcp/prices_laranite.json`; `expected/sell.json` and `sell.txt` are the output byte for byte
+    (`python tools/test_trade_sell.py --write` writes them again after a deliberate change).
   - **`market`** (plan T943 R-T1 to R-T3, `.claude/scbot/notes/T943/PLAN.md` 4.2, built as T945 on 2026-12-17;
     `sctrade/market.py`, whose docstring has the rule): per commodity, among its sell figures (what a terminal
     pays) in `--systems` (default all) that pass the filters, through the very functions `routes` uses
@@ -429,7 +457,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `trade_fixture/cd_mcp/`; review T942's fix round in `FixRoundT942` and `WiringT942`, each test failing on
     `facf269`; `test_trade_routes.py` runs `routes` with `--no-cd`, the reader's own tables). Plan T943's
     `market` is `test_trade_core.Market` (its `expected/market.json` and `market.txt` byte for byte) and
-    `--no-start` `test_trade_routes.NoStart`; 19 of 19 hand mutations of their rules caught
+    `--no-start` `test_trade_routes.NoStart`; plan T964's `sell` is `test_trade_sell.py` (15 of 15 hand mutations caught,
+    `.claude/scbot/notes/T966/mutate.py`); 19 of 19 hand mutations of their rules caught
     (`.claude/scbot/notes/T945/mutate.py`). No test opens a socket, reads `guide/data/` or depends on the PC's
     clock or zone. Run the whole set and a live `refresh --full` only while `Get-Process StarCitizen`
     finds nothing; single test classes at any time.

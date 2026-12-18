@@ -25,7 +25,8 @@ fetch failed: exit 3). A failed list file sets `error` and leaves the state to t
 
 One POST (plan T938 section 4.6, R-K1 to R-K8): the allowlist's tenth entry is SC CargoDeck's MCP
 endpoint, `MCP`, which may only be POSTed to, as the nine may only be read with GET
-(`check_url(url, method)`). Its body is built by `cargodeck.request_body` and nothing else, and only
+(`check_url(url, method)`). Its body is built by `cargodeck.request_body` (the second tool's by
+`cargodeck.prices_body`, H-T2) and nothing else, and only
 `ask_cargodeck` sends it: `ask_cargodeck(cache_dir, now, args, *, offline=False, scu=None,
 opener=None, sleep=None, clock=None, log=None) -> dict` (R-K8; `cargodeck.result`'s keys). It goes
 through the same `Fetcher` (one at a time, `GAP_S` after the start of the process's previous request
@@ -40,6 +41,14 @@ T942 F1), so the POST's log line and `asked_utc` are the time its request starte
 in `CD_ROUTES` (R-K7) and read back through `cargodeck.parse_saved` (review T942 F5). A failure of the site never raises and never rewrites that file. For a POST the
 opener is called as `opener(url, headers, body=bytes, method='POST', timeout=20, max_bytes=...)`;
 a GET still as `opener(url, headers)`.
+
+A second tool on the same POST (plan T964 H-T2): `ask_prices(cache_dir, now, args, *, offline=False,
+opener=None, sleep=None, clock=None, log=None) -> dict` sends `cargodeck.PRICES_TOOL`
+(`get_commodity_prices`) with `cargodeck.check_price_args`' three arguments (the commodity's name,
+`auto_load_only`, `limit`), to the same `MCP` address through the same `Fetcher.post`, with the same
+limits (the same arguments not asked again within `CD_FRESH_S`, at most `CD_MAX_POSTS` POSTs a call).
+Answers are kept in `CD_PRICES` (parsed rows only, newest first, at most `cargodeck.KEEP_ENTRIES`, none
+older than a day) and read back through `cargodeck.parse_saved_prices`.
 """
 import datetime as dt
 import gzip
@@ -92,6 +101,7 @@ POST_RETRY_S = 5            # R-K4: one retry after this, on a network error or 
 CD_FRESH_S = 5 * 60         # R-K4: the same arguments are not asked again within this
 CD_MAX_POSTS = 2            # review T942 F4, the lead's ruling: POSTs a command, in all (the ask and one retry)
 CD_ROUTES = 'cd_routes.json'   # R-K7: in the cache folder; not one of `cache.FILES`
+CD_PRICES = 'cd_prices.json'   # plan T964 H-T2: `get_commodity_prices`' answers, kept as CD_ROUTES is
 ALLOW = {}   # (host, exact path) -> the query keys it may carry (R-P1)
 METHOD = {}  # (host, exact path) -> the one method it may be requested with (R-K1)
 for _u in URLS.values():
@@ -147,7 +157,7 @@ def default_opener(url, headers, body=None, method='GET', timeout=TIMEOUT_S, max
     one byte past it (the POST's 1 MB, R-K6), so a longer answer is refused without being read whole."""
     check_url(url, method)
     if (body is not None) != (method == 'POST') or (body is not None and not cargodeck.is_request_body(body)):
-        raise ValueError('a body is sent only with the POST, and only as cargodeck.request_body built it (R-K2)')
+        raise ValueError('a body is sent only with the POST, and only as cargodeck built it (R-K2, H-T2)')
     req = urllib.request.Request(url, data=body, headers=dict(headers), method=method)
     n = -1 if max_bytes is None else max_bytes + 1
     try:
@@ -227,13 +237,14 @@ class Fetcher:
         self.started = self.stamp()
         return self.started.strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
 
-    def post(self, url, args, tries=2):
-        """R-K1, R-K2, R-K4, R-K5: the one POST, its body built here by `cargodeck.request_body(args)`
-        (no caller hands in a body), sent at most `tries` times (a retry only after a network error or a
+    def post(self, url, args, tries=2, tool=cargodeck.TOOL):
+        """R-K1, R-K2, R-K4, R-K5: the one POST, its body built here by `cargodeck.body_for(args, tool)`
+        (`cargodeck.body_for(args, tool)` for `tool` one of `cargodeck.TOOLS`, H-T2: no caller hands in a
+        body), sent at most `tries` times (a retry only after a network error or a
         5xx); (headers, body) of a 2xx answer, else `Failure` with the bare reason (`network`,
         `HTTP <n>`, `closed (R-P4)`). `self.started` is the stamp of the answered attempt's start."""
         check_url(url, 'POST')   # before any socket (R-K1)
-        body = cargodeck.request_body(args)   # R-K2: ValueError for anything but the eight arguments
+        body = cargodeck.body_for(args, tool)   # R-K2, H-T2: ValueError for any other tool or arguments
         if not 1 <= tries <= 2:
             raise ValueError('a POST is sent once, or twice with its one retry (R-K4)')
         for attempt in range(tries):
@@ -691,3 +702,87 @@ def ask_cargodeck(cache_dir, now, args, *, offline=False, scu=None, opener=None,
         _cd_write(cache_dir, f.stamp(), entry)
         return cargodeck.result('ok', args=asked, asked_utc=start, age_min=0, parsed=parsed, note=note)
     raise AssertionError('unreachable')
+
+
+# --- CargoDeck's get_commodity_prices (plan T964 H-T2) ----------------------------------------------
+
+def cd_price_entries(cache_dir, faults=None):
+    """The entries of `CD_PRICES`, newest first, each read through `cargodeck.parse_saved_prices` and
+    with a readable `asked_utc`; an entry that fails is passed over (its `args` key and the reason are
+    appended to `faults` when it is a list)."""
+    obj, _problem = cache.read(cache_dir, CD_PRICES)
+    rows = obj['data'] if obj and isinstance(obj.get('data'), list) else []
+    out = []
+    for e in rows:
+        try:
+            ok = cargodeck.parse_saved_prices(e)
+            if cache.parse_utc(ok['asked_utc']) is None:
+                raise cargodeck.Shape('asked_utc')
+            out.append(ok)
+        except cargodeck.Shape as s:
+            if faults is not None:
+                key = cargodeck.args_key(e['args']) if isinstance(e, dict) and isinstance(e.get('args'), dict) else None
+                faults.append((key, None, f'shape changed: {s.key}'))
+    return out
+
+
+def _cd_price_write(cache_dir, now, entry):
+    """The new entry first, the one with the same `args` replaced, entries over a day old dropped, at
+    most `cargodeck.KEEP_ENTRIES`; parsed rows only, through `cache.write_atomic`."""
+    key = cargodeck.args_key(entry['args'])
+    keep = [entry]
+    for e in cd_price_entries(cache_dir):
+        age = _age_s(now, e['asked_utc'])
+        if cargodeck.args_key(e['args']) != key and age is not None and age <= cargodeck.KEEP_S:
+            keep.append({k: e[k] for k in ('args', 'asked_utc', 'commodity', 'patch', 'total', 'rows')})
+    cache.write_atomic(Path(cache_dir) / CD_PRICES, {'_meta': {'endpoint': MCP, 'user_agent': USER_AGENT,
+                                                              'tool': cargodeck.PRICES_TOOL},
+                                                    'data': keep[:cargodeck.KEEP_ENTRIES]})
+
+
+def _price_answer(state, e, now):
+    age = _age_s(now, e['asked_utc'])
+    return cargodeck.prices_result(state, args=e['args'], asked_utc=e['asked_utc'],
+                                   age_min=None if age is None else max(0, int(age // 60)), parsed=e)
+
+
+def ask_prices(cache_dir, now, args, *, offline=False, opener=None, sleep=None, clock=None, log=None):
+    """H-T2: CargoDeck's sell terminals for `args` (`cargodeck.price_args`'): `ok` asked now, `cached` (an
+    entry under `CD_FRESH_S` old, or any age with `offline`), `failed` (`network`, `HTTP <n>`,
+    `closed (R-P4)`, `shape changed: <key>`, `tool error: <text>`), or `skipped` (`offline, nothing
+    cached`). Bad `args` are a `ValueError` before anything is read or sent; a failure of the site never
+    raises and never changes the cache file."""
+    args = cargodeck.check_price_args(args)
+    f = Fetcher(now, opener or default_opener, sleep or default_sleep, clock or default_clock, log or default_log)
+    t = f.stamp()
+    faults = []
+    key = cargodeck.args_key(args)
+    hit = next((e for e in cd_price_entries(cache_dir, faults) if cargodeck.args_key(e['args']) == key), None)
+    if hit is not None:
+        age = _age_s(t, hit['asked_utc'])
+        if offline or (age is not None and 0 <= age < CD_FRESH_S):
+            return _price_answer('cached', hit, t)
+    note = _cd_fault(faults, args)
+    if note:
+        note = note.replace(CD_ROUTES, CD_PRICES)
+    if offline:
+        return cargodeck.prices_result('skipped', 'offline, nothing cached', args=args, note=note)
+    try:
+        headers, answer = f.post(MCP, args, tries=CD_MAX_POSTS, tool=cargodeck.PRICES_TOOL)
+        start = cache.utc_iso(f.started)
+        enc = (_header(headers, 'content-encoding') or 'identity').strip().lower()
+        if enc != 'identity':
+            raise cargodeck.Shape(f'[content-encoding {cargodeck.clean(enc, 20)}]')
+        parsed = cargodeck.parse_prices_answer(answer, _header(headers, 'content-type'))
+    except Failure as e:
+        why = ('the endpoint refused the request (HTTP 400, 401 or 403): it is no longer open, and this tool must'
+               ' never be changed to send a key' if e.reason.startswith('closed') else str(e))
+        return cargodeck.prices_result('failed', e.reason, args=args, note=why)
+    except cargodeck.Shape as e:
+        return cargodeck.prices_result('failed', f'shape changed: {e.key}', args=args, note=note)
+    except cargodeck.ToolError as e:
+        return cargodeck.prices_result('failed', f'tool error: {e.text}', args=args, note=note)
+    entry = {'args': args, 'asked_utc': start, 'commodity': parsed['commodity'], 'patch': parsed['patch'],
+             'total': parsed['total'], 'rows': parsed['rows']}
+    _cd_price_write(cache_dir, f.stamp(), entry)
+    return cargodeck.prices_result('ok', args=args, asked_utc=start, age_min=0, parsed=parsed, note=note)

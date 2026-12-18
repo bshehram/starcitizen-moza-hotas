@@ -1,14 +1,21 @@
 """SC CargoDeck's route finder over its MCP endpoint (plan T938 section 4.6): the one request body the
 reader may send (R-K2), the arguments it is made from (R-K3), the check of the answer (R-K6), the
-cache entries (R-K7) and a saved answer read back (R-K8's `load_file`).
+cache entries (R-K7) and a saved answer read back (R-K8's `load_file`). Since plan T964 (H-T2) a second
+tool, `PRICES_TOOL` (`get_commodity_prices`), for `trade.py sell`: its own arguments
+(`check_price_args`: exactly `commodity`, `auto_load_only`, `limit`), its own answer check
+(`parse_prices_answer`, `parse_saved_prices`, `load_prices_file`). `TOOLS` holds the two names, and no
+other is ever built into a body.
 
 This module builds and parses only. It imports no network module and sends nothing: the one POST
 goes through `fetch.ask_cargodeck`, behind `fetch.py`'s allowlist (R-K1) and politeness (R-K4).
 
-- `request_body(args) -> bytes` is the only builder of a body. It calls one tool, `TOOL`, with
+- `request_body(args) -> bytes` is the only builder of a route finder's body (`TOOL`), with
   exactly eight arguments (`ship` or `scu`, `budget`, `system`, `auto_load_only`, `stations_only`,
   `include_illegal`, `sort_by`, `limit`), each type-checked (`check_args`); anything else is a
-  `ValueError`. No `initialize`, no session id, no client name: nothing of the user, the PC or the repo.
+  `ValueError`. `prices_body(args)` is the only builder of `PRICES_TOOL`'s, with exactly three (`check_price_args`): the commodity's name as the reader
+  writes it, `auto_load_only` and `limit` 20; nothing of the user (no amount, price, ship, place or
+  budget). `body_for(args, tool)` picks the builder; any other tool name is a `ValueError`. No `initialize`, no session id, no client name:
+  nothing of the user, the PC or the repo.
 - `args_for(ship, options)` makes the arguments from what `routes` knows: `ship` is
   `Dataset.ship(...)`'s dict, `options` the routes options (`budget`, `systems`, `sort`, `illegal`,
   and the flags `auto_load` and `stations_only`).
@@ -27,7 +34,10 @@ import re
 import unicodedata
 from pathlib import Path
 
-TOOL = 'find_trade_routes'      # R-K2: the one tool ever called
+TOOL = 'find_trade_routes'      # R-K2: the route finder
+PRICES_TOOL = 'get_commodity_prices'   # plan T964 H-T2: a commodity's sell terminals, for `sell`
+TOOLS = (TOOL, PRICES_TOOL)     # the only two tool names ever sent
+PRICE_ORDER = ('commodity', 'auto_load_only', 'limit')   # H-T2: exactly these, in this order
 LIMIT = 20                      # R-K2: always 20 rows asked
 SYSTEMS = ('All', 'Stanton', 'Pyro', 'Nyx')
 SORTS = {'hour': 'profit_per_hour', 'profit': 'profit_per_trip'}   # R-K3: --sort -> sort_by
@@ -59,11 +69,16 @@ RANGES = {'buyPriceAuec': (0, 1_000_000), 'sellPriceAuec': (0, 1_000_000), 'scu'
           'distanceGm': (0, 1_000_000), 'estMinutes': (0, 100_000), 'feesAuec': (0, 10_000_000_000),
           'fuelAuec': (0, 10_000_000_000), 'netProfitAuec': (-10_000_000_000, 10_000_000_000),
           'profitPerHourAuec': (-100_000_000_000, 100_000_000_000)}
+# H-T2: the bounds of `get_commodity_prices`' own numbers, chosen as `RANGES`' (its other numbers,
+# `demandScu` and `maxBoxScu`, take `RANGES`' bounds).
+PRICE_RANGES = {'priceAuec': (0, 1_000_000), 'avg30dAuec': (0, 1_000_000), 'totalSellTerminals': (0, 100_000)}
 # R-K7: an answer's key -> the key a saved row has in `fetch.CD_ROUTES` (the keys not named are the same).
 SAVED_KEY = {'buyPriceAuec': 'price', 'sellPriceAuec': 'price', 'stockScu': 'stock', 'demandScu': 'demand',
              'autoLoad': 'auto_load', 'maxBoxScu': 'max_box', 'jumpGateRequired': 'jump',
              'distanceGm': 'distance_gm', 'estMinutes': 'minutes', 'feesAuec': 'fees', 'fuelAuec': 'fuel',
              'netProfitAuec': 'net_profit', 'profitPerHourAuec': 'profit_per_hour'}
+# H-T2: a `get_commodity_prices` row's keys -> the keys a saved row has in `fetch.CD_PRICES` (with `SAVED_KEY`'s).
+PRICE_SAVED_KEY = {'priceAuec': 'price', 'avg30dAuec': 'avg_30d', 'updatedUtc': 'updated_utc'}
 
 
 class Shape(ValueError):
@@ -99,7 +114,7 @@ def _number(v):
 
 def _in_range(v, key):
     """`RANGES[key]`'s bounds hold for the number `v` (review T942 F3)."""
-    lo, hi = RANGES[key]
+    lo, hi = RANGES[key] if key in RANGES else PRICE_RANGES[key]
     return lo <= v <= hi
 
 
@@ -137,18 +152,60 @@ def check_args(args):
     return {k: args[k] for k in ORDER if k in args}
 
 
-def request_body(args):
-    """R-K2: the one body the package can send, as bytes (compact ASCII JSON)."""
-    body = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-            'params': {'name': TOOL, 'arguments': check_args(args)}}
+def check_price_args(args):
+    """H-T2: `get_commodity_prices`' arguments as a new dict in `PRICE_ORDER`, or `ValueError`: exactly
+    `commodity` (1 to 60 printable ASCII characters), `auto_load_only` (true or false) and `limit` (20)."""
+    if type(args) is not dict:
+        raise ValueError(f'CargoDeck arguments must be a dict, not {type(args).__name__}')
+    if set(args) != set(PRICE_ORDER):
+        raise ValueError(f'CargoDeck price arguments must be exactly {sorted(PRICE_ORDER)}: '
+                         f'not allowed {sorted(map(str, set(args) - set(PRICE_ORDER)))}, '
+                         f'missing {sorted(set(PRICE_ORDER) - set(args))}')
+    if not (type(args['commodity']) is str and SHIP.match(args['commodity'])):
+        raise ValueError('"commodity" must be 1 to 60 printable ASCII characters')
+    if type(args['auto_load_only']) is not bool:
+        raise ValueError('"auto_load_only" must be true or false')
+    if type(args['limit']) is not int or args['limit'] != LIMIT:
+        raise ValueError(f'"limit" must be {LIMIT}')
+    return {k: args[k] for k in PRICE_ORDER}
+
+
+def price_args(name, auto_load):
+    """H-T2: the arguments for the commodity `name` (the reader's own name of it), checked."""
+    return check_price_args({'commodity': str(name), 'auto_load_only': bool(auto_load), 'limit': LIMIT})
+
+
+def _body(tool, checked):
+    body = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': tool, 'arguments': checked}}
     return json.dumps(body, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode('ascii')
 
 
+def request_body(args):
+    """R-K2: the route finder's body (`TOOL`), as bytes (compact ASCII JSON)."""
+    return _body(TOOL, check_args(args))
+
+
+def prices_body(args):
+    """H-T2: `PRICES_TOOL`'s body, as bytes (compact ASCII JSON): exactly `check_price_args`' three."""
+    return _body(PRICES_TOOL, check_price_args(args))
+
+
+BUILDERS = {TOOL: request_body, PRICES_TOOL: prices_body}   # the two tools and their one builder each
+
+
+def body_for(args, tool=TOOL):
+    """The body for `tool`, by its builder; `ValueError` for a tool not in `TOOLS`."""
+    if tool not in BUILDERS:
+        raise ValueError(f'not a CargoDeck tool this reader calls: {tool!r}')
+    return BUILDERS[tool](args)
+
+
 def is_request_body(body):
-    """True only when `body` is byte for byte what `request_body` builds from its own arguments: the
-    real opener's last check before a POST leaves (R-K2)."""
+    """True only when `body` is byte for byte what `request_body` builds from its own tool name and
+    arguments: the real opener's last check before a POST leaves (R-K2, H-T2)."""
     try:
-        return request_body(json.loads(bytes(body).decode('ascii'))['params']['arguments']) == bytes(body)
+        params = json.loads(bytes(body).decode('ascii'))['params']
+        return body_for(params['arguments'], params['name']) == bytes(body)
     except (TypeError, ValueError, KeyError, AttributeError, UnicodeDecodeError, RecursionError):
         return False
 
@@ -283,7 +340,7 @@ def _req_text(obj, key, where):
 
 def _name(key, saved):
     """The key of a field in an answer's row (R-K6), or in a saved row (R-K7) when `saved`."""
-    return SAVED_KEY.get(key, key) if saved else key
+    return SAVED_KEY.get(key) or PRICE_SAVED_KEY.get(key, key) if saved else key
 
 
 def _opt(obj, key, where, kind, saved=False):
@@ -406,3 +463,92 @@ def load_file(path):
     except Shape as e:
         return result('failed', f'shape changed: {e.key}')
     return result('file', parsed=parsed, note=f'from the file {clean(Path(path).name)}')
+
+
+# --- get_commodity_prices (plan T964 H-T2, H-T3) ---------------------------------------------------
+
+def _price_row(r, i, saved=False):
+    """One row of `highestSellTerminals` (the answer's keys), or of a saved entry (the saved keys,
+    `saved`), checked and cleaned as `_row` does: {"station", "system", "price", "avg_30d", "demand",
+    "max_box", "auto_load", "source", "updated_utc"}; `Shape` naming the first field that does not hold.
+    `location` and `stationUrl` are left behind; nothing in a row names a player."""
+    at = f'highestSellTerminals[{i}]'
+    if type(r) is not dict:
+        raise Shape(at)
+    return {'station': _req_text(r, 'station', at), 'system': _req_text(r, 'system', at),
+            'price': _req_num(r, 'priceAuec', at, saved, positive=True),
+            'avg_30d': _opt(r, 'avg30dAuec', at, 'num', saved), 'demand': _opt(r, 'demandScu', at, 'num', saved),
+            'max_box': _opt(r, 'maxBoxScu', at, 'num', saved), 'auto_load': _opt(r, 'autoLoad', at, 'bool', saved),
+            'source': _opt(r, 'source', at, 'text', saved), 'updated_utc': _opt(r, 'updatedUtc', at, 'text', saved)}
+
+
+def parse_prices_inner(inner):
+    """H-T2 on the tool's own object: {"commodity", "patch", "total", "rows"} (rows in CargoDeck's order,
+    at most `MAX_ROWS`); `Shape` for anything else. `patch` and `total` may be None."""
+    if type(inner) is not dict:
+        raise Shape('[inner]')
+    if type(inner.get('highestSellTerminals')) is not list:
+        raise Shape('highestSellTerminals')
+    if type(inner.get('commodity')) is not str or not clean(inner['commodity']):
+        raise Shape('commodity')
+    patch = inner.get('patch')
+    if patch is not None and type(patch) is not str:
+        raise Shape('patch')
+    total = inner.get('totalSellTerminals')
+    if total is not None and not (type(total) is int and _number(total) and _in_range(total, 'totalSellTerminals')):
+        raise Shape('totalSellTerminals')
+    rows = [_price_row(r, i) for i, r in enumerate(inner['highestSellTerminals'][:MAX_ROWS])]
+    return {'commodity': clean(inner['commodity']), 'patch': clean(patch) if patch else None, 'total': total,
+            'rows': rows}
+
+
+def parse_prices_answer(body, content_type):
+    """H-T2: an answer's bytes -> `parse_prices_inner`'s dict; raises `Shape` or `ToolError`."""
+    return parse_prices_inner(inner_of(envelope_of(body, content_type)))
+
+
+def parse_saved_prices(entry):
+    """An entry of `fetch.CD_PRICES` read back through the same check and cleaning as a fresh answer:
+    `args` through `check_price_args`, `commodity` and `patch` cleaned, `total` checked, each row through
+    `_price_row` with the saved keys; `asked_utc` left to the caller; else `Shape`."""
+    if type(entry) is not dict:
+        raise Shape('[entry]')
+    try:
+        args = check_price_args(entry.get('args'))
+    except ValueError:
+        raise Shape('args')
+    if type(entry.get('rows')) is not list:
+        raise Shape('rows')
+    inner = {'commodity': entry.get('commodity'), 'patch': entry.get('patch'),
+             'totalSellTerminals': entry.get('total'), 'highestSellTerminals': []}
+    out = parse_prices_inner(inner)
+    out['rows'] = [_price_row(r, i, saved=True) for i, r in enumerate(entry['rows'][:MAX_ROWS])]
+    out['args'], out['asked_utc'] = args, entry.get('asked_utc')
+    return out
+
+
+def prices_result(state, reason=None, *, asked_utc=None, age_min=None, args=None, parsed=None, note=None):
+    """The answer for one commodity, as `result` is for routes: state (`ok`, `cached`, `file`, `failed`,
+    `skipped`, `off`), reason, asked_utc, age_min, commodity, patch, total, args, rows, note."""
+    parsed = parsed or {}
+    return {'state': state, 'reason': reason, 'asked_utc': asked_utc, 'age_min': age_min,
+            'commodity': parsed.get('commodity'), 'patch': parsed.get('patch'), 'total': parsed.get('total'),
+            'args': args, 'rows': list(parsed.get('rows') or []), 'note': note}
+
+
+def load_prices_file(path):
+    """A saved `get_commodity_prices` answer (the JSON-RPC envelope, or the tool's inner object) as
+    `prices_result` with state `file`, or `failed` with the reason. Reads one file; sends nothing."""
+    try:
+        body = Path(path).read_bytes()
+    except OSError as e:
+        return prices_result('failed', f'file: {type(e).__name__}')
+    try:
+        obj = envelope_of(body, 'application/json')
+        inner = obj if type(obj) is dict and 'highestSellTerminals' in obj and 'result' not in obj else inner_of(obj)
+        parsed = parse_prices_inner(inner)
+    except ToolError as e:
+        return prices_result('failed', f'tool error: {e.text}')
+    except Shape as e:
+        return prices_result('failed', f'shape changed: {e.key}')
+    return prices_result('file', parsed=parsed, note=f'from the file {clean(Path(path).name)}')
