@@ -346,9 +346,10 @@ class StatesTest(Case):
         self.assertEqual(d["note"], "Could not ask at 7:20 AM: the trade reader did not finish in 3 minutes")
 
     def test_the_ship_unknown(self):
+        """Plan T998 M-M6 (was "?", False and "Sit in a ship once: ..." until MG3): a press needs no ship."""
         d = self.desk(hint(ans=None), ship=False)
-        self.assertEqual((d["for"]["ship"], d["for"]["hold"], d["can_ask"], d["note"]),
-                         ("?", "?", False, "Sit in a ship once: the desk needs to know the hold."))
+        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"], d["for"]["hold"], d["can_ask"], d["note"],
+                          d["note_tone"]), (None, "no ship known", "?", True, NO_SHIP, None))
 
     def test_the_start_unknown(self):
         a = answer(start_how=None, cd=[cd_row(i + 1, start_minutes=None) for i in range(3)],
@@ -463,7 +464,7 @@ class NoteTableTest(Case):
         self.assertEqual(self.note(hint(failed=older)), (None, None, None))
 
     def test_no_ship(self):
-        want = ("Sit in a ship once: the desk needs to know the hold.", "no_ship", None)
+        want = (NO_SHIP, "no_ship", None)            # plan T998 M-M6 (was "Sit in a ship once: ..." until MG3)
         self.assertEqual(self.note(hint(ans=None), ship=False), want)
         self.assertEqual(self.note(hint(answer(cd_state="failed")), ship=False), want)    # above `no_cd`
 
@@ -544,16 +545,16 @@ class ShipOfThePressTest(Case):
                          ("Drake Golem OX", None, True, "never"))
 
     def test_no_ship_in_the_hint_is_no_ship_even_with_one_in_the_state(self):
-        for ans in (None, "default"):
+        for ans in (None, "default"):               # plan T998 M-M6: a press is offered all the same (False until MG3)
             d = self.desk(dict(hint(ans=ans), ship=None, ship_how=None))
-            self.assertEqual((d["can_ask"], d["note_kind"]), (False, "no_ship"), ans)
+            self.assertEqual((d["can_ask"], d["note_kind"]), (True, "no_ship"), ans)
         d = self.desk(dict(hint(ans=None), ship=None, ship_how="last flown"))
-        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"]), ("?", None))
+        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"]), (None, "no ship known"))   # ("?", None) until MG3
 
     def test_a_hint_without_the_key_reads_the_state_as_before(self):
         d = self.desk(hint(ans=None), ship=False, seated=False)
         self.assertEqual((d["for"]["ship"], d["for"]["ship_how"], d["can_ask"], d["note_kind"]),
-                         ("?", "last flown", False, "no_ship"))
+                         (None, "no ship known", True, "no_ship"))       # ("?", "last flown", False) until MG3 (M-M6)
         d = self.desk(hint(ans=None))
         self.assertEqual((d["for"]["ship"], d["can_ask"]), ("Drake Golem OX", True))
 
@@ -769,6 +770,134 @@ class RuleTest(Case):
 # ---------------------------------------------------------------------------- plan T1000 T1: the balance stays here
 
 CUT = {"scu": 64, "fees": 4240, "net_profit": 153660, "profit_per_hour": 1152450}     # CargoDeck's own, invented
+
+
+NO_SHIP = "No ship known yet: routes for a ship are not asked. Margins and the market are."   # plan T998 M-M6
+
+
+def margins_part(rows=None, system="Pyro"):
+    """The margins child of a schema 3 answer (plan T998 M-V6), trimmed as M-V5 says; figures invented."""
+    import test_views_margins as M
+    return {"exit": 0, "obj": M.answer(rows=rows, system=system)}
+
+
+def answer3(routes="default", margins="default", ship="Drake Golem OX", system="Stanton"):
+    """A schema 3 answer: `routes` an answer, a failure `{"exit", "reason"}` or None; `margins` likewise."""
+    a = answer(ship=ship)
+    a["schema"] = 3
+    a["for"]["system"] = system
+    a["routes"] = a["routes"] if routes == "default" else routes
+    a["margins"] = margins_part(system=system) if margins == "default" else margins
+    return a
+
+
+class NoShipMarginsTest(Case):
+    """Plan T998 M-M6: the desk with no ship (no ship and no hold here; with a hold in test_views_hold), and a
+    failed `routes` child in a kept answer (M-V4)."""
+
+    def test_no_ship_and_no_hold_before_a_press(self):
+        d = self.desk(dict(hint(ans=None), ship=None, ship_how=None), ship=False, seated=False)
+        self.assertEqual({k: d[k] for k in ("state", "can_ask", "ask_word", "asked", "note", "note_kind", "note_tone",
+                                             "best", "rows", "own", "source")},
+                         {"state": "never", "can_ask": True, "ask_word": "Find routes", "asked": None, "note": NO_SHIP,
+                          "note_kind": "no_ship", "note_tone": None, "best": None, "rows": [], "own": None,
+                          "source": None})
+        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"]), (None, "no ship known"))
+
+    def test_no_ship_and_no_hold_with_a_margins_answer_in_hand(self):
+        """The answer of a press with no ship (margins and market, no `routes`): the desk's age serves the block."""
+        d = self.desk(dict(hint(answer3(routes=None, ship=None)), ship=None, ship_how=None), ship=False, seated=False)
+        self.assertEqual((d["state"], d["can_ask"], d["ask_word"], d["asked"]["text"], d["note"], d["note_tone"]),
+                         ("ok", True, "Ask again", "Asked 7:01 AM", NO_SHIP, None))
+        self.assertEqual((d["best"], d["rows"], d["own"], d["source"], d["for"]["ship"], d["for"]["ship_how"]),
+                         (None, [], None, None, None, "no ship known"))
+        self.assertEqual(len(d["market"]["rows"]), views.MAX_MARKET_ROWS)        # the market is drawn as before
+
+    def test_busy_is_the_one_thing_that_holds_the_press(self):
+        for t in (dict(hint(ans=None), ship=None, ship_how=None), hint(ans=None)):
+            self.assertTrue(self.desk(t, ship=False)["can_ask"])
+            self.assertFalse(self.desk(dict(t, state="asking", since=ASKED), ship=False)["can_ask"])
+
+    def test_a_failed_routes_child_in_a_kept_answer(self):
+        reason = "the trade reader does not know this ship"
+        d = self.desk(hint(answer3(routes={"exit": 2, "reason": reason})))
+        self.assertEqual({k: d[k] for k in ("state", "can_ask", "ask_word", "note", "note_kind", "note_tone", "best",
+                                             "rows", "own", "source")},
+                         {"state": "ok", "can_ask": True, "ask_word": "Ask again", "note": reason, "note_kind": "failed",
+                          "note_tone": "warn", "best": None, "rows": [], "own": None, "source": None})
+        self.assertEqual((d["asked"]["text"], d["for"]["ship"]), ("Asked 7:01 AM", "Drake Golem OX"))
+        d = self.desk(hint(answer3(routes={"exit": 2, "reason": None})))
+        self.assertEqual((d["note"], d["note_tone"]), ("the reason is not known", "warn"))
+
+    def test_a_run_failed_after_the_kept_answer_still_says_so_first(self):
+        d = self.desk(hint(answer3(routes={"exit": 2, "reason": "x"}),
+                           failed={"when": "2026-12-17T07:20:00-08:00", "reason": "the trade reader failed (exit 1)"}))
+        self.assertEqual((d["note"], d["note_kind"]), ("Could not ask at 7:20 AM: the trade reader failed (exit 1)", "failed"))
+        older = hint(answer3(routes={"exit": 2, "reason": "x"}), failed={"when": "2026-12-17T06:50:00-08:00", "reason": "y"})
+        self.assertEqual(self.desk(older)["note"], "x")
+
+    def test_a_schema_2_answer_without_routes_reads_as_before(self):
+        a = answer3(routes=None, margins="default")
+        del a["margins"]
+        d = self.desk(dict(hint(a), ship=None, ship_how=None), ship=False, seated=False)
+        self.assertEqual((d["state"], d["asked"], d["market"]), ("never", None, None))
+
+    def test_a_routes_answer_with_margins_beside_it_is_unchanged(self):
+        """Every key of the desk is the same with a `margins` part beside a `routes` answer."""
+        plain, three = self.desk(hint()), self.desk(hint(answer3(system="Stanton")))
+        self.assertEqual(plain, three)
+
+
+def margin_pin(row=None, per=4100, done=None):
+    """MG2's `margin_pin` record (plan T998 M-N2): one leg with a null load, net and minutes null, `per_scu`."""
+    import test_views_margins as M
+    r = row or M.row()
+
+    def e(x):
+        return {"place": x["place"], "system": x["system"], "terminal": x["terminal"], "price": x["price"],
+                "ts": x["ts_utc"], "src": x["src"]}
+    return {"key": r["key"], "at": "2026-12-17T07:03:00-08:00", "source": "margins", "asked": ASKED,
+            "legs": [{"commodity": r["commodity"], "load": None, "buy": e(r["buy"]), "sell": e(r["sell"])}],
+            "done": done or {"buy": None, "sell": None}, "check": None, "cost": None, "net": None, "minutes": None,
+            "per_hour": None, "per_scu": per}
+
+
+class MarginPinTest(Case):
+    """Plan T998 M-N3: a margin pin's run words its steps without an amount and its sum line as the margin a SCU;
+    every other pin's words are held by the tests above, unchanged."""
+
+    def test_not_in_an_answer(self):
+        r = self.pinned(hint(ans=None, pin=margin_pin()))
+        self.assertEqual([s["text"] for s in r["steps"]], ["Buy Stileron", "Sell Stileron"])
+        self.assertEqual((r["title"], r["source"], r["cost"], r["over_balance"], r["net"], r["net_how"], r["check"],
+                          r["changed"]),
+                         ("Stileron, Checkmate Station to Ruin Station", "The reader's margins", "?", None,
+                          "+4,100 a SCU", "before fees", None, None))
+        self.assertEqual([(s["place"], s["price"], s["state"]) for s in r["steps"]],
+                         [("Checkmate Station", "13,000", "now"), ("Ruin Station", "17,100", "open")])
+
+    def test_in_the_answer_in_hand(self):
+        import test_views_margins as M
+        row = M.row()
+        a = answer3(routes=None, ship=None, margins={"exit": 0, "obj": M.answer(rows=[row])})
+        r = self.pinned(dict(hint(a, pin=margin_pin(row)), ship=None, ship_how=None), ship=False)
+        self.assertEqual((r["net"], r["net_how"], r["changed"], r["check"]), ("+4,100 a SCU", "before fees", None, None))
+        moved = dict(row, margin=3600, sell=dict(row["sell"], price=16600))
+        a["margins"]["obj"] = M.answer(rows=[moved])
+        r = self.pinned(dict(hint(a, pin=margin_pin(row)), ship=None, ship_how=None), ship=False)
+        self.assertEqual((r["net"], r["changed"]), ("+3,600 a SCU", "Sell price now 16,600 (was 17,100)."))
+        a["margins"]["obj"] = M.answer(rows=[dict(row, key=key(999))])
+        r = self.pinned(dict(hint(a, pin=margin_pin(row)), ship=None, ship_how=None), ship=False)
+        self.assertEqual((r["net"], r["changed"]), ("+4,100 a SCU", "Not in the latest answer (asked 7:01 AM)."))
+
+    def test_bought_then_sold(self):
+        r = self.pinned(hint(ans=None, pin=margin_pin(done={"buy": "2026-12-17T07:30:00-08:00", "sell": None})))
+        self.assertEqual([(s["state"], s["text"], s["done"]) for s in r["steps"]],
+                         [("done", "Buy Stileron", "Bought 7:30 AM, as logged"), ("now", "Sell Stileron", None)])
+
+    def test_a_margin_unknown(self):
+        self.assertEqual(self.pinned(hint(ans=None, pin=margin_pin(per=None)))["net"], "?")
+        self.assertEqual(self.pinned(hint(ans=None, pin=margin_pin(per="4100")))["net"], "?")
 
 
 class BalanceHereTest(Case):
