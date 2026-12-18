@@ -1,8 +1,9 @@
 """`trade.py sell` as text (plan T964 H-T5): `text(result, tz=None) -> str`, from `sell.build`'s result
 (with `data_line` set by `trade.py`), so the text and `--json` cannot disagree. ASCII only; unknown is `?`.
 
-Per hold: a head line, CargoDeck's table with its check column (verdict, origins, age: "ok, UEX alone,
-11h"), its left-out line and both "Best" lines, then the reader's own table; the footer once.
+Per hold: a head line, CargoDeck's table with its check column (verdict, origins, age, and the stock
+level with that report's age where a counted report states one, H-T9: "ok, UEX alone, 11h, empty 11h"),
+its left-out line and both "Best" lines, then the reader's own table; the footer once.
 """
 from .render import age_text, local, money, table
 from .sell import fetch_total
@@ -35,9 +36,19 @@ def origins_text(origins):
     return f'{origins[0]} alone' if len(origins) == 1 else ' + '.join(origins)
 
 
+def stock_text(stock):
+    """H-T9: the level's name and that report's age ("empty 12h"), or None with no level."""
+    if not stock:
+        return None
+    return f"{stock['name']} {age_text(stock['age_h'], None)}"
+
+
 def check_text(r):
     head = r['verdict'] + (f": {r['detail']}" if r.get('detail') else '')
     parts = [head, origins_text(r['origins']), age_text(r['age_h'], None)]
+    st = stock_text(r.get('stock'))
+    if st:
+        parts.append(st)
     return ', '.join(parts) + ''.join(f'; {n}' for n in r['notes'] if n != 'one source')
 
 

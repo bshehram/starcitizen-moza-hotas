@@ -4,10 +4,10 @@ Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:50 
 Laranite (Raw), 62 SCU: where it sells
 CargoDeck's highest sell prices [ref CD: patch 4.10.3, from the file prices_laranite.json, 9 sell terminals in all] - any loading
 #  sell at        system   aUEC/SCU  src   demand  takes    fetch   min  jumps  check
-1  Lorville       Stanton     3,900  scan       ?     62  241,800   9.2      0  differs: ours 3,700 SCTT 1h, SCTT + scan, 30m
-2  Checkmate      Pyro        3,600  UEX        ?     62  223,200  25.4      1  ok, UEX alone, 3h
-3  Area18 / TDD   Stanton     3,200  UEX      500     62  198,400  10.7      0  ok, UEX + SCTT, 2h
-4  Everus Harbor  Stanton     3,150  scan      40     40  126,000     4      0  unconfirmed, SCTT + scan, 1h; load > demand
+1  Lorville       Stanton     3,900  scan       ?     62  241,800   9.2      0  differs: ours 3,700 SCTT 1h, SCTT + scan, 30m, low 1h
+2  Checkmate      Pyro        3,600  UEX        ?     62  223,200  25.4      1  ok, UEX alone, 3h, very low 3h
+3  Area18 / TDD   Stanton     3,200  UEX      500     62  198,400  10.7      0  ok, UEX + SCTT, 2h, low 2h
+4  Everus Harbor  Stanton     3,150  scan      40     40  126,000     4      0  unconfirmed, SCTT + scan, 1h, full 1h; load > demand
 Left out of CargoDeck's rows: 1 at a place the reader cannot match (no proof it is a station); 1 at outposts or places of unknown kind.
 Best confirmed: #3 (two sources or more agree).
 Best single: #2.

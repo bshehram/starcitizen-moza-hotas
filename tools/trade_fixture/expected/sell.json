@@ -58,6 +58,12 @@
        "SCTT",
        "scan"
       ],
+      "stock": {
+       "level": 3,
+       "name": "low",
+       "src": "SCTT",
+       "age_h": 1.5
+      },
       "demand": null,
       "takes": 62.0,
       "fetch": 241800.0,
@@ -88,6 +94,12 @@
       "origins": [
        "UEX"
       ],
+      "stock": {
+       "level": 2,
+       "name": "very low",
+       "src": "UEX",
+       "age_h": 3.0
+      },
       "demand": null,
       "takes": 62.0,
       "fetch": 223200.0,
@@ -119,6 +131,12 @@
        "UEX",
        "SCTT"
       ],
+      "stock": {
+       "level": 3,
+       "name": "low",
+       "src": "UEX",
+       "age_h": 2.0
+      },
       "demand": 500,
       "takes": 62.0,
       "fetch": 198400.0,
@@ -148,6 +166,12 @@
        "SCTT",
        "scan"
       ],
+      "stock": {
+       "level": 7,
+       "name": "full",
+       "src": "SCTT",
+       "age_h": 1.0
+      },
       "demand": 40,
       "takes": 40,
       "fetch": 126000,
@@ -185,6 +209,12 @@
      "origins": [
       "UEX"
      ],
+     "stock": {
+      "level": 2,
+      "name": "very low",
+      "src": "UEX",
+      "age_h": 3.0
+     },
      "demand": 600,
      "takes": 62.0,
      "fetch": 223200.0,
@@ -210,6 +240,12 @@
       "UEX",
       "SCTT"
      ],
+     "stock": {
+      "level": 3,
+      "name": "low",
+      "src": "UEX",
+      "age_h": 2.0
+     },
      "demand": 400,
      "takes": 62.0,
      "fetch": 198400.0,
@@ -271,6 +307,12 @@
      "origins": [
       "UEX"
      ],
+     "stock": {
+      "level": 2,
+      "name": "very low",
+      "src": "UEX",
+      "age_h": 3.0
+     },
      "demand": 300,
      "takes": 20.0,
      "fetch": 140000.0,
@@ -296,6 +338,12 @@
      "origins": [
       "UEX"
      ],
+     "stock": {
+      "level": 3,
+      "name": "low",
+      "src": "UEX",
+      "age_h": 4.0
+     },
      "demand": 120,
      "takes": 20.0,
      "fetch": 130000.0,

@@ -1,4 +1,4 @@
-"""Where a load sells (plan T964 sections 4 and 13, H-T1 to H-T8): `trade.py sell`.
+"""Where a load sells (plan T964 sections 4 and 13, H-T1 to H-T9): `trade.py sell`.
 
 `build(ds, holds, ship, start, options, answers) -> dict` is the seam with `trade.py`. `holds` is a list
 of (commodity key, SCU); `ship` is `Dataset.ship(...)`'s dict or None (`--ship` is optional, plan 13.4);
@@ -26,6 +26,17 @@ Per hold (H-T3 to H-T5, H-T8):
   "Player Scan" is `scan`, **"UEX" is `UEX` and adds nothing beside UEX's own report** (P15). One origin
   gives the note `one source` (and `one scan` when that origin is a scan). `age_h` is the age of the
   newest report among them (CargoDeck's `updatedUtc` counts as one).
+- **Stock** (H-T9, plan D18): `stock` is the stock level the terminal had when the price was read, from
+  **the newest report that states one among the reports `origins` counted for the row** (the same
+  terminal, commodity and side, within `AGREE` of the row's price, inside the age limit): the smallest
+  `age_h`, on a tie the origin order `UEX`, `SCTT`, `scan`. A newer counted report with no level does
+  not hide an older counted one with a level. `{"level": 1 to 7, "name": sources.LEVEL_NAMES[level],
+  "src": the origin as `origins` spells it, "age_h": that report's age, rounded as the row's}`. Only a
+  whole number 1 to 7 is a level (UEX's `status_sell`, sc-trade.tools' saturation, a CargoDeck scan's
+  `status`); 0, 8, a float, a string or a bool is none. **None when no counted report states a level:**
+  never a default, never a level from a report at another price or terminal. CargoDeck's own
+  `get_commodity_prices` row states no level, so it never supplies one. The key stands on every row,
+  after `origins`. It is handed on only: no rank, verdict, note, `origins`, `age_h` or `best_*` reads it.
 - `best_confirmed`: the rank of the first shown row with verdict `ok` and two origins or more;
   `best_single`: the first shown row with verdict `ok`. Both None with none.
 - **The reader's own rows** (`rows`, plan 4.1 step 3): its sell figures for the commodity in the chosen
@@ -49,6 +60,7 @@ from . import cache, cdcheck, routes
 from .model import AGREE, age_mark, agree
 from .names import norm
 from .render import age_text, money
+from .sources import LEVEL_NAMES
 
 MAX_HOLDS = 3                   # H-T1, plan D7
 SCU_MAX = 100_000               # H-T1
@@ -84,20 +96,47 @@ def _age_of(ds, iso):
     return None if t is None else (ds.now - t).total_seconds() / 3600
 
 
+def counted(reps, terminal, price):
+    """H-T8: the reports `origins` counts for a sell price at `terminal` (the same terminal, within
+    `AGREE` of the price); `reps` are the passing sell reports of the commodity, inside the age limit."""
+    return [r for r in reps if r['terminal'] == terminal and agree(r['price'], price, AGREE)]
+
+
 def origins(ds, reps, terminal, price, cd_source=None, cd_age=None):
     """H-T8: (the origins, the newest age among them) for a sell price at `terminal`; `reps` are the
     passing sell reports of the commodity, inside the age limit."""
     found, ages = set(), []
-    for r in reps:
-        if r['terminal'] == terminal and agree(r['price'], price, AGREE):
-            found.add(ORIGIN_OF[r['src']])
-            ages.append(r['age_h'])
+    for r in counted(reps, terminal, price):
+        found.add(ORIGIN_OF[r['src']])
+        ages.append(r['age_h'])
     o = CD_SOURCE.get(norm(cd_source)) if cd_source else None
     if o:
         found.add(o)
         if cd_age is not None:
             ages.append(cd_age)
     return [x for x in ORIGIN_ORDER if x in found], (round(min(ages), 2) if ages else None)
+
+
+def is_level(v):
+    """H-T9: a stock level is a whole number 1 to 7 (not a bool, a float or a string)."""
+    return type(v) is int and 1 <= v <= 7
+
+
+def stock(reps, terminal, price):
+    """H-T9: the stock level of the newest report that states one among the reports `origins` counts for
+    a sell price at `terminal` (on a tie in age, `ORIGIN_ORDER`), as the row's `stock`; None with none."""
+    best = None
+    for r in counted(reps, terminal, price):
+        if not is_level(r.get('level')):
+            continue
+        key = (r['age_h'], ORIGIN_ORDER.index(ORIGIN_OF[r['src']]))
+        if best is None or key < best[0]:
+            best = (key, r)
+    if best is None:
+        return None
+    r = best[1]
+    return {'level': r['level'], 'name': LEVEL_NAMES[r['level']], 'src': ORIGIN_OF[r['src']],
+            'age_h': round(r['age_h'], 2)}
 
 
 def _left(ds, term, opts, left):
@@ -215,7 +254,8 @@ def cd_rows(ds, hold, answer, options, trip, reps):
         row = {'rank': rank, 'place': term['name'], 'system': ds.places[term['place']]['system'],
                'terminal': end['terminal'], 'price': r['price'], 'source': r['source'],
                'ts_utc': r['updated_utc'] if cd_age is not None else None,
-               'age_h': age, 'origins': olist, 'demand': demand, 'takes': takes,
+               'age_h': age, 'origins': olist, 'stock': stock(reps, end['terminal'], r['price']),
+               'demand': demand, 'takes': takes,
                'fetch': round(takes * r['price'], 2), 'minutes': minutes, 'jumps': jumps,
                'auto_load': term['auto_load'], 'verdict': v, 'detail': detail, 'notes': notes, 'ours': end['ours']}
         out['rows'].append(row)
@@ -259,7 +299,8 @@ def own_rows(ds, hold, options, trip, reps):
         rows.append({'rank': i, 'place': term['name'], 'system': place['system'], 'terminal': t,
                      'price': fig['price'], 'src': fig['src'], 'ts_utc': fig['ts_utc'], 'age_h': age,
                      'age_mark': None if age is None else age_mark(age), 'flags': list(fig['flags']),
-                     'origins': olist, 'demand': demand, 'takes': takes, 'fetch': round(takes * fig['price'], 2),
+                     'origins': olist, 'stock': stock(reps, t, fig['price']),
+                     'demand': demand, 'takes': takes, 'fetch': round(takes * fig['price'], 2),
                      'minutes': minutes, 'jumps': jumps, 'auto_load': term['auto_load'],
                      'notes': _notes([], olist, fig, None, term, com, options, demand, scu)})
     return rows, left, len(cand)

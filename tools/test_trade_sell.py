@@ -1,4 +1,5 @@
-"""Tests of `trade.py sell` (plan T964 SW1: H-T1 to H-T8, P15): `sctrade/sell.py`, `render_sell.py`, the second
+"""Tests of `trade.py sell` (plan T964 SW1 and SW1b: H-T1 to H-T9, P15, P18's first half in `Stock`):
+`sctrade/sell.py`, `render_sell.py`, the second
 CargoDeck tool in `cargodeck.py` and `fetch.ask_prices`.
 
     python -B -m unittest discover -s tools -p "test_trade_sell.py"
@@ -9,6 +10,7 @@ places and a commodity, invented prices, demands, times and links. `expected/sel
 the command's output on the fixture, byte for byte; to write them again after a deliberate change, run this
 file with `--write` and read the diff.
 """
+import contextlib
 import copy
 import io
 import json
@@ -22,7 +24,7 @@ TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 
 import trade  # noqa: E402
-from sctrade import cargodeck, fetch, game, model, sell  # noqa: E402
+from sctrade import cargodeck, fetch, game, model, render_sell, sell  # noqa: E402
 from sctrade.cache import parse_utc  # noqa: E402
 from test_trade_cd import JSON, Case, envelope_bytes  # noqa: E402
 from test_trade_fetch import NOW  # noqa: E402
@@ -338,6 +340,171 @@ class Rows(unittest.TestCase):
         cd = self.hold(top=2)['cargodeck']
         self.assertEqual(([r['rank'] for r in cd['rows']], cd['passed']), ([1, 2], 5))
         self.assertEqual(self.hold(top=1)['passed'], 2)
+
+
+def stock_of(level, src, age_h):
+    return {'level': level, 'name': {1: 'empty', 2: 'very low', 3: 'low', 4: 'medium', 5: 'high', 6: 'very high',
+                                     7: 'full'}[level], 'src': src, 'age_h': age_h}
+
+
+def without_stock(obj):
+    if isinstance(obj, dict):
+        return {k: without_stock(v) for k, v in obj.items() if k != 'stock'}
+    if isinstance(obj, list):
+        return [without_stock(x) for x in obj]
+    return obj
+
+
+class Stock(unittest.TestCase):
+    """H-T9 and P18's first half (SW1b): a row's `stock` is the level of the newest report `origins` counted
+    for it that states one, else null; it moves nothing else. The fixture's sell reports (invented): laranite at
+    Area18 / TDD UEX 3,200 (2 h, low) and SCTT 3,150 (5 h, low); at Checkmate UEX 3,600 (3 h, very low); at
+    Lorville SCTT 3,700 (1.5 h, low); at Everus Harbor SCTT 3,100 (1 h, full); gold at Area18 / TDD UEX 7,000
+    (3 h, very low) and SCTT 8,200 (0.5 h, low: not within 10 %), at Everus Harbor UEX 6,500 (4 h, low)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ds = dataset()
+
+    def rep(self, commodity, terminal, src):
+        found = [r for r in self.ds.reports if (r['commodity'], r['terminal'], r['src'], r['side']) ==
+                 (commodity, terminal, src, 'sell')]
+        self.assertEqual(len(found), 1, (commodity, terminal, src))
+        return found[0]
+
+    def patched(self, stack, commodity, terminal, src, **values):
+        stack.enter_context(mock.patch.dict(self.rep(commodity, terminal, src), values))
+
+    def added(self, stack, like, **values):
+        """An invented report, a copy of `like` (commodity, terminal, src) with `values`, for one test."""
+        new = dict(self.rep(*like), **values)
+        stack.enter_context(mock.patch.object(self.ds, 'reports', self.ds.reports + [new]))
+
+    def holds(self, holds=(('laraniteore', 62.0),), **opts):
+        return built(self.ds, holds=holds, **opts)['holds']
+
+    def cd_row(self, place):
+        return next(r for r in self.holds()[0]['cargodeck']['rows'] if r['place'] == place)
+
+    def own_row(self, place, commodity='laraniteore'):
+        return next(r for r in self.holds(holds=((commodity, 20.0),), unconfirmed=True)[0]['rows']
+                    if r['place'] == place)
+
+    def test_a_the_newest_counted_reports_level(self):
+        a18 = self.cd_row('Area18 / TDD')
+        self.assertEqual((a18['origins'], a18['stock']), (['UEX', 'SCTT'], stock_of(3, 'UEX', 2.0)))
+        self.assertEqual(self.cd_row('Checkmate')['stock'], stock_of(2, 'UEX', 3.0))
+        self.assertEqual(self.cd_row('Everus Harbor')['stock'], stock_of(7, 'SCTT', 1.0))
+        with contextlib.ExitStack() as s:              # SCTT's report made the newer one, at another level
+            self.patched(s, 'laraniteore', 'stanton/area18/tdd', 'SCTT', level=5, age_h=1.25)
+            self.assertEqual(self.cd_row('Area18 / TDD')['stock'], stock_of(5, 'SCTT', 1.25))
+        with contextlib.ExitStack() as s:              # a CargoDeck scan in the reader's own copy: origin `scan`
+            self.added(s, ('laraniteore', 'stanton/area18/tdd', 'SCTT'), src='CD', price=3180.0, age_h=0.75, level=1)
+            row = self.cd_row('Area18 / TDD')
+            self.assertEqual((row['origins'], row['stock']), (['UEX', 'SCTT', 'scan'], stock_of(1, 'scan', 0.75)))
+        with contextlib.ExitStack() as s:              # a tie in age: the origin order, UEX first
+            self.patched(s, 'laraniteore', 'stanton/area18/tdd', 'SCTT', level=5, age_h=2.0)
+            self.assertEqual(self.cd_row('Area18 / TDD')['stock'], stock_of(3, 'UEX', 2.0))
+        with contextlib.ExitStack() as s:              # the age rounded as the row's is (the own row: no CD age)
+            self.patched(s, 'laraniteore', 'pyro/checkmate', 'UEX', age_h=3.14159)
+            row = self.own_row('Checkmate')
+            self.assertEqual((row['age_h'], row['stock']['age_h']), (3.14, 3.14))
+            self.assertEqual(self.cd_row('Checkmate')['stock']['age_h'], 3.14)   # the CD row's own age is 3.0
+
+    def test_b_a_newer_report_with_no_level_hides_no_older_one(self):
+        lorville = self.cd_row('Lorville')             # CargoDeck's scan (30 min, no level) is the newer origin
+        self.assertEqual((lorville['origins'], lorville['age_h'], lorville['stock']),
+                         (['SCTT', 'scan'], 0.5, stock_of(3, 'SCTT', 1.5)))
+        with contextlib.ExitStack() as s:
+            self.patched(s, 'laraniteore', 'stanton/area18/tdd', 'UEX', level=None)
+            a18 = self.cd_row('Area18 / TDD')
+            self.assertEqual((a18['age_h'], a18['stock']), (2.0, stock_of(3, 'SCTT', 5.0)))
+        with contextlib.ExitStack() as s:
+            self.patched(s, 'laraniteore', 'stanton/area18/tdd', 'UEX', level=None)
+            self.patched(s, 'laraniteore', 'stanton/area18/tdd', 'SCTT', level=1)
+            self.assertEqual(self.cd_row('Area18 / TDD')['stock'], stock_of(1, 'SCTT', 5.0))
+
+    def test_c_a_level_only_at_another_price_or_terminal_is_not_used(self):
+        gold = self.own_row('Area18 / TDD', 'gold')    # SCTT's 8,200 (0.5 h, low) is no origin of the 7,000 row
+        self.assertEqual((gold['origins'], gold['stock']), (['UEX'], stock_of(2, 'UEX', 3.0)))
+        with contextlib.ExitStack() as s:
+            self.patched(s, 'gold', 'stanton/area18/tdd', 'UEX', level=None)
+            self.assertIsNone(self.own_row('Area18 / TDD', 'gold')['stock'])
+        with contextlib.ExitStack() as s:              # newer reports with a level: one 20 % off, one elsewhere
+            self.added(s, ('laraniteore', 'pyro/checkmate', 'UEX'), src='SCTT', price=4320.0, age_h=0.2, level=1)
+            self.added(s, ('laraniteore', 'stanton/lorville', 'SCTT'), price=3600.0, age_h=0.1, level=6)
+            row = self.cd_row('Checkmate')
+            self.assertEqual((row['origins'], row['stock']), (['UEX'], stock_of(2, 'UEX', 3.0)))
+            self.patched(s, 'laraniteore', 'pyro/checkmate', 'UEX', level=None)
+            self.assertIsNone(self.cd_row('Checkmate')['stock'])
+            self.assertIsNone(self.own_row('Checkmate')['stock'])
+
+    def test_d_no_report_with_a_level_is_null(self):
+        scan_only = copy.deepcopy(inner()['highestSellTerminals'][0])
+        scan_only['priceAuec'] = 5000                  # no report of ours within 10 %: CargoDeck's row alone
+        row = built(self.ds, rows=[scan_only])['holds'][0]['cargodeck']['rows'][0]
+        self.assertEqual((row['origins'], row['stock']), (['scan'], None))
+        with contextlib.ExitStack() as s:
+            self.patched(s, 'laraniteore', 'stanton/area18/tdd', 'UEX', level=None)
+            self.patched(s, 'laraniteore', 'stanton/area18/tdd', 'SCTT', level=None)
+            row = self.cd_row('Area18 / TDD')
+            self.assertEqual((row['origins'], row['stock']), (['UEX', 'SCTT'], None))
+            self.assertIn('stock', row)
+
+    def test_e_the_same_for_an_own_row(self):
+        self.assertEqual(self.own_row('Area18 / TDD')['stock'], stock_of(3, 'UEX', 2.0))
+        self.assertEqual(self.own_row('Everus Harbor')['stock'], stock_of(7, 'SCTT', 1.0))
+        with contextlib.ExitStack() as s:
+            self.patched(s, 'laraniteore', 'stanton/area18/tdd', 'UEX', level=None)
+            self.assertEqual(self.own_row('Area18 / TDD')['stock'], stock_of(3, 'SCTT', 5.0))
+            self.patched(s, 'laraniteore', 'stanton/area18/tdd', 'SCTT', level=None)
+            self.assertIsNone(self.own_row('Area18 / TDD')['stock'])
+        with contextlib.ExitStack() as s:
+            self.added(s, ('laraniteore', 'pyro/checkmate', 'UEX'), src='SCTT', price=2880.0, age_h=0.2, level=1)
+            self.assertEqual(self.own_row('Checkmate')['stock'], stock_of(2, 'UEX', 3.0))
+
+    def test_f_only_a_whole_number_1_to_7_is_a_level(self):
+        for bad in (0, 8, -1, 2.0, 3.5, '2', True, None, [2]):
+            with self.subTest(level=bad), contextlib.ExitStack() as s:
+                self.assertFalse(sell.is_level(bad))
+                self.patched(s, 'laraniteore', 'pyro/checkmate', 'UEX', level=bad)
+                self.assertIsNone(self.cd_row('Checkmate')['stock'])
+                self.assertIsNone(self.own_row('Checkmate')['stock'])
+                self.patched(s, 'laraniteore', 'stanton/area18/tdd', 'UEX', level=bad)
+                self.assertEqual(self.cd_row('Area18 / TDD')['stock'], stock_of(3, 'SCTT', 5.0))
+        self.assertTrue(all(sell.is_level(v) for v in range(1, 8)))
+
+    def test_every_row_has_it_after_origins(self):
+        for h in self.holds(holds=(('laraniteore', 62.0), ('gold', 20.0)), unconfirmed=True):
+            for r in h['cargodeck']['rows'] + h['rows']:
+                keys = list(r)
+                self.assertEqual(keys[keys.index('origins') + 1], 'stock')
+
+    def test_p18_stock_moves_nothing_else(self):
+        """The same answer, `stock` taken out, whatever the reports' levels: ranks, verdicts, notes, origins,
+        ages, `best_*`, `passed`, `left_out` and the order of the rows."""
+        holds = (('laraniteore', 62.0), ('gold', 20.0))
+        sells = [r for r in self.ds.reports if r['side'] == 'sell' and r['commodity'] in ('laraniteore', 'gold')]
+        for opts in ({}, {'unconfirmed': True}, {'stations_only': True}):
+            base = without_stock(self.holds(holds=holds, **opts))
+            for level in (None, 1, 4, 6, 7):
+                with self.subTest(opts=opts, level=level), contextlib.ExitStack() as s:
+                    for r in sells:
+                        s.enter_context(mock.patch.dict(r, {'level': level}))
+                    got = self.holds(holds=holds, **opts)
+                    self.assertEqual(without_stock(got), base)
+                    levels = {(r['stock'] or {}).get('level') for h in got for r in h['cargodeck']['rows'] + h['rows']}
+                    self.assertIn(level, levels)            # Gaslight has no report of ours: null throughout
+                    self.assertLessEqual(levels, {level, None})
+
+    def test_the_check_column(self):
+        row = {'verdict': 'ok', 'detail': None, 'origins': ['UEX', 'scan'], 'age_h': 11.2, 'notes': [],
+               'stock': stock_of(1, 'scan', 12.4)}
+        self.assertEqual(render_sell.check_text(row), 'ok, UEX + scan, 11h, empty 12h')
+        row['stock'] = None
+        self.assertEqual(render_sell.check_text(row), 'ok, UEX + scan, 11h')
+        row.update(notes=['one source', 'load > demand'], origins=['UEX'], stock=stock_of(6, 'UEX', 0.5))
+        self.assertEqual(render_sell.check_text(row), 'ok, UEX alone, 11h, very high 30m; load > demand')
 
 
 class Wiring(unittest.TestCase):

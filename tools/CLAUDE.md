@@ -395,8 +395,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     what the command does not cover. Before the leading scan (R-X) the reader kept UEX's older figure beside a
     fresh CargoDeck scan that no other source backed within 10 % (the one-source rule, R-M5), and so once
     priced a Pyro run lower than CargoDeck did [seen, 2026-12-17, 7:16 AM; plan T938 found it].
-  - **`sell`** (plan T964 H-T1 to H-T8, `.claude/scbot/notes/T964/PLAN.md` sections 4 and 13, built as T966 on
-    2026-12-17; `sctrade/sell.py`, whose docstring has the rule, and `render_sell.py`): where a load already aboard
+  - **`sell`** (plan T964 H-T1 to H-T9, `.claude/scbot/notes/T964/PLAN.md` sections 4 and 13, built as T966 on
+    2026-12-17, H-T9 as T973 the same evening; `sctrade/sell.py`, whose docstring has the rule, and `render_sell.py`): where a load already aboard
     sells. **A second CargoDeck tool, and why:** the route finder plans a new purchase from a buy terminal's stock
     and cannot carry a load that is aboard (plan F10, D5), so `sell` asks `get_commodity_prices` (`cargodeck.PRICES_TOOL`;
     `cargodeck.TOOLS` holds the only two names ever sent), once a commodity, through the same allowed POST
@@ -409,7 +409,17 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `illegal`, `unknown_legality`, `manual_load`, `not_station`); each kept row has `cdcheck`'s sell-end verdict,
     its `origins` (`UEX`, `SCTT`, `scan`: CargoDeck's player scans; a CargoDeck row whose source is "UEX" is origin
     `UEX` and adds nothing beside UEX's own report, P15), the note `one source` with one origin, `age_h` the newest
-    among them; `best_confirmed` the first `ok` row with two origins, `best_single` the first `ok` row (H-T8). The
+    among them; `best_confirmed` the first `ok` row with two origins, `best_single` the first `ok` row (H-T8).
+    **`stock`** (H-T9, on every row, after `origins`): the stock level the terminal had when the price was read, from
+    the newest report that states one among the reports `origins` counted for the row (smallest `age_h`, on a tie
+    `UEX`, `SCTT`, `scan`), `{"level": 1 to 7, "name": sources.LEVEL_NAMES[level], "src": that report's origin,
+    "age_h": its age}`; a newer counted report with no level does not hide an older one with a level; only a whole
+    number 1 to 7 is a level (UEX's `status_sell`, sc-trade.tools' saturation, a CargoDeck scan's `status`); null
+    when no counted report states one, never a default and never a level from a report at another price or
+    terminal; CargoDeck's own `get_commodity_prices` row states none. It is handed on only (plan D18: an old price
+    read at an empty terminal is that terminal's top price, which the dashboard words): no rank, verdict, note,
+    `origins`, `age_h` or `best_*` reads it. The text prints it in CargoDeck's check column after the age ("ok,
+    UEX + scan, 11h, empty 12h"), nothing when null; the reader's own table does not print it. The
     reader's own sell figures follow (its `rows`, the same filters plus `--unconfirmed`, counted in the hold's
     `left_out`). `demand` null for 0; `takes` the smaller of the SCU and a known demand; `fetch` = `takes` x price,
     before the kiosk's loading and unloading fees (charged on the buy and the sale, [told] Dec 17; no source states
@@ -419,7 +429,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `--top` below 1, no start known; 4 when CargoDeck did not answer for a hold (the first line `WARNING: CargoDeck did
     not answer for <commodity> (<reason>)`, the reader's rows still printed). The fixture's answer is the invented
     `trade_fixture/cd_mcp/prices_laranite.json`; `expected/sell.json` and `sell.txt` are the output byte for byte
-    (`python tools/test_trade_sell.py --write` writes them again after a deliberate change).
+    (`python tools/test_trade_sell.py --write` writes them again after a deliberate change). H-T9's tests are
+    `test_trade_sell.Stock` (10, on the fixture's reports with levels patched or added in memory: the fixture
+    files are unchanged, so every row of the pinned output has a level); 23 of 23 hand mutations of its rule
+    caught (`.claude/scbot/notes/T973/mutate.py`).
   - **`market`** (plan T943 R-T1 to R-T3, `.claude/scbot/notes/T943/PLAN.md` 4.2, built as T945 on 2026-12-17;
     `sctrade/market.py`, whose docstring has the rule): per commodity, among its sell figures (what a terminal
     pays) in `--systems` (default all) that pass the filters, through the very functions `routes` uses
