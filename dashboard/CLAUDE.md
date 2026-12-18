@@ -856,8 +856,8 @@ status call (`cmd_telemetry_facts`, to the dashboard's port), and as a `telemetr
 `tests/test_telemetry_path.py`'s fences (no socket write or connect, no forbidden parameter name); `scdash.py`
 may import it beside its `getattr()` calls because that test lets `telemetry_facts` alone through
 (`ImportExemption`). Exit 0, or 2 with no log. Tests: `python -m unittest discover -s dashboard/tests -p
-"test_telemetry_facts.py"`. A plan F3 line it does not list: "Client disconnected: the passphrase changed",
-which holds none of its phrases.
+"test_telemetry_facts.py"`. It also lists plan F3's "Client disconnected: the passphrase changed" (the phrase
+`Client disconnected`), which shows a Regenerate in the game's Options.
 
 **The routine (the user, 2026-11-30):** for a small change, run the test files it touches; the
 whole suite, through `tests/run_parallel.py`, before any stage or fix round goes onto `main`.

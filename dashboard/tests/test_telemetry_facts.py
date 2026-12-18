@@ -168,7 +168,7 @@ class TheFacts(unittest.TestCase):
         self.assertIn("server.game.telemetry.passphrase =<masked>", out)
         self.assertIn("authorization: Bearer <masked>", out)
         self.assertNotIn("an ordinary line", out)
-        self.assertNotIn("Client disconnected", out)      # holds none of PHRASES: not listed (plan F3's line)
+        self.assertIn("Client disconnected", out)         # plan F3's line, after a Regenerate
         for text in ("FileVersion: 5.0.203.25460", "Branch: sc-alpha-5.0.0", "Changelist: 13461600", "Build(13461600)"):
             self.assertIn(text, out)
         self.assertIn("line 11: <2026-12-18T01:54:09.530Z> [Notice] Local services server is running on", out)

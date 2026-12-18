@@ -52,7 +52,8 @@ from . import telemetry_auth, winutil
 from .words import clean_text
 
 PHRASES = ("Local services", "GameTelemetryService", "telemetry passphrase", "New telemetry passphrase",
-           "SERVER_GAME_TELEMETRY", "GRPC_CLIENT_SERVER", "server.game.telemetry", "grpc.client.server")
+           "SERVER_GAME_TELEMETRY", "GRPC_CLIENT_SERVER", "server.game.telemetry", "grpc.client.server",
+           "Client disconnected")
 BUILD_KEYS = ("BackupNameAttachment=", "Built on ", "FileVersion: ", "ProductVersion: ", "Branch: ",
               "BuildDateStamp: ", "Changelist: ")
 START_LINES = 2000          # the start-up block's build lines are within the first lines [seen, 4.10: line 72]
