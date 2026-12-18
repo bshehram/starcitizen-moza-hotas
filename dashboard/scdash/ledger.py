@@ -15,6 +15,11 @@ ended more than 7 days before now) and hands what it parsed to `build`, which ma
 - `bought`: the open commodity buy of that same newest world summary (a line for the page, never
   the state's fact).
 - `ships`: each of the user's own ships once, by the newest thing seen of it; at most 6.
+- `lots` (plan T964 H-L2): the kiosk-bought lots still open, carried from the world summaries that ended within
+  7 days before now (`hold.carry`: each summary's `hold` lots, less the later summaries' sales and lost ships,
+  by class), a buy at most 7 days old, at most 12, each with `session` "earlier". A summary without `hold`
+  (every one written before stage SW2b) gives none. Never put into the state (H-L3): `hold.build` meets them
+  with this session's trades in the service.
 
 Carried contracts are never held: nothing here puts one into the state, and no rule reads the
 ledger. Whether a contract outlives a launch is not known.
@@ -25,6 +30,7 @@ list is bounded. The hint is data, not words: stage TR1 words it for the page.
 """
 import math
 
+from . import hold as holdlib
 from .events import real_mission
 from .words import clean_text, iso, parse_time
 
@@ -45,7 +51,7 @@ SHIP_STATES = {"vehicle_destroyed": "destroyed", "ship_retrieved": "retrieved"}
 
 def empty():
     """The hint after a walk that found nothing."""
-    return {"carried": None, "history": None, "bought": None, "ships": []}
+    return {"carried": None, "history": None, "bought": None, "ships": [], "lots": []}
 
 
 def mission_key(x):
@@ -175,7 +181,8 @@ def digest(sm):
     session = sm.get("session")
     return {"session": session if isinstance(session, str) and len(session) <= 200 else None,
             "end": _when(sm.get("end"))[1], "world_entries": world or 0,
-            "contracts": rows, "ships": own, "bought": _bought(sm.get("bought"))}
+            "contracts": rows, "ships": own, "bought": _bought(sm.get("bought")),
+            "hold": holdlib.clean_block(sm.get("hold"))}
 
 
 def _digests(summaries, digested=False):
@@ -321,7 +328,22 @@ def build(summaries, now, dismissed=(), reached_back=False, skipped=0, digested=
     d = _newest_world(ds)
     out["bought"] = dict(d["bought"]) if d is not None and d["bought"] is not None else None
     out["ships"] = _ships(ds)
+    out["lots"] = _lots(ds, now)
     return out
+
+
+def _lots(ds, now):
+    """H-L2: the carried lots, from the `hold` blocks of the summaries that reached the world and ended
+    within `hold.HOLD_CARRY_S` (7 days) before now, oldest first."""
+    if isinstance(now, bool) or not isinstance(now, (int, float)):
+        return []
+    blocks = []
+    for d in reversed(ds):
+        end = parse_time(d.get("end"))
+        if d.get("world_entries", 0) > 0 and isinstance(d.get("hold"), dict) and end is not None \
+                and now - end <= holdlib.HOLD_CARRY_S:
+            blocks.append(d["hold"])
+    return holdlib.carry(blocks, now)
 
 
 def _state_contracts(state):

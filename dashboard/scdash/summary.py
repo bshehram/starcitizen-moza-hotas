@@ -27,6 +27,7 @@ Three fields say less than they seem to (T179's check of two summaries against t
   the Selling view's line of such a sale give the number as logged: "Sold Agricium (8 as logged)
   for 75,942 aUEC" (`State._on_commodity_sell`, `views.selling_view`).
 """
+from . import hold as holdlib
 from .words import iso
 
 SPEND = ("buy", "commodity_buy", "rental")
@@ -97,6 +98,10 @@ def build_summary(state, complete=False, last_line_t=None):
 
     b = state.bought
     bought = dict(b, t=iso(b["t"]), at=place(b["at"]) if b["at"] else None) if b else None
+    # plan T964 H-L1: the lots open at the end, the sales no lot of this session took, the ships lost (no ids);
+    # `lost` and the rows' kiosk keys come from stage SW2a (`getattr`: a state without them gives none)
+    hold = holdlib.summary_block(state.trade, getattr(state, "lost", None), state.vehicles,
+                                 lambda lot: state.shop_info(lot)["place_name"])
 
     return state.scrub({
         "schema": 1,
@@ -142,6 +147,7 @@ def build_summary(state, complete=False, last_line_t=None):
         "unknown_states": dict(state.unknown_states),
         "pushes_unheld": s.get("pushes_unheld", 0),
         "bought": bought,
+        "hold": hold,
         "unmapped_contracts": state.unmapped_contracts(),
         # The session's tally: your kills are read from the killer's id on the
         # destroyed line [unverified: no kill by the user is in the project's record yet].

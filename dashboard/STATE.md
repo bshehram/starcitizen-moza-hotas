@@ -554,6 +554,23 @@ stage TR1 words it; no rule reads it, and nothing from it is ever put into the s
 - `ships`: the user's own ships (`own` true) with a `last`, each once by its newest `last` (by vehicle
   id), `state` `destroyed` (`vehicle_destroyed`), `retrieved` (`ship_retrieved`) or `seen`; at most 6,
   the newest first. Never null.
+- `lots` (plan T964 H-L2, stage SW2b): the kiosk-bought lots still open, carried from earlier sessions
+  (`hold.carry`): over the summaries whose `world_entries` is above 0 and whose `end` is at most 7 days
+  (`hold.HOLD_CARRY_S`) before the walk's clock, oldest first, each summary's `hold.lots` are added, then its
+  `sales` and `lost` are taken off the lots of the summaries before it (its own lots met them in their session,
+  by vehicle id), by class, in time order (`hold`'s own two steps, H-H3 and H-H4). What is still open with a buy
+  at most 7 days old, newest first, at most 12, each in the summary lot's shape plus `"session": "earlier"`
+  (the ship `{"class"}` only). `[]` with none (`ledger.empty()` has it). `ledger.digest` keeps each summary's
+  `hold` cleaned and bounded (`hold.clean_block`: what cannot be read is left out; not an object: null), and a
+  digest's `hold` is the summary's unchanged. Never put into the state (H-L3): the service meets them with this
+  session's trades in `hold.build`.
+
+```json
+"lots": [{"id": "h5f0c2a9b7d3e4f6a8b9c0d1e", "t": "2026-12-16T02:07:57.000Z", "resource": "93c8b7df-...",
+          "commodity": "Beryl", "scu": 62.0, "left": 32.0, "left_sure": true, "paid": 620000.0, "per_scu": 10000.0,
+          "place": "Levski", "auto": true, "ship": {"class": "DRAK_Golem_OX"},
+          "sales": [{"t": "2026-12-16T03:02:10.000Z", "scu": 30.0, "sure": true}], "session": "earlier"}]
+```
 - Texts are cleaned (`words.clean_text`) and cut (title 120, giver 80, kind and view 40, internal 120,
   commodity 80, place 120, ship and class 80, event 40); times are written again as ISO 8601 UTC.
 
@@ -1791,6 +1808,28 @@ location code then, or null). The summary gains, per contract, `objectives` (`{"
 "failed"}` by state; a withdrawn one in none), `pushes` and `worked`; at the top `unknown_states`,
 `pushes_unheld` and `bought` (its `at` as `{"code", "name", "place"}`); per ship row `own` and `last`
 (`{"event", "t", "place"}`). `schema` stays 1; an older summary without them reads as before.
+
+**`hold`** (plan T964 H-L1, stage SW2b): `scdash/hold.py`'s `summary_block`, from the state alone (no carried lot,
+no `gone`). `lots`: this session's lots still open at its end, newest buy first, at most 12: `{"id"` ("h" and 24
+hex digits, `hold.lot_id`: a digest of the buy's time to the millisecond, the resource id in lower case and the
+logged quantity text, so the summary's `trade` row gives it again), `"t"` (ISO), `"resource"`, `"commodity"`
+(the table's name, else "?"), `"scu"`, `"left"`, `"left_sure"`, `"paid"` and `"per_scu"` (the buy line's logged
+price, before the kiosk's loading fee, which the line does not include), `"place"` (the trades block's place name,
+`State.shop_info`'s `place_name`, or null), `"auto"`, `"ship"` (`{"class"}` or null; no vehicle id),
+`"sales"` (`[{"t", "scu", "sure"}]`, what was taken off it, at most 20)`}`. `sales`: the part of each counted
+sale that no lot of this session took, oldest first, at most 40 (the newest): `{"t", "resource", "scu"` (null:
+an amount that could not be read)`, "sure", "ship": {"class"} | null}`. `lost`: `State.lost` without the ids,
+`[{"class", "t"}]`, at most 20. A summary written before SW2b has no `hold`.
+
+```json
+"hold": {"lots": [{"id": "h5f0c2a9b7d3e4f6a8b9c0d1e", "t": "2026-12-17T02:07:57.000Z", "resource": "93c8b7df-...",
+                   "commodity": "Beryl", "scu": 62.0, "left": 62.0, "left_sure": true, "paid": 620000.0,
+                   "per_scu": 10000.0, "place": "Levski", "auto": true, "ship": {"class": "DRAK_Golem_OX"},
+                   "sales": []}],
+         "sales": [{"t": "2026-12-17T03:02:10.000Z", "resource": "...", "scu": 30.0, "sure": true,
+                    "ship": {"class": "DRAK_Golem_OX"}}],
+         "lost": [{"class": "DRAK_Golem_OX", "t": "2026-12-17T03:41:00.000Z"}]}
+```
 
 **T787 (plan T781 §4.6, stage K3): the item in the user's hand.** Three new events from the
 `<AttachmentReceived>` lines that are not the body's [seen 2026-12-14: the user's 101 logs]: `item_drawn`

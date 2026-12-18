@@ -17,8 +17,9 @@ from unittest import mock
 import scdash_testlib as lib  # puts dashboard/ on the path, and loads the browser tripwire
 import test_service_helpers as h
 import test_wiring as tw
-from scdash import board as boardlib, ledger, rules, service, timeline
+from scdash import board as boardlib, hold as holdlib, ledger, pipeline, rules, service, timeline
 from scdash.service import Service
+from scdash.summary import build_summary
 from scdash.words import iso, parse_time
 from test_service import Clock, Probe, answers, run_in_thread, settings
 
@@ -202,7 +203,7 @@ class Build(unittest.TestCase):
                    {"ships": [{"own": True, "last": {"event": 5, "t": at(1)}}, {"own": 1, "last": {}}]}]
         for value in (hostile, None, "x", {"a": 1}, deep):
             out = ledger.build(value, NOW, dismissed=deep, reached_back="yes", skipped=deep)
-            self.assertEqual(set(out), {"carried", "history", "bought", "ships"})
+            self.assertEqual(set(out), {"carried", "history", "bought", "ships", "lots"})
             json.dumps(out, allow_nan=False)
         self.assertEqual(ledger.build(hostile, NOW)["carried"]["rows"][0]["id"], M(1), "only the real mission id")
         sneaky = summary("S2", 1, contracts=[contract(M(1), title="Ha‮ul\x07" + "z" * 500, giver="Co\x1bvalex")])
@@ -644,6 +645,142 @@ class NoRuleSeesIt(unittest.TestCase):
                      boardlib.build(st, now=now, hints=dict(base, ledger=None, carried_ids=[]))["view"]]
             self.assertEqual(len(led["carried"]["rows"]), 4)
             self.assertEqual(views[0], views[1], name)
+
+
+BERYL = "93c8b7df-d6ac-4b4f-a115-b0e3afc238b8"     # the reference table's Beryl (game data)
+GOLD_ID = "e0000101-0000-4000-8000-000000000101"   # an invented resource id
+
+
+def lot_block(hours, scu=62.0, left=None, cls="DRAK_Golem_OX", res=BERYL):
+    """A summary's `hold` lot (plan T964 H-L1), invented."""
+    t = NOW - hours * 3600
+    return {"id": holdlib.lot_id(t, res, "%d.000000 cSCU" % (scu * 100)), "t": iso(t), "resource": res,
+            "commodity": "Beryl", "scu": scu, "left": scu if left is None else left, "left_sure": True,
+            "paid": 620000.0, "per_scu": 10000.0, "place": "Levski", "auto": True,
+            "ship": {"class": cls} if cls else None, "sales": []}
+
+
+def hold_sale(hours, scu=62.0, sure=True, cls="DRAK_Golem_OX", res=BERYL):
+    return {"t": at(hours), "resource": res, "scu": scu, "sure": sure, "ship": {"class": cls} if cls else None}
+
+
+def hold_summary(session, end_hours, lots=(), sales=(), lost=(), world=1):
+    sm = summary(session, end_hours, world=world)
+    sm["hold"] = {"lots": list(lots), "sales": list(sales), "lost": list(lost)}
+    return sm
+
+
+class CarriedLots(unittest.TestCase):
+    """Plan T964 H-L2 (stage SW2b): the ledger hint's `lots`, from the summaries' `hold` blocks."""
+
+    def test_p13_a_lot_carried_across_a_session_with_no_trade_and_ended_by_a_later_sale(self):
+        bought = hold_summary("S1", 30, lots=[lot_block(31)])
+        for nothing in (summary("S2", 20), hold_summary("S2", 20)):
+            lots = ledger.build([nothing, bought], NOW)["lots"]
+            self.assertEqual(lots, [dict(lot_block(31), session="earlier")], "carried, marked, a ship by class only")
+            self.assertNotIn("id", lots[0]["ship"])
+            sold = hold_summary("S3", 10, sales=[hold_sale(11)])
+            self.assertEqual(ledger.build([sold, nothing, bought], NOW)["lots"], [], "sold in a later session")
+        part = hold_summary("S3", 10, sales=[hold_sale(11, scu=30.0, sure=False)])
+        lot = ledger.build([part, bought], NOW)["lots"][0]
+        self.assertEqual((lot["left"], lot["left_sure"], lot["sales"]),
+                         (32.0, False, [{"t": at(11), "scu": 30.0, "sure": False}]))
+        before = hold_summary("S3", 10, sales=[hold_sale(32)])
+        self.assertEqual(len(ledger.build([before, bought], NOW)["lots"]), 1, "a sale before the buy takes nothing")
+        other = hold_summary("S3", 10, sales=[hold_sale(11, res=GOLD_ID)])
+        self.assertEqual(len(ledger.build([other, bought], NOW)["lots"]), 1, "another resource takes nothing")
+
+    def test_p13_a_later_summarys_lost_ship_of_the_lots_class_ends_it(self):
+        bought = hold_summary("S1", 30, lots=[lot_block(31)])
+        lost = hold_summary("S3", 10, lost=[{"class": "DRAK_Golem_OX", "t": at(11)}])
+        self.assertEqual(ledger.build([lost, summary("S2", 20), bought], NOW)["lots"], [])
+        other = hold_summary("S3", 10, lost=[{"class": "ANVL_C8R_Pisces_Rescue", "t": at(11)}])
+        self.assertEqual(len(ledger.build([other, bought], NOW)["lots"]), 1, "another class: still carried")
+        own = hold_summary("S1", 30, lots=[lot_block(31)], lost=[{"class": "DRAK_Golem_OX", "t": at(30.5)}])
+        self.assertEqual(len(ledger.build([own], NOW)["lots"]), 1,
+                         "a summary's own losses met its own lots by vehicle id in that session")
+
+    def test_a_buy_8_days_old_is_not_carried_and_old_or_no_world_summaries_give_none(self):
+        old = hold_summary("S1", 6.9 * 24, lots=[lot_block(8 * 24)])
+        self.assertEqual(ledger.build([old], NOW)["lots"], [])
+        fresh = hold_summary("S1", 5.9 * 24, lots=[lot_block(6 * 24)])
+        self.assertEqual(len(ledger.build([fresh], NOW)["lots"]), 1)
+        self.assertEqual(ledger.build([hold_summary("S1", 7 * 24 + 1, lots=[lot_block(7 * 24 + 0.5)])], NOW)["lots"], [])
+        self.assertEqual(ledger.build([hold_summary("S1", 1, lots=[lot_block(2)], world=0)], NOW)["lots"], [])
+        self.assertEqual(ledger.build([fresh], "now")["lots"], [], "no clock: none")
+
+    def test_a_damaged_hold_gives_nothing_and_breaks_nothing(self):
+        deep = []
+        for _ in range(10000):
+            deep = [deep]
+        good = lot_block(5)
+        for value in ("x", 5, None, [], deep, {"lots": 5, "sales": "x", "lost": {}},
+                      {"lots": [None, "x", deep, dict(good, id="h123"), dict(good, scu="62"), dict(good, t="nope"),
+                                dict(good, resource="Beryl Ore!"), dict(good, left=float("nan"))],
+                       "sales": [None, dict(hold_sale(4), t="nope"), dict(hold_sale(4), resource=5), dict(hold_sale(4), scu=-1)], "lost": [{"class": 5, "t": at(4)}]}):
+            sm = hold_summary("S1", 2)
+            sm["hold"] = value
+            d = ledger.digest(sm)
+            self.assertIn(d["hold"], (None, {"lots": [], "sales": [], "lost": []}), type(value).__name__)
+            out = ledger.build([sm], NOW)
+            self.assertEqual(out["lots"], [])
+            json.dumps(out, allow_nan=False)
+        sm = hold_summary("S1", 2, lots=[good, dict(good, commodity="Be\x1bryl" + "y" * 500, id=None)])
+        self.assertEqual(ledger.digest(sm)["hold"]["lots"], [good], "a lot without its id is left out")
+        self.assertEqual(ledger.digest(ledger.digest(sm)), ledger.digest(sm), "a digest reads as its summary")
+        sm["hold"]["sales"] = [dict(hold_sale(4), scu=float("inf"))]
+        self.assertEqual(ledger.digest(sm)["hold"]["sales"][0]["scu"], None, "an amount that cannot be read: kept, not sure")
+        self.assertFalse(ledger.digest(sm)["hold"]["sales"][0]["sure"])
+
+
+class SummaryHold(unittest.TestCase):
+    """Plan T964 H-L1: the summary's `hold` block, written from a state, read back by `ledger.digest` unchanged."""
+
+    def test_one_open_lot_and_one_unmatched_sale(self):
+        t0 = parse_time("2026-12-17T02:00:00Z")
+
+        def stamp(s):
+            return "<%s>" % iso(t0 + s)
+        lines = ['%s BackupNameAttachment=" Build(13220821) 16 Dec 26 (18 00 00)"  -- used by backup system' % stamp(0),
+                 "%s FileVersion: 4.10.201.48085" % stamp(0),
+                 '%s [CSessionManager::RequestFrontEnd] Started - RequestFrontEndReason="ProcessBootRequest"!' % stamp(1),
+                 "%s [CSessionManager::OnClientSpawned] Spawned!" % stamp(2),
+                 "%s [Notice] <CEntityComponentCommodityUIProvider::SendCommodityBuyRequest> Sending "
+                 "SShopCommodityBuyRequest - playerId[900000000003] shopId[900000000008] "
+                 "shopName[SCShop_Levski_CargoOffice_Commodities] kioskId[900000000009] price[620000.000000] "
+                 "shopPricePerCentiSCU[100.000000] resourceGUID[%s] autoLoading[1] quantity[6200.000000 cSCU] "
+                 "Cargo Box Data: boxSize[2.000000] | unitAmount[31] [Team_CoreGameplayFeatures][Shops][UI]"
+                 % (stamp(10.123), BERYL),
+                 "%s [Notice] <CEntityComponentCommodityUIProvider::SendCommoditySellRequest> Sending "
+                 "SShopCommoditySellRequest - playerId[900000000003] shopId[900000000002] "
+                 "shopName[SCShop_CommEx_TDD_NewBabbage] kioskId[900000000003] amount[80000.000000] "
+                 "resourceGUID[%s] autoLoading[0] quantity[8] transactionMode[ResourceContainer] "
+                 "Cargo Box Data:  [boxSize[8] | unitAmount[1]] [Team_CoreGameplayFeatures][Shops][UI]"
+                 % (stamp(20), GOLD_ID)]
+        with lib.TempDir() as d:
+            p = d / "Game.log"
+            p.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+            st = pipeline.read_whole(p, lib.NAMES).state
+        st.lost = [{"vehicle_id": "1003", "class": "DRAK_Golem_OX", "t": t0 + 30}]
+        b, s = st.trade
+        sm = build_summary(st)
+        json.dumps(sm, allow_nan=False)
+        self.assertEqual(sm["hold"], {
+            "lots": [{"id": holdlib.lot_id(b["t"], BERYL, b["quantity"]), "t": iso(t0 + 10.123), "resource": BERYL,
+                      "commodity": "Beryl", "scu": 62.0, "left": 62.0, "left_sure": True, "paid": 620000.0,
+                      "per_scu": 10000.0, "place": st.shop_info(b)["place_name"], "auto": b.get("auto"),
+                      "ship": None, "sales": []}],
+            "sales": [{"t": iso(t0 + 20), "resource": GOLD_ID, "scu": 8.0,
+                       "sure": s.get("scu_verified") is True or s.get("boxes_scu") == 8.0, "ship": None}],
+            "lost": [{"class": "DRAK_Golem_OX", "t": iso(t0 + 30)}]})
+        self.assertEqual(sm["hold"]["lots"][0]["id"], holdlib.lot_id(sm["trade"][0]["t"], sm["trade"][0]["item"],
+                                                                     sm["trade"][0]["quantity"]),
+                         "the summary's trade row gives the lot's id again (H-H2)")
+        self.assertEqual(ledger.digest(sm)["hold"], sm["hold"], "the digest gives the block back unchanged")
+        st.lost = [{"vehicle_id": "1003", "class": "DRAK_Golem_OX", "t": t0 + 30}] * 50
+        self.assertEqual(len(build_summary(st)["hold"]["lost"]), holdlib.MAX_LOST_IN, "bounded")
+        del st.lost
+        self.assertEqual(build_summary(st)["hold"]["lost"], [], "a state without `lost` (before SW2a) gives none")
 
 
 if __name__ == "__main__":
