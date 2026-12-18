@@ -488,11 +488,7 @@ class SdkReader:
         try:
             out, _ = proc.communicate(timeout=LAYOUT_TIMEOUT_S)
         except subprocess.TimeoutExpired:
-            proc.kill()
-            try:
-                proc.communicate(timeout=2.0)
-            except (subprocess.TimeoutExpired, OSError, ValueError):
-                pass
+            self._kill(proc)
             return None
         except (OSError, ValueError):
             return None
@@ -573,8 +569,18 @@ class SdkReader:
             pass
         except OSError:
             pass
+        SdkReader._kill(proc)
+
+    @staticmethod
+    def _kill(proc):
+        """The one end of a process in this module (`test_service.NothingEndsAProcess` pins it): the
+        bridge this reader started itself, when it did not end on its stdin's close within
+        END_GRACE_S, or its `layout` call passed its limit. Never another process. Never raises."""
         try:
-            proc.kill()
+            proc.kill()                        # the bridge this reader started, never another process
+        except OSError:
+            pass
+        try:
             proc.wait(timeout=2.0)
         except (OSError, subprocess.TimeoutExpired):
             pass

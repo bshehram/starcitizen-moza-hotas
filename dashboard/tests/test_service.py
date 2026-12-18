@@ -1375,10 +1375,29 @@ class NothingEndsAProcess(unittest.TestCase):
         self.assertEqual((kills[0].lineno, kills[0].args, kills[0].keywords), (kills[0].end_lineno, [], []))
         return {kills[0].lineno}
 
+    def sdk_kill_lines(self):
+        """Plan T1009 stage S3 (T1011's fix): the stream's bridge (`scsdk/bin/scbridge.exe`) is a child
+        `telemetry_sdk.SdkReader` started itself, and the one it may end when it does not end on its
+        stdin's close (R-S8, R-P3: none of its own alive 5 s after a stop). Pinned as the trade reader's
+        is: telemetry_sdk.py makes exactly one call to a `kill` attribute, `proc.kill()` with no
+        arguments, inside `SdkReader._kill`; a second anywhere in the file fails."""
+        import ast
+        tree = ast.parse((lib.DASHBOARD / "scdash" / "telemetry_sdk.py").read_text(encoding="utf-8"))
+        kills = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                 and n.func.attr == "kill"]
+        self.assertEqual(len(kills), 1, "the bridge is ended in one place")
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "SdkReader")
+        fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "_kill")
+        self.assertTrue(any(n is kills[0] for n in ast.walk(fn)), "the one kill() is in SdkReader._kill")
+        self.assertTrue(isinstance(kills[0].func.value, ast.Name) and kills[0].func.value.id == "proc")
+        self.assertEqual((kills[0].lineno, kills[0].args, kills[0].keywords), (kills[0].end_lineno, [], []))
+        return {kills[0].lineno}
+
     def test_no_process_is_ever_signalled(self):
         hits = []
         allowed = self.show_window_lines()
         trade_kill = self.trade_kill_lines()
+        sdk_kill = self.sdk_kill_lines()
         for f in self.files():
             for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
                 code = line.split("#", 1)[0]
@@ -1386,6 +1405,8 @@ class NothingEndsAProcess(unittest.TestCase):
                     code = self.FOCUS.sub("", code)     # show_window's calls, and their signature lines
                 if f.name == "tradedesk.py" and i in trade_kill and code.strip() == "proc.kill()":
                     continue                            # plan T943 R-S2: the trade reader's child it started, at its limit
+                if f.name == "telemetry_sdk.py" and i in sdk_kill and code.strip() == "proc.kill()":
+                    continue                            # plan T1009 S3: the bridge this reader started, past its grace
                 if self.FORBIDDEN.search(code):
                     hits.append("%s:%d" % (f.name, i))
         self.assertEqual(hits, [])
