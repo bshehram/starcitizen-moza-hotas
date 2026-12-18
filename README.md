@@ -431,8 +431,8 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     resting in its idle detent; and the four strafe directions on the same mini-stick.
   - The AB6 wings as a power panel (in their first arrangement), and master power off on the MTQ's
     rocker.
-  - The landing-gear lever both ways, headlights on, LAMP night vision both ways, the VTOL switch,
-    and boost.
+  - The landing-gear lever both ways, headlights on, LAMP night vision both ways (on its stock
+    tap: on the press since December 18, below), the VTOL switch, and boost.
   - The MTQ's toggle A: up unlocks and opens all doors and unlocks the ports, down closes and locks
     them.
   - Shield faces on the MTQ's WPN hat: the four raises and the reset, in a Corsair.
@@ -448,6 +448,15 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   - The Golem OX's tractor view on the MTQ mode knob (December 14): turning the knob to 5 also
     enters the view of the OX's rear tractor turret, the only place its beam answers, and I could
     grab and move things with the beam there. In the other ships the knob only sets the mode.
+
+  **Written, not yet loaded in the game:**
+
+  - Twelve more buttons firing the moment they are pressed (December 18, ahead of Star Citizen
+    5.0, where the missile-mode toggle becomes a quick tap): the missile-mode toggle on the
+    stick's upper thumb button, LAMP on MTQ A4, the left and right salvage beams on A2 and A3
+    (each press toggles), the speed limiter and G-safe presses of the two encoders, all five
+    inputs of the COM hat, and the camera-view press of the left module's mini-stick. The cargo
+    jettison on A1 stays a hold.
 
   **Loaded and accepted by the game, not yet confirmed in a ship:**
 
@@ -467,7 +476,7 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   - Leaving the OX's tractor view by turning the knob off 5 onto 4.
   - The AB6 wings' present arrangement: the power-assignment taps and the reset together on the
     left wing, the power toggles and shields-to-max on the right.
-  - Target acquisition on the MTQ's COM hat, and pinning a target with a quick tap of its press.
+  - Target acquisition on the MTQ's COM hat, and pinning a target with its press.
   - The salvage bank on the stick's right hat, firing the left and right beams on MTQ A2 and A3, the
     structural field's mode on the rocker's center, and the cargo jettison held on MTQ A1.
   - A trial for the Golem OX's tractor beam in salvage mode: the beam's distance on the stick's
