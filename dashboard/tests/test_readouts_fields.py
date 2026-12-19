@@ -19,6 +19,7 @@ from pathlib import Path
 import scdash_testlib as lib          # noqa: F401 - puts the package on the path
 import test_readouts_service as trs
 import test_telemetry_layout as tl
+import wire_lib
 
 from scdash import config, readouts as ro, telemetry_readings as tr, telemetry_sdk as sdk
 from scdash import tradedesk as tradelib
@@ -463,15 +464,6 @@ class RealPath(unittest.TestCase):
         self.assertEqual((m["contract"]["revision"], m["contract"]["waiting"]), (4, True))
 
 
-def capture_bytes(lay, frames):
-    """CIG's capture format (scsdk/bridge `dump.rs`): each record a varint length, then a frame."""
-    out = bytearray()
-    for f in frames:
-        data = tl.encode(lay, lay.frame, f)
-        out += tl._varint(len(data)) + data
-    return bytes(out)
-
-
 class EndToEnd(unittest.TestCase):
     """`scbridge-mock.exe --replay` of a capture of invented frames carrying every new field once,
     through the real bridge (`SdkReader`) and `Readouts`: the model shows each."""
@@ -484,7 +476,7 @@ class EndToEnd(unittest.TestCase):
                   for i in range(40)]
         tmp = Path(tempfile.mkdtemp(prefix="b1-e2e-"))
         cap = tmp / "capture.bin"
-        cap.write_bytes(capture_bytes(lay, frames))
+        cap.write_bytes(wire_lib.capture(wire_lib.encode(lay, lay.frame, f) for f in frames))
         live = tmp / "LIVE"
         live.mkdir()
         (live / "user.cfg").write_text("server.game.telemetry.passphrase = Invented-B1-Passphrase-4K\n",
@@ -528,7 +520,7 @@ class EndToEnd(unittest.TestCase):
 
 
 def _ordinals(lay, tree, mname=None):
-    """`tree` with each enum word as its ordinal and int64s as ints (tl.encode's input)."""
+    """`tree` with each enum word as its ordinal and int64s as ints (wire_lib.encode's input)."""
     mname = mname or lay.frame
     out = {}
     for f in lay.messages[mname].values():
