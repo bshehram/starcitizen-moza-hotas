@@ -882,6 +882,43 @@
     }
   }
 
+  /* Two rows more (plan T1049 stage EP2), each from a key of the block's: DOORS under Lights' word and IFCS
+     under Pwr's lamps, in the two-row cell form, the cell in that form only while its row is shown. makeBand
+     makes both rows once; a row goes into its cell with the first block that has its key, null or not, and
+     stays: after that it is only shown, hidden and worded again. A block without the two keys (the `own`
+     path, an older service) so keeps the band it had, node for node. The words are the block's own. */
+
+  /* DOORS, shown while `doors` is an object: its word, amber with the triangle on the row alone at `warn`;
+     "?", dimmed, for a word the service could not make. Closed and locked is a null `doors`: no row. */
+  function bandDoors(c, o) {
+    const r = c.doors, on = roObj(o), text = on ? roWord(o.text) : null;
+    const warn = !!text && o.tone === "warn";
+    if (o !== undefined && !r.cell.parentNode) c.lights.cell.append(r.cell);
+    setClass(r.cell, "rd__row rd--doors" + (warn ? roTone("warn") : ""));
+    roShow(r.icon, warn);
+    setText(r.t, text || "?");
+    r.v.classList.toggle("rd__v--none", !text);
+    show(r.cell, on);
+  }
+
+  /* IFCS: the list's first two entries as lamps in Pwr's form, an entry with no label left out, and no row
+     with none left. Lit is in effect now, unlit not; a state that is neither is the label with "?", dimmed,
+     with no square. Never a tone: an assist that is off is a state, not a fault. */
+  function bandIfcs(c, o) {
+    const r = c.ifcs;
+    const list = Array.isArray(o) ? o.slice(0, r.lamp.length).filter((x) => roObj(x) && roWord(x.label)) : [];
+    if (o !== undefined && !r.row.parentNode) c.pwr.cell.append(r.row);
+    r.lamp.forEach((n, i) => {
+      const x = list[i], known = !!x && (x.state === "on" || x.state === "off");
+      show(n, !!x);
+      if (!x) return;
+      setText(n, known ? x.label : x.label + " ?");
+      setClass(n, x.state === "on" ? "lamp" : known ? "lamp lamp--off" : "lamp lamp--q");
+    });
+    show(r.row, list.length > 0);
+    setClass(c.pwr.cell, list.length ? "rd rd--pwr rd--two" : "rd rd--pwr");
+  }
+
   function makeBand() {
     const cell = (cls, key, ...kids) => h("span", "rd " + cls, h("span", "rd__k", key), ...kids);
     // a word cell: its label, then its value (the triangle, then the text), then any rows under it
@@ -929,6 +966,7 @@
     c.vtol = row("rd--vtol", "VTOL");
     c.gear = word("rd--gear", "Gear", c.vtol.cell);
     c.lights = word("rd--lights", "Lights");
+    c.doors = row("rd--doors", "Doors");               // under Lights' word, put in by bandDoors
     // FFB on a row under LAMP (plan T693 stage B3b-2, form A), there only while service.ffb is: hidden, the
     // cell is LAMP alone, as wide as before. Not a reading of the stream: the band's stale look leaves it alone.
     c.ffb = ffbWord("b");
@@ -937,6 +975,8 @@
     c.pwr = { lamp: [0, 1, 2, 3].map(() => h("span", "lamp lamp--off")), dash: h("b", "rd__v rd__v--none", RO_DASH) };
     c.pwr.lamps = h("span", "lamps", c.pwr.lamp);
     c.pwr.cell = cell("rd--pwr", "Pwr", c.pwr.lamps, c.pwr.dash);
+    c.ifcs = { lamp: [0, 1].map(() => h("span", "lamp lamp--off")) };      // under Pwr's lamps, put in by bandIfcs
+    c.ifcs.row = h("span", "rd__row rd--ifcs", h("span", "rd__k", "IFCS"), h("span", "lamps", c.ifcs.lamp));
     c.decoys = figure("rd--decoys", "Decoy");
     c.noise = figure("rd--noise", "Noise");
     c.key = { warn: icon("warn"), t: h("span", "rd__k", RO_KEY_STALE) };
@@ -948,12 +988,11 @@
   }
 
   /* A fuel row: the segmented meter and the percentage, amber or red on both; `cls` is the class of
-     the element that takes the tone (the H2 cell, or QT's row in it). `zero` false: a "0%" is not a
-     value (the quantum fuel, which has a row only above 0). */
-  function drawGauge(g, cls, o, zero) {
+     the element that takes the tone (the H2 cell, or QT's row in it). A "0%" is an empty tank, drawn
+     like any other percentage (QT's was a dash until Dec 19, 2026, while a 0 was not sent on). */
+  function drawGauge(g, cls, o) {
     const f = roObj(o) ? o : {};
-    let text = roForm(f.text, RO_PERCENT);
-    if (text === "0%" && !zero) text = null;
+    const text = roForm(f.text, RO_PERCENT);
     setClass(g.cell, cls + (text ? roTone(f.tone) : ""));
     const fill = String(text && num(f.fill) ? Math.max(0, Math.min(1, f.fill)) : 0);
     if (g.meter.style.getPropertyValue("--v") !== fill) g.meter.style.setProperty("--v", fill);
@@ -976,11 +1015,11 @@
     // none; no tone but the spooling master's, whatever the block says
     roValue(c.mode.v, c.mode.t, roObj(sh.mode) ? roWord(sh.mode.text) : null);
     bandSpool(c, sh.mode);
-    // H2, then QT under it in the same form: QT has no row when the block has none (the stream
-    // sends no quantum fuel on 4.10, and a 0 is not sent on), and never says "0%"
-    drawGauge(c.fuel, "rd rd--h2", sh.fuel, true);
+    // H2, then QT under it in the same form: QT has no row when the block has none (4.10's stream
+    // sends no quantum fuel); an empty tank is the block's "0%" in red, as H2's is
+    drawGauge(c.fuel, "rd rd--h2", sh.fuel);
     show(c.qt.cell, sh.qt_fuel !== null && sh.qt_fuel !== undefined);
-    drawGauge(c.qt, "rd__qt", sh.qt_fuel, false);
+    drawGauge(c.qt, "rd__qt", sh.qt_fuel);
     // Speed and its unit, smaller; a dash and no unit when not known (a quantum jump)
     const sp = roObj(sh.speed) ? sh.speed : {};
     const stext = roForm(sp.text, RO_FIGURE);
@@ -994,8 +1033,10 @@
     show(c.vtol.cell, sh.vtol !== null && sh.vtol !== undefined);
     drawWord(c.vtol, "rd--vtol", sh.vtol, false);
     drawWord(c.flight, "rd--flight", sh.flight, true);
-    // Lights and LAMP, shown as Flight is, with no tone: neither "On" nor "Off" is a warning
-    drawWord(c.lights, "rd--lights", sh.lights, false);
+    // Lights and LAMP, shown as Flight is, with no tone: neither "On" nor "Off" is a warning. Lights'
+    // cell takes the two-row form only while the DOORS row is there
+    drawWord(c.lights, roObj(sh.doors) ? "rd--lights rd--two" : "rd--lights", sh.lights, false);
+    bandDoors(c, sh.doors);
     // LAMP's cell takes the two-row form only while the FFB row is there
     drawWord(c.lamp, ffRow ? "rd--lamp rd--two" : "rd--lamp", sh.lamp, false);
     show(c.ffb.row, !!ffRow);
@@ -1011,6 +1052,7 @@
         setClass(c.pwr.lamp[i], x.on === true ? "lamp" : "lamp lamp--off");
       });
     }
+    bandIfcs(c, sh.ifcs);
     roValue(c.decoys.v, c.decoys.t, roForm(sh.decoys, RO_FIGURE));
     roValue(c.noise.v, c.noise.t, roForm(sh.noise, RO_FIGURE));
     // 5.0's parts (stage B4), each only while its key is there: the shields and the hull after MODE with

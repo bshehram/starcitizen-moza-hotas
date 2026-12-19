@@ -866,6 +866,15 @@ body.is-offline .band { display: none; }
 /* stale: the law's row has no box of its own (display: contents), so its parts are dimmed, as Speed's own are */
 .band.is-stale .rd__law, .band.is-stale .rd__k:has(+ .rd__law) { opacity: .45; }
 
+/* ---- the band's DOORS and IFCS rows (plan T1049 stage EP2) ----
+   DOORS under Lights' word and IFCS under Pwr's lamps: the two-row form of LAMP / FFB, there only while the row is. An
+   assist not known is its label with "?", dimmed as an unlit lamp's, with no square. Stale: a row has no box of its own
+   (display: contents), so its parts are dimmed, as the law's are. */
+.rd--lights.rd--two, .rd--pwr.rd--two { display: grid; grid-template-columns: auto auto; align-items: center; align-content: center; row-gap: var(--s-1); }
+.lamp--q { color: var(--c-text-3); }
+.lamp--q::before { display: none; }
+.band.is-stale .rd--doors > *, .band.is-stale .rd--ifcs > * { opacity: .45; }
+
 /* ------------------------------------------- the bottom row and the stats panel (T658 stage S3)
    The design is dashboard/data/design/stats/STATS.md (option B, the user's choice of Dec 12). Off (the
    app without data-stats="on": service.stats.on false, a replay) the row is `display: contents`, so the
