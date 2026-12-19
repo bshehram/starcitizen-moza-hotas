@@ -3,11 +3,14 @@
 Each model holds exactly what its screen shows, already worded and in display units: local
 times, American month-first dates, plain numbers with thousands commas. The page only places
 them. Countdowns and clocks come as `*_ms` epoch milliseconds for the page's one-second timer,
-so a model does not change every second (the service sends only what changed).
+so a model does not change every second (the service sends only what changed). The exceptions come from
+the game's stream and move with its frames: `readouts`, and on the SDK path Travel's `qt` and `tracked`'s
+time left.
 
-Nothing here shows what the log cannot know: no gauge for cargo aboard, salvage
-amounts, shields or hull. Held amounts come from the plan and say "as of" its `updated` time.
-Prices come from data/reference/prices.json when it exists, always with their date.
+Nothing here shows what the log cannot know: no gauge for cargo aboard or salvage
+amounts; shields and hull only from 5.0's own fields (`_fight`, the SDK path). Held amounts
+come from the plan and say "as of" its `updated` time. Prices come from
+data/reference/prices.json when it exists, always with their date.
 
 Every function takes a `Ctx` (below) and returns a dict. dashboard/STATE.md describes each key.
 """
@@ -454,13 +457,14 @@ GROUND_KIND = "ground vehicle"
 
 def readouts(ctx):
     """The stream's readings, worded (dashboard/STATE.md, "`readouts`"), or None with no model.
-    Every string is one of this function's own words or digits it formatted: nothing the game
-    typed reaches the page."""
+    Every string is one of this function's own words or digits it formatted, or CIG's formatted shield
+    percent (`readouts.CIG_TEXT`, short ASCII): no name or text the game typed is in it. On the SDK path
+    (`_fx`) the ship part has `fight`, `law` and `mode.spooling` too (stage BM)."""
     m = ctx.f.readouts
     if not isinstance(m, dict):
         return None
     sh = m.get("ship")
-    ship = _ship_readouts(sh, _ground_vehicle(ctx), ctx.rig) if isinstance(sh, dict) else None
+    ship = _ship_readouts(sh, _ground_vehicle(ctx), ctx.rig, _fx(ctx)) if isinstance(sh, dict) else None
     balance = _figure(m.get("balance"), MAX_BALANCE)
     # The key ring follows what the band draws (stage M3): the shown set from the cells as worded
     # here, the master part from the MODE cell's word (not the model's), the operator's own check
@@ -481,11 +485,13 @@ def _ground_vehicle(ctx):
     return bool(cls) and (ctx.ref.ship(cls) or {}).get("kind") == GROUND_KIND
 
 
-def _ship_readouts(sh, ground=False, rig=None):
+def _ship_readouts(sh, ground=False, rig=None, fx=None):
+    """The band's cells from the model's ship part `sh`. With `fx` (`_fx`: the SDK path's model) also
+    `fight`, `law` and `mode.spooling` (plan T1009 K1 to K3); with None none of the three exists."""
     power = sh.get("power") if isinstance(sh.get("power"), dict) else {}
     speed = sh.get("speed")
     qt = sh.get("qt_fuel")
-    return {"fuel": _fuel(sh.get("fuel")),
+    band = {"fuel": _fuel(sh.get("fuel")),
             # quantum fuel: drawn only above 0 (0 is "not sent" on 4.10, readouts._above_zero)
             "qt_fuel": _fuel(qt) if _number(qt) and qt > 0 else None,
             "speed": {"text": None if sh.get("jump") is not False else _figure(speed, 299792458),
@@ -500,6 +506,158 @@ def _ship_readouts(sh, ground=False, rig=None):
             "power": [{"label": label, "on": power.get(key) is True} for key, label in POWER_LAMPS],
             "decoys": _figure(sh.get("decoys"), MAX_COUNT),
             "noise": _figure(sh.get("noise"), MAX_COUNT)}
+    if fx is not None:
+        # the drawn master part alone: in Mining and Salvage, and in a ground vehicle, there is none to mark
+        band["mode"]["spooling"] = sh.get("master_spooling") is True and band["mode"]["master"] is not None
+        band["fight"] = _guard(lambda: _fight(fx))
+        band["law"] = _guard(lambda: _law_marks(fx, "CS"))
+    return band
+
+
+# 5.0's fields on the views (plan T1009, "Stage B, the page stages", P.4; stage BM, T1031). The stream's
+# model has them on the SDK path only (readouts.STAGE_B), and there alone the keys below exist: `fight`,
+# `law` and `mode.spooling` in the band, Travel's `qt`, `tracked` on Now, Combat and Cargo, Now's `where`.
+# A text the game sent (the model's `texts`, cleaned and cut in readouts._text) is passed on as it is, in
+# seven places and no other: `qt.dest`, `tracked.giver`, `.title` and `.objective`, `where.name`,
+# `where.system` and `where.law.name` (PG-2, tests/test_views_fields.py): never in the strip, the band, an
+# alert or a key service.page_projection reads, so no recording holds one. CIG's formatted figures (the
+# shield percent, the ETA, the distance) are shown as CIG wrote them, the numbers behind them only for
+# fills, tones and the fallbacks named here. None is "not sent": 0 is a real value.
+FACE_WARN = 0.50              # a shield face or the hull under this is amber...
+FACE_BAD = 0.25               # ...and under this red (the design's, T1012 D2)
+FACE_KEYS = {2: "FB", 4: "FBLR"}     # CIG's order: Front, Back, Left, Right; one face is the gauge alone
+QT_WORDS = {"off": "Off", "idle": "Ready", "aligning": "Spooling", "traveling": "Traveling", "cooldown": "Cooling down"}
+QT_BUSY = ("aligning", "traveling")
+QT_NO_FIGURES = "no time or distance for this target"
+
+
+def _fx(ctx):
+    """The stream's model when it has 5.0's fields (the SDK path: readouts._stage_b always gives the key
+    `game`), else None: "own", "both", 4.10, no model. Every key of stage BM hangs on it (PG-1)."""
+    m = ctx.f.readouts
+    return m if isinstance(m, dict) and "game" in m else None
+
+
+def _pct(v):
+    """A fraction of the model (0.0 to 1.0, four places) as whole percent, half up, "0%" only for 0; None
+    for anything else."""
+    if not _number(v) or not 0.0 <= v <= 1.0:
+        return None
+    pct = (int(round(v * 10000)) + 50) // 100
+    return "%d%%" % (1 if pct == 0 and v > 0 else pct)
+
+
+def _level_tone(v):
+    return "bad" if v < FACE_BAD else ("warn" if v < FACE_WARN else None)
+
+
+def _fight(fx):
+    """K1, the shields and the hull. `shields` None: the ship sent no shields message (no row). Its text
+    is CIG's, else the level's percent, else None (the page's `?`); red only at 0, never toned by a face.
+    `faces` with two or four of them; `low` the weakest, the first of the lowest in CIG's order, None when
+    the faces are equal (none is weaker: all full, all down). `hull` text None: not sent."""
+    sh, hull = fx.get("shields"), fx.get("hull")
+    shields = None
+    if isinstance(sh, dict):
+        level = sh.get("level") if _number(sh.get("level")) else None
+        vals = sh.get("faces") if isinstance(sh.get("faces"), list) else []
+        keys = FACE_KEYS.get(len(vals), "")
+        faces = [{"k": k, "fill": v, "tone": _level_tone(v)} for k, v in zip(keys, vals)]
+        low = min(faces, key=lambda f: f["fill"]) if len({f["fill"] for f in faces}) > 1 else None
+        shields = {"text": sh.get("text") or _pct(level), "fill": level if level is not None else 0,
+                   "tone": "bad" if level == 0 else None, "faces": faces or None,
+                   "low": {"text": "%s %s" % (low["k"], _pct(low["fill"])), "tone": low["tone"]} if low else None}
+    known = _pct(hull) is not None
+    return {"shields": shields,
+            "hull": {"text": _pct(hull), "fill": hull if known else 0, "tone": _level_tone(hull) if known else None}}
+
+
+def _law_marks(fx, word):
+    """K2, the armistice lamp and the CrimeStat mark, worded "CS 2" in the band and "CrimeStat 2" on Now:
+    1 and 2 amber, 3 to 5 red, 0 and not sent no mark. None when neither is lit. No text of the game."""
+    n = fx.get("crime")
+    crime = None
+    if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= readoutslib.MAX_CRIME:
+        crime = {"text": "%s %d" % (word, n), "tone": "warn" if n <= 2 else "bad"}
+    armistice = fx.get("armistice") is True
+    return {"armistice": armistice, "crime": crime} if armistice or crime else None
+
+
+def _fx_texts(fx):
+    """The model's `texts`, or {} with the setting `telemetry.texts` off."""
+    return fx["texts"] if isinstance(fx.get("texts"), dict) else {}
+
+
+def _qt(fx):
+    """K4, Travel's quantum part: None when not seated or the ship has no quantum drive. Its figures only
+    in their own states: the spool and the calibration while aligning, the time and the distance while
+    traveling (CIG's texts; `?` for a number that came without one; `note` when neither number came)."""
+    q = fx.get("qt")
+    if not isinstance(q, dict):
+        return None
+    state = q.get("state") if q.get("state") in QT_WORDS else None
+    out = {"state": state, "word": QT_WORDS.get(state, "?"), "busy": state in QT_BUSY,
+           "stale": fx.get("stale") is True,
+           "dest": _fx_texts(fx).get("destination") if state in QT_BUSY else None,
+           "spool": None, "calibration": None, "eta": None, "distance": None, "note": None}
+    if state == "aligning":
+        for k in ("spool", "calibration"):
+            text = _pct(q.get(k))
+            out[k] = {"text": text, "fill": q[k] if text is not None else 0}
+    elif state == "traveling":
+        if q.get("eta_s") is None and q.get("distance_m") is None:
+            out["note"] = QT_NO_FIGURES
+        else:
+            out["eta"] = q.get("eta_text") or ("?" if q.get("eta_s") is not None else None)
+            out["distance"] = q.get("distance_text") or ("?" if q.get("distance_m") is not None else None)
+    return out
+
+
+def _time_left(s):
+    """"14:32 left", "2:14:32 left" from an hour; None with no limit and at 0 (`tracked.out`)."""
+    if not isinstance(s, int) or isinstance(s, bool) or s <= 0:
+        return None
+    h, m = divmod(s // 60, 60)
+    return ("%d:%02d:%02d left" % (h, m, s % 60)) if h else "%d:%02d left" % (m, s % 60)
+
+
+def tracked_block(ctx, fx):
+    """K5, the contract the game tracks, on Now, Combat and Cargo: None with none tracked, and with the
+    setting `telemetry.texts` off. `wait`: tracked, its details not here yet (every figure and text null).
+    `same`: the log's leading contract has this title, the log's cut as the model cut the game's; else
+    `also` names the log's. The view's own `contract` is never changed by it."""
+    c = fx.get("contract")
+    if not isinstance(c, dict) or not isinstance(fx.get("texts"), dict):
+        return None
+    texts = _fx_texts(fx)
+    wait = c.get("waiting") is True
+    done, total, ends = c.get("done"), c.get("total"), c.get("ends_in_s")
+    title = None if wait else texts.get("contract_title")
+    cut = readoutslib.TEXT_CUTS["contract_title"]
+    lead = leading_contract(ctx)
+    same = False
+    if lead is not None and title:
+        logged = _cut(lead["title"], cut)
+        same = logged == title or norm(logged) == norm(title) != ""     # "": a title with no letter `norm` keeps
+    return {"wait": wait, "stale": fx.get("stale") is True, "revision": c.get("revision"),
+            "giver": None if wait else texts.get("contract_giver"), "title": title,
+            "objective": None if wait else texts.get("contract_objective"),
+            "progress": "%d of %d done" % (done, total) if not wait and done is not None and total else None,
+            "left": None if wait else _time_left(ends), "out": not wait and ends == 0, "same": same,
+            "also": "The log's newest contract: %s" % _cut(_contract_title(lead), cut)
+            if lead is not None and not same else None}
+
+
+def _where_now(fx):
+    """K6, Now's place and whose law, from the stream: None while it is stale or names no place (Now then
+    shows the log's `location`, which this never changes). `law` None with no jurisdiction and no mark."""
+    texts = _fx_texts(fx)
+    if fx.get("stale") is True or not texts.get("place"):
+        return None
+    marks = _law_marks(fx, "CrimeStat") or {"armistice": False, "crime": None}
+    name = texts.get("jurisdiction")
+    return {"name": texts["place"], "system": "%s system" % texts["system"] if texts.get("system") else None,
+            "law": dict(marks, name=name) if name or marks["armistice"] or marks["crime"] else None}
 
 
 def _figure(v, hi):
@@ -601,7 +759,8 @@ def _mode(v, rig=None):
     the master "STEALTH", the operators "TURRET", "REFUEL" and "INACTIVE" ("STEALTH/TURRET").
     `master` and `operator` are the two parts as `text` draws them, each null when it is not drawn: so
     in Mining and Salvage `master` is null, and the key ring then counts no master reading (`readouts.shown`). Every
-    string is one of this module's own tables. Always an object, so the page has one shape to draw."""
+    string is one of this module's own tables. Always an object, so the page has one shape to draw. On the
+    SDK path `_ship_readouts` adds `spooling`: 5.0 says the drawn master mode is still spooling (stage BM)."""
     word = MASTER_WORDS.get(v) if isinstance(v, str) else None
     op = rig.get("operator") if isinstance(rig, dict) else None
     op = op if isinstance(op, str) and op in OPERATOR_WORDS else None
@@ -669,7 +828,7 @@ def now_view(ctx):
         here = _guard(lambda: _here_digest(ctx))         # PLAN T277 §4.5: the place's digest, no plan
     t = soonest_timer(ctx)
     loc = ctx.state.location
-    return {"view": "now",
+    made = {"view": "now",
             "next": (obj or {}).get("next_step"),
             "steps": steps[:8],
             "timer": t,
@@ -683,6 +842,11 @@ def now_view(ctx):
             "crafts": _guard(lambda: now_crafts(ctx)),
             "notes": list((plan or {}).get("notes") or []),
             "location": place_words(ctx, loc["code"]) if loc and loc["left"] is None else None}
+    fx = _fx(ctx)
+    if fx is not None:                    # stage BM (plan T1009 K5, K6): the SDK path alone
+        made["tracked"] = _guard(lambda: tracked_block(ctx, fx))
+        made["where"] = _guard(lambda: _where_now(fx))
+    return made
 
 
 def _here_digest(ctx):
@@ -804,7 +968,7 @@ def travel_view(ctx):
                                                    ctx.names.place(q["target"]), MAX_ARRIVE), ([], []))
         if lines:
             arrive, arrive_parts, arrive_from = lines, parts, "place"
-    return {"view": "travel",
+    made = {"view": "travel",
             "dest": dest,
             "since_ms": ctx.ms(q["selected"]) if q else None,
             "since_text": "since %s" % ctx.when(q["selected"]) if q else None,
@@ -825,6 +989,10 @@ def travel_view(ctx):
             "goods_there": _guard(lambda: _goods_there(ctx, q), []),
             # plan T943 TD3 (R-M6): the pinned run's step at the destination, its own guard
             "run_there": _guard(lambda: _run_there(ctx, q))}
+    fx = _fx(ctx)
+    if fx is not None:                    # stage BM (plan T1009 K4): the SDK path alone
+        made["qt"] = _guard(lambda: _qt(fx))
+    return made
 
 
 def _targets(ctx):
@@ -2070,7 +2238,7 @@ def combat_view(ctx):
     after, after_more = _guard(lambda: _after(ctx, c, on_foot), ([], 0))
     law = law_block(ctx)
     law["crime"] = _guard(lambda: _crime(ctx))                     # stage CB1 (U90): Combat's `law` only
-    return {"view": "combat",
+    made = {"view": "combat",
             "on_foot": bool(on_foot), "downed": downed,
             "where": where,
             "ship": None if on_foot else ({"name": name, "note": cb.get("ship_note"),
@@ -2087,6 +2255,10 @@ def combat_view(ctx):
             "health": health,
             "controls": None if on_foot else controls(ctx, "combat"),
             "telemetry": None if on_foot else _combat_figures(ctx)}
+    fx = _fx(ctx)
+    if fx is not None:                    # stage BM (plan T1009 K5): the SDK path alone, in a ship and on foot
+        made["tracked"] = _guard(lambda: tracked_block(ctx, fx))
+    return made
 
 
 def cargo_view(ctx):
@@ -2172,6 +2344,9 @@ def cargo_view(ctx):
             "run": _guard(lambda: _run(ctx))}
     if desk and desk.get("hold"):           # H-M8's last sentence, once the older lines are known
         _guard(lambda: _hold_snapshot_notes(ctx, model))
+    fx = _fx(ctx)
+    if fx is not None:                    # stage BM (plan T1009 K5): the SDK path alone
+        model["tracked"] = _guard(lambda: tracked_block(ctx, fx))
     return model
 
 

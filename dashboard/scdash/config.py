@@ -200,15 +200,21 @@ DEFAULTS["trade"] = {"enabled": True}            # on by default (the user, Dec 
 # `gpu_temp` (degrees C); `gpu_temp` null is read from the card itself (10 under its "GPU max"
 # threshold, and that threshold), 83 / 93 when the card gives none. Every limit is read through
 # `stats_limits`, which `stats_setting` calls. No CPU temperature: the user's answer of 2026-12-12 to the
-# plan's Q1. Judged alone by `stats_setting`, failing closed as `frames`.
-STATS_LOW_IS_BAD = ("fps",)
+# plan's Q1. Judged alone by `stats_setting`, failing closed as `frames`. The last three (plan T1009 stage
+# B6a) judge the game's own server numbers: `server_fps` (the server's frame rate) low is bad, `ping` in ms
+# and `loss` (packets lost, percent) high is bad. They are read from the file whatever `telemetry.source`
+# is, and shown and judged only where the game's stream brings those numbers ("sdk").
+STATS_LOW_IS_BAD = ("fps", "server_fps")
 DEFAULTS["stats"] = {"enabled": False,
                      "limits": {"fps": {"warn": 45, "bad": 30},
                                 "gpu_temp": None,
                                 "gpu_power_pct": {"warn": 95, "bad": 100},
                                 "vram_pct": {"warn": 90, "bad": 97},
                                 "cpu_load": {"warn": 85, "bad": 95},
-                                "mem_pct": {"warn": 85, "bad": 95}}}
+                                "mem_pct": {"warn": 85, "bad": 95},
+                                "server_fps": {"warn": 20, "bad": 10},
+                                "ping": {"warn": 150, "bad": 300},
+                                "loss": {"warn": 2, "bad": 10}}}
 # The limits' rows (T658 stage S5, plan section 9): each pair's name, its label and unit as the settings
 # pop-up shows them, and the whole numbers it may hold, both ends included, in the pop-up's order (the
 # service's `service.stats.limits`). The one table of them; the recommended numbers stay in DEFAULTS above
@@ -219,7 +225,13 @@ STATS_LIMIT_ROWS = (("fps", "Frame rate", "fps", 1, 1000),
                     ("vram_pct", "GPU memory", "%", 1, 100),
                     ("cpu_load", "CPU load", "%", 1, 100),
                     ("mem_pct", "Memory", "%", 1, 100))
-_STATS_ROWS = {row[0]: row for row in STATS_LIMIT_ROWS}
+# Three more rows, in the same form and after those (plan T1009 stage B6a): the game's server numbers. The
+# service adds them to `service.stats.limits`, and takes them at the settings endpoint, only with
+# `telemetry.source` "sdk" (`Service._st_rows`).
+STATS_SERVER_ROWS = (("server_fps", "Server frame rate", "fps", 1, 1000),
+                     ("ping", "Ping", "ms", 1, 10000),
+                     ("loss", "Packet loss", "%", 1, 100))
+_STATS_ROWS = {row[0]: row for row in STATS_LIMIT_ROWS + STATS_SERVER_ROWS}
 
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
 # it takes the default, with a note in the log. (A tiny poll would spin the loop; a zero log size
@@ -586,17 +598,18 @@ def frames_setting(kind, raw):
 
 def _limit_whole(name, v):
     """A limit's number: a whole number (an int, never a bool: JSON's 45.0 and 1e3 are floats) from the
-    pair's min to its max (STATS_LIMIT_ROWS)."""
+    pair's min to its max (STATS_LIMIT_ROWS, STATS_SERVER_ROWS)."""
     lo, hi = _STATS_ROWS[name][3:5]
     return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
 
 
 def stats_pair_fault(name, warn, bad):
-    """None when `warn` and `bad` are a usable pair for the limit `name` (a name of STATS_LIMIT_ROWS):
-    whole numbers from its min to its max, amber (`warn`) above red (`bad`) for the frame rate (low is
-    bad) and below red for the rest, never equal. Else the fault in words that name the pair by its label:
-    "GPU memory: whole numbers from 1 to 100", "Frame rate: amber must be above red". T658 stage S5: the
-    settings endpoint answers with them; `stats_limits` judges a pair of the file by the same rule."""
+    """None when `warn` and `bad` are a usable pair for the limit `name` (a name of STATS_LIMIT_ROWS or
+    STATS_SERVER_ROWS): whole numbers from its min to its max, amber (`warn`) above red (`bad`) for a frame
+    rate (low is bad: STATS_LOW_IS_BAD) and below red for the rest, never equal. Else the fault in words
+    that name the pair by its label: "GPU memory: whole numbers from 1 to 100", "Frame rate: amber must be
+    above red". T658 stage S5: the settings endpoint answers with them; `stats_limits` judges a pair of the
+    file by the same rule."""
     _, label, _, lo, hi = _STATS_ROWS[name]
     if not (_limit_whole(name, warn) and _limit_whole(name, bad)):
         return "%s: whole numbers from %d to %d" % (label, lo, hi)
@@ -611,12 +624,13 @@ def stats_limits(block):
     gives none), each entry over its recommended pair in DEFAULTS["stats"]["limits"]. An entry is a
     `{"warn": <number>, "bad": <number>}` object (keys starting with "_" are comments); a number left out
     is the recommended one. The pair is kept only when `stats_pair_fault` finds no fault (since T658 stage
-    S5, the settings endpoint's rule): whole numbers within the pair's range of STATS_LIMIT_ROWS, for
-    `fps` (low is bad) warn above bad, for the rest warn below bad. `gpu_temp` is null (from the
-    card) unless both its numbers are given. Anything else takes the recommended pair (or null) with one
-    problem line; an unknown entry is ignored with one. The words name no value from the file and no
-    key but the limits' own names. This is the one reader of the limits: the service (its message's
-    rows and the sampler, T658 stage S5) and `python -m scdash.sysstats` go through it."""
+    S5, the settings endpoint's rule): whole numbers within the pair's range of STATS_LIMIT_ROWS or
+    STATS_SERVER_ROWS, for `fps` and `server_fps` (low is bad) warn above bad, for the rest warn below bad.
+    `gpu_temp` is null (from the card) unless both its numbers are given. Anything else takes the
+    recommended pair (or null) with one problem line; an unknown entry is ignored with one. The words name
+    no value from the file and no key but the limits' own names. This is the one reader of the limits: the
+    service (its message's rows and the sampler, T658 stage S5) and `python -m scdash.sysstats` go through
+    it."""
     recommended = DEFAULTS["stats"]["limits"]
     limits = {name: (dict(pair) if isinstance(pair, dict) else pair) for name, pair in recommended.items()}
     problems = []
