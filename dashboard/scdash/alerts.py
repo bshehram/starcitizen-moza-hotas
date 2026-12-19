@@ -164,7 +164,7 @@ STREAM_KEYS = {wid: tuple(_stream_alert(wid, level)["key"] for level in (WARN, B
 
 
 def stream_alerts(model, health_status):
-    """The alerts of the model's lit `warnings`, in their order (`readouts.LIMITS`'), each with the id
+    """The alerts of the model's lit `warnings`, the missile first, then in their order (`readouts.LIMITS`'), each with the id
     "w:<warning>", no time, and the key `_alert` makes of id, level, kind and title: the level is in it,
     so one dismissed at amber comes back at red, and the reading in the text is not. `health_status`:
     the log's word; downed and dead have an alert of their own, so `health` gives none then. [] for no
@@ -173,8 +173,8 @@ def stream_alerts(model, health_status):
     values, whatever is in it."""
     if not isinstance(model, dict) or model.get("stale") is True or not isinstance(model.get("warnings"), list):
         return []
-    out = []
-    for w in model["warnings"]:
+    out = []                      # an incoming missile is first: the page draws three lines (the lead's word, Dec 19)
+    for w in sorted(model["warnings"], key=lambda w: not (isinstance(w, dict) and w.get("id") == "missile")):
         wid, level = (w.get("id"), w.get("level")) if isinstance(w, dict) else (None, None)
         if not isinstance(wid, str) or wid not in STREAM_ALERTS or level not in (WARN, BAD):
             continue

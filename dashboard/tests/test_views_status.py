@@ -501,6 +501,31 @@ class GameTexts(unittest.TestCase):
             self.assertFalse([w for w in texts + never + ("CanaryWeaponYew",) if w in json.dumps(service.page_projection(p))], view)
 
 
+NOW_FOR_LIMITS = 1797000000.0
+
+
+class TheLimitsReachThePage(unittest.TestCase):
+    """Plan T1049 7.3: the Game page judges by the pairs the user set in the stats pop-up (board and service's wiring)."""
+
+    def test_the_boards_hint_is_the_views_limits(self):
+        from scdash import board
+        from scdash.state import State
+        seen = []
+        real = views.Ctx
+
+        class Seen(real):
+            def __setattr__(self, k, v):
+                if k == "stats_limits" and v is not None:
+                    seen.append(v)
+                real.__setattr__(self, k, v)
+        pair = {"ping": {"warn": 400, "bad": 500}}
+        with mock.patch.object(views, "Ctx", Seen):
+            board.build(State(), now=NOW_FOR_LIMITS, hints={"stats_limits": pair})
+            self.assertEqual(seen, [pair])
+            board.build(State(), now=NOW_FOR_LIMITS, hints={})
+            self.assertEqual(seen, [pair])
+
+
 if __name__ == "__main__":
     if "--digests" in sys.argv[1:]:
         print(json.dumps(digests(), indent=1))

@@ -161,6 +161,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     ctx = views.Ctx(state, plan_obj, facts, now, tz, timers)
     ctx.rig = rig                                  # stage M2: the operator mode, for the views (stage M3)
     ctx.trade = trade                              # plan T943 TD3: Cargo's `desk` and `run`, Travel's `run_there`
+    ctx.stats_limits = hints.get("stats_limits") if isinstance(hints, dict) else None    # plan T1049 7.3: the Game page's marks
     # PLAN T277 §4.5: the picks block, in its own guard, before the model (the views read it as ctx.picks).
     ctx.picks = _guarded(problems, "picks", lambda: pickslib.block(ctx, u["picks"], hints), pickslib.empty_block())
     # Stage TR1 (ruling U72): the ledger hint and whether the log is caught up, for the

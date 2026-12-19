@@ -160,6 +160,7 @@ class TheSwitch(StCase):
         path.write_text('{"stats": {"enabled": true, "limits": {"fps": {"warn": 50, "bad": 40}}}}', encoding="utf-8")
         self.assertTrue(until(lambda: svc._st_started, svc=svc), "switched on by the file")
         self.assertEqual(svc._st_limits_now()["fps"], {"warn": 50, "bad": 40}, "the hand edit's limits")
+        self.assertEqual(svc.board_hints["stats_limits"]["fps"], {"warn": 50, "bad": 40}, "the Game page's too (plan T1049 7.3)")
         self.assertIs(self.message(svc)["stats"]["on"], True, "the message carries the switch")
         time.sleep(0.05)
         path.write_text('{"stats": {"enabled": true, "limits": {"fps": {"warn": 2, "bad": 40}}}}', encoding="utf-8")

@@ -4595,6 +4595,7 @@ class Service:
         limits = block.get("limits")
         self._st_sources = sources
         self._st_limits = limits if isinstance(limits, dict) else config.stats_limits(None)[0]
+        self.board_hints["stats_limits"] = self._st_limits      # plan T1049 7.3: the Game page judges by them too
         self._st_problems = None         # the limits' problem lines last logged
         self._st_on = False              # the switch in force
         self._st_why_off = None          # fixed words while off
@@ -4673,6 +4674,7 @@ class Service:
         if limits != self._st_limits:
             self._dirty = True                         # T658 stage S5: the message's limits block (R24, R27)
         self._st_limits = limits
+        self.board_hints["stats_limits"] = limits
         self._st_say_problems(block.get("problems"))
         on = block.get("enabled") is True
         refused = block.get("refused")

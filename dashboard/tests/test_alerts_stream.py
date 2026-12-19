@@ -119,9 +119,11 @@ class TheTable(unittest.TestCase):
         for i in range(0, 10001, 7):
             self.assertEqual(box(("fuel_h2", "warn"), fuel=i / 10000)["text"], "Hydrogen " + views._pct(i / 10000))
 
-    def test_the_order_is_the_lists(self):
+    def test_the_missile_is_first_then_the_lists_order(self):
         every = [(lim.id, "bad") for lim in ro.LIMITS]
-        self.assertEqual(ids(alerts.stream_alerts(model(*every), "ok")), ["w:" + i for i, _ in every])
+        self.assertNotEqual(every[0][0], "missile")                  # so the rule is seen at work
+        self.assertEqual(ids(alerts.stream_alerts(model(*every), "ok")),
+                         ["w:missile"] + ["w:" + i for i, _ in every if i != "missile"])
 
 
 # ---------------------------------------------------------------------------- 2. a value missing; health
@@ -293,8 +295,8 @@ class OnTheBoard(unittest.TestCase):
         st, m = self.eight()
         full = alerts._all_alerts(st, NOW, True, TZ, m)[0]
         self.assertEqual([(a["kind"], a["title"], a["level"]) for a in full],
-                         [("Attacked", "Attacked by another player", "bad"), ("Vitals", "Oxygen", "bad"),
-                          ("Missile", "Missile", "bad"), ("Contract", "Contract Failed: an invented one", "warn"),
+                         [("Attacked", "Attacked by another player", "bad"), ("Missile", "Missile", "bad"),
+                          ("Vitals", "Oxygen", "bad"), ("Contract", "Contract Failed: an invented one", "warn"),
                           ("Vitals", "Hunger", "warn"), ("Vitals", "Thirst", "warn"), ("Fuel", "Quantum fuel", "warn"),
                           ("Done", "Refinery work order complete", "ok")])
         self.assertEqual([a["key"] for a in self.build(st, m)["alerts"]], [a["key"] for a in full[:6]])
