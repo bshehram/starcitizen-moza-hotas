@@ -259,6 +259,17 @@ class FixRoundT899(unittest.TestCase):
         self.assertEqual([r[-1] for r in t['rows']], ['game', 'ref'])
         self.assertEqual(t['head'][-1], 'Mark')
 
+    def test_the_ground_an_ore_stands_on(self):
+        """A ground planet's ore (Nyx I, T1067): its ground by name with the towns on it; a ground the spot does not name keeps its key."""
+        from scguide import ids
+        v = {'found': [{'spot': 's', 'name': 'P', 'per_km2': 0.145, 'grounds': ['arid_01', 'other']}, {'spot': 'q', 'name': 'Q'}]}
+        spots = {'s': {'grounds': {'arid_01': {'name': 'arid', 'towns': [{'name': 'A', 'region': 'R'}], 'regions': [{'name': 'R', 'towns': 13, 'of': 14}]}}}}
+        got = ids.ore_grounds(v, spots)
+        self.assertEqual(got, [{'place': 'P', 'ground': 'arid', 'per_km2': 0.145, 'towns': ['A (R)'], 'regions': ['R, 13 of 14 towns']},
+                               {'place': 'P', 'ground': 'other', 'per_km2': 0.145, 'towns': [], 'regions': []}])
+        t = next(b for b in D.page('ores', node('ores', 'ore', 'o', dict(v, ground=got)), ctx({})) if b.get('cap') == 'The ground it stands on')
+        self.assertEqual(t['rows'][0], ['P', 'arid', '0.145', 'A (R)', 'R, 13 of 14 towns'])
+
     def test_f3_a_missing_figure_is_a_question_mark(self):
         w = K.effect_words({'label': 'X', 'ranges': [{'kind': 'linear', 'm0': 0.9}]})
         self.assertEqual(w, 'X x0.9 to x? over quality ? to ?')
