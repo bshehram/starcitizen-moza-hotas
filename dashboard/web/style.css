@@ -700,7 +700,8 @@ body.is-offline .band { display: none; }
 /* each part with a switch (T957, the user's choice of Dec 17, "name beside switch, all"): its name and its switch
    on one row, the name in a column of five rows' width, the switch in the rest; everything else in the part (the
    sentence, a line about what came back, force feedback's state and button) under them at full width. One row
-   less per part, so the pop-up with its eight switch parts fits at 15 px in portrait (1080 x 1920). The settings
+   less per part, so the pop-up with its eight switch parts takes the largest step it can in portrait (1080 x 1920:
+   15 px then, 14 since the stats colors have nine rows; 12 is the floor, DECISIONS ST-23). The settings
    pop-up only: force feedback's window (#ffbw) keeps its stacked part. */
 #settings .set__part:has(> .seg) { grid-template-columns: calc(var(--set-row) * 5) minmax(0, 1fr); align-items: center; }
 #settings .set__part:has(> .seg) > :not(.cap):not(.seg) { grid-column: 1 / -1; }
@@ -3797,7 +3798,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .qt-state__w { font: 600 var(--t-m)/1 var(--f-ui); letter-spacing: .04em; text-transform: uppercase; color: var(--c-text-2); }
 .qt-state--busy .qt-state__w { color: var(--c-accent); }
 .qt-state__t { color: var(--c-text-3); font-size: var(--t-s); }
-/* the clock's place while aligning: two rows, each its key, a meter and the percent */
+/* the clock's place while the drive spools or calibrates: two rows, each its key, a meter and the percent */
 .qtc { flex: none; display: grid; grid-template-columns: auto 200px auto; align-items: center; justify-content: start; gap: var(--s-3); }
 .qtc > .cap { grid-column: 1 / -1; }
 .qtc .meter { height: 12px; }

@@ -132,11 +132,11 @@ def server(fps, ping, loss, state="ok"):
 
 
 MAIN = server(one("28"), one("64"), one("0.4"))
-BUSY = server(one("6", "bad", "VERY LOW"), one("1,240", "bad", "VERY HIGH"), one("100", "bad", "VERY HIGH"))
+BUSY = server(one("4", "bad", "VERY LOW"), one("1,240", "bad", "VERY HIGH"), one("100", "bad", "VERY HIGH"))
 ONE = server(one("?", None), one("64"), one("0.4"))
 MENU = server(one("–", None), one("–", None), one("–", None), "none")
 STALE = server(one("?", None), one("?", None), one("?", None), "stale")
-WARN = server(one("18", "warn", "LOW"), one("210", "warn", "HIGH"), one("3.1", "warn", "HIGH"))
+WARN = server(one("8", "warn", "LOW"), one("210", "warn", "HIGH"), one("3.1", "warn", "HIGH"))
 
 
 def event(srv=None, full=False, **over):
@@ -304,7 +304,7 @@ class States(Page):
 
     def test_busy(self):
         self.send(busy_event())
-        self.assertEqual(self.srv(), [("FPS", "st__i lv-bad", "6", "", ""), ("Ping", "st__i lv-bad", "1,240", "ms", ""),
+        self.assertEqual(self.srv(), [("FPS", "st__i lv-bad", "4", "", ""), ("Ping", "st__i lv-bad", "1,240", "ms", ""),
                                       ("Loss", "st__i lv-bad", "100", "%", "")])
         row = self.page.js("(() => { const r = document.querySelectorAll('#stats .st__r')[1]; return [r.className, r.textContent]; })()")
         self.assertEqual(row, ["st__r lv-bad", "GPU memory24.0of24.0GB"], "the game's own memory is the GPU memory row, and no more")
@@ -345,7 +345,7 @@ class States(Page):
 
     def test_a_level_is_its_class_alone(self):
         self.send(event(WARN, fps={"text": "38", "level": "warn", "word": "LOW", "low": "27", "ms": "26.3", "limit": "GPU-bound"}))
-        self.assertEqual(self.srv(), [("FPS", "st__i lv-warn", "18", "", ""), ("Ping", "st__i lv-warn", "210", "ms", ""),
+        self.assertEqual(self.srv(), [("FPS", "st__i lv-warn", "8", "", ""), ("Ping", "st__i lv-warn", "210", "ms", ""),
                                       ("Loss", "st__i lv-warn", "3.1", "%", "")])
         self.assertEqual(self.page.js("document.querySelector('#stats .st__fps .st__w').textContent"), "", "as today's frame rate at LOW")
 
@@ -372,11 +372,11 @@ class TheServicesOwn(unittest.TestCase):
 
     def test_each_state_s_block(self):
         self.assertEqual(self.made(), MAIN)
-        self.assertEqual(self.made(server_fps=6.0, ping_ms=1240.0, loss_pct=100.0), BUSY)
+        self.assertEqual(self.made(server_fps=4.0, ping_ms=1240.0, loss_pct=100.0), BUSY)
         self.assertEqual(self.made(server_fps=None), ONE)
         self.assertEqual(self.made(state="front_end"), MENU)
         self.assertEqual(self.made(stale=True), STALE)
-        self.assertEqual(self.made(server_fps=18.0, ping_ms=210.0, loss_pct=3.1), WARN)
+        self.assertEqual(self.made(server_fps=8.0, ping_ms=210.0, loss_pct=3.1), WARN)
 
 
 # ---------------------------------------------------------------- what gives way
@@ -542,7 +542,7 @@ class Limits(Page):
         self.settings(9)
         rows = self.rows()
         self.assertEqual([(r["key"], r["name"], r["sub"], r["unit"], r["warn"], r["bad"]) for r in rows[6:]],
-                         [("server_fps", "Server frame rate", "fps, below", "fps", "20", "10"),
+                         [("server_fps", "Server frame rate", "fps, below", "fps", "10", "5"),
                           ("ping", "Ping", "ms, above", "ms", "150", "300"),
                           ("loss", "Packet loss", "%, above", "%", "2", "10")])
         self.assertEqual([r["key"] for r in rows[:6]], [r[0] for r in config.STATS_LIMIT_ROWS], "today's six before them")
@@ -558,7 +558,7 @@ class Limits(Page):
         self.assertFalse(self.page.js("document.getElementById('set-lim-reset').disabled"))
         todays = self.edit("cpu_load", "warn", "80", limit_rows(ping=(120, 300), cpu_load=(80, 95)))
         self.assertEqual(todays, {"key": "stats.limits", "value": {"cpu_load": {"warn": 80, "bad": 95}}}, "the same form")
-        for key, which, text, pair in (("server_fps", "bad", "15", (20, 15)), ("loss", "warn", "5", (5, 10))):
+        for key, which, text, pair in (("server_fps", "bad", "7", (10, 7)), ("loss", "warn", "5", (5, 10))):
             got = self.edit(key, which, text, limit_rows(**{key: pair}))
             self.assertEqual(got, {"key": "stats.limits", "value": {key: {"warn": pair[0], "bad": pair[1]}}})
 
@@ -583,7 +583,7 @@ class Limits(Page):
         self.assertTrue(self.page.wait("window.__posts.length > 0", 5))
         self.assertEqual(self.page.js("window.__posts"), [{"key": "stats.limits", "value": "recommended"}])
         self.carry(limit_rows())
-        self.assertEqual([(r["warn"], r["bad"]) for r in self.rows()[6:]], [("20", "10"), ("150", "300"), ("2", "10")])
+        self.assertEqual([(r["warn"], r["bad"]) for r in self.rows()[6:]], [("10", "5"), ("150", "300"), ("2", "10")])
         self.assertTrue(self.page.wait("document.getElementById('set-lim-reset').disabled", 5))
 
     def test_a_limit_crossed_is_the_item_s_class_at_the_next_event(self):

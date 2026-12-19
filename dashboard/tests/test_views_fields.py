@@ -225,11 +225,24 @@ class Fight(unittest.TestCase):
         for v in (1.0, 0.6, 0.0):                  # equal faces: none is the weakest (the lead's ruling, Dec 18)
             self.assertIsNone(self.fight(shield_faces=[v] * 4)["shields"]["low"], v)
 
+    UP = {"power_shield_generators": True, "power_shield_emitters": True, "master_mode": "SCM", "master_mode_spooled": True}
+
     def test_down_is_red_and_names_no_face(self):
         f = tf.fields(shields={"v": 0.0, "text": "0%"})
-        s = self.fight(f=f, shield_level=0.0, shield_faces=[0.0] * 4)["shields"]
+        s = self.fight(f=f, shield_level=0.0, shield_faces=[0.0] * 4, **self.UP)["shields"]
         self.assertEqual((s["text"], s["fill"], s["tone"], s["low"]), ("0%", 0, "bad", None))
         self.assertEqual([x["tone"] for x in s["faces"]], ["bad"] * 4)
+
+    def test_a_zero_the_game_makes_itself_is_plain(self):
+        """T1048: the game takes the shields to 0 in NAV and with their power off; red is for a zero while they should be up."""
+        for what, over, tone in (("in SCM, powered", {}, "bad"),
+                                 ("the master mode not known", {"master_mode": tf.DROP, "master_mode_spooled": tf.DROP}, "bad"),
+                                 ("in NAV, powered", {"master_mode": "NAVIGATION"}, None),
+                                 ("in NAV, off", {"master_mode": "NAVIGATION", "power_shield_generators": False}, None),
+                                 ("in SCM, off", {"power_shield_generators": False, "power_shield_emitters": False}, None),
+                                 ("the power not sent", {"power_shield_generators": tf.DROP}, None)):
+            s = self.fight(f={}, shield_level=0.0, shield_faces=[0.0], **dict(self.UP, **over))["shields"]
+            self.assertEqual((s["text"], s["fill"], s["tone"]), ("0%", 0, tone), what)
 
     def test_a_low_level_is_not_toned(self):
         s = self.fight(f={}, shield_level=0.1, shield_faces=[0.1])["shields"]
@@ -318,17 +331,52 @@ class Qt(unittest.TestCase):
                                      "dest": "Invented Station", "spool": None, "calibration": None,
                                      "eta": "5:12", "distance": "41.2 Gm", "note": None})
 
-    def test_aligning(self):
-        got = self.qt(qt_state="ALIGNING", qt_spool_frac=0.645, qt_calibration_frac=0.0, qt_eta_s=tf.DROP,
-                      qt_distance_m=tf.DROP)
-        self.assertEqual(got, dict(self.REST, state="aligning", word="Spooling", busy=True, dest="Invented Station",
-                                   spool={"text": "65%", "fill": 0.645}, calibration={"text": "0%", "fill": 0.0}))
-        got = self.qt(qt_state="ALIGNING", qt_spool_frac=1.2)
-        self.assertEqual(got["spool"], {"text": None, "fill": 0}, "not known")
-        self.assertEqual((got["eta"], got["distance"], got["note"]), (None,) * 3)
+    def drive(self, state, spool, calibration, master="NAVIGATION", **kw):
+        return self.qt(qt_state=state, qt_spool_frac=spool, qt_calibration_frac=calibration, master_mode=master,
+                       master_mode_spooled=True, **kw)
+
+    def test_the_jump_starting(self):
+        """T1048: ALIGNING is the moment between the key and the jump: its word and the target, never the bars."""
+        for spool, calibration in ((1.0, 1.0), (0.645, 0.0), (1.2, 0.5)):
+            self.assertEqual(self.drive("ALIGNING", spool, calibration, qt_eta_s=tf.DROP, qt_distance_m=tf.DROP),
+                             dict(self.REST, state="aligning", word="Jump starting", busy=True, dest="Invented Station"))
+
+    def test_the_drive_at_work_in_nav(self):
+        """T1048: the bars while either ratio is between 0 and 1, in IDLE and COOLDOWN; "Ready" only with both at 1."""
+        def part(v, text):
+            return {"text": text, "fill": v}
+        zero, full = part(0.0, "0%"), part(1.0, "100%")
+        for state, spool, cal, word, busy, bars in (
+                ("IDLE", 0.0, 0.0, "Idle", False, None),
+                ("IDLE", 0.645, 0.0, "Spooling", True, (part(0.645, "65%"), zero)),
+                ("IDLE", 0.3, 0.7, "Spooling", True, (part(0.3, "30%"), part(0.7, "70%"))),
+                ("IDLE", 0.9999, 1.0, "Spooling", True, (part(0.9999, "100%"), full)),
+                ("IDLE", 1.0, 0.0, "Spooled", False, None),
+                ("IDLE", 1.0, 0.38, "Calibrating", True, (full, part(0.38, "38%"))),
+                ("IDLE", 1.0, 1.0, "Ready", False, None),
+                ("COOLDOWN", 0.0, 0.0, "Cooling down", False, None),
+                ("COOLDOWN", 0.2, 0.0, "Cooling down", False, (part(0.2, "20%"), zero)),
+                ("COOLDOWN", 1.0, 0.6, "Cooling down", False, (full, part(0.6, "60%"))),
+                ("COOLDOWN", 1.0, 1.0, "Cooling down", False, None)):
+            spooling, calibrating = bars or (None, None)
+            self.assertEqual(self.drive(state, spool, cal), dict(self.REST, state=state.lower(), word=word, busy=busy,
+                                                                 spool=spooling, calibration=calibrating), (state, spool, cal))
+
+    def test_one_ratio_not_known(self):
+        got = self.drive("IDLE", 0.5, 1.2)
+        self.assertEqual((got["word"], got["spool"], got["calibration"]),
+                         ("Spooling", {"text": "50%", "fill": 0.5}, {"text": None, "fill": 0}))
+        got = self.drive("IDLE", tf.DROP, 1.0)
+        self.assertEqual((got["word"], got["spool"], got["calibration"]), ("Idle", None, None), "never Ready on one ratio")
+
+    def test_no_bars_and_no_ready_outside_nav(self):
+        for master in ("SCM", tf.DROP):
+            for spool, cal in ((0.0, 0.0), (0.5, 0.5), (1.0, 1.0)):
+                self.assertEqual(self.drive("IDLE", spool, cal, master=master), dict(self.REST, state="idle", word="Idle"),
+                                 (master, spool, cal))
 
     def test_at_rest(self):
-        for raw, state, word in (("OFF", "off", "Off"), ("IDLE", "idle", "Ready"), ("COOLDOWN", "cooldown", "Cooling down"),
+        for raw, state, word in (("OFF", "off", "Off"), ("IDLE", "idle", "Idle"), ("COOLDOWN", "cooldown", "Cooling down"),
                                  ("WARPING", None, "?")):
             self.assertEqual(self.qt(qt_state=raw), dict(self.REST, state=state, word=word), raw)
 
@@ -460,6 +508,13 @@ class Where(unittest.TestCase):
         got = self.where(armistice=False, crime_stat=0)
         self.assertEqual(got["law"], {"name": "Invented Law", "armistice": False, "crime": None})
         self.assertIsNone(self.where(jurisdiction=tf.DROP, armistice=False, crime_stat=0)["law"])
+
+    def test_the_word_system_once(self):
+        """T1048: 5.0 names the system "... System" itself; the word is added only to a name without it."""
+        for name, want in (("Invented", "Invented system"), ("Invented System", "Invented System"),
+                           ("INVENTED SYSTEM", "INVENTED SYSTEM"), ("invented system", "invented system"),
+                           ("Inventedsystem", "Inventedsystem system")):
+            self.assertEqual(self.where(hierarchy=(name, "Invented Moon", "Invented Outpost"))["system"], want)
 
     def test_no_system_name(self):
         self.assertEqual(self.where(hierarchy=("", "Invented Outpost"))["system"], None)

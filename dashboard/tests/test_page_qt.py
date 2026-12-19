@@ -3,7 +3,9 @@
 
 - `OwnIsTodays`: without `qt`, with `qt` null and with a `qt` that is no object the frame is the one drawn before this
   stage: the SHA-256 of `.dest`'s markup, pinned on the page as it was before the stage's first edit. Never change a pin.
-- `States`: each state's line, right column, meters, figure, distance and note.
+- `TheModelsOwn`: the models drawn here are what `views._qt` makes of a reading (no browser).
+- `States`: each state's line, right column, meters, figure, distance and note. Since T1048 the two meters stand while the
+  drive spools or calibrates, as the model gives them, and the jump starting keeps the clock.
 - `NameRule`: the stream's name leads, else the log's; the log's lines stay under it, and with no target in the log the
   stream's name stands alone.
 - `Stale`: the frame's parts at .45 and "No new readings" with the triangle at its foot, and neither without `stale`.
@@ -28,6 +30,7 @@ from pathlib import Path
 import browser_gate
 import scdash_testlib as lib  # noqa: F401  (puts dashboard/ on sys.path)
 import test_page_browser as T
+from scdash import views
 
 # `__qt.show(model, seat)`: Travel drawn from `model` as if it came by itself, with the board's readings `seat`, and the
 # page's clock held at one moment (rate 0), so the count-up reads the same at any time; "NOW-n" is that moment less n ms
@@ -167,13 +170,13 @@ def travel(full=False, **extra):
     return m
 
 
-WORDS = {"off": "Off", "idle": "Ready", "aligning": "Spooling", "traveling": "Traveling", "cooldown": "Cooling down", None: "?"}
+WORDS = {"off": "Off", "idle": "Idle", "aligning": "Jump starting", "traveling": "Traveling", "cooldown": "Cooling down", None: "?"}
 NOTE = "no time or distance for this target"
 LONG = "Invented Orbital Logistics Hub Delta Seven Stat…"      # 48 characters, as the model cuts them
 
 
 def qt(state, **extra):
-    """The model's `qt` in `state`, as `views._qt` gives it."""
+    """The model's `qt` in `state`, as `views._qt` gives it (`TheModelsOwn`)."""
     q = {"state": state, "word": WORDS[state], "busy": state in ("aligning", "traveling"), "stale": False, "dest": None,
          "spool": None, "calibration": None, "eta": None, "distance": None, "note": None}
     q.update(extra)
@@ -187,8 +190,12 @@ def part(text, fill):
 TRAVELING = dict(dest="Invented Station", eta="5:12", distance="41.2 Gm")
 QT = {
     "off": qt("off"), "rest": qt("idle"), "cool": qt("cooldown"),
-    "align": qt("aligning", dest="Invented Station", spool=part("64%", 0.64), calibration=part("38%", 0.38)),
-    "ready": qt("aligning", dest="Invented Station", spool=part("100%", 1.0), calibration=part("100%", 1.0)),
+    "spool": qt("idle", word="Spooling", busy=True, spool=part("64%", 0.64), calibration=part("0%", 0.0)),
+    "spooled": qt("idle", word="Spooled"),
+    "calibrate": qt("idle", word="Calibrating", busy=True, spool=part("100%", 1.0), calibration=part("38%", 0.38)),
+    "ready": qt("idle", word="Ready"),
+    "coolspool": qt("cooldown", spool=part("64%", 0.64), calibration=part("38%", 0.38)),
+    "align": qt("aligning", dest="Invented Station"),
     "travel": qt("traveling", **TRAVELING),
     "long": qt("traveling", dest=LONG, eta="1:23:45", distance="123.45 Gm"),
     "nodest": qt("traveling", note=NOTE),
@@ -198,6 +205,19 @@ QT = {
 }
 TODAY = {"cap": "Since the target was set", "fig": "0:02:41", "color": "accent", "eta": False, "big": False,
          "since": "since 12:27 PM", "dist": None, "distColor": None}
+
+
+class TheModelsOwn(unittest.TestCase):
+    """The states above from the readings behind them, through `views._qt`."""
+
+    def test_each_is_what_the_view_makes(self):
+        for name, state, spool, calibration in (("off", "off", 0.0, 0.0), ("rest", "idle", 0.0, 0.0), ("spool", "idle", 0.64, 0.0),
+                                                ("spooled", "idle", 1.0, 0.0), ("calibrate", "idle", 1.0, 0.38), ("ready", "idle", 1.0, 1.0),
+                                                ("align", "aligning", 1.0, 1.0), ("cool", "cooldown", 0.0, 0.0),
+                                                ("coolspool", "cooldown", 0.64, 0.38), ("unknown", None, 1.0, 1.0)):
+            fx = {"ship": {"master": "NAV"}, "stale": False, "texts": {"destination": "Invented Station"},
+                  "qt": {"state": state, "spool": spool, "calibration": calibration, "eta_s": None, "distance_m": None}}
+            self.assertEqual(views._qt(fx), QT[name], name)
 
 
 _stage = {}
@@ -308,33 +328,40 @@ class States(OnThePage):
     def line(self, got, word, color, note=None):
         self.assertEqual(got["line"], {"k": "QT", "w": word, "color": color, "busy": color == "accent", "note": note})
 
-    def aligning(self, state, *rows):
+    def meters(self, state, word, color, *rows):
         got = self.read(QT[state])
-        self.line(got, "Spooling", "accent")
+        self.line(got, word, color)
         self.assertEqual(got["qtc"], {"cap": "Quantum drive", "rows": [list(r) for r in rows]})
         self.assertIsNone(got["clock"], "the meters in the clock's place")
-        self.assertEqual((got["name"], got["q"], got["stale"]), ("Invented Station", 0, None))
-
-    def resting(self, state, word):
-        got = self.read(QT[state])
-        self.line(got, word, "text-2")
-        self.assertEqual((got["clock"], got["qtc"]), (TODAY, None), "today's clock")
         self.assertEqual((got["name"], got["q"], got["stale"]), ("Example Port", 0, None))
+
+    def resting(self, state, word, color="text-2", name="Example Port"):
+        got = self.read(QT[state])
+        self.line(got, word, color)
+        self.assertEqual((got["clock"], got["qtc"]), (TODAY, None), "today's clock")
+        self.assertEqual((got["name"], got["q"], got["stale"]), (name, 0, None))
 
     def test_off(self):
         self.resting("off", "Off")
 
     def test_rest(self):
-        self.resting("rest", "Ready")
+        self.resting("rest", "Idle")
+
+    def test_spooled_and_ready(self):
+        self.resting("spooled", "Spooled")
+        self.resting("ready", "Ready")
+
+    def test_the_drive_spools_and_calibrates(self):
+        """T1048: the meters in IDLE, which drew "Ready" and the clock while the drive spooled."""
+        self.meters("spool", "Spooling", "accent", ("Spool", "0.64", True, 0.64, "64%", "text"), ("Calibration", "0", True, 0, "0%", "text"))
+        self.meters("calibrate", "Calibrating", "accent", ("Spool", "1", True, 1, "100%", "text"), ("Calibration", "0.38", True, 0.38, "38%", "text"))
 
     def test_cool(self):
         self.resting("cool", "Cooling down")
+        self.meters("coolspool", "Cooling down", "text-2", ("Spool", "0.64", True, 0.64, "64%", "text"), ("Calibration", "0.38", True, 0.38, "38%", "text"))
 
-    def test_align(self):
-        self.aligning("align", ("Spool", "0.64", True, 0.64, "64%", "text"), ("Calibration", "0.38", True, 0.38, "38%", "text"))
-
-    def test_ready(self):
-        self.aligning("ready", ("Spool", "1", True, 1, "100%", "text"), ("Calibration", "1", True, 1, "100%", "text"))
+    def test_the_jump_starting_flashes_no_meters(self):
+        self.resting("align", "Jump starting", "accent", "Invented Station")
 
     def test_travel(self):
         got = self.read(QT["travel"])
@@ -361,7 +388,7 @@ class States(OnThePage):
         self.assertEqual((got["clock"]["fig"], got["clock"]["color"], got["clock"]["dist"], got["clock"]["distColor"]),
                          ("5:12", "accent", "? left", "text-3"))
         # the spool's fraction not sent: `text` null and `fill` 0
-        got = self.read(qt("aligning", spool=part(None, 0), calibration=part("38%", 0.38)))
+        got = self.read(qt("idle", spool=part(None, 0), calibration=part("38%", 0.38)))
         self.assertEqual(got["qtc"]["rows"], [["Spool", "0", True, 0, "?", "text-3"], ["Calibration", "0.38", True, 0.38, "38%", "text"]])
 
     def test_one_number_of_the_two(self):
@@ -387,7 +414,7 @@ class States(OnThePage):
 
     def test_the_clock_the_log_has_not(self):
         got = self.read(QT["rest"], since_ms=None, since_text=None)
-        self.assertEqual((got["line"]["w"], got["clock"], got["qtc"]), ("Ready", None, None), "no clock where the log has no time")
+        self.assertEqual((got["line"]["w"], got["clock"], got["qtc"]), ("Idle", None, None), "no clock where the log has no time")
         got = self.read(QT["travel"], since_ms=None, since_text=None, obstructed=True)
         self.assertEqual((got["clock"]["fig"], got["warn"]), ("5:12", "The game says the destination is obstructed"))
 
@@ -406,7 +433,7 @@ class NameRule(OnThePage):
         self.assertEqual(self.read(qt("traveling", dest=ex["name"], eta="5:12"), dest=ex)["sub"], "leg 1 of 3")
 
     def test_without_one_the_logs_name_leads(self):
-        for q in (QT["nodest"], QT["rest"], qt("aligning", spool=part("1%", 0.01), calibration=part("0%", 0))):
+        for q in (QT["nodest"], QT["rest"], QT["spool"], qt("aligning")):
             got = self.read(q)
             self.assertEqual((got["name"], got["sub"], got["via"]), ("Example Port", "Example Moon · Stanton", "From Sample Point · fuel estimate 153,453"))
         got = self.read(QT["rest"], dest=None)
@@ -428,13 +455,13 @@ class Stale(OnThePage):
             self.assertEqual((got["opacity"]["main"], got["opacity"]["clock"], got["opacity"]["dest"]), ("0.45", "0.45", "1"), frame)
             self.assertEqual(got["stale"], {"text": "No new readings", "icon": "#i-warn", "opacity": "1"}, "said at full strength")
             self.assertEqual((got["name"], got["clock"]["fig"], got["clock"]["dist"]), ("Invented Station", "5:12", "41.2 Gm left"))
-        got = self.read(dict(QT["align"], stale=True))
+        got = self.read(dict(QT["spool"], stale=True))
         self.assertEqual((got["opacity"]["main"], got["opacity"]["qtc"], got["stale"]["text"]), ("0.45", "0.45", "No new readings"))
         got = self.read(dict(QT["rest"], stale=True))
         self.assertEqual((got["opacity"]["main"], got["opacity"]["clock"], got["stale"]["text"]), ("0.45", "0.45", "No new readings"))
 
     def test_fresh_is_neither(self):
-        for state in ("travel", "align", "rest"):
+        for state in ("travel", "spool", "align", "rest"):
             got = self.read(QT[state])
             self.assertIsNone(got["stale"], state)
             self.assertEqual({v for v in got["opacity"].values() if v is not None}, {"1"}, state)
@@ -467,8 +494,9 @@ class Frames(OnThePage):
     def test_the_frames(self):
         caps, measured = os.environ.get("B3_CAPTURES"), os.environ.get("B3_MEASURED")
         out = []
-        sids = [(s, travel(qt=QT[s])) for s in QT] + [("full-long", travel(full=True, qt=QT["long"])), ("full-align", travel(full=True, qt=QT["align"])),
-                                                      ("stale-long", travel(qt=dict(QT["long"], stale=True)))]
+        sids = [(s, travel(qt=QT[s])) for s in QT] + [("full-long", travel(full=True, qt=QT["long"])), ("full-spool", travel(full=True, qt=QT["spool"])),
+                                                      ("stale-long", travel(qt=dict(QT["long"], stale=True))),
+                                                      ("notarget-spool", travel(qt=QT["spool"], dest=None, since_ms=None, since_text=None, fuel=None, **{"from": None}))]
         for sid, m in sids:
             for frame, _, _, _ in FRAMES:
                 with self.subTest(state=sid, frame=frame):

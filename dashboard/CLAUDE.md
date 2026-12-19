@@ -3003,16 +3003,18 @@ attribute, so with no hands block the page is as it was before P2. Tests: `tests
 ### 5.0's fields on the page (plan T1009, stages B3 to B7, 2026-12-18)
 
 Drawn while the model has the keys (stage BM: `STATE.md`); with no stream, a stream that says none of them, and in a replay every
-part below is the page of before, held by an `OwnIsTodays` class in each stage's tests (named for the reader of ours that gave none). Nothing here has been seen on the side
-monitor or with a real 5.0 stream **[verify: B0]**. The server numbers of the stats panel are in "The stats panel".
+part below is the page of before, held by an `OwnIsTodays` class in each stage's tests (named for the reader of ours that gave none).
+The views' side has run over the real capture of Dec 19 (T1044, T1048); nothing here has been seen on the side monitor **[verify]**.
+The server numbers of the stats panel are in "The stats panel".
 
 - **Travel's quantum part** (plan T1009 stage B3, 2026-12-18; DECISIONS VW-65): with the model's `qt` (STATE.md, "`travel`")
-  the "Heading to" frame gains the drive's line (`qtLine`: `QT` and the state's word, in the accent while aligning or
-  traveling) and, in the clock's place, the drive's figures (`qtColumn`): two segmented meters while aligning, the time left and the distance while
-  traveling. The stream's name for the target leads the log's; with no target in the log it stands alone. Stale: the frame's parts at .45 and "No new
+  the "Heading to" frame gains the drive's line (`qtLine`: `QT` and the state's word, in the accent while `busy`)
+  and, in the clock's place, the drive's figures (`qtColumn`): two segmented meters whenever the model gives `spool` and `calibration`, the time left
+  and the distance while traveling. The drive spools and calibrates in the game's IDLE and COOLDOWN, in NAV; its ALIGNING is the 0 to 1.6 s between the key and
+  the jump with both at 100 % [seen, the capture of Dec 19, T1044], so `views._qt` gives the two by their ratios, and the jump starting keeps the clock (T1048, DECISIONS VW-68). The stream's name for the target leads the log's; with no target in the log it stands alone. Stale: the frame's parts at .45 and "No new
   readings" at its foot (`qtStaleKey`, `.dest > .stale-key`). With no `qt`, or null, the frame is as before (`test_page_qt.OwnIsTodays`, its markup's
-  hashes pinned from the page before the stage). Built and tested on invented models; not yet seen with the game's 5.0 stream or on the side monitor.
-- `tests/test_page_qt.py` (21 tests, one service, one browser, about 45 s): `B3_CAPTURES` names a folder for its captures, `B3_MEASURED` a file for the figures.
+  hashes pinned from the page before the stage). Built and tested on invented models; the model's side run over the real 5.0 capture of Dec 19 (T1048); not yet seen on the side monitor.
+- `tests/test_page_qt.py` (23 tests, one service, one browser, about 60 s): `B3_CAPTURES` names a folder for its captures, `B3_MEASURED` a file for the figures.
 
 **5.0's fields in the band** (plan T1009 stage B4, Dec 18; design T1012 D2, option A; keys: `STATE.md`, "5.0's fields in the
 band"). Drawn only while the block has their keys, so without them the band is today's, node for node
@@ -3022,7 +3024,7 @@ key, 96 px meter, percent) and the cell Decoy and Noise share (`rd--cm`); `fight
 `bandLaw` and `bandCs` the LAW row under Speed (the armistice lamp, the CrimeStat with the triangle or the octagon), there only
 while one is lit; `bandSpool` the master part of MODE's word in amber with the triangle while `mode.spooling`, with the title
 "Spooling into ...". A text not sent is a dimmed `?` (the hull then has no meter); no shields message is no SHLD row. Tones are
-the payload's: the page compares no number. Lines: 2 at 1080 and 1 at 1920, but `busy` 3 / 2 and, at 1920, the two law marks
+the payload's: the page compares no number. The shields' 0 % is red only with their power on and outside NAV (`views._fight`, T1048, DECISIONS VW-68). Lines: 2 at 1080 and 1 at 1920, but `busy` 3 / 2 and, at 1920, the two law marks
 together 2 (counted without the FFB row but in `busy`; with it drawn, every count is the same but the spooling STEALTH/TURRET state at
 1920, 2, and four faces with VTOL's row at 1920, 2: measured Dec 18). With a faces' mark the line is 61 px, not 48. `test_page_static` holds that no style rule but
 `.rd__row`'s names that class and that `.rd--mode` has the one grid rule, so this block's selectors name neither. Tests:
@@ -5302,8 +5304,10 @@ the sources of both services may not do: name a call that makes the game act, st
 `test_telemetry_sdk.py` (the reader over a fake bridge), `test_telemetry_layout.py` and
 `test_telemetry_readings.py` (the sparse tree and the table, held to frames our old decoder gave, kept in
 `telemetry_sparse_golden.json`), `test_telemetry_auth.py` (the switches), `test_readouts*.py` (the model, the
-gate, the service) and `test_telemetry_bridge_dump.py` (the real `scbridge dump`; it skips, saying why,
-unless `scsdk/bin/scbridge.exe` passes `check_program`). The bridge's own tests are Rust's
+gate, the service) and `test_telemetry_bridge_dump.py` (the tests' own printing, `stream_lib.printed`, held
+frame by frame to the real `scbridge dump`; it skips, saying why, unless `scsdk/bin/scbridge.exe` passes
+`check_program`). `tests/wire_lib.py` writes the protobuf captures this and `test_readouts_fields.EndToEnd` feed
+the real programs; nothing in the dashboard itself reads or writes protobuf. The bridge's own tests are Rust's
 (`../scsdk/bridge/CLAUDE.md`, *Running*).
 
 The cost of the stream in this service (processor time, memory) was measured on 2026-11-29 with our
@@ -6841,7 +6845,8 @@ The page's side of plan T658 (the service's side is `scdash/sysstats.py` in the 
   (no server joined) itself: `stWrite` reads either as no value, so it has no unit and no level. With no
   event for 3.5 s the three read `?` like every other number. The pop-up needed no change for the three
   server limits: the rows come from the message (nine on the SDK path). Measured [seen, T1037, Dec 18,
-  headless]: with nine rows the pop-up fits at step 15 in portrait (16 with six) and scrolls inside itself at
+  headless]: with nine rows and without force feedback's part the pop-up fits at step 15 in portrait (16 with six; with the
+  part at step 14, DECISIONS ST-23) and scrolls inside itself at
   step 12 in landscape, as with six (229 px past its box; 107 with six).
 - **Tests of B6b:** `tests/test_page_stats_server.py` (30 tests, about 90 s): today's panel and pop-up pinned
   by SHA-256 from the page before the stage (the markup, and each drawn node's place, size and color in the
@@ -6941,8 +6946,8 @@ and `.ffbset__*` in `web/style.css`, copied from the Designer's `ffb.css` (token
 `test_page_ffb`) [seen]: the band at 1080 x 1920 keeps its two lines and the view its 1,006 px in every state; LAMP's cell is 146 px wide
 without the row and with "?", 170 with "Live", 207 with "Dry run", 254 with "Not in front" and 257 with "Base
 faults" (the mockup measured 146, 170 and 254). At 1920 x 1080 the band keeps one line at everyday values (LAMP's
-cell 138 to 249 px). The settings pop-up at 1080 x 1920 is drawn at step 16 without the part, 15 with it (the
-mockup measured 15) and 14 with the invalid file's amber line; at 1920 x 1080 it is at step 12 and scrolls inside
+cell 138 to 249 px). The settings pop-up at 1080 x 1920 was drawn at step 16 without the part, 15 with it (the
+mockup measured 15) and 14 with the invalid file's amber line (since Dec 19, with nine limit rows, at 14 with it: DECISIONS ST-23); at 1920 x 1080 it is at step 12 and scrolls inside
 itself, as it did before the part (content 1,175 px without it, 1,307 with it, 1,345 with the amber line, in a
 1,046 px box). The window with seven effects has no step: 985 px high in portrait and 925 in landscape (1,070 and
 1,006 with the amber line). With the 33 effects the service lists on `main`: step 13 and no scroll in portrait

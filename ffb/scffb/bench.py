@@ -5555,9 +5555,12 @@ EFFECTS_CAP = 5.0               # Governor(cap=5.0)
 # size at 4.5 (raw 1,475), less than any effects run before, the spring's saturation still 2.5 and its
 # coefficient still 15, and no new raw; the step's cap went to 5.0 with it (EFFECTS_CAP above), so
 # every stack stops what it stopped before.
-EFFECTS_MASTER = 15.0           # master 15: a size of 30 % plays at 4.5
-EFFECTS_SIZE = 30.0 * EFFECTS_MASTER / 100.0    # 4.5: the bench's own copy of the size
-EFFECTS_COEF = 15.0             # its coefficient at full load: 100 x master 15 %
+# Master 45 since task T1046 (Dec 19): the sizes and the spring's cap both went to a third, so master 45
+# sends what master 15 sent (4.5 and 2.5) under the same EFFECTS_CAP; the coefficient, which the third did
+# not touch, goes from 15 to 45 % (raw 4,500, under the raw 10,000 to 32,767 `coef` sent hands off).
+EFFECTS_MASTER = 45.0           # master 45: a size of 10 % plays at 4.5
+EFFECTS_SIZE = 10.0 * EFFECTS_MASTER / 100.0    # 4.5: the bench's own copy of the size
+EFFECTS_COEF = 45.0             # its coefficient at full load: 100 x master 45 %
 EFFECTS_TRAVEL = 0.03           # the stick stays within 3 % of travel of its center
 EFFECTS_BACK_MS = 100           # in a stack, what an event stopped is back within this of its end
 EFFECTS_TOL = 0.005             # a size, in percent of torque

@@ -24,7 +24,10 @@ that patches one sees every user follow it.
 # "hard" ceiling percent to be 40% and the "soft" ceiling percent to be 30% across the board":
 # moza.RAW_CEILING 13,107, every effect at 30 % (effects.SIZE_PCT, raw 9,830). SPRING_CAP_PCT did not
 # move with it this time (below): "i think the spring main setting should stay constant".
-HARD_CAP_PCT = 40.0
+# Lowered to 20.0 on the user's word (Dec 19, about 6:39 AM, task T1046): "lets go ahead and cut that hard
+# cap into 20% and trhe soft cap to 10%": moza.RAW_CEILING 6,553, every effect at 10 % (effects.SIZE_PCT,
+# raw 3,277), and SPRING_CAP_PCT a third of what it was, as the sizes (below).
+HARD_CAP_PCT = 20.0
 
 # The dead-man: every effect command carries a duration of 1 to this many ms, so no force can
 # outlive the service by more than this (R3). SC FFB uses 600 [ref: SC FFB].
@@ -79,7 +82,11 @@ MAX_CMDS_PER_S = 60
 # It is under the 40 % cap, but now takes 16.67 of the 40 (no longer a third): on an axis where it is
 # live at full, the periodic effects share the 23.33 % left, so a size of 30 % plays there at 23.33 %
 # (governor rule 3: the room left, when that is at least half its size).
-SPRING_CAP_PCT = 25.0 * 2 / 3
+# A third of that since Dec 19 (task T1046), with the sizes (30 to 10 %): 5.56 % of full torque, raw 1,820.
+# Kept at 16.67 under a cap of 20 it would leave 3.33 on its axis, under half a size of 10, so every other
+# effect there would stop while it plays at full (governor rule 3). At 5.56 it leaves 14.44: a full size fits.
+# The lead's reading, the same balance as before; the base's own Spring, the centering, is not touched.
+SPRING_CAP_PCT = 25.0 * 2 / 9
 
 # The effect slots, one per effect (plan section 5.5), all inside the range F8 reports working: 1 to 8
 # until plan section 13.4 added thrust (9), hit (10), missile_warning (11), gunfire (12),
