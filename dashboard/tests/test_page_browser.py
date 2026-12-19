@@ -4002,7 +4002,7 @@ STRIP_ROWS = r"""
 """
 STRIP_PLACE_43 = "Abcdefghij Klmnopqrst Uvwxyzabcd Efghijk Lm"            # made-up place names of review T100's lengths
 STRIP_PLACE_53 = "Abcdefghij Klmnopqrst Uvwxyzabcd Efghijk Lmnopqrstuvw"
-STRIP_SHIP_43 = "Drake Caterpillar 2949 Best In Show Edition"            # the ship table's longest name
+STRIP_SHIP_43 = "Drake Caterpillar 2949 Best In Show Edition"            # a 43-character name (the longest of the 4.10 ship table)
 STRIP_WIDTHS = ((1048, 900), (1300, 900), (1554, 900), (1600, 900), (1700, 900), (1799, 900), (1800, 900), (1840, 900),
                 (1890, 900), (1920, 1080), (2000, 1080), (1080, 1920), (980, 1300))
 
@@ -4704,15 +4704,15 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(self.page.js("window.__guard"), {"markup": [], "csp": []})
 
     def test_no_strip_cell_paints_over_another(self):
-        """The reference table's longest name (43 characters), with "Quantum travel" and "other order" put
+        """The reference table's longest name (53 characters on 5.0), with "Quantum travel" and "other order" put
         in by EDIT: the fixed cells take the place's room at 1920 px, and its label is cut, not drawn
         over the balance's (review T100). Cells cut short here were cut before the balance too, and the
         session's label, squeezed with them, is drawn past its cell at 1920 (seen 2026-11-30, T032's fix
         round; not this fix's: the lead's)."""
         st = self.scene.stream
-        st.play([st.seated_message(balance=10 ** 15, speed=float(1501 + i % 3), cls="DRAK_Caterpillar_ShipShowdown", entity="TEST_Cat_1", fuel=0.9964,
+        st.play([st.seated_message(balance=10 ** 15, speed=float(1501 + i % 3), cls="CRUS_Starfighter_Inferno_Collector_Military", entity="TEST_Cat_1", fuel=0.9964,
                                    power=_power_all()) for i in range(14)])
-        self.until("document.getElementById('s-ship').textContent === 'Drake Caterpillar 2949 Best In Show Edition'"
+        self.until("document.getElementById('s-ship').textContent === 'Crusader Ares Star Fighter Inferno Wikelo War Special'"
                    " && document.getElementById('band').getClientRects().length > 0", "the long name")
         self.edited("(p) => { p.board.strip.state = 'Quantum travel'; p.board.strip.tone = 'quantum';"
                     " if (p.state.preflight) p.state.preflight.order = 'differs'; return p; }",
