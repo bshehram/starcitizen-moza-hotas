@@ -13,22 +13,21 @@ import json
 import math
 import os
 import random
+import subprocess
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import scdash_testlib as lib
-import test_telemetry_fake as fake          # noqa: F401 - also refuses port 2942 in this process
+import stream_lib as fake
 from test_incremental import grown
-from test_telemetry_proto import synthetic_exe
 
 from scdash import board, config, events, operatormode, pipeline, rules, summary, timeline, views
 from scdash import readouts as ro
-from scdash import telemetry as tm
-from scdash import telemetry_h2 as h2
-from scdash import telemetry_proto as proto
+from scdash import telemetry_layout as proto
 from scdash import telemetry_readings as tr
+from scdash import telemetry_sdk as sdk
 from scdash.words import ship_class
 
 NAMES = timeline.load_names()
@@ -91,8 +90,7 @@ def _schema_with_role(master_mode=False):
 
     with mock.patch.object(fake, "mdesc", mdesc), mock.patch.object(fake, "file_desc", file_desc):
         types = fake.types_proto()
-    return proto.Schema.from_blobs([("sc/game/telemetry/v1/api.proto", fake.api_proto()),
-                                    ("sc/game/telemetry/v1/types.proto", types)])
+    return fake.schema_from([fake.api_proto(), types])
 
 
 SCHEMA = _schema_with_role()
@@ -209,7 +207,7 @@ PORT = 50051                                 # a port a stand-in is told; nothin
 
 def held(reader=None, clock=None, on=True):
     clock = clock or Clock()
-    r = ro.Readouts(None, None, reader=reader or StandIn(), clock=clock)
+    r = ro.Readouts(reader=reader or StandIn(), clock=clock)
     if on:
         r.allow(True, port=PORT)
     return r, r._reader, clock
@@ -875,55 +873,6 @@ class ReadoutsTest(unittest.TestCase):
         self.assertTrue(r.join(1))
         self.assertEqual(rd.calls[-3:], ["start", "stop", "join"])
 
-    def test_no_port_no_connection(self):
-        """The held reader has no default port, and the gate needs one: a log that announced
-        nothing leads to no connection at all (the T036 review: allow(True) went to 2942)."""
-        made = []
-
-        class Stub:                                           # stands in for the socket's client
-            def __init__(self, port, *a, **k):
-                made.append(port)
-
-            def connect(self):
-                raise OSError("stub: nothing connects in this test")
-
-            def close(self):
-                pass
-        with lib.TempDir() as tmp, mock.patch.object(h2, "GrpcStream", Stub):
-            exe = str(tmp / "StarCitizen.exe")
-            lib.write(exe, synthetic_exe(fake.blobs()))
-            r = ro.Readouts(exe, str(tmp / "schema.json"))
-            self.assertIsNone(r._reader.default_port)
-            self.assertIsNone(r._reader.status()["port"])
-            r.start()
-            try:
-                r.allow(True)                                 # the game runs, nothing announced
-                time.sleep(0.4)
-                self.assertIs(r.allowed(), False)
-                self.assertEqual(made, [])
-                port = fake.free_port()
-                r.allow(True, port=port)
-                deadline = time.monotonic() + 5
-                while not made and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                self.assertEqual(made[:1], [port])
-                self.assertNotIn(2942, made)
-            finally:
-                r.stop()
-                self.assertTrue(r.join(3))
-            made.clear()
-            rd = tm.TelemetryReader(schema=fake.make_schema(), game_running=lambda: True,
-                                    default_port=None, retry_steps=((None, 0.05),))
-            rd.start()
-            try:
-                time.sleep(0.4)
-                st = rd.status()
-                self.assertEqual((made, st["state"], st["reason"]), ([], "idle", "no port announced"))
-            finally:
-                rd.stop()
-                self.assertTrue(rd.join(3))
-        self.assertEqual(tm.TelemetryReader().default_port, tm.DEFAULT_PORT)   # unchanged for capture tools
-
     def test_the_stream_lost_forgets_the_vehicle(self):
         """The vehicle goes with the stream (its settle second comes again); since TM-17 (2026-12-04)
         the classes whose VTOL moved stay, so its row comes back without the VTOL moving again."""
@@ -962,7 +911,7 @@ class ReadoutsTest(unittest.TestCase):
             def set_port(self, port):
                 seen.append(("port", r.allowed()))
 
-        r = ro.Readouts(None, None, reader=Peeking())
+        r = ro.Readouts(reader=Peeking())
         r.allow(True, port=3000)
         self.assertEqual(seen, [("port", True), True])
 
@@ -1327,67 +1276,37 @@ class ReadoutsTest(unittest.TestCase):
         st = r.status()
         self.assertEqual((st["allowed"], st["seat"], st["ship_shown"]), (False, None, False))
 
-    def test_a_real_reader_behind_a_closed_gate_reads_and_connects_nothing(self):
+    def test_a_real_reader_behind_a_closed_gate_reads_and_starts_nothing(self):
+        # stage S7: the old reader's two tests of this, over the one SdkReader and a bridge that would run
         with lib.TempDir() as tmp:
-            exe = str(tmp / "StarCitizen.exe")
-            cache = str(tmp / "data" / "telemetry" / "schema.json")
-            lib.write(exe, synthetic_exe(fake.blobs()))
-            calls = []
-            real = proto.load_schema
-            with mock.patch.object(proto, "load_schema", lambda *a, **k: (calls.append(a), real(*a, **k))[1]):
-                r = ro.Readouts(exe, cache)
-                self.assertIsInstance(r._reader, tm.TelemetryReader)
-                # A port the log announced, with the gate closed: so the reader gets past "no port
-                # announced", and only the gate check before the schema load stops it (the T048
-                # review: without a port this test held whatever the gate did).
-                port = fake.free_port()
-                r.allow(False, port=port)
-                self.assertIs(r._reader.game_running(), False)
-                r.start()
-                try:
+            b = fake.Bridge(tmp / "bin", "scbridge-standin.exe", SCHEMA.line)
+            starts = []
+            popen = lambda *a, **k: (starts.append(a), subprocess.Popen(*a, **k))[1]   # noqa: E731
+            r = ro.Readouts(live_dir=tmp, bridge={"program": b.program, "popen": popen})
+            self.assertIsInstance(r._reader, sdk.SdkReader)
+            self.assertIsNone(r._reader.default_port)
+            r.start()
+            try:
+                for allow in ((True, None), (False, PORT)):     # no port known; a port, and the gate closed
+                    r.allow(*allow)
+                    self.assertIs(r.allowed(), False)
                     deadline = time.monotonic() + 3
                     while r.status()["state"] != "idle" and time.monotonic() < deadline:
                         time.sleep(0.02)
                     time.sleep(0.2)
                     st = r.status()
-                    self.assertEqual((st["state"], st["reason"], st["port"]), ("idle", "game not running", port))
-                    self.assertEqual((st["connects"], st["refusals"], st["allowed"]), (0, 0, False))
-                    self.assertEqual(calls, [])               # not even the program file
+                    self.assertEqual((st["state"], st["reason"], st["allowed"], st["starts"]),
+                                     ("idle", "game not running", False, 0))
+                    self.assertEqual(starts, [])                # not even the layout's call
                     self.assertIsNone(r.sample())
-                finally:
-                    r.stop()
-                    self.assertTrue(r.join(3))
-            self.assertFalse(os.path.exists(cache))
-
-    def test_the_cache_writer_is_passed_through(self):
-        def writer(p, o):
-            return True
-        r = ro.Readouts("x.exe", "y.json", cache_write=writer)
-        self.assertIs(r._reader.cache_write, writer)
-        self.assertIsNone(ro.Readouts("x.exe", "y.json")._reader.cache_write)
-        with lib.TempDir() as tmp:
-            exe = str(tmp / "StarCitizen.exe")
-            cache = str(tmp / "data" / "telemetry" / "schema.json")
-            lib.write(exe, synthetic_exe(fake.blobs()))
-            got = []
-            schema, how = proto.load_schema(exe, cache, write=lambda p, o: got.append((p, o)) or True)
-            self.assertEqual(how, "read")
-            self.assertEqual(len(got), 1)
-            self.assertEqual(got[0][0], os.path.abspath(cache))
-            self.assertEqual(got[0][1]["format"], proto.CACHE_FORMAT)
-            self.assertEqual(proto.Schema.from_json(json.loads(json.dumps(got[0][1]["schema"]))).hash, schema.hash)
-            self.assertFalse(os.path.exists(cache))           # its own write was not made
-            self.assertFalse(os.path.exists(os.path.dirname(cache)))
-
-            def boom(p, o):
-                raise OSError("disk")
-            for w in (boom, lambda p, o: False):
-                schema2, how2 = proto.load_schema(exe, cache, write=w)
-                self.assertEqual((how2, schema2.hash), ("read", schema.hash))
-                self.assertFalse(os.path.exists(cache))
-            self.assertEqual(proto.load_schema(exe, cache)[1], "read")   # without one: its own write
-            self.assertTrue(os.path.exists(cache))
-            self.assertEqual(proto.load_schema(exe, cache, write=boom)[1], "cache")
+                r.allow(True, PORT)                             # the gate open: the same bridge runs
+                deadline = time.monotonic() + 10
+                while r.status()["state"] != "streaming" and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertEqual((r.status()["state"], len(starts)), ("streaming", 2))     # layout, run
+            finally:
+                r.stop()
+                self.assertTrue(r.join(6))
 
 
 # --------------------------------------------------------------------------- 4. the recordings
@@ -1436,7 +1355,7 @@ class RecordingsTest(unittest.TestCase):
             self.skipTest("%s is not here" % name)
         clock = Clock(0.0)
         rep = Replay(caps[name], clock)
-        r = ro.Readouts(None, None, reader=rep, clock=clock)
+        r = ro.Readouts(reader=rep, clock=clock)
         r.allow(True, port=PORT)
         out = {}
         end = int(rep.msgs[-1][0])
@@ -2771,29 +2690,6 @@ class FixRoundTest(unittest.TestCase):
         for seat in ("pilot", "seat"):
             self.assertEqual(ship_cell(st, model(seat)), {"icon": "ship", "text": "Drake Golem"}, seat)
         self.assertEqual(ship_cell(run_a_state(BOARDED), model("foot")), {"icon": "walk", "text": "On foot"})
-
-    def test_the_reader_hands_the_cache_writer_to_load_schema(self):
-        with lib.TempDir() as tmp:
-            exe = str(tmp / "StarCitizen.exe")
-            cache = str(tmp / "data" / "telemetry" / "schema.json")
-            lib.write(exe, synthetic_exe(fake.blobs()))
-            got = []
-            rd = tm.TelemetryReader(exe_path=exe, cache_path=cache, port=fake.free_port(),
-                                    connect_timeout=0.2, retry_steps=((None, 0.2),), game_running=lambda: True,
-                                    cache_write=lambda path_, obj: got.append((path_, obj)) or True)
-            rd.start()
-            try:
-                deadline = time.monotonic() + 5
-                while rd.status()["schema_how"] != "read" and time.monotonic() < deadline:
-                    time.sleep(0.02)
-            finally:
-                rd.stop()
-                self.assertTrue(rd.join(3))
-            self.assertEqual(rd.status()["schema_how"], "read")
-            self.assertEqual([g[0] for g in got], [os.path.abspath(cache)])
-            self.assertEqual(got[0][1]["format"], proto.CACHE_FORMAT)
-            self.assertFalse(os.path.exists(cache))                  # the reader's own write not made
-            self.assertFalse(os.path.exists(os.path.dirname(cache)))
 
     def test_the_announcement_window(self):
         st_of = AnnouncementTest.state_of

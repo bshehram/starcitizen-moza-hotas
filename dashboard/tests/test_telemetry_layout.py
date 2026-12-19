@@ -1,18 +1,17 @@
 """`telemetry_layout.Layout` (plan T1009 4.2, stage S3): the layout line as tables, and `sparse()`,
 the bridge's printed frame in the old decoder's form.
 
-R-P2 by machine: frames generated over an invented layout (`FIXTURE`, in 4.2's shape: every type
+R-P2 by machine: 200 frames generated over an invented layout (`FIXTURE`, in 4.2's shape: every type
 protobuf has, `optional`, a oneof, repeated scalars, enums and messages, an enum whose values do
-not all carry its prefix, NaN, unknown ordinals, empty sub-messages), each encoded once to the
-wire's bytes by a test-only encoder and printed once as the bridge prints it (proto3 JSON with
-every no-presence field, prost-reflect's rules, `scsdk/bridge/src/wire.rs`), then decoded by both
-paths: `telemetry_proto.Schema.decode` (the old decoder, a `Schema` built from the same layout)
-and `Layout.sparse`; `Readings.build()` of the two must agree in `readings`, `withheld`, `other`
-and `events`, floats to 6 significant digits. When `scsdk/bin/scbridge.exe layout` works, the same
-runs over the real layout too (`RealLayout`; it skips otherwise). Every value here is invented.
+not all carry its prefix, NaN, unknown ordinals, empty sub-messages), printed as the bridge prints
+them (`stream_lib.printed`) and put through `Layout.sparse` and `Readings.build()`. What each must
+give was written down by the old decoder before stage S7 took it out (git tag `own-telemetry-reader`),
+as hashes in `telemetry_sparse_golden.json`. The rows of 4.2's table follow one by one, their trees by
+hand. Every value here is invented.
 """
 import base64
 import copy
+import hashlib
 import json
 import math
 import random
@@ -23,8 +22,9 @@ import unittest
 from pathlib import Path
 
 import scdash_testlib as lib  # noqa: F401 - puts dashboard/ on sys.path
+from stream_lib import printed, wire_json
 
-from scdash import telemetry_proto as proto
+from scdash import telemetry_layout as proto
 from scdash import telemetry_readings as readings_mod
 from scdash.telemetry_layout import Layout, MAX_STRING
 
@@ -110,139 +110,6 @@ def layout():
     return Layout.from_line(layout_line())
 
 
-def schema_of(lay):
-    """The old decoder built from the same layout (its tables filled directly)."""
-    s = proto.Schema()
-    s.messages = {m: dict(t) for m, t in lay.messages.items()}
-    s.enums = {e: dict(v) for e, v in lay.enums.items()}
-    s.hash = lay.hash
-    return s
-
-
-# --------------------------------------------------------------------------- test-only wire tools
-
-def _varint(v):
-    v &= (1 << 64) - 1
-    out = bytearray()
-    while True:
-        b = v & 0x7F
-        v >>= 7
-        out.append(b | (0x80 if v else 0))
-        if not v:
-            return bytes(out)
-
-
-def _key(no, wt):
-    return _varint(no << 3 | wt)
-
-
-def _scalar(t, v):
-    """(wire type, payload) of one value."""
-    if t == proto.T_FLOAT:
-        return 5, struct.pack("<f", v)
-    if t == proto.T_DOUBLE:
-        return 1, struct.pack("<d", v)
-    if t in (proto.T_FIXED32, proto.T_SFIXED32):
-        return 5, struct.pack("<I" if t == proto.T_FIXED32 else "<i", v)
-    if t in (proto.T_FIXED64, proto.T_SFIXED64):
-        return 1, struct.pack("<Q" if t == proto.T_FIXED64 else "<q", v)
-    if t in (proto.T_SINT32, proto.T_SINT64):
-        return 0, _varint((v << 1) ^ (v >> 63))
-    if t == proto.T_BOOL:
-        return 0, _varint(1 if v else 0)
-    return 0, _varint(v)
-
-
-def _is_default(f, v):
-    if f.type == proto.T_FLOAT or f.type == proto.T_DOUBLE:
-        return v == 0.0 and not math.isnan(v)
-    return v in (0, False, "", b"")
-
-
-def encode(lay, mname, tree):
-    """Proto3 bytes of `tree` (what the game sent: a key present was set), as protobuf writes them."""
-    out = bytearray()
-    for f in lay.messages[mname].values():
-        if f.name not in tree:
-            continue
-        v = tree[f.name]
-        if f.repeated:
-            if not v:
-                continue
-            if f.type in (proto.T_MESSAGE, proto.T_STRING, proto.T_BYTES):
-                for item in v:
-                    data = encode(lay, f.type_name, item) if f.type == proto.T_MESSAGE else (
-                        item.encode("utf-8") if isinstance(item, str) else item)
-                    out += _key(f.number, 2) + _varint(len(data)) + data
-            else:
-                data = b"".join(_scalar(f.type, x)[1] for x in v)
-                out += _key(f.number, 2) + _varint(len(data)) + data
-            continue
-        presence = f.optional or f.oneof is not None or f.type == proto.T_MESSAGE
-        if not presence and _is_default(f, v):
-            continue
-        if f.type == proto.T_MESSAGE:
-            data = encode(lay, f.type_name, v)
-            out += _key(f.number, 2) + _varint(len(data)) + data
-        elif f.type in (proto.T_STRING, proto.T_BYTES):
-            data = v.encode("utf-8") if isinstance(v, str) else v
-            out += _key(f.number, 2) + _varint(len(data)) + data
-        else:
-            wt, data = _scalar(f.type, v)
-            out += _key(f.number, wt) + data
-    return bytes(out)
-
-
-def _f32_text(v):
-    """The shortest text that reads back as the same float32, as the bridge's serde prints it."""
-    if math.isnan(v):
-        return "NaN"
-    if math.isinf(v):
-        return "Infinity" if v > 0 else "-Infinity"
-    x = struct.unpack("<f", struct.pack("<f", v))[0]
-    for digits in range(1, 10):
-        s = "%.*g" % (digits, x)
-        if struct.unpack("<f", struct.pack("<f", float(s)))[0] == x:
-            return float(s)
-    return x
-
-
-def _printed_value(lay, f, v):
-    if f.type == proto.T_MESSAGE:
-        return printed(lay, f.type_name, v)
-    if f.type == proto.T_ENUM:
-        return lay.full_enums[f.type_name].get(v, v)
-    if f.type == proto.T_FLOAT:
-        return _f32_text(v)
-    if f.type == proto.T_DOUBLE:
-        return "NaN" if math.isnan(v) else ("Infinity" if v == math.inf else ("-Infinity" if v == -math.inf else v))
-    if f.type == proto.T_BYTES:
-        return base64.b64encode(v).decode("ascii")
-    return v
-
-
-DEFAULTS = {proto.T_BOOL: False, proto.T_STRING: "", proto.T_BYTES: b"", proto.T_FLOAT: 0.0, proto.T_DOUBLE: 0.0}
-
-
-def printed(lay, mname, tree):
-    """`tree` as the bridge prints it (wire.rs): every no-presence field, a default included; an
-    `optional` / oneof field or a sub-message only when set; a repeated field always a list."""
-    out = {}
-    for f in lay.messages[mname].values():
-        if f.repeated:
-            out[f.name] = [_printed_value(lay, f, x) for x in tree.get(f.name, [])]
-        elif f.name in tree:
-            out[f.name] = _printed_value(lay, f, tree[f.name])
-        elif not (f.optional or f.oneof is not None or f.type == proto.T_MESSAGE):
-            out[f.name] = _printed_value(lay, f, DEFAULTS.get(f.type, 0))
-    return out
-
-
-def wire_json(obj):
-    """Through JSON text and back, as the line crosses the pipe."""
-    return json.loads(json.dumps(obj))
-
-
 # --------------------------------------------------------------------------- generated frames
 
 RANGES = {proto.T_INT64: (-(1 << 63), (1 << 63) - 1), proto.T_UINT64: (0, (1 << 64) - 1),
@@ -302,36 +169,33 @@ def norm(x):
     return x
 
 
-class Agreement:
-    """The two paths for one frame: (old decoder's build, sparse form's build)."""
-
-    def both(self, lay, tree, seq):
-        tree = dict(tree, header={"sequence": seq, "game_time_unix_ms": 1797612345678})
-        data = encode(lay, lay.frame, tree)
-        old = schema_of(lay).decode(lay.frame, data)
-        new = lay.sparse(wire_json(printed(lay, lay.frame, tree)))
-        r_old = readings_mod.Readings(schema_of(lay), lay.frame).build(old)
-        r_new = readings_mod.Readings(lay, lay.frame).build(new)
-        return old, new, r_old, r_new
-
-    def check_frames(self, lay, count, seed):
-        rng = random.Random(seed)
-        compared = 0
-        for i in range(count):
-            tree = gen(rng, lay, lay.frame)
-            old, new, r_old, r_new = self.both(lay, tree, 1000 + i)
-            for key in ("readings", "withheld", "other", "events"):
-                self.assertEqual(norm(r_new[key]), norm(r_old[key]), "frame %d, %s" % (i, key))
-            self.assertEqual(norm(new), norm(old), "frame %d: the sparse form is the old tree" % i)
-            compared += 1
-        return compared
+GOLDEN = Path(__file__).with_name("telemetry_sparse_golden.json")
+PARTS = ("readings", "withheld", "other", "events")
 
 
-class Machine(Agreement, unittest.TestCase):
-    """R-P2 over the invented layout: 200 varied frames, both paths."""
+def digest(x):
+    """12 hex digits of a tree, its floats to 6 significant digits: what the golden file holds."""
+    return hashlib.sha256(json.dumps(norm(x), sort_keys=True).encode()).hexdigest()[:12]
+
+
+def through(lay, tree, seq):
+    """(the sparse form, the readings' build) of one generated tree, as the bridge prints it."""
+    tree = dict(tree, header={"sequence": seq, "game_time_unix_ms": 1797612345678})
+    got = lay.sparse(wire_json(printed(lay, lay.frame, tree)))
+    return got, readings_mod.Readings(lay, lay.frame).build(got)
+
+
+class Machine(unittest.TestCase):
+    """R-P2 over the invented layout: 200 varied frames give what the old decoder gave."""
 
     def test_two_hundred_generated_frames_agree(self):
-        self.assertEqual(self.check_frames(layout(), 200, seed=20261218), 200)
+        want = json.loads(GOLDEN.read_text(encoding="utf-8"))["frames"]
+        rng, lay = random.Random(20261218), layout()
+        self.assertEqual(len(want), 200)
+        for i, line in enumerate(want):
+            got, built = through(lay, gen(rng, lay, lay.frame), 1000 + i)
+            self.assertEqual(digest(got), line[:12], "frame %d: the sparse form" % i)
+            self.assertEqual(digest({k: built[k] for k in PARTS}), line[12:], "frame %d: the readings" % i)
 
     def test_the_generator_covers_every_row_of_the_table(self):
         rng, lay = random.Random(20261218), layout()
@@ -353,7 +217,7 @@ class Machine(Agreement, unittest.TestCase):
             self.assertIn(want, seen)
 
 
-class Rows(Agreement, unittest.TestCase):
+class Rows(unittest.TestCase):
     """Plan 4.2's table row by row, the expected tree written by hand from its rules."""
 
     def setUp(self):
@@ -438,20 +302,6 @@ class Rows(Agreement, unittest.TestCase):
         self.lay.sparse(tree)
         self.assertEqual(tree, before)
 
-    def test_hand_frames_agree_with_the_old_decoder(self):
-        hand = [
-            {"extras": {"oi": 0, "f": float("nan"), "mixed": 77, "rf": []}},
-            {"vehicle": {"state": {"flight": {"instruments": {"altitude": 0.0, "speed": 212.5}}}}},
-            {"vehicle": {"state": {"flight": {"settings": {"ifcs_coupled": {}}}}}},
-            {"events": {"events": [{"type": 3}, {}]}, "actor": {"state": {"locomotion": 2, "uec_balance": 1250000}}},
-            {"extras": {"rm": [{}, {"current": 1.5}], "re": [0, 2], "cb": {}}},
-        ]
-        for i, tree in enumerate(hand):
-            old, new, r_old, r_new = self.both(self.lay, tree, 7 + i)
-            self.assertEqual(norm(new), norm(old), i)
-            for key in ("readings", "withheld", "other", "events"):
-                self.assertEqual(norm(r_new[key]), norm(r_old[key]), (i, key))
-
 
 class FromLine(unittest.TestCase):
     """`Layout.from_line` takes 4.2's shape and nothing else; it never raises."""
@@ -516,12 +366,16 @@ def real_layout_or_skip(case):
     return lay
 
 
-class RealLayout(Agreement, unittest.TestCase):
+class RealLayout(unittest.TestCase):
     """R-P2 over the real layout of the pinned protos, when the bridge can print it."""
 
     def test_generated_frames_over_the_real_layout(self):
         lay = real_layout_or_skip(self)
-        self.assertEqual(self.check_frames(lay, 60, seed=5), 60)
+        rng = random.Random(5)
+        for i in range(60):
+            got, built = through(lay, gen(rng, lay, lay.frame), 1000 + i)
+            self.assertEqual(got["header"]["sequence"], 1000 + i)
+            self.assertEqual(built["other"].get("header"), got["header"], "frame %d built" % i)
         self.assertEqual(lay.schema, "sc.game.telemetry.v1")
 
 
