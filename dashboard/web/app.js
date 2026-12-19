@@ -1217,7 +1217,7 @@
       rig.shown = false;               // the rig reference opens afresh the next time it is drawn
     }
     try {
-      drawBlocks(m.unavailable && name !== "reference" ? frameOnly(name) : footHands(name, RENDERERS[name](m, b)));
+      drawBlocks(m.unavailable && name !== "reference" ? frameOnly(name) : freeBlocks(m, footHands(name, RENDERERS[name](m, b))));
     } catch (err) {
       // A view that cannot be drawn says so, plainly, and the next message tries it afresh.
       guarded("view " + name, () => { throw err; });
@@ -1277,6 +1277,66 @@
     if (stray) stray.remove();
   }
 
+  // ---------------------------------------------------------------- the free space of the live views
+  /* Plan T1049 section 5.5, stage EP3. A live view's model may carry `free`: sections of the Ship and Me pages, each a
+     block of its own after everything of the view's (freeBlocks), standing at the region's foot while there is room.
+     The block's data is the section's shape; its values are written live, as on the pages, so a value moves nothing.
+     They have no `data-cut`: fit()'s general pass never sees them. freeFit() stands before it and gives them up first,
+     the last one first. **What it keeps: after it, either no free block is drawn or the view does not overflow, and no
+     block of the view's own stands anywhere but where it stands without them.** One exception (the lead's ruling, Dec
+     19): `.empty`, the words that say there is nothing to show, gives up the height it stretched to; the words keep their
+     size and their lines, in the middle of the room that is left.
+     **No flicker**: the decision stands until the view's shape moves (its name, its region's size, its own blocks' data,
+     the free nodes); a block that was not drawn at the last one must fit with 48 px to spare (`.is-back`'s margin, for
+     the measure alone). */
+  const FREE = "free-";
+  const isFree = (key) => key.startsWith(FREE);
+  let freeNow = null;                  // the newest model's free sections, { stale, by: key -> section }, what the live writers read
+  let freeWas = null;                  // the last decision: { keys, sig, nodes, drawn }
+  function freeBlocks(m, list) {
+    const f = m.free;
+    if (!roObj(f) || m.unavailable || !Array.isArray(list)) return list;
+    const by = new Map();
+    for (const s of sxSections(f)) if (!by.has(sxName(s.key))) by.set(sxName(s.key), s);
+    freeNow = { stale: f.stale === true, by: by };
+    return list.concat(Array.from(by, ([k, s]) => B(FREE + k, "blk--free", Object.assign(sxShape(s), { tier: 1 }), (d, live) => {
+      const page = sxPage([d], { step: "m" });
+      live.push(() => { if (freeNow.by.has(k)) page.put([freeNow.by.get(k)], freeNow.stale); });
+      return page.node;
+    })));
+  }
+  function freeFit() {
+    const all = Array.from(host.blocks), free = all.filter(([k]) => isFree(k)), own = all.filter(([k]) => !isFree(k));
+    if (!free.length) { freeWas = null; return; }
+    const nodes = free.map(([, blk]) => blk.node), keys = [host.name].concat(free.map(([k]) => k)).join(" ");
+    const sig = [ui.view.clientWidth, ui.view.clientHeight].concat(own.map(([k, blk]) => k + "\u0001" + blk.json)).join("\u0002");
+    const was = freeWas && freeWas.keys === keys ? freeWas : null;      // another view, or seat to foot: none was drawn
+    if (was && was.sig === sig && nodes.every((n, i) => n === was.nodes[i]) && !(was.drawn && overflows())) return;
+    for (const n of nodes) { n.classList.add("is-cut"); n.classList.remove("is-foot", "is-back"); }
+    let drawn = 0;
+    if (!overflows()) {
+      // the host is as tall as its region while all of it fits, to the pixel (overflows() lets one pass)
+      const tall = (n) => n.getBoundingClientRect().height / drawnScale();
+      const place = () => [tall(ui.host)].concat(...own.map(([, blk]) => [blk.node.getBoundingClientRect().top / drawnScale(), blk.node.classList.contains("empty") ? 0 : tall(blk.node)]));
+      const at = place();
+      for (const n of nodes) {
+        n.classList.remove("is-cut");
+        n.classList.toggle("is-foot", !drawn);
+        n.classList.toggle("is-back", !was || drawn >= was.drawn);
+        sxFigures(n);
+        const fits = !overflows() && place().every((x, i) => Math.abs(x - at[i]) < 0.05);
+        n.classList.remove("is-back");
+        if (!fits) {
+          n.classList.add("is-cut");
+          n.classList.remove("is-foot");
+          break;
+        }
+        drawn++;
+      }
+    }
+    freeWas = { keys: keys, sig: sig, nodes: nodes, drawn: drawn };
+  }
+
   /* Drop the least important blocks until the view fits its region (never on the tick): the
      highest `data-cut` first, later ones before earlier ones (a list's rows with `data-drop` in
      that order instead); then put back, most important first, any dropped block the view has room
@@ -1306,6 +1366,7 @@
     capBelow();
     writeMore();
     ui.view.classList.remove("is-over");
+    freeFit();                         // the free blocks first: past here none is drawn, or the view does not overflow
     // a row's "+N more" line is written before each measure, so the room it takes is counted
     const mark = (n, on) => {
       n.classList.toggle("is-cut", on);
@@ -2037,7 +2098,7 @@
   }
   function handsSig() {
     const parts = [host.name, ui.view.offsetWidth, ui.view.offsetHeight, ctlWord];
-    for (const [k, blk] of host.blocks) if (k !== "hands") parts.push(k + "\u0001" + blk.json);
+    for (const [k, blk] of host.blocks) if (k !== "hands" && !isFree(k)) parts.push(k + "\u0001" + blk.json);
     return parts.join("\u0002");
   }
   function handsBeforeFit() {

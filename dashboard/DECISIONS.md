@@ -1655,6 +1655,13 @@ long for its column ends in an ellipsis, whole in the tooltip. *Who:* one Ship p
 the views' free space, the user, Dec 19, about 7:45 AM (the dialog); the rest the plan's and the design's (T1049, T1050), open to
 change. *Source:* `CLAUDE.md`, "The status pages".
 
+**PG-35. The game's readings in the free lower part of seven live views (Dec 19; plan T1049 stage EP3).** In a seat Flight and Doors
+(Combat: Weapons, Warning lamps, Flight, Doors), on foot Vitals and Surroundings. They are the first thing the fit gives up and cost the
+view nothing, with one exception: an empty view's words give up their stretch, since the picture the user chose shows the blocks between
+jobs. Now's notes and other timers keep the foot, the readings above them. A block that went comes back only with 48 px to spare. *Who:* both
+places, pages and free space, the user, Dec 19, about 7:45 AM; the rules the plan's (T1049 5.5) and the lead's, open to change. *Source:*
+`CLAUDE.md`, "The free space of the live views".
+
 ## 6. Settings: color, light look, layout
 
 **ST-1. One base color, as MOZA Cockpit sets an LED.** `theme.base`, default `0,0,255`, so the screen
