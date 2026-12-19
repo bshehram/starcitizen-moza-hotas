@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import canaries
 import scdash_testlib as lib
 
 from scdash import telemetry_auth as ta
@@ -137,7 +138,7 @@ class Profile(Case):
         for case, text in cases.items():
             with self.subTest(case):
                 self.f.put_profile(data=text.encode("utf-8"))
-                with mock.patch.object(ta.ET, "fromstring", side_effect=AssertionError("parsed")) as parse:
+                with mock.patch.object(ta.expat, "ParserCreate", side_effect=AssertionError("parsed")) as parse:
                     side = self.f.read()
                 parse.assert_not_called()
                 self.assertEqual((side.profile, side.enabled), ("unreadable", None))
@@ -550,6 +551,57 @@ class NoPassphrase(Case):
                          {ta.PORT[0]: "3000"})
 
 
+class ReadProfile(Case):
+    """`read_profile`, the way to the profile for every other reader of it (T1060, review T1057 F1)."""
+    EXTRA = [("SysSpec", "3"), ("SysSpec_Water", "2"), ("SysSpec_Fog", "1"), ("Width", "2560"), ("VSync", "0")]
+
+    def test_the_names_asked_for_and_the_prefixes_and_nothing_else(self):
+        self.f.put_profile(on() + self.EXTRA)
+        live = self.f.live
+        self.assertEqual(ta.read_profile(live, ("SysSpec", "Width", "FOV")), {"SysSpec": "3", "Width": "2560"})
+        self.assertEqual(ta.read_profile(live, ("VSync",), ("SysSpec_",)), {"VSync": "0", "SysSpec_Water": "2", "SysSpec_Fog": "1"})
+        self.assertEqual(ta.read_profile(live), {}, "read, and nothing wanted")
+
+    def test_the_passphrase_is_not_given_even_when_asked_for(self):
+        self.f.put_profile(on() + self.EXTRA + [("gametelemetryPASSPHRASE2", CANARY)])
+        for got in (ta.read_profile(self.f.live, (PASS_ATTR, "gametelemetryPASSPHRASE2", "SysSpec")),
+                    ta.read_profile(self.f.live, ("SysSpec",), ("", "Game", "game"))):
+            self.assertEqual(got["SysSpec"], "3")
+            for word in (CANARY,) + WORDS:
+                self.assertNotIn(word, repr(got))
+
+    def test_missing_unreadable_and_no_folder_are_none(self):
+        self.assertIsNone(ta.read_profile(self.f.live, ("SysSpec",)))
+        self.assertIsNone(ta.read_profile(None, ("SysSpec",)))
+        self.assertIsNone(ta.read_profile(7, ("SysSpec",)))
+        for data in (b"", b"<Attributes><Attr name=", b"<!DOCTYPE a><Attributes/>", b"<Other/>", b"\xff\xfe\x00"):
+            self.f.put_profile(data=data)
+            self.assertIsNone(ta.read_profile(self.f.live, ("SysSpec",)), data)
+        self.f.put_profile(on() + self.EXTRA)
+        with mock.patch.object(ta, "_read", side_effect=ValueError(CANARY)):
+            self.assertIsNone(ta.read_profile(self.f.live, ("SysSpec",)))
+
+    def test_one_open_through_open_shared_and_nothing_kept(self):
+        self.f.put_profile(on() + self.EXTRA)
+        ta._forget()
+        with mock.patch.object(ta.winutil, "open_shared", wraps=ta.winutil.open_shared) as opened:
+            ta.read_profile(self.f.live, ("SysSpec",))
+        self.assertEqual(opened.call_count, 1)
+        self.assertEqual(len(ta._STORE), 0)
+
+    def test_nothing_in_the_process_holds_the_passphrase_after_a_read(self):
+        secret = "".join(("invented-", "canary-", "auth-2f"))
+        good = '<Attributes><Attr name="SysSpec" value="3"/><Attr name="%s" value="%s"/>' % (PASS_ATTR, secret)
+        for end in ("</Attributes>", "<Attr name=", "</Wrong>"):
+            with self.subTest(end=end):
+                self.f.put_profile(data=(good + end).encode("utf-8"))
+                got = (ta.read_profile(self.f.live, ("SysSpec",)), self.f.read())
+                self.assertIs(got[0] is None, end != "</Attributes>")
+                del good
+                self.assertEqual(canaries.holders(secret), [])
+                good = '<Attributes><Attr name="SysSpec" value="3"/><Attr name="%s" value="%s"/>' % (PASS_ATTR, secret)
+
+
 class NeverRaises(Case):
     EMPTY = ta.GameSide(None, None, None, None, None, "missing", NOTHING)
 
@@ -579,8 +631,8 @@ class NeverRaises(Case):
         for target, attr, error in ((ta.winutil, "open_shared", RuntimeError(CANARY)),
                                     (ta.winutil, "open_shared", PermissionError(13, "held")),
                                     (ta.os, "fstat", OSError(5, "no")),
-                                    (ta.ET, "fromstring", RecursionError()),
-                                    (ta.ET, "fromstring", MemoryError())):
+                                    (ta.expat, "ParserCreate", RecursionError()),
+                                    (ta.expat, "ParserCreate", MemoryError())):
             with self.subTest(attr=attr, error=type(error).__name__):
                 with mock.patch.object(target, attr, side_effect=error):
                     side = self.f.read()

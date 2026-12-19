@@ -11,7 +11,13 @@ Over every non-test Python file of `dashboard/scdash/` and `ffb/scffb/`:
 Since stage S7 (our own reader gone) two more, in place of `test_telemetry_path.py`:
 4. no `telemetry*.py`, nor `readouts.py` or `sources.py`, imports a network module, and no function of a
    `telemetry*.py` takes a parameter that could steer the bridge elsewhere (FORBIDDEN_PARAMS);
-5. no module names the passphrase's place in the game's files (SECRET_PLACES): Python never reads it.
+5. no module names the passphrase's place in the game's files (SECRET_PLACES): Python never reads it;
+6. the game's settings file, which the passphrase is in, is opened and parsed in `telemetry_auth.py` alone
+   (T1060, review T1057 F1: two readers of its graphics settings went past rule 5 without its name): no
+   other module has `attributes.xml` in a text that is not a docstring, or reaches into `telemetry_auth` for
+   the file's place or its inner readers (PROFILE_PARTS); in `telemetry_auth.py` the place is used only by
+   `read_profile` and `_read_switches`, and the one XML parse is in `_profile_values`, which takes the names
+   wanted and builds no tree. So a new reader has to say which attributes it wants.
 Each rule is also run on mutated sources here, so a checker that stops catching one fails.
 """
 import ast
@@ -37,6 +43,9 @@ NETWORK = {"socket", "ssl", "http", "urllib", "asyncio", "selectors", "select", 
 FORBIDDEN_PARAMS = {"path", "host", "hostname", "address", "addr", "method", "rpc", "url", "uri", "endpoint",
                     "target", "service"}
 STREAM_FILES = ("readouts.py", "sources.py")        # beside telemetry*.py: what holds the reader
+AUTH = "telemetry_auth.py"
+SETTINGS_FILE = "attributes.xml"
+PROFILE_PARTS = {"PROFILE", "_profile_values", "_profile_switches", "_read", "_read_kept"}
 SECRET_PLACES = ("GameTelemetryPassphrase", "server.game.telemetry.passphrase", "passphrase.txt")
 
 
@@ -80,10 +89,61 @@ def _mentions(node, names):
     return False
 
 
+def _docstrings(tree):
+    """The ids of the string constants that stand as a statement of their own."""
+    return {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
+
+
+def _profile_problems(name, tree):
+    """Rule 6: the game's settings file goes through telemetry_auth's one helper."""
+    out = []
+    if name != AUTH:
+        docs, auth = _docstrings(tree), _names_of(tree, "telemetry_auth")
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)) and id(n) not in docs:
+                said = n.value if isinstance(n.value, str) else n.value.decode("latin-1")
+                if SETTINGS_FILE in said.lower():
+                    out.append("names the game's settings file: line %d" % n.lineno)
+            if isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[-1] == "telemetry_auth":
+                out += ["takes %s from telemetry_auth: line %d" % (a.name, n.lineno) for a in n.names
+                        if a.name in PROFILE_PARTS or a.name == "*"]
+            if isinstance(n, ast.Attribute) and n.attr in PROFILE_PARTS and auth and (
+                    n.attr != "_read" or isinstance(n.value, ast.Call) or getattr(n.value, "id", None) in auth):
+                out.append("reaches telemetry_auth.%s: line %d" % (n.attr, n.lineno))
+        return out
+    funcs = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    inside = lambda *names: {id(x) for f in names if f in funcs for x in ast.walk(funcs[f])}   # noqa: E731
+    for n in ast.walk(tree):
+        mods = [a.name for a in n.names] if isinstance(n, ast.Import) else (
+            [n.module or ""] if isinstance(n, ast.ImportFrom) else [])
+        out += ["builds a tree (%s): line %d" % (m, n.lineno) for m in mods
+                if m.startswith("xml.") and m != "xml.parsers"]
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+            if n.id == "expat" and id(n) not in inside("_profile_values"):
+                out.append("parses outside _profile_values: line %d" % n.lineno)
+            if n.id == "PROFILE" and id(n) not in inside("read_profile", "_read_switches"):
+                out.append("uses the profile's place outside its two readers: line %d" % n.lineno)
+    for f in ("read_profile", "_profile_values"):
+        args = [a.arg for a in funcs[f].args.args] if f in funcs else []
+        if args[1:3] != ["names", "prefixes"]:
+            out.append("%s does not take the names wanted" % f)
+    return out
+
+
+def _names_of(tree, module):
+    """The names a module of this package is imported under."""
+    out = set()
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            out |= {a.asname or a.name for a in n.names if a.name.split(".")[-1] == module}
+    return out
+
+
 def problems(name, text):
-    """Every breach of rules 1 to 5 in one module's source."""
+    """Every breach of rules 1 to 6 in one module's source."""
     out = ["names %s" % n for n in NAMES + SECRET_PLACES if n in text]
     tree = ast.parse(text)
+    out += _profile_problems(name, tree)
     if name.startswith("telemetry") or name in STREAM_FILES:
         for n in ast.walk(tree):
             mods = [a.name for a in n.names] if isinstance(n, ast.Import) else (
@@ -194,6 +254,36 @@ class Mutations(unittest.TestCase):
         self.assertTrue(problems("telemetry_facts.py", "def facts(log_file, *, host=None):\n    pass\n"))
         self.assertTrue(problems("telemetry_auth.py", "ATTR = 'GameTelemetryPassphrase'\n"))
         self.assertTrue(problems("service.py", "CVAR = 'server.game.telemetry.passphrase'\n"))
+
+    def test_a_second_reader_of_the_games_settings_file(self):
+        """Rule 6. The first two are the readers review T1057 found, as they were."""
+        for name, src in (
+                ("sysstats.py", "from . import frames, winutil\ndef read_settings(live):\n"
+                                "    with winutil.open_shared(live.joinpath('user', 'attributes.xml')) as f:\n        return f.read()\n"),
+                ("frames.py", "ATTRIBUTES = ('user', 'client', '0', 'Profiles', 'default', 'attributes.xml')\n"),
+                ("service.py", "P = 'user/client/0/Profiles/default/Attributes.XML'\n"),
+                ("sources.py", "P = b'default\\\\attributes.xml'\n"),
+                ("board.py", "def f(n):\n    return f'{n}/attributes.xml'\n"),
+                ("sysstats.py", "from . import telemetry_auth\nwhere = telemetry_auth.PROFILE\n"),
+                ("sysstats.py", "from . import telemetry_auth as ta\nx = ta._read('a', 9)\n"),
+                ("sources.py", "def _ta():\n    from scdash import telemetry_auth\n    return telemetry_auth\nx = _ta().PROFILE\n"),
+                ("sources.py", "from scdash.telemetry_auth import PROFILE\n"),
+                ("sources.py", "from scdash.telemetry_auth import *\n")):
+            self.assertTrue(_profile_problems(name, ast.parse(src)), src)
+        for name, src in (
+                ("frames.py", '"""Reads attributes.xml through telemetry_auth."""\n'),
+                ("sysstats.py", "from . import telemetry_auth\na = telemetry_auth.read_profile('x', ('Width',))\n")):
+            self.assertEqual(problems(name, src), [], src)
+
+    def test_the_one_reader_of_the_settings_file_takes_names_and_builds_no_tree(self):
+        auth = (DASH / "scdash" / AUTH).read_text(encoding="utf-8")
+        self.assertEqual(problems(AUTH, auth), [])
+        for old, new in (("from xml.parsers import expat\n", "from xml.parsers import expat\nimport xml.etree.ElementTree as ET\n"),
+                         ("def read_profile(live_dir, names=(), prefixes=()):", "def read_profile(live_dir):"),
+                         ("def _bool(text):", "def everything(live):\n    return _read(live.joinpath(*PROFILE), 9)\n\n\ndef _bool(text):"),
+                         ("def _bool(text):", "def again(text):\n    return expat.ParserCreate()\n\n\ndef _bool(text):")):
+            self.assertEqual(auth.count(old), 1, old)
+            self.assertTrue(problems(AUTH, auth.replace(old, new)), new)
 
     def test_the_old_readers_modules_are_gone(self):
         for gone in ("telemetry.py", "telemetry_h2.py", "telemetry_proto.py"):
