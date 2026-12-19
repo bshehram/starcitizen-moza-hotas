@@ -4014,6 +4014,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .sx__t { font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .04em; text-transform: uppercase;
   color: var(--c-accent); min-width: 0; margin-right: calc(-1 * var(--s-3)); overflow-wrap: anywhere; }   /* "Surroundings" takes some of the gap */
 .sx--row > .sx__t { padding-top: var(--sx-tt); }
+.sx--lamps > .sx__t { margin-right: 0; }               /* two lines in portrait: in one it touched the first lamp's square */
 .sx__more { display: block; margin-top: var(--s-2); text-transform: none; font-weight: 500; color: var(--c-text-3); }
 .sx__g { display: grid; grid-template-columns: repeat(var(--sx-cols, 4), minmax(0, 1fr)); column-gap: var(--s-5); min-width: 0; }
 
@@ -4085,6 +4086,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .wp__q { color: var(--c-text-3); }
 .sx--row .wp--h { height: 24px; white-space: nowrap; color: var(--c-text-3); font: 400 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); }
 .wp--h > span { justify-self: center; }
+.sx-page[data-step] .wp--h { font-size: 18px; }        /* the words of three 50 px columns stay apart in portrait too, where --t-cap is 20 px */
 
 /* the sections' own columns */
 .sx--doors .sx__g { --sx-cols: 2; }
@@ -4150,3 +4152,20 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .sx-foot { order: 99; color: var(--c-text-3); font: 500 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sx-page.is-old :is(.sc__v, .sc__m, .meter, .sq, .wp__q, .sc__warn, .sc__bad, .sx__more) { opacity: .45; }
 .sx-page.is-old :is(.sc__v, .sc__m) :is(.sq, .sc__warn, .sc__bad) { opacity: 1; }      /* once, with the value it stands in */
+
+/* ---- the free space of the live views (plan T1049 stage EP3; freeBlocks and freeFit in app.js) ---- */
+/* One section a block, at step m, as wide as the view. The first drawn stands at the region's foot; the gap above it is
+   the view's own (16 px or more), the gap between two is 16 px in every shape. `is-back` is there for a measure only: the
+   48 px a block that was not drawn must have to spare. */
+.blk--free.sx-page { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.blk--free > .sx-col { display: contents; }
+.blk--free.is-foot { margin-top: auto; }
+.blk--free.is-back { margin-bottom: 48px; }
+/* Now's other timers and notes keep the region's foot, to the pixel: the free blocks stand above them */
+.v--now:has(> .blk--free:not(.is-cut)) > .now__more { order: 1; margin-top: 0; }
+@container view (aspect-ratio <= .85) {
+  .blk--free + .blk--free { margin-top: calc(var(--s-4) - var(--s-5)); }
+}
+@container view (aspect-ratio >= 1.7) and (width >= 2200px) and (height >= 860px) {
+  .blk--free + .blk--free { margin-top: calc(var(--s-4) - var(--s-5)); }
+}
