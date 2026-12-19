@@ -1991,6 +1991,8 @@ each game launch and keep the newest 100 vehicles. Combat's `tally.recent` words
 
 The ground of a planet laid out in one file (Nyx I, T1074 and T1075): `surface`: null away from such a planet, else {"planet", "region", "town": place keys or null, "in_town", "site", "t"}. `quantum.target`: the planet's code when the log gave its number. Mining view: `ground` {"title", "rows": [{"ground": "arid", "share": "87%", "ores": [{"name", "picked"}]}]}, only near a town of a ground planet. Now: `site` {"at", "rows": [{"k": "People" | "Weapons" | "Pads" | "Services", "text"}]}, only on such a planet (in no town, Services alone); `location.region` beside `body` in a town. Travel: `go` {"at", "lines"}, only with no destination, in the system of such a planet, with an ore picked that stands there.
 
+Places by their number (T1080): `surface` gets `"at"`: the place key of the site the quantum drive brought the user to, or null; its town and region are then `town` and `region`, `in_town` true. `location.docked`: in the place's landing zone, from the number line on. `location.how` "inventory" with `docked` false: inside a place with no landing. Now's `where`: the site's name first, then "town, region, planet".
+
 New keys, all scrubbed like the rest: `tally` (`destroyed`, `crippled`, `lost`, `downed`), `law`
 (`{"t", "kind", "text", ...}`: `crime`, `crimestat`, `attacked`, `fined`, `impounded`), `rewards`
 (`{"t", "amount", "mission_id"}`), `ship_left` (`{"name", "vehicle_id", "class", "t", "code",
