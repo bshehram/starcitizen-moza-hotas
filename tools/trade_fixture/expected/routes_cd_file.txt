@@ -14,17 +14,19 @@ Ship: Drake Golem OX - 64 SCU [game] - largest box 32 [ref SCTT] - quantum 240 M
 From: Area18 (where the store has the ship) - systems: Pyro, Stanton - legal only - no budget cap - reports up to 30 d
 Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:50 PM | CD 5, fetched 6:57 PM | times local
 One leg, by profit an hour (5 of 5)
-#  buy at -> sell at                        commodity       load    buy   sell  profit  min   aUEC/h  dist             age b/s  src b/s  flags
-1  ArcCorp Mining Area 045 -> Area18 / TDD  Laranite (Raw)    64  2,350  3,200  54,400   23  143,982  ~0.5 Gm          8h/2h    UEX/UEX  manual load
-2  ArcCorp Mining Area 045 -> Checkmate     Laranite (Raw)    64  2,350  3,600  80,000   38  127,167  ~63.5 Gm 1 jump  8h/3h    UEX/UEX  manual load
-3  Port Tressler -> Area18 / TDD            Laranite (Raw)    64  2,400  3,200  51,200   27  113,142  60.1 Gm          2h/2h    UEX/UEX  manual load
-4  Port Tressler -> Checkmate               Laranite (Raw)    64  2,400  3,600  76,800   42  110,739  114.3 Gm 1 jump  2h/3h    UEX/UEX
-5  Area18 / TDD -> Lorville                 Stims             64    270    340   4,480   14   18,643  24.7 Gm          3h/1d    UEX/UEX  manual load
+#  buy at -> sell at                        commodity       load    buy   sell  profit  loading fee, est.  min   aUEC/h  dist             age b/s  src b/s  flags
+1  ArcCorp Mining Area 045 -> Area18 / TDD  Laranite (Raw)    64  2,350  3,200  54,400                  0   23  143,982  ~0.5 Gm          8h/2h    UEX/UEX  manual load
+2  ArcCorp Mining Area 045 -> Checkmate     Laranite (Raw)    64  2,350  3,600  80,000              1,590   38  127,167  ~63.5 Gm 1 jump  8h/3h    UEX/UEX  manual load
+3  Port Tressler -> Area18 / TDD            Laranite (Raw)    64  2,400  3,200  51,200              1,590   27  113,142  60.1 Gm          2h/2h    UEX/UEX  manual load
+4  Port Tressler -> Checkmate               Laranite (Raw)    64  2,400  3,600  76,800              3,180   42  110,739  114.3 Gm 1 jump  2h/3h    UEX/UEX
+5  Area18 / TDD -> Lorville                 Stims             64    270    340   4,480                  0   14   18,643  24.7 Gm          3h/1d    UEX/UEX  manual load
 Two-leg circuits, by profit an hour per lap (2 of 2)
-#  lap                                                                  goods                   load   profit  lap min  aUEC/h  to start  flags
-1  Area18 / TDD -> Lorville -> ArcCorp Mining Area 045 -> Area18 / TDD  Stims / Laranite (Raw)  64/64  58,880       39  91,100     0 min  manual load
-2  Area18 / TDD -> Lorville -> Port Tressler -> Area18 / TDD            Stims / Laranite (Raw)  64/64  55,680       40  83,544     0 min  manual load
+#  lap                                                                  goods                   load   profit  loading fee, est.  lap min  aUEC/h  to start  flags
+1  Area18 / TDD -> Lorville -> ArcCorp Mining Area 045 -> Area18 / TDD  Stims / Laranite (Raw)  64/64  58,880                  0       39  91,100     0 min  manual load
+2  Area18 / TDD -> Lorville -> Port Tressler -> Area18 / TDD            Stims / Laranite (Raw)  64/64  55,680              1,590       40  83,544     0 min  manual load
 Left out: 1 illegal, 0 of unknown legality (--illegal), 10 on unconfirmed prices (--unconfirmed), 0 with no stock or a full buyer (--any-stock), 3 misreads. Prices are players' reports, not live.
-No auto-load fee and no fuel is counted here (CargoDeck's net counts both).
+Loading fee, est.: what the kiosks ask for both ends, from the game's own figures (150 a load, then 30 to 680 a box
+of 1 to 32 SCU [game]; that they add up is inferred), in the largest boxes that fit. Not taken off the profit,
+and no fuel is counted (CargoDeck's net counts its own fees and fuel).
 Time is an estimate [assumed]: straight lines between the game's positions, quantum at the drive's top speed,
 fixed minutes per stop (python tools/trade.py status prints them). Check stock at the kiosk before you buy.

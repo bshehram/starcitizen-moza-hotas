@@ -2200,6 +2200,7 @@
      Each new block goes before anything its view drew before (NP-R22): its `data-cut` is above the
      view's highest level today and under the controls' type steps (CTL_SHRINK, PG-14). */
   const HERE_MAX = 4;                  // Now's Here: at most four lines
+  const SITE_ROWS = 9;                 // Now's block of the place the user is at
   const ARRIVE_MAX = 5;                // Travel's On arrival: at most five
   const BEST_MAX = 3;                  // Cargo's Sells best: at most three
   const strList = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === "string" && x) : []);
@@ -2217,7 +2218,7 @@
   /* A line's icon, by what the line is about: a refinery line, a price line, else the rocks. Only a
      mark beside the model's words; the words are drawn as given. */
   function lineIcon(text) {
-    return icon(/^Refinery\b/.test(text) ? "flask" : /^(Buys|Sells)\b/.test(text) ? "sell" : /^No ship services\b/.test(text) ? "ship" : "pick");
+    return icon(/^Refinery\b/.test(text) ? "flask" : /^(Buys|Sells)\b/.test(text) ? "sell" : /^(No ship services|Refuel and repair|No refuel or repair)\b/.test(text) ? "ship" : "pick");
   }
   function hList(lines, parts, max, ic) {          // `ic`: one icon for every line (else by the line)
     const ps = Array.isArray(parts) ? parts : [];
@@ -2456,9 +2457,16 @@
      where weapons are off, its pads, the services it lacks, each a labeled line of the cards' look (`.ofact`). A gain
      from the tables: it gives way at 5.9, after Here (6.5) and Picked (6) and before anything the view drew before. */
   function siteBlock(s) {
-    const rows = cbList(cbObj(s) && s.rows).filter((r) => cbStr(r.k) && cbStr(r.text)).slice(0, 6);
-    return rows.length ? B("site", "now__site", { at: cbStr(s.at), rows: rows }, (d) => fresh(hBlock(d.at || "Here", "from the game's records",
-      h("dl", "site", d.rows.map((r) => h("div", "ofact", h("dt", "", r.k), h("dd", "", t("span", "", r.text, 2)))))), 5.9)) : null;
+    const rows = cbList(cbObj(s) && s.rows).filter((r) => cbStr(r.k) && cbStr(r.text)).slice(0, SITE_ROWS);
+    if (!rows.length) return null;
+    // T1079: at a place with services, `shops` names it for the Shops table, its way in the head's right
+    const way = cbStr(s.shops) && sh.on ? { place: s.shops, name: cbStr(s.at) || "this place" } : null;
+    return B("site", "now__site", { at: cbStr(s.at), src: cbStr(s.src), rows: rows, way: way }, (d) => {
+      const n = hBlock(d.at || "Here", d.src || "from the game's records",
+        h("dl", "site", d.rows.map((r) => h("div", "ofact", h("dt", "", r.k), h("dd", "", t("span", "", r.text, d.src ? 3 : 2))))));
+      if (d.way) n.firstChild.appendChild(pkButton("pbtn--sm pbtn--quiet", "find", "Shops here", (e) => { if (e.detail < 2) shOpenTable(d.way); }));
+      return fresh(n, 5.9);
+    });
   }
 
   function matsPane(d) {
@@ -3666,6 +3674,7 @@
     const over = r.over_balance === true;
     return h("div", cls,
       cbStr(r.cost) || over ? h("span", over ? "tdr__over" : "", "cost ", h("span", "num", tdQ(r.cost)), over ? [" ", icon("warn"), " over balance"] : null) : null,
+      cbStr(r.fee) ? h("span", "", r.fee) : null,        // T1079: the loading fee, est., beside the net and never in it
       cbStr(r.per_hour) ? h("span", "", h("b", "num", r.per_hour), " an hour") : null,
       h("span", "", tdQ(r.minutes)),
       h("span", "", "start ", h("b", "num", tdQ(r.start))),
@@ -3802,6 +3811,7 @@
       tdCut(h("div", "tdrun__sum",
         h("span", over ? "tdr__over" : "", "cost ", h("b", "num", tdQ(r.cost)), over ? [" ", icon("warn"), " over balance"] : null),
         h("span", "", "net ", h("b", "num", tdQ(r.net)), cbStr(r.net_how) ? [" ", h("span", "tdb__how", "(", r.net_how, ")")] : null),
+        cbStr(r.fee) ? h("span", "tdb__how", r.fee) : null,
         tdCheck(r.check)), lv.sum));
   }
   /* ---- plan T964 stage SW5: the hold, "To sell" (H-G1 to H-G9; the design T969 the user chose on Dec 17, "Build it as
@@ -4053,7 +4063,8 @@
       cbStr(mg.moved) ? tdLine(mg.moved, true) : null,
       cbStr(mg.note) ? tdCut(tdLine(mg.note, warn, st === "never" ? "find" : "dot"), warn || st !== "ok" ? null : MG_LV.note) : null,
       st === "ok" ? h("div", "mg__divs", cbList(mg.divisions).map(mgDiv)) : null,
-      st === "ok" && cbStr(mg.fees) ? tdCut(h("p", "mg__fees", mg.fees), MG_LV.fees) : null);
+      st === "ok" && (cbStr(mg.fee_own) || cbStr(mg.fees))
+        ? tdCut(h("p", "mg__fees", [mg.fee_own, mg.fees].filter((x) => cbStr(x)).join(" · ")), MG_LV.fees) : null);
   }
   // the head: tdHead's first line (the coin, "Trade desk", the asked or busy line) and the one button; no `for` line
   function mgHead(d) {
@@ -6905,7 +6916,7 @@
   }
 
   // ---- the catalog
-  function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts" && pk.layer !== "goods" && pk.layer !== "blueprints") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
+  function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts" && pk.layer !== "goods" && pk.layer !== "blueprints" && pk.layer !== "shops") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
   /* A catalog is fetched as a home first shows, and again when a message names a revision other than
      the one held, once per revision the message names (T533): an answer of another revision is held as
      it is. Before, every draw fetched again, and the answer's own draw is one, so a service that named a
@@ -7522,9 +7533,9 @@
       pk.homes.layer = null;
       pk.placesKey = "";
       if (kind) L.appendChild(h("div", kind === "table" ? "otab" : kind === "contracts" ? "otab otab--fam" : kind === "goods" ? "otab otab--goods"
-                                     : kind === "blueprints" ? "otab otab--bp" : "places"));
+                                     : kind === "blueprints" ? "otab otab--bp" : kind === "shops" ? "otab otab--shops" : "places"));
       L.setAttribute("aria-label", kind === "places" ? "Pick a place" : kind === "contracts" ? "Contracts" : kind === "goods" ? "Goods"
-                                   : kind === "blueprints" ? "Blueprints" : "Ores");
+                                   : kind === "blueprints" ? "Blueprints" : kind === "shops" ? "Shops" : "Ores");
     }
     show(L, !!kind);
     return kind ? L.firstChild : null;
@@ -7546,6 +7557,7 @@
     else if (lr && pk.layer === "contracts") ctHome(lr);
     else if (lr && pk.layer === "goods") gtHome(lr);
     else if (lr && pk.layer === "blueprints") btHome(lr);
+    else if (lr && pk.layer === "shops") shHome(lr);
     const vr = pk.viewRoot;
     if (vr && vr.isConnected) {
       if (pk.layer) {
@@ -7568,6 +7580,7 @@
     if (pkOnScreen()) catEnsure();
     if (pk.layer === "contracts") ctEnsure();
     if (pk.layer === "goods") gtEnsure();
+    if (pk.layer === "shops") shEnsure();
     if (btOnScreen()) btEnsure();
   }
   function pkViewRoot() {              // the table in Mining's place: one node, kept across messages
@@ -7584,6 +7597,7 @@
     pk.p = picksOf(b);
     ctHear();
     gtHear();
+    shHear();
     btHear();
     if (!pk.p) {                       // an older service: no picker
       pk.layer = null;
@@ -7952,7 +7966,7 @@
     const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing, ct.g && [ct.g.items, ct.g.text, ct.g.left_out],
                                 gt.g && [gt.g.items, gt.g.text, gt.g.left_out, gt.g.can_switch, gt.g.showing],
                                 bt.g && [bt.g.items, bt.g.text, bt.g.left_out],
-                                pin && [pin.mission, pin.title, pin.text, pin.waiting === true]]);
+                                pin && [pin.mission, pin.title, pin.text, pin.waiting === true], sh.on]);
     if (key === pk.panelKey) return;
     pk.panelKey = key;
     const grp = (group, label, dd) => {
@@ -7969,6 +7983,7 @@
                                                  : "None picked; the log names none")),
       ct.g ? contractsGroup() : null,
       gt.g ? goodsGroup() : null,
+      sh.on ? shopsGroup() : null,
       bt.g ? blueprintsGroup() : null,
       pin ? pinGroup(pin) : null);
     const open = pkButton("", "find", some ? "Ore table" : "Pick ores", pkFromPanel);
@@ -8354,6 +8369,310 @@
                   left ? h("span", "ppick__when", GT_LEFT_OUT + ": ", h("span", "num", left)) : null,
                   h("div", "ppick__acts", open, clear, swb)));
     g.dataset.group = "goods";
+    return g;
+  }
+
+  // ---------------------------------------------------------------- the shops table (T1079)
+  /* The shops table, beside Goods in the desk panel ("Shops table") and from Now's block of the place the user is at
+     ("Shops here"): a layer over the view region (`#layer`, kind "shops"), with Back, over the shop catalog
+     (`GET /api/catalog/shops`, STATE.md "The shop catalog") and its own state `sh`. It picks nothing and sends nothing:
+     no ticks, no draft. Two lists of one table: Shops (each with its place, its deck, what it sells) and Things (each
+     with its cheapest price in what is shown, where, how many sell it, the report's day). One search box finds in both:
+     each list's count stands in its switch. A shop's row opens its goods (the Things list of that shop alone, `f.shop`);
+     a thing's row opens its sellers in place, the ones where the user is first, then the cheapest first. The system and
+     "At <place>" narrow both lists, and a thing's price is then the cheapest inside them. At most SH_ROWS rows are drawn:
+     the last line says how many more there are. Every price is a player's report (UEX): its day stands with it, and
+     "before 5.0" when the patch is newer than the report (the catalog's `old_text` and days). Not drawn against a
+     service whose `picks.catalog_revs` has no `shops`. */
+  const sh = {
+    on: false, rev: null,    // `picks.catalog_revs.shops`
+    cat: null, cstate: "none", cerr: "", cseq: 0, asked: null,
+    list: "things",          // the list shown: "shops" or "things"
+    f: { system: null, here: null, shop: null, q: "" },   // here: {place, name} while "At ..." is on; shop: an index
+    place: null,             // {place, name}: where the user is, when shops are known there
+    sort: { shops: null, things: null },
+    open: null,              // the thing whose sellers are shown
+    find: null, gen: 0, home: null, scrollReset: false, rowsAt: 0,
+  };
+  const SH_ROWS = 120;                // rows drawn at once
+  const SH_SELLERS = 14;              // a thing's sellers listed
+  function shHear() {
+    const revs = pk.p ? pkObj(pk.p.catalog_revs) : null;
+    sh.on = !!revs && Object.prototype.hasOwnProperty.call(revs, "shops");
+    sh.rev = revs ? pkStr(revs.shops) : null;
+    if (!sh.on && pk.layer === "shops") pk.layer = null;
+  }
+  function shEnsure() {
+    if (!sh.on || sh.cstate === "loading" || sh.cstate === "failed") return;
+    if (sh.cstate === "held" && (!sh.rev || sh.rev === sh.cat.rev || sh.rev === sh.asked)) return;
+    sh.asked = sh.rev;
+    shLoad();
+  }
+  function shLoad() { catFetch(sh, "/api/catalog/shops", shModel, "the answer was not a shop table", shDraw); }
+  function shModel(a) {
+    if (!pkObj(a) || !Array.isArray(a.shops) || !Array.isArray(a.things)) return null;
+    const shops = a.shops.filter(pkObj);
+    return { rev: pkStr(a.rev), text: pkStr(a.shops_text), from: pkStr(a.prices_from), old: pkStr(a.old_text), days: Array.isArray(a.days) ? a.days : [],
+             shops: shops.map((s, i) => ({ i: i, s: s, find: [s.name, s.at, s.deck, s.sells].map(pkStr).filter(Boolean).join(" ").toLowerCase() })),
+             things: a.things.filter((t) => pkObj(t) && pkStr(t.name) && Array.isArray(t.rows) && t.rows.every((x) => shops[x[0]]))
+               .map((t) => ({ t: t, find: (t.name + " " + (pkStr(t.kind) || "")).toLowerCase() })) };
+  }
+  function shDay(i) {                 // a report's day in words, "before 5.0" after it when it is
+    const d = sh.cat.days[i];
+    return Array.isArray(d) && pkStr(d[0]) ? d[0] + (d[1] === true && sh.cat.old ? " · " + sh.cat.old : "") : null;
+  }
+  const shShop = (i) => sh.cat.shops[i].s;
+  const shPlaceOf = (s) => [pkStr(s.at), pkStr(s.deck)].filter(Boolean).join(" · ");
+  function shIn(i) {                  // the shop is inside what the filters leave
+    const f = sh.f, s = shShop(i);
+    if (f.shop !== null) return i === f.shop;
+    return (!f.system || s.system === f.system) && (!f.here || s.place === f.here.place);
+  }
+  function shShops() {
+    const q = sh.f.q.trim().toLowerCase(), f = sh.f;
+    return sh.cat.shops.filter((x) => (!f.system || x.s.system === f.system) && (!f.here || x.s.place === f.here.place) && (!q || x.find.includes(q)));
+  }
+  function shThings() {               // each thing with a seller inside the filters: its cheapest there and their count
+    const q = sh.f.q.trim().toLowerCase(), all = sh.f.shop === null && !sh.f.system && !sh.f.here, out = [];
+    const ok = sh.cat.shops.map((x) => shIn(x.i));
+    for (const x of sh.cat.things) {
+      if (q && !x.find.includes(q)) continue;
+      const rows = all ? x.t.rows : x.t.rows.filter((r) => ok[r[0]]);
+      if (rows.length) out.push({ t: x.t, best: rows[0], n: rows.length });
+    }
+    return out;
+  }
+  const shVal = (x) => pkNum(x.best[1]);
+  const shElse = (x) => x.t.rows.find((r) => r[0] !== sh.f.shop) || null;      // on one shop's list: the cheapest of the others
+  const SHOP_COLUMNS = [
+    { key: "name", head: "Shop", dir: 1, hcls: "", ccls: "brow__what", sort: (x) => x.s.name,
+      cell: (x) => [t("span", "brow__name", x.s.name, 1), pkStr(x.s.sells) ? t("span", "brow__kind", x.s.sells, 1) : null] },
+    { key: "at", head: "Place", dir: 1, hcls: "", ccls: "brow__what", sort: (x) => pkStr(x.s.at),
+      cell: (x) => (sh.f.here && pkStr(x.s.deck) ? t("span", "srow__at", x.s.deck, 2)      // one place: its decks alone
+                    : [t("span", "srow__at", x.s.at || "?", 1), pkStr(x.s.deck) ? t("span", "brow__kind", x.s.deck, 1) : null]) },
+    { key: "n", head: "Goods", dir: -1, hcls: "colh--num", ccls: "srow__n num", sort: (x) => x.s.n || null, cell: (x) => (x.s.n ? String(x.s.n) : "–") },
+    { key: "day", head: "Reported", dir: 1, hcls: "", ccls: "srow__day", sort: (x) => (num(x.s.day) ? x.s.day : null),
+      cell: (x) => shDay(x.s.day) || "no report" },
+  ];
+  const THING_COLUMNS = [
+    { key: "name", head: "Thing", dir: 1, hcls: "", ccls: "brow__what", sort: (x) => x.t.name,
+      cell: (x) => [t("span", "brow__name", x.t.name, 1), pkStr(x.t.kind) ? t("span", "brow__kind", x.t.kind, 1) : null] },
+    { key: "price", head: "Price", dir: 1, hcls: "colh--num", ccls: "srow__price num", sort: shVal, cell: (x) => x.best[1] },
+    { key: "at", head: "Where", dir: 1, hcls: "", ccls: "brow__what", sort: (x) => pkStr(shShop(x.best[0]).at),
+      cell: (x) => [t("span", "srow__at", shShop(x.best[0]).name, 1), t("span", "brow__kind", shPlaceOf(shShop(x.best[0])) || "?", 1)] },
+    { key: "n", head: "Sellers", dir: -1, hcls: "colh--num", ccls: "srow__n num", sort: (x) => x.t.rows.length,      // everywhere
+      cell: (x) => String(x.t.rows.length) },
+    { key: "day", head: "Reported", dir: 1, hcls: "", ccls: "srow__day", sort: (x) => (num(x.best[2]) ? x.best[2] : null),
+      cell: (x) => shDay(x.best[2]) || "?" },
+  ];
+  // one shop's goods: every row is of that shop, so the place column says where else it is sold, the cheapest of them
+  const GOODS_OF_SHOP = THING_COLUMNS.map((c) => (c.key !== "at" ? c : Object.assign({}, c, { head: "Cheapest elsewhere",
+    sort: (x) => { const r = shElse(x); return r ? pkNum(r[1]) : null; },
+    cell: (x) => {
+      const r = shElse(x), s = r ? shShop(r[0]) : null;
+      return s ? [h("span", "srow__at num", r[1]), t("span", "brow__kind", shPlaceOf(s) + " · " + s.name, 1)] : h("span", "brow__kind", "only here, as reported");
+    } })));
+  const SHOPS_TABLE = {
+    shops: { columns: SHOP_COLUMNS, name: (x) => x.s.name, open: (rows) => rows, marked: () => "at" },
+    things: { columns: THING_COLUMNS, name: (x) => x.t.name, open: (rows) => rows, marked: () => "name" },
+    goods: { columns: GOODS_OF_SHOP, name: (x) => x.t.name, open: (rows) => rows, marked: () => "name" },
+  };
+  const shSpec = () => SHOPS_TABLE[sh.list === "things" && sh.f.shop !== null ? "goods" : sh.list];
+  /* A thing's sellers, under its row: where the user is first, then the cheapest first; of one price, the user's own
+     system first, then the newest report. */
+  function shSellers(x) {
+    const here = sh.place ? sh.place.place : null, mine = here === null ? null : (sh.cat.shops.find((y) => y.s.place === here) || { s: {} }).s.system;
+    const at = (r) => here !== null && shShop(r[0]).place === here;
+    const far = (r) => (at(r) ? 0 : 1), off = (r) => (mine && shShop(r[0]).system === mine ? 0 : 1), old = (r) => (num(r[2]) ? r[2] : 9999);
+    const rows = x.t.rows.slice().sort((a, b) => far(a) - far(b) || pkNum(a[1]) - pkNum(b[1]) || off(a) - off(b) || old(a) - old(b));
+    const more = rows.length - SH_SELLERS;
+    const list = h("ul", "sellers", rows.slice(0, SH_SELLERS).map((r) => {
+      const s = shShop(r[0]);
+      return h("li", "seller" + (at(r) ? " seller--here" : ""), h("b", "num", r[1]),
+               t("span", "seller__at", [s.name, shPlaceOf(s), pkStr(s.system)].filter(Boolean).join(" · "), 1),
+               h("span", "seller__day", shDay(r[2]) || "?"));
+    }));
+    if (more > 0) list.appendChild(h("li", "seller seller--more", "+" + more + (more === 1 ? " more seller" : " more sellers") + " at the same price or more"));
+    return list;
+  }
+  function shRow(x) {
+    const shops = sh.list === "shops", spec = shSpec();
+    const open = !shops && sh.open === x.t.key;
+    const btn = h("button", "srow__go" + (shops ? " srow__go--in" : open ? " srow__go--open" : ""), icon("down"));
+    btn.type = "button";
+    btn.setAttribute("aria-label", shops ? "What " + x.s.name + " sells" : "Who sells " + x.t.name);
+    if (!shops) btn.setAttribute("aria-expanded", String(open));
+    const row = h("div", "orow srow" + (open ? " srow--open" : ""), btn, otabFirst(spec.columns).map((c) => otabCell(c, x, null)));
+    row.dataset.id = shops ? x.s.key : x.t.key;
+    row.addEventListener("click", (e) => {
+      if (notTaken(e, sh.rowsAt) || (e.target.closest && e.target.closest(".sellers"))) return;
+      if (shops) shOpenShop(x);
+      else { sh.open = open ? null : x.t.key; shRows(true); }
+    });
+    if (open) row.appendChild(shSellers(x));
+    return row;
+  }
+  function shTable() {
+    const spec = shSpec(), rows = sh.list === "shops" ? shShops() : shThings();
+    const st = { sort: sh.sort[sh.list], draft: [], refused: null };
+    const all = otabOrder(spec, rows, st, null);
+    const shown = all.slice(0, SH_ROWS);
+    const box = h("div", "otab__rows");
+    for (const x of shown) box.appendChild(shRow(x));
+    if (all.length > shown.length) box.appendChild(h("p", "srow__more", "+" + (all.length - shown.length).toLocaleString("en-US") + " more: type a part of the name to find one"));
+    if (!all.length) box.appendChild(shNone());
+    return { heads: otabHeads(spec, spec.columns, st, null, { sort: shSort }), rows: box };
+  }
+  function shNone() {                 // nothing in this list: what to do about it
+    const shop = sh.f.shop !== null ? shShop(sh.f.shop) : null;
+    if (shop && !shop.n && !sh.f.q) {
+      const trades = /commodit|raw ore/.test(pkStr(shop.sells) || "");
+      return h("div", "otab__state", h("p", "otab__left", trades ? "It trades commodities: their prices are in the Goods table" : "No player has reported what it sells"),
+               trades && gt.g ? pkButton("pbtn--sm", "find", "Goods table", (e) => { if (e.detail < 2) gtOpenTable(); }) : null);
+    }
+    const other = sh.f.shop !== null ? 0 : (sh.list === "shops" ? shThings() : shShops()).length;
+    const words = sh.list === "shops" ? "No shop matches" : "Nothing sold matches";
+    return h("div", "otab__state", h("p", "otab__left", words),
+             other ? pkButton("pbtn--sm", "find", "See the " + (sh.list === "shops" ? (other === 1 ? "thing" : other + " things") : other === 1 ? "shop" : other + " shops")
+                                                        + (other === 1 ? " that does" : " that do"),
+                              (e) => { if (e.detail < 2) shList(sh.list === "shops" ? "things" : "shops"); }) : null);
+  }
+  function shSort(c, e) {
+    if (notTaken(e, sh.rowsAt)) return;
+    const s = sh.sort[sh.list];
+    sh.sort[sh.list] = s && s.key === c.key ? { key: c.key, dir: -s.dir } : { key: c.key, dir: c.dir };
+    shDrawTop();
+  }
+  function shOpenShop(x) { sh.f.shop = x.i; sh.f.q = ""; sh.find = null; sh.list = "things"; sh.open = null; shDrawTop(); }
+  function shList(list) { sh.list = list; sh.open = null; shDrawTop(); }
+  function shDrawTop() { sh.scrollReset = true; shDraw(); }
+  function shDraw() { sh.gen++; pkRefresh(); }
+
+  function shSeg(filter, name, opts, now, pick) {     // one radio group of the bar
+    const seg = h("div", "seg", opts.map((o) => {
+      const inp = h("input", "");
+      inp.type = "radio";
+      inp.name = name;
+      inp.checked = now === o.v;
+      inp.addEventListener("change", () => { if (inp.checked) pick(o.v); });
+      const b = h("label", "seg__b", inp, o.words);
+      b.dataset.value = o.v === null ? "all" : o.v;
+      return b;
+    }));
+    seg.setAttribute("role", "radiogroup");
+    seg.dataset.filter = filter;
+    return seg;
+  }
+  function shFindBox() {
+    if (!sh.find) {
+      const inp = h("input", "");
+      inp.type = "text";
+      inp.placeholder = sh.f.shop !== null ? "Find in this shop" : "Find a thing, a shop or a place";
+      inp.setAttribute("aria-label", "Find a thing, a shop or a place");
+      inp.autocomplete = "off";
+      inp.spellcheck = false;
+      inp.value = sh.f.q;
+      inp.addEventListener("input", () => { sh.f.q = inp.value; guarded("picker", () => shRows(false)); });
+      for (const k of ["keydown", "keypress", "keyup"]) inp.addEventListener(k, (e) => e.stopPropagation());
+      sh.find = inp;
+    }
+    return h("label", "find__box otab__find", icon("find"), sh.find);
+  }
+  function shTop() {
+    const held = sh.cstate === "held";
+    const title = h("div", "otab__title", h("h1", "act__kind", icon("sell"), "Shops"));
+    const top = h("div", "otab__top", title);
+    const back = pkButton("pbtn--quiet" + (held ? "" : " pbtn--sm"), "x", "Back", (e) => { if (e.detail < 2) { pk.layer = null; shDraw(); } });
+    if (!held) { title.appendChild(back); return top; }
+    if (sh.cat.text) title.appendChild(h("p", "otab__place", h("span", "otab__src", sh.cat.text)));
+    title.appendChild(h("span", "asof", sh.cat.from || "No price report on this PC"));
+    const bar = h("div", "otab__bar");
+    top.appendChild(bar);
+    if (sh.f.shop !== null) {          // one shop's goods: its name, and the way back to the shops
+      const s = shShop(sh.f.shop);
+      bar.append(h("p", "srow__shop", h("b", "", s.name), t("span", "", shPlaceOf(s), 1)),
+                 pkButton("pbtn--quiet", "x", "All shops", (e) => { if (e.detail < 2) { sh.f.shop = null; sh.find = null; sh.f.q = ""; shList("shops"); } }));
+      if (pkStr(s.sells)) top.appendChild(h("p", "otab__first", "Sells " + s.sells));
+    } else {
+      const n = { shops: h("i", "srow__cnt num"), things: h("i", "srow__cnt num") };
+      sh.counts = n;
+      bar.appendChild(shSeg("list", "s-list", [{ v: "things", words: ["Things", n.things] }, { v: "shops", words: ["Shops", n.shops] }], sh.list, shList));
+      const systems = Array.from(new Set(sh.cat.shops.map((x) => pkStr(x.s.system)).filter(Boolean))).sort(pkCmp);
+      if (!sh.f.here) bar.appendChild(shSeg("system", "s-sys", systems.map((v) => ({ v: v, words: v })).concat([{ v: null, words: "All" }]), sh.f.system,
+                                            (v) => { sh.f.system = v; shDrawTop(); }));
+      const at = sh.f.here || sh.place;
+      if (at) {
+        const inp = h("input", "");
+        inp.type = "checkbox";
+        inp.checked = !!sh.f.here;
+        inp.addEventListener("change", () => { sh.f.here = inp.checked ? at : null; sh.f.system = null; shDrawTop(); });
+        const seg = h("div", "seg", h("label", "seg__b", inp, "At " + at.name));
+        seg.dataset.filter = "here";
+        bar.appendChild(seg);
+      }
+      const brk = h("span", "otab__brk otab__brk--all");
+      brk.setAttribute("aria-hidden", "true");
+      bar.appendChild(brk);
+    }
+    bar.append(shFindBox(), back);
+    return top;
+  }
+  function shCounts() {               // each list's count in its switch, as typed
+    if (sh.f.shop !== null || !sh.counts) return;
+    setText(sh.counts.shops, shShops().length.toLocaleString("en-US"));
+    setText(sh.counts.things, shThings().length.toLocaleString("en-US"));
+  }
+  function shRows(keep) {             // a letter typed, or a row opened: the rows again under the same top
+    const hm = sh.home;
+    if (!hm || !hm.root.isConnected || !hm.tb || hm.gen !== sh.gen) { shDraw(); return; }
+    const y = keep ? hm.tb.rows.scrollTop : 0, tb = shTable();
+    hm.tb.heads.replaceWith(tb.heads);
+    hm.tb.rows.replaceWith(tb.rows);
+    tb.rows.scrollTop = y;
+    hm.tb = tb;
+    sh.rowsAt = Date.now();
+    shCounts();
+  }
+  function shHome(root) {
+    const old = sh.home;
+    if (old && old.root === root && old.gen === sh.gen && root.firstChild) return;
+    const y = old && old.root === root && old.tb && !sh.scrollReset ? old.tb.rows.scrollTop : 0;
+    const had = !!sh.find && document.activeElement === sh.find;
+    root.textContent = "";
+    root.classList.toggle("otab--things", sh.list === "things");
+    const hm = { root: root, gen: sh.gen, tb: null };
+    sh.home = hm;
+    root.appendChild(shTop());
+    sh.scrollReset = false;
+    if (sh.cstate !== "held") { root.appendChild(otabState(sh, "shop table", shLoad)); return; }
+    hm.tb = shTable();
+    root.append(hm.tb.heads, hm.tb.rows);
+    hm.tb.rows.scrollTop = y;
+    sh.rowsAt = Date.now();
+    shCounts();
+    if (had && sh.find && sh.find.isConnected) sh.find.focus({ preventScroll: true });
+  }
+  /* The two ways in: the desk panel's "Shops table" (everything, the Things list) and Now's "Shops here" (the shops of
+     the place it names). Every filter starts afresh. */
+  function shOpenTable(here) {
+    if (!sh.on) return;
+    sh.f = { system: null, here: here || null, shop: null, q: "" };
+    sh.list = here ? "shops" : "things";
+    sh.open = null;
+    sh.find = null;
+    sh.place = here || (gt.here && gt.hereName ? { place: gt.here, name: gt.hereName } : null);
+    pk.layer = "shops";
+    shDrawTop();
+  }
+  function shFromPanel(e) {
+    if (e && e.detail > 1) return;
+    closePanel();
+    shOpenTable(null);
+  }
+  function shopsGroup() {             // the desk panel's door, after Goods
+    const g = h("div", "ppick__grp", h("dt", "cap", "Shops"),
+                h("dd", "", h("span", "ppick__when", "What each shop sells, and who sells a thing"), h("div", "ppick__acts", pkButton("pbtn--sm", "find", "Shops table", shFromPanel))));
+    g.dataset.group = "shops";
     return g;
   }
 

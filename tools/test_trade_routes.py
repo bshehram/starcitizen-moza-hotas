@@ -621,9 +621,17 @@ class Filters(Temp):
         r = find_leg(doc, 'ArcCorp Mining Area 045', 'Checkmate', 'Laranite (Raw)')
         self.assertEqual(r['legs'][0]['auto_load'], [False, True])
 
-    def test_R_A5_footer_says_no_fee_and_no_fuel(self):
+    def test_R_A5_footer_says_the_fee_is_an_estimate_apart_and_no_fuel(self):      # T1079: the fee stands beside the profit
         for argv in (['routes', '--ship', 'ox'], ALL + ['--auto-load']):
-            self.assertIn("\nNo auto-load fee and no fuel is counted here (CargoDeck's net counts both).\n", run(argv)[1])
+            out = run(argv)[1]
+            self.assertIn("\nLoading fee, est.: what the kiosks ask for both ends, from the game's own figures", out)
+            self.assertIn("Not taken off the profit,\nand no fuel is counted (CargoDeck's net counts its own fees and fuel).\n", out)
+
+    def test_the_loading_fee_stands_beside_the_profit_and_never_in_it(self):       # T1079
+        r = find_leg(run_json(['routes', '--ship', 'ox'])[1], 'Port Tressler', 'Area18 / TDD', 'Laranite (Raw)')
+        leg = r['legs'][0]
+        self.assertEqual(leg['loading_fee'], {'buy': 1590, 'sell': 0, 'total': 1590, 'box': 16})       # Area18 loads by hand there
+        self.assertEqual((r['loading_fee'], r['profit']), (1590, 64 * (3200 - 2400)))
 
     def test_R_X3_a_leg_on_one_scan_is_listed_by_default_flagged(self):
         t = dt.datetime(2026, 12, 16, 2, 30, tzinfo=dt.timezone.utc)

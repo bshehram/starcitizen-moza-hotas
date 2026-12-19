@@ -76,6 +76,7 @@ from . import actions as actionslib
 from . import keys as keyslib                                  # stage K4: the keys and the hands block
 from . import catalog as cataloglib                          # PLAN T277 stage P2: the catalog
 from . import catalogs as catalogslib                        # stage FW3: the contract and goods catalogs
+from . import shops as shoplib                               # T1079: the shop catalog
 from . import picks as pickslib                              # PLAN T277 stage P1: the user's picks
 from . import pickgroups                                     # stage FW1: the pick groups, the pin
 from . import ledger as ledgerlib                            # stage FW5: the ledger
@@ -1825,7 +1826,7 @@ class Service:
         # walk is done for the state's session the pin is neither waiting nor dropped
         # (`pickgroups.pin_block`). None would match a state whose session id is None.
         self.board_hints = {"last_seen": None, "catalog_rev": None, "caught_up": False,
-                            "catalog_revs": {"contracts": None, "goods": None, "blueprints": None},
+                            "catalog_revs": {"contracts": None, "goods": None, "blueprints": None, "shops": None},
                             "carried_ids": [], "ledger": None, "carried_for": False,
                             "last": None,                 # plan T539 §5.8: the closing state's glance (`_last_turn`)
                             "gamepad": None}              # T630: the Xbox controller (`_refresh_gamepad`)
@@ -1874,7 +1875,7 @@ class Service:
         # Stage FW3: the contract and goods catalogs, built once per run by `_build_catalogs`, each
         # None before that, then as `catalog` ({"bytes", "rev", "error", "took_ms"}); stage AC1 adds the
         # blueprint catalog.
-        self.catalogs = {"contracts": None, "goods": None, "blueprints": None}
+        self.catalogs = {"contracts": None, "goods": None, "blueprints": None, "shops": None}
         self._save_now = False           # a change from the page: save state.json on this turn
         self._save_failing = False       # the last save of state.json raised: retried at the loop's pace only
         self._save_lock = threading.Lock()  # one writer of state.json at a time, never under self._lock
@@ -2229,6 +2230,7 @@ class Service:
         srv.route("GET", "/api/catalog", self._api_catalog, READ)        # PLAN T277 stage P2: built once per run
         srv.route("GET", "/api/catalog/contracts", self._api_catalog_contracts, READ)   # stage FW3
         srv.route("GET", "/api/catalog/goods", self._api_catalog_goods, READ)
+        srv.route("GET", "/api/catalog/shops", self._api_catalog_shops, READ)
         srv.route("GET", "/api/catalog/blueprints", self._api_catalog_blueprints, READ)
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
             # Stage 4b-C: behind the window's key, and `enter`, where a window trades its ticket for it.
@@ -3163,8 +3165,8 @@ class Service:
     # ------------------------------------------------------------------ the contract and goods catalogs (stage FW3)
 
     def _build_catalogs(self):
-        """Build the contract, goods and blueprint catalogs once per run (`catalogs.build_contracts`,
-        `catalogs.build_goods`, `catalogs.build_blueprints`, with the views' `RefData` and this
+        """Build the contract, goods, blueprint and shop catalogs once per run (`catalogs.build_contracts`,
+        `catalogs.build_goods`, `catalogs.build_blueprints`, `shops.build_shops`, with the views' `RefData` and this
         service's place names), right after the ore catalog in `start_reading`, before the first board
         is built and with the loop's lock free; only the results are set under it, with
         `board_hints["catalog_revs"]`. A catalog that cannot be built leaves its rev null and its route
@@ -3178,7 +3180,8 @@ class Service:
         built = {}
         for name, make in (("contracts", lambda: catalogslib.build_contracts(ref)),
                            ("goods", lambda: catalogslib.build_goods(ref, names)),
-                           ("blueprints", lambda: catalogslib.build_blueprints(ref))):
+                           ("blueprints", lambda: catalogslib.build_blueprints(ref)),
+                           ("shops", lambda: shoplib.build_shops(ref))):
             t0 = time.perf_counter()
             try:
                 data, rev = make()
@@ -3194,7 +3197,7 @@ class Service:
         with self._lock:
             self.catalogs = built
             self.board_hints["catalog_revs"] = {"contracts": built["contracts"]["rev"], "goods": built["goods"]["rev"],
-                                                "blueprints": built["blueprints"]["rev"]}
+                                                "blueprints": built["blueprints"]["rev"], "shops": built["shops"]["rev"]}
 
     def _serve_catalog(self, name):
         c = self.catalogs.get(name)
@@ -3213,6 +3216,11 @@ class Service:
         """GET /api/catalog/goods: one row per commodity with a price, as built at the start, or 503
         with why (STATE.md, "The goods catalog")."""
         return self._serve_catalog("goods")
+
+    def _api_catalog_shops(self, req):
+        """GET /api/catalog/shops: every shop, and every good a shop was reported to sell, as built at the
+        start, or 503 with why (STATE.md, "The shop catalog"; T1079)."""
+        return self._serve_catalog("shops")
 
     def _api_catalog_blueprints(self, req):
         """GET /api/catalog/blueprints: one row per player blueprint, as built at the start, or 503 with

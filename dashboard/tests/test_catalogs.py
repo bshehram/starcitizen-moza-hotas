@@ -2201,7 +2201,7 @@ class InService(Case):
         svc = self.make()
         self.assertEqual(svc._api_catalog_contracts(None), (503, {"error": "the catalog is not built yet"}))
         self.assertEqual(svc._api_catalog_goods(None), (503, {"error": "the catalog is not built yet"}))
-        self.assertEqual(svc.board_hints["catalog_revs"], {"contracts": None, "goods": None, "blueprints": None})
+        self.assertEqual(svc.board_hints["catalog_revs"], {"contracts": None, "goods": None, "blueprints": None, "shops": None})
 
     def test_no_brief_table_and_a_failing_build(self):
         t = Tables(briefs=None, prices=None)
@@ -2210,7 +2210,9 @@ class InService(Case):
             svc = self.started(t.ref())
         self.assertEqual(svc._api_catalog_contracts(None), (503, {"error": "the catalog could not be built: TableError"}))
         self.assertEqual(svc._api_catalog_goods(None), (503, {"error": "the catalog could not be built: KeyError"}))
-        self.assertEqual(self.board(svc)["picks"]["catalog_revs"], {"contracts": None, "goods": None, "blueprints": None})
+        revs = dict(self.board(svc)["picks"]["catalog_revs"])
+        self.assertIsInstance(revs.pop("shops"), str)            # T1079: the shops stand on a table of their own
+        self.assertEqual(revs, {"contracts": None, "goods": None, "blueprints": None})
         self.assertEqual(svc.errors, 0)
 
     def test_no_price_table_is_200_with_no_rows(self):

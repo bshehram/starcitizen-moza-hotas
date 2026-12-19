@@ -14,7 +14,10 @@ LEFT_TEXT = (('illegal', '{} illegal'), ('unknown_legality', '{} of unknown lega
              ('budget', '{} the budget cannot buy one SCU of'),
              ('manual_load', '{} need manual loading or have no auto-load record (--auto-load)'),
              ('not_station', '{} at outposts (--stations-only)'), ('misreads', '{} misreads'))
-FEE_NOTE = "No auto-load fee and no fuel is counted here (CargoDeck's net counts both)."   # R-A5
+FEE_HEAD = 'loading fee, est.'
+FEE_NOTE = ("Loading fee, est.: what the kiosks ask for both ends, from the game's own figures (150 a load, then 30 to 680 "
+            "a box\nof 1 to 32 SCU [game]; that they add up is inferred), in the largest boxes that fit. Not taken off the "
+            "profit,\nand no fuel is counted (CargoDeck's net counts its own fees and fuel).")   # R-A5, T1079
 
 
 def minutes_text(m):
@@ -74,7 +77,7 @@ def leg_rows(rows):
         leg = r['legs'][0]
         out.append([str(i), f"{leg['buy']['terminal']} -> {leg['sell']['terminal']}", leg['commodity'],
                     f"{leg['load']:,}", render.money(leg['buy']['price']), render.money(leg['sell']['price']),
-                    render.money(r['profit']), minutes_text(r['minutes']), render.money(r['profit_per_hour']),
+                    render.money(r['profit']), render.money(r['loading_fee']), minutes_text(r['minutes']), render.money(r['profit_per_hour']),
                     dist_text(leg), ages(leg), f"{leg['buy']['src']}/{leg['sell']['src']}", ', '.join(r['flags'])])
     return out
 
@@ -94,7 +97,7 @@ def circuit_rows(rows):
         l1, l2 = r['legs']
         st = r['start_minutes']
         out.append([str(i), lap_text(r), f"{l1['commodity']} / {l2['commodity']}", f"{l1['load']:,}/{l2['load']:,}",
-                    render.money(r['profit']), minutes_text(r['minutes']), render.money(r['profit_per_hour']),
+                    render.money(r['profit']), render.money(r['loading_fee']), minutes_text(r['minutes']), render.money(r['profit_per_hour']),
                     '?' if st is None else f'{st:.0f} min', ', '.join(r['flags'])])
     return out
 
@@ -128,17 +131,17 @@ def text(result):
     if r['totals']['one_leg'] is not None:
         if legs:
             lines.append(f"One leg, by {by} ({len(legs)} of {r['totals']['one_leg']:,})")
-            lines += render.table(['#', 'buy at -> sell at', 'commodity', 'load', 'buy', 'sell', 'profit', 'min',
+            lines += render.table(['#', 'buy at -> sell at', 'commodity', 'load', 'buy', 'sell', 'profit', FEE_HEAD, 'min',
                                    'aUEC/h', 'dist', 'age b/s', 'src b/s', 'flags'], leg_rows(legs),
-                                  right=('#', 'load', 'buy', 'sell', 'profit', 'min', 'aUEC/h'))
+                                  right=('#', 'load', 'buy', 'sell', 'profit', FEE_HEAD, 'min', 'aUEC/h'))
         else:
             lines.append(f"One leg: none. No commodity has a buy figure below a sell figure at another place {where}"
                          f" in the reports of the last {r['max_age_days']:g} days, after what is left out below.")
     if r['totals']['circuits'] is not None:
         if circs:
             lines.append(f"Two-leg circuits, by {by} per lap ({len(circs)} of {r['totals']['circuits']:,})")
-            lines += render.table(['#', 'lap', 'goods', 'load', 'profit', 'lap min', 'aUEC/h', 'to start', 'flags'],
-                                  circuit_rows(circs), right=('#', 'profit', 'lap min', 'aUEC/h', 'to start'))
+            lines += render.table(['#', 'lap', 'goods', 'load', 'profit', FEE_HEAD, 'lap min', 'aUEC/h', 'to start', 'flags'],
+                                  circuit_rows(circs), right=('#', 'profit', FEE_HEAD, 'lap min', 'aUEC/h', 'to start'))
         else:
             lines.append(f'Two-leg circuits: none. No leg {where} has a leg back to its start place.')
     lines.append(left_line(r['left_out'], o))
