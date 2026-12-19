@@ -1575,9 +1575,10 @@ Per-ship notes:
   rocker center's fracture ↔ extraction switch, module slots 1 and 2) should work the same in it **[verify]**: none of it
   has been tried in a Teach's Special.
 - **Golem Teach's Special - modules.** Only slots 1 and 2 exist on its laser **[ref]**; right hat ↓
-  (slot 3) does nothing. The dashboard's MODULES line is worked out for its Pitman: Rieger-C3 + Focus III,
-  and when a rock reads impossible two Rieger-C3 (the spare in the Focus III's place), then two Surge,
-  fired (`dashboard/DECISIONS.md`, PG-26).
+  (slot 3) does nothing. The dashboard's MODULES line is worked out for its Pitman: Rieger-C3 + Focus III
+  (again since 2026-12-19, the user's choice), and when a rock reads impossible two Rieger-C3 (the spare in
+  the Focus III's place), then two Surge, fired; one Overrun + one Deluge, once crafted, for a trip to the
+  four hardest ores (`dashboard/DECISIONS.md`, PG-36).
 - **Golem Teach's Special - crafted parts (2026-12-13).** It now carries a crafted Pitman and two crafted GOLEM MC-4 ore pods, made on the New Babbage hangar fabricator and fitted that morning, its insured loadout saved with them (the user's word; the Pitman on the fabricator at 6:59 AM **[seen]**, a Game Bar capture). The laser is a Pitman as before, so the bindings and the two module slots above are unchanged **[inferred]**.
 - **Golem OX - tractor.** Trial bindings in Salvage mode (knob 5), all loaded and accepted by the game (§10.3), all untried: MHG lower hat ↑/↓ = tractor distance (since 2026-11-26), and since 2026-12-05 js1 5 = detach, js1 2 = throw, the COM hat press = reset rotation, from the game's on-foot `tractor_beam` map; its stock distance pair on js1 3 / 4 is cleared. The game files put the OX's beam in Salvage mode (a strong inference), and its turret answers only inside its remote camera view **[game]**: since 2026-12-14 knob detent 5 enters that view and detent 4 leaves it (loaded; on 2026-12-14 detent 5 took the user into the view and the beam worked there, by their report, with none of the trial buttons pressed), so turning the knob to Salvage in the cockpit is no longer all there is to it. Whether the on-foot actions reach the beam is not known. The turret deploys with the cockpit interaction *Deploy Turret* (no keybind does it; whether Salvage mode deploys it by itself is not in the records) - `reference/ISSUES.md` items 15, 22, 33, 38.
 - **Golem OX - cargo.** *Request Cargo Loading* is off the rig since 2026-12-08: by the game files it

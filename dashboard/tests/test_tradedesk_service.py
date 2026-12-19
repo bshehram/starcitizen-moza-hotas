@@ -532,7 +532,7 @@ class Hold(HoldCase):
         self.assertEqual((last["sell_exit"], last["groups"], last["ship_how"], last["children"]),
                          (0, 1, "aboard", ["routes", "sell", "margins", "market"]))
         log = svc.paths.log.read_text(encoding="utf-8")
-        line = next(x for x in log.splitlines() if "trade desk: a run for" in x)
+        line = next(x for x in log.splitlines() if "trade desk: a run for" in x).split(" INFO ", 1)[1]   # no time stamp: its digits may hold a 62
         self.assertIn("ship aboard, 1 group(s), children routes+sell+margins+market, sell exit 0", line)
         for secret in ("Beryl", "62", "15000", "930000"):
             self.assertNotIn(secret, line)

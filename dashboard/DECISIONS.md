@@ -42,7 +42,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-32
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-36
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-23 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
@@ -1567,7 +1567,8 @@ the orebit hand thing", where plan 5.5 gave it only with `hand_first` "vehicle")
 last resort with the set its `with` names ("Last resort: a Sabir on the rock, with Surge + Surge fired, breaks a rock
 2.9 times as heavy."). *Source:*
 `reference/mining.hand.json`; plan T657 (`.claude/scbot/notes/T657/PLAN.md`, git-ignored); [`STATE.md`][state],
-"Mining modules".
+"Mining modules". **Its default superseded Dec 19 by PG-36** (Rieger-C3 + Focus III; the two Rieger-C3 are its
+first rung); the trip pair, the Sabir, the tools and `flown` stand.
 
 **PG-28, amended Dec 13: Overrun + Deluge, the pair the user crafts, and no rung under 1.05.** On Dec 13, at
 about 9:45 AM, on T686's finding that two Deluge reach further than two Overrun on the eight rung ores, the user
@@ -1661,6 +1662,31 @@ view nothing, with one exception: an empty view's words give up their stretch, s
 jobs. Now's notes and other timers keep the foot, the readings above them. A block that went comes back only with 48 px to spare. *Who:* both
 places, pages and free space, the user, Dec 19, about 7:45 AM; the rules the plan's (T1049 5.5) and the lead's, open to change. *Source:*
 `CLAUDE.md`, "The free space of the live views".
+
+**PG-36. Rieger-C3 + Focus III again, the second Rieger-C3 aboard for heavy rocks (Dec 19).** On Dec 19, at about 12:35 PM, after a
+morning of test rocks on Nyx I, the user chose Rieger-C3 + Focus III as the default on the Golem Teach's Special's Pitman in place
+of PG-28's two Rieger-C3: "with the mining tests ive done, the 2 x reiger-c3s might be too powerful" [told, the dialog]. They had
+fired with the power lever at rest, the laser's 20 % floor [told; seen in the force feedback service's traces: 31 firings, the
+median 2.4 s], so it was the lowest power that was too much for a small rock. The new pair has 0.76 of the power at every lever
+position and a green window 1.41 times as wide [worked out from the records]. So the Pitman's rule in
+`reference/mining.hand.json` (T1073) has `default` Rieger-C3 + Focus III and `harder` [two Rieger-C3, the spare in the Focus III's
+place; Overrun + Deluge; two Surge, fired]; `trip` and the gadget are PG-28's, and the four hardest ores read as before. On the 22
+others two Rieger-C3 break a rock 1.32 times as heavy as the default, two Surge 1.89 to 3.24 times, and on eight of them Overrun +
+Deluge 1.45 to 1.88 times; with the default the Pitman reaches the target mass, 12,000, on 14 of the 26 ship ores [worked out, the
+reach not proven in play: PLAN T544 4.1].
+- **PG-28's floor on a rung, amended (the lead's yes, Dec 19):** a rung must reach `MINING_RUNG_MIN` (1.05) times as far as the set
+  before it on the ladder, the rung listed before it as well as the fitted set. With two Rieger-C3 the first rung, Laranite's
+  Overrun + Deluge would stand after them at the same x1.32 (0.25 % further): the noise the floor was made to leave out. It
+  leaves out that rung alone.
+- **What the page shows:** the MODULES line keeps two rungs, the first always-on one and the last (`scdash/modules.py`,
+  `cut_harder`), so it now names the two Rieger-C3 and the two Surge; on those eight ores the Overrun + Deluge between them is in
+  the table and not on the line. The pair is not crafted yet. Open to change once it is.
+- **The crafted Pitman** (about 9.5 % more power than the record's 3,900) is not in the table. It would move none of the line: one
+  factor on the laser leaves every ratio, rung and window as it is, and moves only the masses, which no page shows while
+  `mass_proven` is false.
+
+*Who:* the default and the spare aboard, the user; the rest Claude's. *Source:* `reference/mining.hand.json`;
+[`STATE.md`][state], "Mining modules"; `.claude/scbot/notes/T1073/` (git-ignored: the same formulas coded apart, `indep.py`).
 
 ## 6. Settings: color, light look, layout
 
