@@ -466,7 +466,7 @@ class RealTables(unittest.TestCase):
         gold = bestspots.block(self.ref, "Gold", 800, None)
         self.assertEqual([(s["name"], s["share"], s["odds"]) for s in gold["spots"]],
                          [("Terminus", "18%", "4-8%"), ("PYR3 L2", "18%", "4-8%"), ("PYR3 L1", "18%", "4-8%")])
-        self.assertEqual((gold["grade"], gold["count"]), ("553-1000", "3 of 12"))
+        self.assertEqual((gold["grade"], gold["count"]), ("553-1000", "3 of 13"))   # 13 since T1067: Nyx I
         bex = bestspots.block(self.ref, "Bexalite", 800, None)
         self.assertEqual([(s["name"], s["refinery"]["name"], s["refinery"]["distance"]) for s in bex["spots"]],
                          [("PYR2 L4", "Checkmate", "0.0 Gm"), ("PYR1 L3", "Checkmate", "3.9 Gm"),

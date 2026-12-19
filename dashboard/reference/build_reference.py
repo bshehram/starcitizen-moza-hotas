@@ -119,7 +119,7 @@ import re
 import struct
 import sys
 import zlib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent                  # ...\mappings\dashboard\reference
@@ -133,6 +133,7 @@ DCB_ENTRY = 'Data\\Game2.dcb'
 SYSTEM_ROOTS = ('Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socpak',
                 'Data\\ObjectContainers\\PU\\system\\pyro\\pyrosystem.socpak',
                 'Data\\ObjectContainers\\PU\\system\\nyx\\nyxsystem.socpak')
+GROUND_TEXTURES = ('_geo_soil_type.dds', '_elev.dds')     # a ground planet's two maps (`find_ground_ores`)
 OUTPUTS = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops',
            'briefs', 'law', 'prices', 'mining', 'ship_weapons')
 MAIN_MAP = {'locations': 'locations', 'resources': 'resources', 'ores': 'ores', 'salvage': 'pieces',
@@ -208,7 +209,8 @@ class Archive:
         self.f = open(path, 'rb')
         cd = gamedata.read_central_directory(self.f)
         self.idx = index_central_directory(
-            cd, lambda n: n.lower().endswith('.socpak') or n == DCB_ENTRY or n == gamedata.LABELS_ENTRY)
+            cd, lambda n: n.lower().endswith(('.socpak',) + GROUND_TEXTURES) or n == DCB_ENTRY
+            or n == gamedata.LABELS_ENTRY)
 
     def close(self):
         self.f.close()
@@ -663,6 +665,237 @@ def find_slot_presets(game, paks, slot_guids):
         if hits:
             found[key] = sorted(hits)
     return found
+
+
+# ------------------------------------------------------------------ ground planets (T1067, Star Citizen 5.0)
+# A planet of the new kind (the game calls it "V5"; Nyx I is the first) has no HarvestableProviderPreset. Its own
+# planet file, <planet>.ale in its container, lists the ores in `resourceDistributions`: per ore the rock class,
+# how many rocks a square kilometer (`fDensity`) and the ground they stand on, a geology, a soil or a tag of what
+# covers it [game]. What each figure does was read in the game's own shader sources (ShaderCache_D3D11.pak:
+# Planet_SpawnPointPopulator, Planet_ResourceUtils, PlanetTerrainProperties_V5) [game]:
+# - a place on the map gets a rock with the chance density / attempts per km2, never under the ocean, and each rock
+#   is placed on its own: there is no cluster preset;
+# - the geology and the soil come from <planet>_geo_soil_type: red // 64 is the geology's number and green // 64
+#   + 1 the soil's, each an index into the planet file's lists of sets, the rest of the byte a sub number;
+# - `fSubDistributionPortion` is the part of those sub numbers the ore takes (0.75 on every ship ore but Beryl).
+# The map is laid out by longitude and latitude: proved on Nyx I against the heights of its 1,615 placed sites
+# (<planet>_elev, correlation 0.998) [T1067].
+GROUND_KEY = b'"resourceDistributions"'
+GROUND_SETUP = 'MineableRockHarvestableSetup'       # stands as the rocks' `cluster`: one rock at a time
+GROUND_TYPES = {'eGeology': 'geology', 'eSubstate': 'soil', 'eTagSet': 'tag'}
+GROUND_NEAR_KM, GROUND_WIDE_KM, GROUND_TOWNS = 15.0, 50.0, 6
+TOWN_RE = re.compile(r'^cluster_.*\(([^()]+)\)$')    # a town's container: "cluster_ht_a_..._farming (Rocky Hold)"
+REGION_RE = re.compile(r'^sector_.*\(([^()]+)\)$')   # the region it stands in: "sector_ht_a_desert_001 (Planters Claim)"
+
+
+def ground_value(body, key):
+    """The JSON value after `key` in a planet file: a CryEngine chunk file whose text is JSON. Only that value is
+    parsed, because the whole text is over 150 MB of map numbers. None when the key is not there."""
+    at = body.find(key)
+    if at < 0:
+        return None
+    start = body.index(b':', at) + 1
+    text = body[start:start + (1 << 20)].decode('utf-8', 'replace').lstrip()
+    return json.JSONDecoder().raw_decode(text)[0]
+
+
+def ground_word(name, names):
+    """A ground's name in words: "arid_01" -> "arid", "granite_02" -> "granite 2" beside a "granite_01",
+    "LooseRock" -> "loose rock"."""
+    m = re.match(r'^(.*?)_0*(\d+)$', name)
+    stem, n = (m.group(1), m.group(2)) if m else (name, None)
+    words = re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', stem).replace('_', ' ').lower().replace('semi arid', 'semi-arid')
+    twins = [x for x in names if re.match(r'^%s_0*\d+$' % re.escape(stem), x)]
+    return '%s %s' % (words, n) if n and len(twins) > 1 else words
+
+
+def find_ground_ores(game, ents):
+    """{container: planet} for every planet container whose planet file lists ores (`resourceDistributions`)."""
+    out = {}
+    for pak in sorted({e['pak'] for e in ents if e['pak'].startswith('data\\objectcontainers\\pu\\system\\')
+                       or e['pak'].startswith('objectcontainers\\pu\\system\\')}):
+        base, inner = game.arc.socpak_files(pak)
+        ale = (inner or {}).get(pak.rsplit('\\', 1)[-1][:-len('.socpak')] + '.ale')
+        if not ale:
+            continue
+        body = game.arc.socpak_read(base, ale)
+        rows = ground_value(body, GROUND_KEY)
+        if not rows:
+            continue                    # the planets of the old kind have the list too, empty
+        out[pak] = {'rows': rows, 'geology': ground_value(body, b'"uniqueGeologySetGUIDs"'),
+                    'soil': ground_value(body, b'"uniqueSoilSetGUIDs"'),
+                    'texture': ground_value(body, b'"sMaterialTerrainPlanet"'),
+                    'radius': ground_value(body, b'"fPlanetTerrainRadius"'),
+                    'sea': ground_value(body, b'"fNegativeOffsetWorld"')}
+    return out
+
+
+class GroundMap:
+    """A ground planet's map: per point the geology and the soil number, and whether it is under the sea."""
+
+    def __init__(self, geo, elev, radius, sea):
+        def head(b, bits):
+            h, w = struct.unpack_from('<II', b, 12)
+            if b[:4] != b'DDS ' or struct.unpack_from('<I', b, 88)[0] != bits or len(b) < 128 + w * h * bits // 8:
+                raise ValueError('a planet map is not the plain %d-bit texture this reader knows' % bits)
+            return w, h
+        self.w, self.h = head(geo, 32)
+        ew, eh = head(elev, 16)
+        self.radius = radius
+        self.step = math.pi * radius / self.h / 1000.0             # kilometers from one row to the next
+        self.geo, self.soil, self.dry = [], [], []
+        line = sea * 65535.0                                       # the height value of sea level
+        for y in range(self.h):
+            row = geo[128 + y * self.w * 4:128 + (y + 1) * self.w * 4]
+            self.geo.append(bytes(v >> 6 for v in row[2::4]))
+            self.soil.append(bytes((v >> 6) + 1 for v in row[1::4]))
+            at = 128 + (y * eh // self.h) * ew * 2
+            high = memoryview(elev[at:at + ew * 2]).cast('H')[::ew // self.w]
+            self.dry.append(bytes(v >= line for v in high))
+        self.weight = [math.cos(math.pi * ((y + 0.5) / self.h - 0.5)) for y in range(self.h)]
+
+    def land(self):
+        """({('geology', n) or ('soil', n): share of the land}, the share of the planet under the sea)."""
+        n, dry, whole = defaultdict(float), 0.0, 0.0
+        for y in range(self.h):
+            w = self.weight[y]
+            whole += w * self.w
+            for (g, s, d), c in Counter(zip(self.geo[y], self.soil[y], self.dry[y])).items():
+                if d:
+                    dry += w * c
+                    n['geology', g] += w * c
+                    n['soil', s] += w * c
+        return {k: v / dry for k, v in n.items()}, 1.0 - dry / whole
+
+    def around(self, pos, km):
+        """{('geology', n) or ('soil', n): share} of the dry ground within `km` of a position (planet-centered)."""
+        r = math.sqrt(sum(v * v for v in pos))
+        lat, lon = math.asin(pos[2] / r), math.atan2(pos[1], pos[0])
+        fx, fy = lon / (2 * math.pi) * self.w, (0.5 - lat / math.pi) * self.h
+        n, whole = defaultdict(float), 0.0
+        rows = int(km / self.step) + 1
+        for y in range(max(0, int(fy) - rows), min(self.h, int(fy) + rows + 1)):
+            dy = (y + 0.5 - fy) * self.step
+            px = self.step * max(self.weight[y], 1e-3)             # a column's width there
+            cols = min(int(km / px) + 1, self.w // 2)
+            for x in range(int(math.floor(fx)) - cols, int(math.floor(fx)) + cols + 1):
+                if math.hypot(dy, (x + 0.5 - fx) * px) > km or not self.dry[y][x % self.w]:
+                    continue
+                w = self.weight[y]
+                whole += w
+                n['geology', self.geo[y][x % self.w]] += w
+                n['soil', self.soil[y][x % self.w]] += w
+        return {k: v / whole for k, v in n.items()} if whole else {}
+
+
+def ground_towns(ents, at):
+    """[(town, region, position from the planet's center)] of the named towns under the entity `at` (the planet)."""
+    planet = ents[at]
+    w, x, y, z = planet['grot']
+    out = []
+    for e in ents:
+        m = TOWN_RE.match(e['entity'])
+        if not m or e['parent'] is None:
+            continue
+        p, region = e['parent'], None
+        while p is not None and p != at:
+            region = region or REGION_RE.match(ents[p]['entity'])
+            p = ents[p]['parent']
+        if p == at:
+            out.append((m.group(1), region.group(1) if region else None, _qrot(
+                (w, -x, -y, -z), tuple(a - b for a, b in zip(e['gpos'], planet['gpos'])))))
+    return sorted(out)
+
+
+def ground_mix(rows, land, rock_of):
+    """The rocks of a ground planet by mode, each with its share of that mode's rocks. `land` gives each
+    ('geology' or 'soil', set guid) its share of the land; `rock_of(guid)` the rock's (class, ore, mode) or None.
+    The share is density x land x sub portion over the mode's sum. A tag's land is not in the files read, so a tag
+    counts as all of the land: `share_is` says what that makes of the figure, "at most" beside ores whose land is
+    known, "by density only" among ores on different tags, and "worked out" where every ore of the mode has the
+    same tags (the land cancels)."""
+    modes = defaultdict(list)
+    for row in rows:
+        got = {}
+        for d in row.get('distributions') or []:
+            rock = rock_of(d.get('entityClass'))
+            kind = GROUND_TYPES.get(d.get('eDistType'))
+            if not rock or not kind or not d.get('fDensity') or d['fDensity'] <= 0:
+                continue                # a plant has no rock class; a density of 0 never places one
+            code, ore, mode = rock
+            it = got.setdefault((mode, code), {'ore': ore, 'rock': code, 'per_km2': 0.0, 'grounds': [], 'w': 0.0,
+                                               'tag': False})
+            part = land.get((kind, d.get('distGUID')), 0.0) if kind != 'tag' else 1.0
+            it['tag'] = it['tag'] or kind == 'tag'
+            it['per_km2'] = max(it['per_km2'], float('%.3g' % d['fDensity']))
+            it['grounds'] = sorted(set(it['grounds']) | {d['name']})
+            w = d['fDensity'] * (d.get('fSubDistributionPortion') or 1.0) * part
+            # an ore on two tags counts its land once: the two together are still at most all of it
+            it['w'] = max(it['w'], w) if kind == 'tag' else it['w'] + w
+        for (mode, _code), it in got.items():
+            modes[mode].append(it)
+    out = {}
+    for mode, items in modes.items():
+        tags = [it['tag'] for it in items]
+        one_tag = all(tags) and len({tuple(it['grounds']) for it in items}) == 1
+        whole = sum(it['w'] for it in items) or 1.0
+        out[mode] = sorted(({
+            'ore': it['ore'], 'rock': it['rock'], 'share': r3(it['w'] / whole), 'cluster': GROUND_SETUP,
+            'per_km2': it['per_km2'], 'grounds': it['grounds'],
+            'share_is': 'worked out' if not it['tag'] or one_tag else 'by density only' if all(tags) else 'at most'}
+            for it in items), key=lambda x: (-x['share'], x['ore'], x['rock']))
+    return out
+
+
+def build_ground(game, locs, ents, rocks):
+    """({place code: {'mix': name, 'rocks': by mode, 'ground': the spot's own words}}) of the ground planets."""
+    def rock_of(guid):
+        rec = game.dc.by_guid.get(guid or '')
+        code = short_record(rec['name']) if rec else None
+        return (code, rocks[code]['ore'], rocks[code]['mode']) if code in rocks else None
+
+    out = {}
+    for pak, p in find_ground_ores(game, ents).items():
+        at = next(i for i, e in enumerate(ents) if e['pak'] == pak)
+        rec = locs.by_guid.get(ents[at]['smr']) if ents[at]['smr'] else None
+        maps = [game.arc.read('Data\\' + p['texture'].replace('/', '\\') + t) for t in GROUND_TEXTURES]
+        if not rec or rec['code'] not in locs.places or None in maps:
+            print('  %s lists ores, but has no %s: left out' % (pak, 'map' if None in maps else 'place'))
+            continue
+        gm = GroundMap(maps[0], maps[1], p['radius'], p['sea'])
+        by_n, sea = gm.land()
+        guid_of = {(k, n): g for k in ('geology', 'soil') for n, g in enumerate(p[k])}
+        land = {(k, guid_of[k, n]): v for (k, n), v in by_n.items() if (k, n) in guid_of}
+        mix = ground_mix(p['rows'], land, rock_of)
+        used = {}                       # ground name -> its kind and guid, for the grounds an ore names
+        for row in p['rows']:
+            for d in row.get('distributions') or []:
+                if rock_of(d.get('entityClass')) and d.get('eDistType') in GROUND_TYPES:
+                    used[d['name']] = (GROUND_TYPES[d['eDistType']], d['distGUID'])
+        num = {g: k for k, g in guid_of.items()}
+        towns = [(t, r, gm.around(pos, GROUND_NEAR_KM), gm.around(pos, GROUND_WIDE_KM))
+                 for t, r, pos in ground_towns(ents, at)]
+        grounds = {}
+        for name, (kind, guid) in sorted(used.items()):
+            g = {'kind': kind, 'name': ground_word(name, used)}
+            if kind != 'tag':
+                k = num[guid]
+                g['land'] = r3(land.get((kind, guid), 0.0))
+                on = [(t, r, near.get(k, 0.0), wide.get(k, 0.0)) for t, r, near, wide in towns]
+                g['towns'] = [{'name': t, 'region': r, 'near': round(a, 2), 'wide': round(b, 2)}
+                              for t, r, a, b in sorted(on, key=lambda x: (-round(x[3], 2), -round(x[2], 2), x[0]))
+                              if a >= 0.9][:GROUND_TOWNS]
+                count = defaultdict(lambda: [0, 0])
+                for _t, r, a, _b in on:
+                    if r:
+                        count[r][0] += a >= 0.5
+                        count[r][1] += 1
+                g['regions'] = [{'name': r, 'towns': a, 'of': b} for r, (a, b) in
+                                sorted(count.items(), key=lambda x: (-x[1][0] / x[1][1], x[0])) if a]
+            grounds[name] = g
+        out[rec['code']] = {'mix': '%s resourceDistributions' % (p['texture'].rsplit('/', 1)[-1] + '.ale'),
+                            'rocks': mix, 'ground': {'grounds': grounds, 'sea': r3(sea)}}
+    return out
 
 
 def slot_inside(pak):
@@ -1192,7 +1425,9 @@ def refined_name(game, res_record):
     return None
 
 
-def build_ores(game, locs, ents, presets_by_pak):
+def build_ores(game, locs, ents, presets_by_pak, ground_of=None):
+    """The rocks, the provider presets' mixes and the places they are bound to. `ground_of(rocks)`, when given,
+    returns the ground planets (`build_ground`), whose mixes join them."""
     dc = game.dc
     # ---- elements
     elements = {}
@@ -1366,6 +1601,13 @@ def build_ores(game, locs, ents, presets_by_pak):
                 unplaced.append((pak, presets))
     extra = {'clustering': clustering, 'salvage': dict(salvage), 'salvage_clusters': salvage_clusters,
              'slot_info': slot_preset_mixes(dc, rocks, harvest_to_rock)}
+    ground = extra['ground'] = ground_of(rocks) if ground_of else {}
+    for code, g in ground.items():
+        preset_info[g['mix']] = g['rocks']
+        spot_members[code].add(g['mix'])
+    if ground:
+        cluster_defs[GROUND_SETUP] = [{'min': 1, 'max': 1, 'chance': 1.0}]      # each rock placed on its own
+        clustering[GROUND_SETUP] = None
     return elements, rocks, preset_info, cluster_defs, spot_members, unplaced, extra
 
 
@@ -1522,11 +1764,12 @@ def add_slot_spots(spots, places, slot_members, shown):
 
 
 def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, hand_spots, clustering=None,
-                  slot_members=None, slot_info=None):
+                  slot_members=None, slot_info=None, ground=None):
     """Spots (grouping asteroid bases), found-lists, look-alikes and quality per ore. `clustering`
     maps a cluster preset to its probabilityOfClustering as the record gives it. `slot_members` (place code -> slot
     presets) and `slot_info` (slot preset -> rock mix) add the places whose own slots hold a rock (T655): their found
-    entries carry `slots`, the slot configs that hold the rock, and `on_starmap`."""
+    entries carry `slots`, the slot configs that hold the rock, and `on_starmap`. `ground` (place code ->
+    `build_ground`'s) adds a ground planet's own words to its spot and its found entries."""
     dc = game.dc
     clustering = clustering or {}
     places = locs.places
@@ -1553,7 +1796,11 @@ def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, ha
         if 'planet' not in s:          # a hand spot's planet: its body, when that is a planet of its system
             pc = locs.planet_named(s.get('body'), s.get('system'))
             spots[sid]['planet'] = locs.smo[pc]['name'] if pc else None
-    slot_info = only_unplaced(slot_info or {}, preset_info)
+    for code, g in (ground or {}).items():
+        spots[places[code]['place']].update({'placed': 'ground'}, **g['ground'])
+    # a ground planet's table is no spawn table: an ore it holds keeps the places whose slots hold it (Sadaryx)
+    by_ground = {g['mix'] for g in (ground or {}).values()}
+    slot_info = only_unplaced(slot_info or {}, {k: v for k, v in preset_info.items() if k not in by_ground})
     add_slot_spots(spots, places, {c: {p: w for p, w in ps.items() if p in slot_info}
                                    for c, ps in (slot_members or {}).items() if any(p in slot_info for p in ps)},
                    lambda code: on_starmap(dc, code))
@@ -1587,6 +1834,7 @@ def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, ha
                     f['slots'] = it['slots']
                     f['inside'] = it.get('inside', [])
                     f['on_starmap'] = s.get('on_starmap', True)
+                f.update({k: it[k] for k in ('per_km2', 'grounds', 'share_is') if k in it})
                 found[it['ore']].append(f)
     # Scan readings and look-alikes, for ship rocks only: "reading = signature x rocks in the cluster"
     # is attested for a ship's scanner [ref]; for ROC and hand rocks it is not, so none is computed.
@@ -5678,7 +5926,10 @@ def main(argv=None):
     locs.spot_codes = set(spot_members)
     loc_entries, patterns, _notes = locs.build()
     _elements, rocks, preset_info, cluster_defs, spot_members, unplaced, ore_extra = build_ores(
-        game, locs, ents, presets_by_pak)
+        game, locs, ents, presets_by_pak, lambda rocks: build_ground(game, locs, ents, rocks))
+    for code, g in sorted((ore_extra.get('ground') or {}).items()):
+        print('  %s lists its ores by the ground: %s' % (code, ', '.join(
+            '%d %s' % (len(v), k) for k, v in sorted(g['rocks'].items()))))
 
     hand = {n: load_hand(n) for n in OUTPUTS}
     hand_keys = {}
@@ -5727,7 +5978,7 @@ def main(argv=None):
     slot_members = slot_places(game, ents, locs, slot_info) if slot_info else {}
     print('  places with a slot preset that holds a rock: %d' % len(slot_members))
     ores, spots = assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, hand_spots,
-                                ore_extra['clustering'], slot_members, slot_info)
+                                ore_extra['clustering'], slot_members, slot_info, ore_extra.get('ground'))
     for k, v in (ho.get('ores') or {}).items():
         ores.setdefault(k, {}).update(v)          # field-level: hand fields replace generated ones
     hand_keys['ores'] = set((ho.get('ores') or {}).keys())
@@ -5750,6 +6001,18 @@ def main(argv=None):
                   '"station" or "location", by its folder) and `on_starmap` whether the place\'s star-map record '
                   'is shown (false: hidden on the map and in the world) [game]; such a spot has `slot_inside`, and '
                   'one made for its slots `placed` "slots" and `on_starmap`. '
+                  'A spot with `placed` "ground" is a planet of the new kind, which lists its ores by the ground '
+                  'they stand on and not by a spawn table (Nyx I) [game]: its rocks and their `found` entries '
+                  'have `grounds` (the planet file\'s names), `per_km2`, the rocks a square kilometer of that '
+                  'ground holds, and `share`, worked out here as density x the ground\'s land x the part of the '
+                  'ground the ore takes, over the mode\'s sum. `share_is` says how good that figure is: "worked '
+                  'out"; "at most" (its ground is a tag whose land is not in the files read, taken as all of it); '
+                  '"by density only" (every ore of the mode is on such a tag). Such a rock stands alone (its '
+                  '`cluster` has the one size 1), and its signature is its own class\'s, not the other places\' '
+                  '(half of it for a ship rock on Nyx I). `grounds.<name>` gives the ground\'s `kind`, its name in '
+                  'words, its share of the dry `land`, the `towns` that stand on it (`near` and `wide`: its share '
+                  'of the dry ground within %d and %d km; the widest first) and the `regions` with the number of '
+                  'their towns on it; `sea` is the share of the planet under the sea. '
                   '`spots` (below) gives the full rock mix of each place. Each clusters[] entry '
                   'also has `clustering`, the cluster preset\'s probabilityOfClustering as the record gives it '
                   '(its scale is not stated); a ship rock whose value is under 100 does not always come in a '
@@ -5766,7 +6029,7 @@ def main(argv=None):
                   'that planet\'s moons that are spots, in orbit order, the nearest first: by the letter in the '
                   'moon\'s star-map record (Pyro5a .. Pyro5f) [game], checked against their distances from the '
                   'planet.'
-                  % int(LOOKALIKE_FRACTION * 100),
+                  % (int(LOOKALIKE_FRACTION * 100), GROUND_NEAR_KM, GROUND_WIDE_KM),
         'counts': {'ores': len(ores), 'spots': len(spots)}}),
         'ores': sort_map(ores), 'spots': sort_map(spots), 'systems': systems}
 

@@ -1095,7 +1095,7 @@ class RealTable(unittest.TestCase):
         with open(config.REFERENCE_DIR / "ores.json", encoding="utf-8") as f:
             cls.table = json.load(f)
 
-    def test_all_39_ores_and_86_spots(self):
+    def test_all_39_ores_and_87_spots(self):
         """NP-R8. 86 spots: the 79 of the spawn tables, and since T655 (Dec 12) the seven places the slot
         presets give that no spawn table had, all Sadaryx's in Nyx: the five public QV Breaker Stations
         (BRK-127, -204, -320, -425, -546) and the two groups of stations off the star map (31 and 5).
@@ -1105,9 +1105,9 @@ class RealTable(unittest.TestCase):
         self.assertEqual(len(self.doc["ores"]), 39)
         spots = [s["spot"] for p in self.doc["places"] for g in p["groups"] for s in g["spots"]]
         self.assertEqual(sorted(spots), sorted(self.table["spots"]))
-        self.assertEqual(len(spots), 86)
+        self.assertEqual(len(spots), 87)       # Nyx I since T1067
         self.assertEqual([(p["system"], sum(len(g["spots"]) for g in p["groups"])) for p in self.doc["places"]],
-                         [("Stanton", 36), ("Pyro", 38), ("Nyx", 12)])
+                         [("Stanton", 36), ("Pyro", 38), ("Nyx", 13)])
 
     def test_the_one_ore_with_no_spawn_record(self):
         """NP-R8: `pickable` false exactly for it, reading "no spawn record". Six until T655 (Dec 12): the
@@ -1161,7 +1161,7 @@ class RealTable(unittest.TestCase):
             "Stanton": [("Hurston", 10), ("Crusader", 8), ("ArcCorp", 7), ("microTech", 9), (None, 2)],
             "Pyro": [("Pyro I", 6), ("Monox", 6), ("Bloom", 6), ("Pyro IV", 1), ("Pyro V", 11), ("Terminus", 6),
                      (None, 2)],
-            "Nyx": [(None, 12)]})
+            "Nyx": [("Nyx I", 1), (None, 12)]})
         moons = {"Hurston": ["arial", "aberdeen", "magda", "ita"], "Crusader": ["cellin", "daymar", "yela"],
                  "ArcCorp": ["lyria", "wala"], "microTech": ["calliope", "clio", "euterpe"],
                  "Pyro V": ["ignis", "vatra", "adir", "fairo", "fuego", "vuur"]}     # orbit order: Pyro5a .. Pyro5f
@@ -1220,7 +1220,7 @@ class RealTable(unittest.TestCase):
         self.assertEqual({r["rock"] for r in by_mode["ROC"]}, {"4,000"})
         # 508 until T655, which added 15: Sadaryx at its seven Nyx spots, and Carinite, Carinite (Pure),
         # Jaclium and Saldynium each at Aberdeen and Daymar (the Orbageddon cave preset).
-        self.assertEqual(sum(len(r["at"]) for r in self.doc["ores"]), 523, "the (ore, spot) pairs")
+        self.assertEqual(sum(len(r["at"]) for r in self.doc["ores"]), 542, "the (ore, spot) pairs")
 
     def test_every_text_bounded_and_every_figure_worded(self):
         figure = r"^\d{1,3}(,\d{3})*$"

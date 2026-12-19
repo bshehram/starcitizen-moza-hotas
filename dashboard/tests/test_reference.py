@@ -267,7 +267,7 @@ class ReferenceTables(unittest.TestCase):
         Hurston); Pyro's against the chooser's capture [ref]."""
         spots, systems = self.t['ores']['spots'], self.t['ores']['systems']
         self.assertEqual(systems, {
-            'Nyx': {'planets': [], 'moons': {}},
+            'Nyx': {'planets': ['Nyx I'], 'moons': {}},           # since T1067: Nyx I's ores, by the ground
             'Pyro': {'planets': ['Pyro I', 'Monox', 'Bloom', 'Pyro IV', 'Pyro V', 'Terminus'],
                      'moons': {'Pyro V': ['Ignis', 'Vatra', 'Adir', 'Fairo', 'Fuego', 'Vuur']}},
             'Stanton': {'planets': ['Hurston', 'Crusader', 'ArcCorp', 'microTech'],
@@ -301,7 +301,7 @@ class ReferenceTables(unittest.TestCase):
         self.assertEqual(len(stanton), 12)
         pyro = {m: 'Pyro V' for m in ('Adir', 'Fairo', 'Fuego', 'Ignis', 'Vatra', 'Vuur')}
         self.assertEqual(moons, dict(stanton, **pyro))
-        self.assertEqual({s['planet'] for s in spots.values() if s['system'] == 'Nyx'}, {None})
+        self.assertEqual({s['planet'] for s in spots.values() if s['system'] == 'Nyx'}, {None, 'Nyx I'})
         for sid in ('aaron-halo', 'akiro-cluster', 'qv-breaker-station-brk-235', 'stanton-asteroid-mining-bases'):
             self.assertIsNone(spots[sid]['planet'], sid)
         self.assertEqual(spots['pyr2-l1-field']['planet'], 'Monox')
@@ -358,12 +358,13 @@ class ReferenceTables(unittest.TestCase):
 
     def test_ores_the_user_works_on(self):
         ores = self.t['ores']['ores']
-        # on 5.0 some ores have a second surface rock, *_v5, at half the reading and placed nowhere [game]
+        # on 5.0 some ores have a second surface rock, *_v5, at half the reading: Nyx I's (T1067) [game]
         for ore, sig in (('Tungsten', {3870}), ('Beryl', {3540, 1770}), ('Agricium', {3885, 1942})):
             with self.subTest(ore=ore):
                 sigs = {r['signature'] for r in ores[ore]['rocks'].values() if r['mode'] == 'ship'}
                 self.assertEqual(sigs, sig)
-                self.assertFalse([f for f in ores[ore]['found'] if str(f.get('rock')).endswith('_v5')])
+                self.assertEqual([f['spot'] for f in ores[ore]['found'] if str(f.get('rock')).endswith('_v5')],
+                                 [] if ore == 'Tungsten' else ['nyx-i'])
                 self.assertEqual(len(ores[ore]['quality']['values']), 8)
                 self.assertTrue(any(f['mode'] == 'ship' for f in ores[ore]['found']))
 
@@ -3404,8 +3405,9 @@ class Salvage(unittest.TestCase):
                           (2000, 'derelict', 'Redeemer'), (2000, 'hull piece', None), (2400, 'derelict', 'C2'),
                           (3000, 'derelict', '890'), (4000, 'hull piece', None), (6000, 'hull piece', None),
                           (6000, 'scrap', None)])
-        # 30 since T655: the seven spots of the breaker stations' own slots have no salvage group
-        self.assertEqual(len([s for s in self.ore_spots if s not in d['spots']]), 30)
+        # 30 since T655: the seven spots of the breaker stations' own slots have no salvage group; 31 since
+        # T1067: nor has Nyx I, whose planet file lists its ores
+        self.assertEqual(len([s for s in self.ore_spots if s not in d['spots']]), 31)
 
 
 class _FakeDC:
@@ -5558,12 +5560,171 @@ class SlotPresets(unittest.TestCase):
         public = sorted(f['name'] for f in found if f.get('on_starmap'))
         self.assertEqual(public, ['QV Breaker Station BRK-%s' % n for n in ('127', '204', '320', '425', '546')])
         self.assertTrue(any(f.get('on_starmap') is False for f in found))
+        self.assertEqual([f['spot'] for f in found if not f.get('slots')], ['nyx-i'])    # T1067: by its ground
         for f in found:
-            self.assertEqual((f['mode'], f['slots'], f['inside']), ('hand', ['Sadaryx minable'], ['station']))
+            if f['spot'] != 'nyx-i':
+                self.assertEqual((f['mode'], f['slots'], f['inside']), ('hand', ['Sadaryx minable'], ['station']))
         for s in doc['spots'].values():                               # no slot rock beside a spawn-table place of it
             for items in s['rocks'].values():
                 rocks = [(it['rock'], bool(it.get('slots'))) for it in items if it.get('slots')]
                 self.assertEqual(len(rocks), len(set(rocks)))
+
+
+class GroundPlanets(unittest.TestCase):
+    """Nyx I (T1067, 5.0): a planet that lists its ores by the ground they stand on, in its own planet file, and
+    has no spawn table. The table, and the step of build_reference.py that makes it, on invented data."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.br = import_generator()
+        cls.doc = load('ores.json')
+        cls.spot = cls.doc['spots']['nyx-i']
+
+    def test_the_planet_in_the_table(self):
+        s = self.spot
+        self.assertEqual((s['name'], s['kind'], s['system'], s['planet'], s['placed'], s['mixes'], s['places']),
+                         ('Nyx I', 'planet', 'Nyx', 'Nyx I', 'ground', ['nyx1.ale resourceDistributions'], ['nyx-i']))
+        self.assertEqual([k for k, v in self.doc['spots'].items() if v.get('placed') == 'ground'], ['nyx-i'])
+        ores = {m: {r['ore']: r for r in rows} for m, rows in s['rocks'].items()}
+        self.assertEqual({m: sorted(v) for m, v in ores.items()}, {
+            'ship': ['Agricium', 'Aluminum', 'Aslarite', 'Beryl', 'Bexalite', 'Copper', 'Gold', 'Hephaestanite',
+                     'Laranite', 'Quartz', 'Savrilium', 'Tin', 'Titanium', 'Torite'],
+            'vehicle': ['Feynmaline', 'Glacosite'], 'hand': ['Aphorite', 'Dolivine', 'Sadaryx']})
+        # the planet file's own figures, read by eye on Dec 19, 2026 (build 5.0.205.33738)
+        self.assertEqual({o: (r['per_km2'], r['grounds']) for o, r in ores['ship'].items() if o in (
+            'Copper', 'Aluminum', 'Gold', 'Savrilium', 'Beryl')}, {
+            'Copper': (0.145, ['arid_01']), 'Aluminum': (0.141, ['arid_01']),
+            'Gold': (0.0351, ['granite_01', 'granite_02']), 'Savrilium': (0.00832, ['balanced_01']),
+            'Beryl': (0.00637, ['LooseRock'])})
+        self.assertEqual({o for o, r in ores['ship'].items() if r['share_is'] != 'worked out'}, {'Beryl'})
+        self.assertEqual({r['share_is'] for r in ores['vehicle'].values()}, {'worked out'})
+        self.assertEqual({r['share_is'] for r in ores['hand'].values()}, {'by density only'})
+        for rows in s['rocks'].values():
+            self.assertAlmostEqual(sum(r['share'] for r in rows), 1.0, places=2)
+            self.assertEqual([r['share'] for r in rows], sorted((r['share'] for r in rows), reverse=True))
+        self.assertEqual(s['rocks']['ship'][0]['ore'], 'Copper')
+
+    def test_the_rocks_stand_alone_and_read_by_their_own_signature(self):
+        for mode, rows in self.spot['rocks'].items():
+            for r in rows:
+                with self.subTest(ore=r['ore']):
+                    rock = self.doc['ores'][r['ore']]['rocks'][r['rock']]
+                    self.assertTrue(r['rock'].endswith('_v5'))
+                    self.assertEqual(len(rock['clusters']), 1)
+                    c = rock['clusters'][0]
+                    self.assertEqual((c['preset'], [z['rocks'] for z in c['sizes']] if mode == 'ship' else [1]),
+                                     (self.br.GROUND_SETUP, [1]))
+                    if mode == 'ship':
+                        self.assertEqual(c['sizes'][0]['scan'], rock['signature'])
+                    f = [x for x in self.doc['ores'][r['ore']]['found'] if x['spot'] == 'nyx-i']
+                    self.assertEqual([(x['rock'], x['share'], x['grounds'], x['per_km2'], x['share_is']) for x in f],
+                                     [(r['rock'], r['share'], r['grounds'], r['per_km2'], r['share_is'])])
+        rocks = self.doc['ores']['Copper']['rocks']
+        self.assertEqual((rocks['MineableRock_SurfaceCommon_Copper_v5']['signature'],
+                          rocks['MineableRock_SurfaceCommon_Copper']['signature']), (2120, 4240))
+
+    def test_the_grounds(self):
+        g = self.spot['grounds']
+        for kind in ('geology', 'soil'):
+            self.assertLessEqual(sum(v['land'] for v in g.values() if v['kind'] == kind), 1.0)
+        self.assertEqual({k for k, v in g.items() if v['kind'] == 'tag'},
+                         {'LooseRock', 'Grass_Low', 'Grass_High', 'Water_Stagnant'})
+        self.assertEqual((g['arid_01']['name'], g['semi_arid_01']['name'], g['granite_02']['name'],
+                          g['LooseRock']['name']), ('arid', 'semi-arid', 'granite 2', 'loose rock'))
+        # the desert region's towns stand on the arid ground: the map and the towns' places agree
+        self.assertEqual(g['arid_01']['regions'][0]['name'], 'Planters Claim')
+        for v in g.values():
+            for t in v.get('towns', []):
+                self.assertGreaterEqual(t['near'], 0.9)
+                self.assertTrue(t['name'] and t['region'])
+        self.assertTrue(0.3 < self.spot['sea'] < 0.5)
+
+    def test_the_slots_that_hold_an_ore_stay(self):
+        """Nyx I's table is no spawn table: Sadaryx keeps the breaker stations, whose own slots hold it."""
+        slots = [f for f in self.doc['ores']['Sadaryx']['found'] if f.get('slots')]
+        self.assertGreater(len(slots), 5)
+
+    def test_words_and_values(self):
+        br = self.br
+        names = ['granite_01', 'granite_02', 'arid_01', 'semi_arid_01', 'LooseRock']
+        self.assertEqual([br.ground_word(n, names) for n in names],
+                         ['granite 1', 'granite 2', 'arid', 'semi-arid', 'loose rock'])
+        body = b'CrCh\0\0{"a": {"resourceDistributions": [ {"x": 1} ],\n"fPlanetTerrainRadius": 1000.5, "z": [' + b'9' * 50
+        self.assertEqual(br.ground_value(body, br.GROUND_KEY), [{'x': 1}])
+        self.assertEqual(br.ground_value(body, b'"fPlanetTerrainRadius"'), 1000.5)
+        self.assertIsNone(br.ground_value(body, b'"uniqueSoilSetGUIDs"'))
+
+    @staticmethod
+    def maps(w, h, red, green, height):
+        """Two invented planet maps: `red`, `green` and `height` are functions of (x, y) on a w x h map."""
+        def dds(bits, w, h, data):
+            head = bytearray(128)
+            head[:4] = b'DDS '
+            head[12:20] = h.to_bytes(4, 'little') + w.to_bytes(4, 'little')
+            head[88:92] = bits.to_bytes(4, 'little')
+            return bytes(head) + data
+        geo = b''.join(bytes((7, green(x, y), red(x, y), 0)) for y in range(h) for x in range(w))
+        elev = b''.join(height(x // 2, y // 2).to_bytes(2, 'little') for y in range(2 * h) for x in range(2 * w))
+        return dds(32, w, h, geo), dds(16, 2 * w, 2 * h, elev)
+
+    def test_the_ground_map(self):
+        """A map of 16 x 8 points: geology 2 on the eastern half and 0 on the western, soil 1 in the north and 3 in
+        the south, the sea over one column; the shares are of the dry land, and a place reads its own ground."""
+        red = lambda x, y: 130 if x < 8 else 5
+        green = lambda x, y: 10 if y < 4 else 150
+        geo, elev = self.maps(16, 8, red, green, lambda x, y: 1000 if x == 15 else 40000)
+        gm = self.br.GroundMap(geo, elev, 1000000.0, 0.5)
+        land, sea = gm.land()
+        self.assertAlmostEqual(sea, 1 / 16)
+        self.assertAlmostEqual(land['geology', 2], 8 / 15)
+        self.assertAlmostEqual(land['geology', 0], 7 / 15)
+        self.assertAlmostEqual(land['soil', 1], 0.5)
+        self.assertAlmostEqual(land['soil', 3], 0.5)
+        place = lambda lon, lat: (math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat))
+        self.assertEqual(gm.around(place(1.0, 0.8), 300.0), {('geology', 2): 1.0, ('soil', 1): 1.0})
+        self.assertEqual(gm.around(place(4.0, -0.8), 300.0), {('geology', 0): 1.0, ('soil', 3): 1.0})
+        with self.assertRaises(ValueError):
+            self.br.GroundMap(elev, geo, 1000000.0, 0.5)
+
+    def test_the_mix(self):
+        """Density x land x sub portion; an ore on two grounds adds them, one on a tag counts all the land and says
+        "at most"; a plant (no rock class) and a density of 0 are left out."""
+        rock = {'a': ('Rock_A', 'Copper', 'ship'), 'b': ('Rock_B', 'Gold', 'ship'), 'c': ('Rock_C', 'Beryl', 'ship'),
+                'd': ('Rock_D', 'Aphorite', 'hand'), 'e': ('Rock_E', 'Dolivine', 'hand')}
+
+        def dist(cls, name, kind, density, guid='0', portion=1.0):
+            return {'entityClass': cls, 'name': name, 'eDistType': kind, 'fDensity': density, 'distGUID': guid,
+                    'fSubDistributionPortion': portion}
+        rows = [{'distributions': [dist('a', 'arid_01', 'eSubstate', 0.2, 's1', 0.5)]},
+                {'distributions': [dist('b', 'granite_01', 'eGeology', 0.1, 'g1', 0.5),
+                                   dist('b', 'granite_02', 'eGeology', 0.1, 'g2', 0.5)]},
+                {'distributions': [dist('c', 'LooseRock', 'eTagSet', 0.01)]},
+                {'distributions': [dist('d', 'LooseRock', 'eTagSet', 0.3)]},
+                {'distributions': [dist('e', 'Grass_Low', 'eTagSet', 0.1), dist('e', 'Grass_High', 'eTagSet', 0.1)]},
+                {'distributions': [dist('z', 'Tree', 'eTagSet', 9.0), dist('a', 'arid_01', 'eSubstate', 0, 's1')]}]
+        land = {('soil', 's1'): 0.5, ('geology', 'g1'): 0.2, ('geology', 'g2'): 0.2}
+        got = self.br.ground_mix(rows, land, rock.get)
+        self.assertEqual([(r['ore'], r['share'], r['share_is'], r['grounds'], r['per_km2']) for r in got['ship']], [
+            ('Copper', 0.625, 'worked out', ['arid_01'], 0.2),
+            ('Gold', 0.25, 'worked out', ['granite_01', 'granite_02'], 0.1),
+            ('Beryl', 0.125, 'at most', ['LooseRock'], 0.01)])
+        self.assertEqual([(r['ore'], r['share'], r['share_is']) for r in got['hand']],
+                         [('Aphorite', 0.75, 'by density only'), ('Dolivine', 0.25, 'by density only')])
+        one = self.br.ground_mix(rows[3:4], land, rock.get)
+        self.assertEqual([(r['ore'], r['share'], r['share_is']) for r in one['hand']], [('Aphorite', 1, 'worked out')])
+
+    def test_the_towns(self):
+        """A named town's place is from the planet's center, turned back by the planet's own turn; one without a
+        name, and one on another body, are left out."""
+        turn = (math.sqrt(0.5), 0.0, 0.0, math.sqrt(0.5))          # a quarter turn about z
+        ents = [{'entity': 'planet', 'parent': None, 'gpos': (100.0, 0.0, 0.0), 'grot': turn},
+                {'entity': 'sector_ht_a_desert_001 (Sand Land)', 'parent': 0, 'gpos': (100.0, 5.0, 0.0), 'grot': turn},
+                {'entity': 'cluster_ht_a_xs_001 (Dry Rest)', 'parent': 1, 'gpos': (100.0, 10.0, 0.0), 'grot': turn},
+                {'entity': 'cluster_ht_a_meteorite_probe_m_019', 'parent': 1, 'gpos': (0.0, 0.0, 0.0), 'grot': turn},
+                {'entity': 'cluster_ht_a_xs_001 (Far Away)', 'parent': None, 'gpos': (0.0, 0.0, 0.0), 'grot': turn}]
+        got = self.br.ground_towns(ents, 0)
+        self.assertEqual([(t, r, tuple(round(v, 6) for v in p)) for t, r, p in got],
+                         [('Dry Rest', 'Sand Land', (10.0, 0.0, 0.0))])
 
 
 if __name__ == '__main__':
