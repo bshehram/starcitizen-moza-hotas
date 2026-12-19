@@ -106,7 +106,7 @@ class R24TheBlock(LimitsCase):
                          [("GPU memory", "%", False, 1, 100), ("CPU load", "%", False, 1, 100),
                           ("Memory", "%", False, 1, 100)])
         for name, pair in config.DEFAULTS["stats"]["limits"].items():   # the recommended numbers' one home
-            if pair is not None:
+            if pair is not None and name in ORDER:              # the server's three: test_sysstats_server
                 self.assertEqual(rows[name]["rec"], pair, name)
         self.assertEqual(rows["gpu_temp"]["rec"], {"warn": 83, "bad": 93}, "no card read yet")
 

@@ -38,11 +38,21 @@ value is back past that number by MARGIN. `build` makes the event from the readi
 values, the game's state with the capture's recent rows, the settings and the limits; it is pure (the
 time comes in as `now`).
 
+**The game's own numbers** (plan T1009 stage B6a): with Star Citizen 5.0's stream read through CIG's SDK
+and the game's *Game Telemetry Debug Info* option on, the stream's model has a `debug` block, and the
+event then gains `server` (the server's frame rate, the ping and the packet loss, `_server`), and
+`gpu.vram` is the game's own video memory figures, marked `"from": "game"` (`_game_vram`). Without that
+block (no model, another telemetry source, the option off) neither key is there and the event is the one it
+was before, byte for byte. No text the game sent is read here: the block is numbers, and `game.state` is
+only compared with MENU_STATES.
+
 **The sampler**: one daemon thread, `scdash-stats`. Every EVERY_S it asks `pages()`; with no page it
 calls no source at all. Otherwise it reads each source alone (a source that raises gives nulls, is
 closed and is tried again no sooner than RETRY_S later, with one log line when its state changes),
 reads the settings at its first sample, when the game's state moves between "off" and anything else,
-and every SETTINGS_S, builds the event and hands its text to `publish`. When `limits()` gives other
+and every SETTINGS_S, asks `stream()` once for the stream's model (it belongs to the service's loop, which
+replaces it whole: read, never changed and never kept), builds the event and hands its text to `publish`.
+When `limits()` gives other
 limits than at its last sample, the levels' memory is dropped first (T658 stage S5, R27), so no level is
 held by an old number's margin. `stop()` returns within STOP_S
 even when a source call never returns; that thread is then left behind, publishes nothing more, and
@@ -80,6 +90,7 @@ GRAPH_POINTS = 60           # ... 60 of them (5 minutes) ...
 GRAPH_LAG_S = 3             # ... the newest one whose last second ended at least this long ago (rows lag 2 to 3 s)
 GRAPH_TOP = 60              # the graph's scale: 60, or the highest point rounded up to the next 10
 MARGIN = 2                  # a level is left once the value is back past its number by this
+MARGINS = {"loss": 0.5}     # ... but for a row whose numbers are small: packet loss, 2 % amber (Dec 18, T1032)
 GPU_TEMP_UNDER = 10         # gpu_temp from the card: amber this far under its maximum, red at it
 GPU_TEMP_FALLBACK = (83, 93)    # ... and these when the card gives no maximum
 COST_WINDOW = 60            # `status()["last_ms"]`: the mean over the last this many samples
@@ -97,8 +108,15 @@ LEVELS = {"fps": ("fps", True, ("LOW", "VERY LOW")),
           "gpu_power": ("gpu_power_pct", False, ("NEAR LIMIT", "AT LIMIT")),
           "vram": ("vram_pct", False, ("NEAR FULL", "FULL")),
           "cpu_load": ("cpu_load", False, ("HIGH", "MAXED")),
-          "mem": ("mem_pct", False, ("NEAR FULL", "FULL"))}
+          "mem": ("mem_pct", False, ("NEAR FULL", "FULL")),
+          "server_fps": ("server_fps", True, ("LOW", "VERY LOW")),       # the game's server (`_server`)
+          "ping": ("ping", False, ("HIGH", "VERY HIGH")),
+          "loss": ("loss", False, ("HIGH", "VERY HIGH"))}
 _ORDER = ("ok", "warn", "bad")
+MENU_STATES = ("front_end", "loading")      # the model's `game.state` while no server is joined: the dash
+NO_SERVER = "\u2013"                        # the en dash
+UNKNOWN = "?"
+MIB_PER_GIB = 1024.0
 
 # The settings line's words [game: the presets' numbers, sys_spec_Full.cfg; seen: the menus' order and
 # the defaults, the user's captures of 2026-12-12; a list's value being its place from 0 is inferred,
@@ -544,8 +562,8 @@ def settings_parts(attrs, head):
 def level(value, warn, bad, prev=None, margin=0, low=False):
     """"ok", "warn" or "bad" for `value` (None for None). High is bad, entered at or over the number;
     with `low`, entered under it. With `prev` (the last level), a level is left for a better one only
-    once the value is past its number by `margin` (at or under the number less the margin; with `low`,
-    at or over the number plus the margin), one level at a time."""
+    once the value is past its number by `margin` (at or under the number less the margin, 0 always
+    being enough; with `low`, at or over the number plus the margin), one level at a time."""
     if value is None:
         return None
 
@@ -558,7 +576,7 @@ def level(value, warn, bad, prev=None, margin=0, low=False):
     held = prev
     while held != raw:
         n = numbers[held]
-        if not (value >= n + margin if low else value <= n - margin):
+        if not (value >= n + margin if low else value <= max(n - margin, 0)):
             break
         held = _ORDER[_ORDER.index(held) - 1]
     return held
@@ -593,6 +611,76 @@ def _dec_text(v):
     return None if v is None else "%.1f" % v
 
 
+def _loss_shown(v):
+    """A packet loss as the number shown, rounded half up once: to a tenth under 10, whole from there (9.96
+    is 10, 12.46 is 12)."""
+    tenths = _half_up(v * 10.0) / 10.0
+    return float(_half_up(v)) if tenths >= 10 else tenths
+
+
+def _loss_text(v):
+    """`_loss_shown`'s number as text: whole from 10 up and for none at all ("0"), else one decimal."""
+    return None if v is None else "%d" % v if v >= 10 or v == 0 else "%.1f" % v
+
+
+def _judged(name, value, limits, static, prev, levels):
+    """(level, word) of a level row (a name of LEVELS) for `value`, (None, None) for no value; the level
+    is put in `levels`, the memory the next call gets back as `prev`."""
+    if value is None:
+        levels[name] = None
+        return None, None
+    warn, bad = limit_pair(name, limits, static)
+    lvl = level(value, warn, bad, prev.get(name), MARGINS.get(name, MARGIN), LEVELS[name][1])
+    levels[name] = lvl
+    words = LEVELS[name][2]
+    return lvl, words[0] if lvl == "warn" else words[1] if lvl == "bad" else None
+
+
+def _debug_of(stream):
+    """The stream's `debug` block, or None: no model, or a model without one (plan T1009 5.4)."""
+    debug = stream.get("debug") if isinstance(stream, dict) else None
+    return debug if isinstance(debug, dict) else None
+
+
+def _server(stream, limits, prev, levels):
+    """The event's `server`, or None (the key is then left out) when the model has no `debug` block: the
+    server's frame rate (whole), the ping in ms (whole, "1,240") and the packet loss in percent, each
+    {"text", "level", "word"}. `state` "stale": the model is stale, every text `?`; "none": the game is in
+    its menu or loading, so no server is joined, every text the en dash; else "ok", where a number the
+    stream did not send is `?`. Each is judged on the number shown, as the frame rate is. Pure but for
+    `levels`, which takes the three levels while the block is there."""
+    debug = _debug_of(stream)
+    if debug is None:
+        return None
+    game = stream.get("game")
+    state = "stale" if stream.get("stale") is True else \
+        "none" if isinstance(game, dict) and game.get("state") in MENU_STATES else "ok"
+    fps, ping, loss = (_num(debug.get(key)) if state == "ok" else None
+                       for key in ("server_fps", "ping_ms", "loss_pct"))
+    fps, ping = (None if v is None else _half_up(v) for v in (fps, ping))
+    loss = None if loss is None else _loss_shown(loss)
+    missing = NO_SERVER if state == "none" else UNKNOWN
+    out = {"state": state}
+    for key, name, value, text in (("fps", "server_fps", fps, _int_text(fps)),
+                                   ("ping", "ping", ping, None if ping is None else "{:,}".format(ping)),
+                                   ("loss", "loss", loss, _loss_text(loss))):
+        lvl, word = _judged(name, value, limits, None, prev, levels)
+        out[key] = {"text": missing if text is None else text, "level": lvl, "word": word}
+    return out
+
+
+def _game_vram(stream):
+    """(used, budget) in GiB from the game's own figures, or None: no `debug` block, a stale model, or not
+    two numbers with a budget above 0. The GPU memory row is then the card's, as without a stream."""
+    debug = _debug_of(stream)
+    if debug is None or stream.get("stale") is True:
+        return None
+    used, budget = _num(debug.get("vram_used_mb")), _num(debug.get("vram_budget_mb"))
+    if used is None or budget is None or budget <= 0:
+        return None
+    return used / MIB_PER_GIB, budget / MIB_PER_GIB
+
+
 def _fill(v, of):
     if v is None or of is None or of <= 0:
         return None
@@ -620,15 +708,16 @@ def _graph(now, rows):
     return {"step_s": GRAPH_STEP_S, "top": max(GRAPH_TOP, int(math.ceil(peak / 10.0)) * 10), "fps": points}
 
 
-def build(now, readings, static, game, attrs, limits, prev):
+def build(now, readings, static, game, attrs, limits, prev, stream=None):
     """(event, levels): the `stats` event of the plan's *Data shapes* as a dict, and the levels to pass
     back as `prev` next time. `readings`: {"cpu", "mem", "gpu", "cpu_power"}, each a source's reading or
     None; `static`: the GPU's static values or None; `game`: {"state", "rows", "head"} ("capturing"
     turns into "no_frames" when no row's second ended within FRESH_S of `now`; a state it does not know
     is "failed"); `attrs`: `read_settings`'s dict or None; `limits`: `stats.limits` as
     `config.stats_setting` gives them (None: the recommended ones); `prev`: the last call's levels or
-    None. Pure: no clock, no I/O. Every value that cannot be read is null, and so are its fill, level
-    and word."""
+    None; `stream`: the stream's model (`Readouts.sample`) or None, read and never changed: with a `debug`
+    block in it the event has `server` and, when the game sent them, its own GPU memory figures. Pure: no
+    clock, no I/O. Every value that cannot be read is null, and so are its fill, level and word."""
     readings = readings if isinstance(readings, dict) else {}
     static = static if isinstance(static, dict) else {}
     game = game if isinstance(game, dict) else {}
@@ -637,14 +726,7 @@ def build(now, readings, static, game, attrs, limits, prev):
     levels = {}
 
     def judged(name, value):
-        if value is None:
-            levels[name] = None
-            return None, None
-        warn, bad = limit_pair(name, limits, static)
-        lvl = level(value, warn, bad, prev.get(name), MARGIN, LEVELS[name][1])
-        levels[name] = lvl
-        words = LEVELS[name][2]
-        return lvl, words[0] if lvl == "warn" else words[1] if lvl == "bad" else None
+        return _judged(name, value, limits, static, prev, levels)
 
     def part(name):
         got = readings.get(name)
@@ -686,6 +768,9 @@ def build(now, readings, static, game, attrs, limits, prev):
     limit_w = limit_w if limit_w is not None and limit_w > 0 else None
     p_level, p_word = judged("gpu_power", None if power is None or limit_w is None else 100.0 * power / limit_w)
     used, total = _num(gpu.get("mem_used_gb")), _num(gpu.get("mem_total_gb"))
+    in_game = _game_vram(stream)
+    if in_game is not None:                                             # the game's own figures lead
+        used, total = in_game
     total = total if total is not None and total > 0 else None
     used = used if total is not None else None
     v_level, v_word = judged("vram", None if used is None else 100.0 * used / total)
@@ -695,6 +780,8 @@ def build(now, readings, static, game, attrs, limits, prev):
                            "level": p_level, "word": p_word},
                  "vram": {"text": _dec_text(used), "of": _dec_text(total), "fill": _fill(used, total),
                           "level": v_level, "word": v_word}}
+    if in_game is not None:
+        gpu_block["vram"]["from"] = "game"
 
     cpu_load = _num(part("cpu").get("load"))
     cpu_load = None if cpu_load is None else min(100.0, max(0.0, cpu_load))
@@ -721,6 +808,9 @@ def build(now, readings, static, game, attrs, limits, prev):
     event = {"v": 1, "t": int(math.floor(now)), "game": {"state": state, "word": STATES[state]},
              "fps": fps, "graph": graph, "gpu": gpu_block, "cpu": cpu_block, "mem": mem_block,
              "settings": settings}
+    server = _server(stream, limits, prev, levels)
+    if server is not None:
+        event["server"] = server
     return event, levels
 
 
@@ -738,15 +828,18 @@ class Sampler:
     "rows": [...], "head": <the run head> or None}. `limits()`: the limits as `config.stats_setting`
     gives them. `live`: the game's LIVE folder or None. `log`: a `logging.Logger` or None. `mono` (the
     retry and settings times), `clock` (the event's time) and `cpu_time` (a sample's cost) are for
-    tests; `settings` reads attributes.xml (`read_settings`)."""
+    tests; `settings` reads attributes.xml (`read_settings`). `stream()`: the stream's model (`build`'s
+    `stream`), asked once a sample; None, or one that raises, is no stream for that sample."""
 
     def __init__(self, sources, publish, pages, game, limits, live, log=None, mono=time.monotonic,
-                 clock=time.time, cpu_time=time.thread_time, every=EVERY_S, settings=read_settings):
+                 clock=time.time, cpu_time=time.thread_time, every=EVERY_S, settings=read_settings,
+                 stream=None):
         self._sources = {name: sources[name] for name in SOURCE_NAMES if name in sources}
         self._publish, self._pages, self._game, self._limits = publish, pages, game, limits
         self._live, self._log = live, log
         self._mono, self._clock, self._cpu_time, self._every = mono, clock, cpu_time, every
         self._settings = settings
+        self._stream = stream                   # plan T1009 stage B6a
         self._lock = threading.Lock()           # the thread handle and the status fields
         self._thread = None
         self._halt = None
@@ -849,7 +942,8 @@ class Sampler:
         if limits != self._prev_limits:                                 # T658 stage S5 (R27): new numbers
             self._prev = None                                           # drop the levels' memory
             self._prev_limits = copy.deepcopy(limits)
-        event, self._prev = build(self._clock(), readings, self._static, game, attrs, limits, self._prev)
+        event, self._prev = build(self._clock(), readings, self._static, game, attrs, limits, self._prev,
+                                  stream=self._stream_now())
         text = dumps(event)
         if halt is not None and halt.is_set():
             return None
@@ -880,6 +974,13 @@ class Sampler:
                 rows = []
         head = snap.get("head")
         return {"state": state, "rows": rows, "head": head if isinstance(head, dict) else None}
+
+    def _stream_now(self):
+        """The stream's model as it is now, or None (no callable, or one that raises)."""
+        try:
+            return self._stream() if self._stream is not None else None
+        except Exception:                                               # noqa: BLE001
+            return None
 
     def _settings_now(self, state):
         now = self._mono()
