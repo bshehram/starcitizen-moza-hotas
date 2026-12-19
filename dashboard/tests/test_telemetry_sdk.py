@@ -17,6 +17,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import scdash_testlib as lib
 import test_telemetry_layout as tl
@@ -233,6 +234,15 @@ class Lines(Base):
 
     def feed(self, obj):
         self.r._line(json.dumps(obj).encode("utf-8") + b"\n")
+
+    def test_a_frame_that_cannot_be_built_is_tried_once(self):
+        self.feed(frame(1, SHIP)["line"])
+        with mock.patch.object(self.r._readings, "build", side_effect=ValueError("invented")) as build:
+            for _ in range(3):
+                self.assertIsNone(self.r.latest()[0])
+        self.assertEqual((build.call_count, self.r.status()["decode_errors"]), (1, 1))
+        self.feed(frame(2, SHIP)["line"])
+        self.assertIsNotNone(self.r.latest()[0], "the next frame is read")
 
     def test_each_row_of_the_state_table(self):
         rows = [({"state": "connecting", "auth": "profile", "attempt": 0}, ("waiting", "connecting")),
@@ -503,6 +513,27 @@ class Lifetime(Base):
         self.assertEqual(la.calls, ["layout"])
         self.assertEqual(r.status()["starts"], 0)
 
+    def test_the_port_given_during_the_layout_call_is_the_one_used(self):
+        la, r = self.slow()
+        r.set_port(PORT + 1)
+        args = []
+        with mock.patch.object(r, "_args", side_effect=lambda port: args.append(port) or []):
+            la.release.set()
+            self.assertTrue(wait_for(lambda: args))
+            r.stop()
+            r.join(8)
+        self.assertEqual(args[0], PORT + 1)
+
+    def test_a_game_check_that_raises_is_a_shut_gate_and_the_thread_lives(self):
+        la = self.script([CONNECTED, {"wait_stdin": True}])
+        r = self.reader(la, default_port=PORT)
+        r.game_running = mock.Mock(side_effect=OSError("invented"))
+        r.start()
+        self.assertTrue(wait_for(lambda: self.state(r) == ("idle", sdk.REASON_NOT_RUNNING)))
+        self.assertEqual(la.runs(), [])
+        r.game_running = lambda: True
+        self.assertTrue(wait_for(lambda: r.connected), r.status())
+
     def test_stop_during_the_layout_call_starts_no_run(self):
         la, r = self.slow()
         r.stop()
@@ -627,11 +658,11 @@ class EndToEnd(Base):
         tl.real_layout_or_skip(self)
         pp = self.dir / "passphrase.txt"
         pp.write_text(PASSPHRASE, encoding="utf-8")
-        mock = subprocess.Popen([str(BIN / "scbridge-mock.exe"), "--passphrase-file", str(pp), "--interval-ms", "50"],
+        server = subprocess.Popen([str(BIN / "scbridge-mock.exe"), "--passphrase-file", str(pp), "--interval-ms", "50"],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
-            first = json.loads(mock.stdout.readline().decode("utf-8"))
+            first = json.loads(server.stdout.readline().decode("utf-8"))
             port = int(first["addr"].rsplit(":", 1)[1])
             self.assertTrue(first["addr"].startswith("127.0.0.1:"))
             r = sdk.SdkReader(self.live, game_running=lambda: True, default_port=port)
@@ -647,9 +678,9 @@ class EndToEnd(Base):
             r.stop()
             self.assertTrue(r.join(8))
         finally:
-            mock.stdin.close()
-            rest = mock.stdout.read().decode("utf-8", "replace")
-            mock.wait(10)
+            server.stdin.close()
+            rest = server.stdout.read().decode("utf-8", "replace")
+            server.wait(10)
         counters = [json.loads(x) for x in rest.splitlines() if '"counters"' in x]
         self.assertTrue(counters)
         self.assertEqual(counters[-1].get("trigger_calls"), 0)
