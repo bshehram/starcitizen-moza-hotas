@@ -27,8 +27,8 @@ guide/data/
 # The force-feedback service's own data: status, settings, logs, bench records (ffb/CLAUDE.md, plan T693)
 ffb/data/
 
-# MOZA's SDK writes its own log, devsdk.log, into the working folder (stage M1, plan T693)
-devsdk.log
+# MOZA's SDK writes its own log, devsdk.log (devsdk.log.1 and on after 10 MB), into the working folder (stage M1, plan T693)
+devsdk.log*
 
 # The SDK bridge's build: scbridge.exe, scbridge-mock.exe and build.json, made by tools/scsdk.py build (plan T1000)
 scsdk/bin/
