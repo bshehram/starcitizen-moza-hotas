@@ -386,7 +386,7 @@ class RawCeiling(Effects):
         with mock.patch.dict(moza.FULL_SCALE, {"coefficient": 32767}):
             self.assert_refused(lambda: b.spring(7, "y", 100, 10, 500))
             self.assert_refused(lambda: b.damper(8, "y", 31, 10, 500))
-            b.spring(7, "y", 30, 10, 500)
+            b.spring(7, "y", 30, 5, 500)
         coefficients = [v for s in self.lib.sent if s[0] == 607 for v in s[1][3:5]]
         self.assertEqual(coefficients[-2:], [9830, 9830])
         self.assertLessEqual(max(coefficients), 10000)
