@@ -1,13 +1,55 @@
 {
- "_doc": "Hand-written rules for shops.json, read by build_reference.py. Every shop name and place comes from the game's object containers; these rules only word them. `kinds`: the first rule whose `pattern` matches the shop name and whose `inventory` equals the shop's inventory type in the game files (COMMODITY or ITEM) gives the kind; a rule without one of the two ignores it. `labels`: the first pattern matching the shop name gives its display name; without one, a shop franchise name from the game (ShopFranchise records) that appears in the shop name, else the shop name itself in words. `shops`: per-name overrides, field by field.",
+ "_doc": "Hand-written rules for shops.json, read by build_reference.py. Every shop name and place comes from the game's object containers; these rules only word them. `kinds`: the first rule whose `pattern` matches the shop name and whose `inventory` equals the shop's inventory type in the game files (COMMODITY or ITEM) gives the kind; a rule without one of the two ignores it. `labels`: the first pattern matching the shop name gives its display name; without one, a shop franchise name from the game (ShopFranchise records) that appears in the shop name, else the shop name itself in words. A label rule may also give `sells` (kinds of goods, from UEX's player reports read 2026-12-19), `where` (the part of a place, by place id, from the containers), `uex` (UEX's names for the terminal) and `name_src` (`ref`: the name is UEX's). `services`: per place id, `notes` for shops.json's services, each with its source. `shops`: per-name overrides, field by field.",
  "kinds": [
+  {"pattern": "(?i)levski_dealership", "kind": "ship dealer"},
   {"pattern": "(?i)rental", "kind": "rental"},
   {"pattern": "(?i)landing_?services", "kind": "landing services"},
   {"pattern": "(?i)refinery", "kind": "refinery"},
   {"inventory": "COMMODITY", "kind": "commodity terminal"},
-  {"inventory": "ITEM", "kind": "item shop"}
+  {"inventory": "ITEM", "kind": "item shop"},
+  {"pattern": "(?i)pharmacy|armor_utilstation|cafemusain", "kind": "item shop"}
  ],
  "labels": [
+  {"pattern": "(?i)cordrys_levski", "name": "Cordry's", "sells": "armor, helmets, undersuits, backpacks", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Cordry's"]},
+  {"pattern": "(?i)conscientiousobjects_levski", "name": "Conscientious Objects", "sells": "personal weapons, magazines, optics and other attachments", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Conscientious Objects"]},
+  {"pattern": "(?i)cafemusain", "name": "Café Musain", "sells": "drinks and food", "where": {"levski": "Grand Barter, the bottom deck"}},
+  {"pattern": "(?i)levski_dealership_teachs", "name": "Teach's Ship Shop", "sells": "ships and ground vehicles", "where": {"levski": "Teach's hall"}, "uex": ["Teach's Ship Shop"]},
+  {"pattern": "(?i)levski_shipitems_teachs", "name": "Teach's ship parts", "sells": "ship guns, coolers, shields, power plants, quantum drives, bombs, flight blades, Apollo medical modules", "where": {"levski": "Teach's hall"}, "uex": ["Teach's Item Shop"]},
+  {"pattern": "(?i)levski_shiprentals_teachs", "name": "Teach's rentals", "sells": "ships for rent", "where": {"levski": "Teach's hall"}, "uex": ["Teach's Rentals"]},
+  {"pattern": "(?i)levski_refinery_store", "name": "Refinery shop", "sells": "mining modules, mining laser heads, gadgets, tractor beams, work clothes, containers", "where": {"levski": "Refinery deck"}, "uex": ["Refinery Shop"]},
+  {"pattern": "(?i)levski_refinery_oresales", "name": "Refinery ore sales", "sells": "buys raw ore", "where": {"levski": "Refinery deck"}, "uex": ["Refinery Ore Sales"]},
+  {"pattern": "(?i)levski_cargooffice_commodities", "name": "Cargo office trade terminal", "sells": "buys and sells commodities by the SCU", "where": {"levski": "Cargo deck, the top deck"}, "uex": ["Levski"]},
+  {"pattern": "(?i)levski_cargooffice_item", "name": "Cargo office shop", "sells": "work clothes, containers, hand tools, external fuel tanks", "where": {"levski": "Cargo deck, the top deck"}, "uex": ["Cargo Services"]},
+  {"pattern": "(?i)h_pharmacy_levski", "name": "Pharmacy", "sells": "medpens, the medical gun, medical gel", "where": {"levski": "Clinic, the middle deck"}, "uex": ["Pharmacy"]},
+  {"pattern": "(?i)hatstall", "name": "Hats & More", "name_src": "ref", "sells": "hats", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Hats & More"]},
+  {"pattern": "(?i)grandbarter_electronicsstand", "name": "Tech Shop", "name_src": "ref", "sells": "hacking chips", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Tech Shop"]},
+  {"pattern": "(?i)market_clothingstand_levski", "name": "Wear & Tear", "name_src": "ref", "sells": "clothes and shoes", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Wear & Tear"]},
+  {"pattern": "(?i)nearbeer_stall", "name": "Near Beer", "sells": "drinks and snacks", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Near Beer", "Sundries"]},
+  {"pattern": "(?i)s_harvestablestall", "name": "Laying Roots", "name_src": "ref", "sells": "plants, fruit and planters", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Laying Roots"]},
+  {"pattern": "(?i)nyxnax", "name": "Nyx Nax", "sells": "T-shirts, mugs, toys, Banu knives, odd helmets", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Nyx Nax"]},
+  {"pattern": "(?i)xs_coffee(cart|stall)", "name": "Wake Up", "name_src": "ref", "sells": "coffee", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Wake Up"]},
+  {"pattern": "(?i)xs_food_mre(cart|stall)", "name": "Shelf Stable", "name_src": "ref", "sells": "ready meals and drinks", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Shelf Stable"]},
+  {"pattern": "(?i)xs_mining(cart|stall)", "name": "Tools & Supplies", "name_src": "ref", "sells": "multi-tool and its attachments, mining gadgets", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Tools & Supplies"]},
+  {"pattern": "(?i)xs_noodlestand", "name": "Feed The People", "name_src": "ref", "sells": "noodles and drinks", "where": {"levski": "Grand Barter, the bottom deck"}, "uex": ["Feed The People"]},
+  {"pattern": "(?i)weaponsarmor_nyxsocial", "name": "Weapons and armor", "sells": "personal weapons, magazines, optics, a few armor sets", "uex": ["Weapons and Armor"]},
+  {"pattern": "(?i)adminoffice_nyx_socialstation", "name": "Admin office", "sells": "buys and sells commodities by the SCU", "uex": ["Admin"]},
+  {"pattern": "(?i)nyxsocialstation_oresales", "name": "Ore sales", "sells": "buys raw ore", "uex": ["Ore Sales"]},
+  {"pattern": "(?i)bar_utilstation", "name": "Bar", "sells": "drinks"},
+  {"pattern": "(?i)burritobar_food", "name": "Burrito Bar", "sells": "food and drinks", "uex": ["Burrito Bar"]},
+  {"pattern": "(?i)ellroys", "name": "Ellroy's", "sells": "food and drinks", "uex": ["Ellroy's"]},
+  {"pattern": "(?i)hotdogbar_food", "name": "Hot Dogs", "sells": "food and drinks", "uex": ["Hot Dogs"]},
+  {"pattern": "(?i)juicebar_food", "name": "Juice Bar", "sells": "drinks", "uex": ["Juice Bar"]},
+  {"pattern": "(?i)noodlebar_[ab]_food", "name": "Noodle Bar", "sells": "food and drinks", "uex": ["Noodle Bar"]},
+  {"pattern": "(?i)pizzabar_food", "name": "Pizza Bar", "sells": "food and drinks", "uex": ["Pizza"]},
+  {"pattern": "(?i)livefire_truckstop", "name": "Live Fire Weapons", "sells": "personal weapons, magazines, optics and other attachments", "uex": ["Live Fire Weapons"]},
+  {"pattern": "(?i)shipweapons_utilstation", "name": "Ship weapons", "sells": "ship guns, turrets, missile racks, missiles", "uex": ["Ship Weapons"]},
+  {"pattern": "(?i)armor_utilstation|casaba_small_base_a-00[12]$", "name": "Armor shop", "sells": "armor, helmets, undersuits, personal weapons and attachments", "uex": ["Armor"]},
+  {"pattern": "(?i)refineryadmin_item", "name": "Refinery shop", "sells": "mining modules, mining laser heads, gadgets, tractor beams, work clothes, containers", "uex": ["Refinery Shop"]},
+  {"pattern": "(?i)refineryadmin_ore", "name": "Refinery ore sales", "sells": "buys raw ore", "uex": ["Refinery Ore Sales"]},
+  {"pattern": "(?i)pharmacy_reststop|reststop_pharmacy", "name": "Pharmacy", "sells": "medpens, the medical gun, medical gel", "uex": ["Pharmacy"]},
+  {"pattern": "(?i)cargo_office(-\\d+)?$", "name": "Cargo office", "sells": "work clothes, containers, hand tools, external fuel tanks", "uex": ["Cargo Services"]},
+  {"pattern": "(?i)platinumbay_small", "name": "Platinum Bay", "sells": "power plants, coolers, shields, quantum and jump drives, scraper modules, fuel tanks", "uex": ["Platinum Bay"]},
+  {"pattern": "(?i)admin_lt_base", "name": "Admin office", "sells": "buys and sells commodities by the SCU", "uex": ["Admin"]},
   {"pattern": "(?i)refinery_?rental", "name": "Refinery ship rentals"},
   {"pattern": "(?i)refineryadmin|_refinery(_|$)", "name": "Refinery"},
   {"pattern": "(?i)cargo_?office_?rental", "name": "Cargo office rentals"},
@@ -19,5 +61,60 @@
   {"pattern": "(?i)platinumbay", "name": "Platinum Bay"},
   {"pattern": "(?i)kelto", "name": "Kel-To"}
  ],
+ "services": {
+  "levski": {"notes": [
+   {"text": "Hospital-tier medical beds; you can set them as the place you wake up.", "src": "game"},
+   {"text": "Four floors: cargo deck (top), clinic (middle), Grand Barter (bottom: every stall, Cordry's, Conscientious Objects, Café Musain), and the refinery deck. Teach's has its own hall.", "src": "game"},
+   {"text": "Hangars S to XL, docking ports, garage, vehicle services. Boxes go through the freight elevators; there is no loading dock.", "src": "game"},
+   {"text": "The trade terminal loads and unloads a stored ship by itself, boxes of 1 to 32 SCU.", "src": "ref", "source": "UEX, read 2026-12-19"},
+   {"text": "The law is the People's Alliance, which adds no crime of its own to the UEE's.", "src": "game"},
+   {"text": "Only here, of all shops reported: the Surge, Rieger, Rieger-C2 and Rieger-C3 mining modules and the BoreMax and Stalwart gadgets (the BoreMax at the service stations too).", "src": "ref", "source": "UEX, read 2026-12-19"},
+   {"text": "Not sold here: the P6-LR rifle (Checkmate only), the P8-SC (service stations and gateways), scraper modules (Platinum Bay at the gateways).", "src": "ref", "source": "UEX, read 2026-12-19"}
+  ]},
+  "nyx-i": {"notes": [
+   {"text": "No shop, trade terminal, refinery, fuel, repair or ship terminal anywhere on the planet: buy, sell, refine and claim at Levski or a service station.", "src": "game"},
+   {"text": "25 guild halls with contract boards and medical beds (no waking up there); freight elevators at 74 spots; open landing pads.", "src": "game"},
+   {"text": "Wild quasigrazers graze at 13 farms.", "src": "game"},
+   {"text": "119 caves (92 in rock, 27 in sand), 820 campsites, 90 missing-person spots, 575 scrap heaps, 149 meteorites.", "src": "game"},
+   {"text": "Pouchweed, Gatala Fungus, Heart of the Woods and Sunset Berry grow wild.", "src": "game"},
+   {"text": "Snow, rain and lightning; about -7 °C on average, air you can breathe (21 % oxygen).", "src": "game"}
+  ]},
+  "people-s-service-station-alpha": {"notes": [
+   {"text": "Hospital-tier medical beds; you can set them as the place you wake up.", "src": "game"},
+   {"text": "Hangars up to XL, docking ports, vehicle services, clinic. Ore sales, but no refinery.", "src": "game"},
+   {"text": "The trade terminal loads and unloads a stored ship by itself.", "src": "ref", "source": "UEX, read 2026-12-19"},
+   {"text": "Sells the P8-SC submachine gun, which no shop at Levski does.", "src": "ref", "source": "UEX, read 2026-12-19"}
+  ]},
+  "people-s-service-station-delta": {"notes": [
+   {"text": "Hospital-tier medical beds; you can set them as the place you wake up.", "src": "game"},
+   {"text": "Hangars up to XL, docking ports, vehicle services, clinic. Ore sales, but no refinery.", "src": "game"},
+   {"text": "The trade terminal loads and unloads a stored ship by itself.", "src": "ref", "source": "UEX, read 2026-12-19"},
+   {"text": "Sells the P8-SC submachine gun, which no shop at Levski does.", "src": "ref", "source": "UEX, read 2026-12-19"}
+  ]},
+  "people-s-service-station-theta": {"notes": [
+   {"text": "Hospital-tier medical beds; you can set them as the place you wake up.", "src": "game"},
+   {"text": "Hangars up to XL, docking ports, vehicle services, clinic. Ore sales, but no refinery.", "src": "game"},
+   {"text": "UEX does not mark the trade terminal as auto-loading; the Alpha and Delta stations' are.", "src": "ref", "source": "UEX, read 2026-12-19"},
+   {"text": "Sells the P8-SC submachine gun, which no shop at Levski does.", "src": "ref", "source": "UEX, read 2026-12-19"}
+  ]},
+  "people-s-service-station-lambda": {"notes": [
+   {"text": "Hospital-tier medical beds; you can set them as the place you wake up.", "src": "game"},
+   {"text": "Hangars up to XL, docking ports, vehicle services, clinic. Ore sales, but no refinery.", "src": "game"},
+   {"text": "UEX does not mark the trade terminal as auto-loading; the Alpha and Delta stations' are.", "src": "ref", "source": "UEX, read 2026-12-19"},
+   {"text": "Sells the P8-SC submachine gun, which no shop at Levski does.", "src": "ref", "source": "UEX, read 2026-12-19"}
+  ]},
+  "pyro-gateway-nyx": {"notes": [
+   {"text": "Hospital-tier medical beds; you can set them as the place you wake up.", "src": "game"},
+   {"text": "Hangars up to L, refinery, loading dock and freight elevators. UEE law.", "src": "game"},
+   {"text": "Platinum Bay sells the Abrade and Cinch scraper modules for the Salvation.", "src": "ref", "source": "UEX, read 2026-12-19"},
+   {"text": "UEX does not mark the trade terminal as auto-loading.", "src": "ref", "source": "UEX, read 2026-12-19"}
+  ]},
+  "stanton-gateway-nyx": {"notes": [
+   {"text": "Hospital-tier medical beds; you can set them as the place you wake up.", "src": "game"},
+   {"text": "Hangars up to L, refinery, loading dock and freight elevators. UEE law.", "src": "game"},
+   {"text": "Platinum Bay sells the Abrade and Cinch scraper modules for the Salvation.", "src": "ref", "source": "UEX, read 2026-12-19"},
+   {"text": "The trade terminal loads and unloads a stored ship by itself.", "src": "ref", "source": "UEX, read 2026-12-19"}
+  ]}
+ },
  "shops": {}
 }

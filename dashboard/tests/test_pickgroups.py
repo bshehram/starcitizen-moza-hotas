@@ -315,7 +315,7 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(first, again, "two builds of the same inputs are equal")
         self.assertEqual(first["contracts"]["items"], [{"key": FAM, "giver": "Bounty Hunters Guild",
                                                         "shape": "Ship bounty", "up_to": "Hard",
-                                                        "up_to_word": "up to Hard"}])
+                                                        "up_to_word": "up to Hard", "taken": None}])
         self.assertTrue(first["contracts"]["text"].startswith("Picked "), first["contracts"]["text"])
         self.assertTrue(first["pin"]["text"].startswith("Pinned "))
 

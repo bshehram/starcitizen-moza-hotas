@@ -313,9 +313,9 @@ class MarksByAKeyTest(unittest.TestCase):
             self.assertEqual(hits, [], w)
 
     def test_no_comparison_with_a_word(self):
-        # a key's own values (U87), and "pay", a key of the page's own table of facts (FAM_FACTS), never a model word
+        # a key's own values (U87), and "pay", "rep" and "guild", keys of the page's own table of facts (FAM_FACTS), never a model word
         keys = {"warn", "bad", "partial", "estimate", "waves", "escape", "group", "people", "combat", "number", "string", "object",
-                "pay"}
+                "pay", "rep", "guild"}
         for m in re.finditer(r'(===|!==|==|!=)\s*"([^"]*)"|"([^"]*)"\s*(===|!==)', self.src):
             word = m.group(2) if m.group(2) is not None else m.group(3)
             self.assertIn(word, keys, m.group(0))

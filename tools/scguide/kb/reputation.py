@@ -28,10 +28,18 @@ Guild ranks, and the "Applicant" border rank contracts refer to), or only ladder
 list it (`on_ladders` names them). An organisation's hostility threshold rank is kept inside its
 `hostile_at`.
 
-Guilds [game]: only the Bounty Hunters Guild has an organisation record; the Mercenary Guild and the
-Transport Guild exist only as ladders (scope names ending in `Guild`). A ladder carries `guild`, its
-guild's words split from that scope name [inferred], and `_meta.guilds` says the rest; no organisation
-is made up for a guild.
+Guilds [game, 5.0]: six organizations are guilds. Five are `FactionReputation_Guild_*` records (the
+Mercenary Guild, the Interstellar Transport Guild, the United Resource Workers, the Academy of Science and the
+Imperial Sports Federation), whose standing is on the one ladder they share, scope `Guild`
+(ReputationScope_Guild); the Bounty Hunters Guild has a ladder of its own (until 5.0 it was the only guild with
+an organization record). The ladders `Security_MercenaryGuild` and `Courier_TransportGuild` are older ones that
+no guild's page shows. A ladder carries `guild`, its guild's words split from that scope name [inferred], and
+`_meta.guilds` says the rest; no organization is made up for a guild. Which contracts count for a guild, and
+where they are taken, is in `briefs.json`, joined by scguide/boards.py.
+
+Text the game has not written yet: "TBD", and "WIP" with a word or two, stand in the lore of four of the guilds
+in 5.0. They are no text (`unwritten`), so the field is left out and named in `_meta.lore_unwritten`; so is a
+leadership that is only a year (the Mercenary Guild's repeats its founding year, 2542).
 
 The census also counts rank slots (`SReputationScopeParams.standingMap.standings`): every ladder's ranks,
 a rank on two ladders counted on each, so the plan's 377 can be checked against the table.
@@ -61,7 +69,7 @@ FIELDS = {
     'initial': 'the standing a player starts at on this ladder (initialReputation), in reputation points',
     'desc': 'the English description, cleaned; absent where the game gives none',
     'guild': '[inferred] the guild a ladder belongs to, its words split from the scope name ending in "Guild"; '
-             'only the Bounty Hunters Guild also has an organisation record',
+             '(5.0\'s guilds share the ladder of scope `Guild`, which names none of them)',
     'ranks[].key': "the rank record's id (the id rule on its SReputationStandingParams record name)",
     'ranks[].guid': "the rank record's GUID",
     'ranks[].name': "the rank's English name, cleaned; absent where the game gives the rank none (it stays a step)",
@@ -119,7 +127,15 @@ OTHER_FIELDS = {
 }
 
 
+UNWRITTEN = re.compile(r'\s*(TBD|WIP)(\s+\w+){0,2}\s*\Z')
+
+
 # ------------------------------------------------------------------------------------------ helpers
+def unwritten(field, text):
+    """Whether a lore text is the game's own note that it has none yet, or a leadership that is only a year."""
+    return bool(UNWRITTEN.match(text)) or (field == 'leadership' and text.strip().isdigit())
+
+
 name_and_reason = common.name_and_reason     # one placeholder rule for every extractor (T879)
 
 
@@ -175,7 +191,7 @@ def build(ctx):
     census = common.Census()
     for struct in DECL[TABLE]['reads']:
         census.db(struct, ctx.count(struct))
-    records, loose, contexts, rewards = {}, {}, {}, {}
+    records, loose, contexts, rewards, no_lore = {}, {}, {}, {}, {}
 
     # ranks, read once each
     rank_rec = {r['name']: r for r in ctx.by_struct('SReputationStandingParams')}
@@ -293,6 +309,9 @@ def build(ctx):
                 lawful = value if isinstance(value, bool) else ({'true': True, 'false': False}.get(str(value).lower()))
             elif pname in LORE and isinstance(value, str):
                 lore[LORE[pname]] = common.name_of(src, value) if value.startswith('@') else (common.clean_text(value) or None)
+                if lore[LORE[pname]] and unwritten(LORE[pname], lore[LORE[pname]]):
+                    no_lore.setdefault(oid, []).append(LORE[pname])
+                    lore[LORE[pname]] = None
         ctx_name = d.get('reputationContextPropertiesUI')
         cid = common.make_id(ctx_name) if ctx_name else None
         if cid and cid not in contexts:
@@ -378,16 +397,24 @@ def build(ctx):
                     raise common.TableError('%s: %s.%s: %s is empty (R-K5)' % (TABLE, part, k, path))
 
     guilds = sorted({rec['guild'] for rec in records.values() if rec.get('guild')})
-    org_guilds = sorted(rec['name'] for rec in records.values() if rec['kind'] == 'org' and 'Guild' in rec['name'])
+    org_guilds = sorted(rec['name'] for rec in records.values() if rec['kind'] == 'org' and is_guild(rec, records))
     meta = {'census': census.as_meta(), 'fields': FIELDS, 'other_fields': OTHER_FIELDS,
             'guilds': {'from_ladders': guilds, 'with_an_organisation': org_guilds,
-                       'note': 'A guild with no organisation record exists in the game only as its ladders [game]; '
-                               'no organisation is made up for it.'},
+                       'note': 'A guild\'s organization shows the shared guild ladder (scope Guild) or one that names it '
+                               '[game]; a ladder whose guild words name no organization is an older one, and no '
+                               'organization is made up for it.'},
+            'lore_unwritten': {k: sorted(v) for k, v in sorted(no_lore.items())},
             'counts': {'ladders': sum(1 for x in records.values() if x['kind'] == 'ladder'),
                        'ranks_on_kept_ladders': sum(len(x['ranks']) for x in records.values() if x['kind'] == 'ladder'),
                        'orgs': len(kept_org), 'factions': len(kept_faction), 'loose_ranks': len(loose)}}
     return {'_meta': meta, 'records': dict(sorted(records.items())), 'loose_ranks': dict(sorted(loose.items())),
             'contexts': dict(sorted(contexts.items())), 'reward_sizes': dict(sorted(rewards.items()))}
+
+
+def is_guild(org, records):
+    """Whether an organization's page shows a guild's ladder: the one the guilds share, or one named for it."""
+    lads = [records.get(a.split(':', 1)[1]) or {} for a in (org.get('links') or {}).get('ladder') or []]
+    return any(x.get('scope') == 'Guild' or (x.get('guild') and x['guild'] == org.get('name')) for x in lads)
 
 
 def threshold(d, field, rec, kept_ladder, rank, src):

@@ -400,6 +400,12 @@ SET_GROUPS = [
     ('The set', [('contracts', 'Contracts', ''), ('giver', 'Giver', ''), ('shape', 'Shape', ''),
                  ('setting', 'Setting', ''), ('view', 'Dashboard view', ''), ('lawful', 'Lawful', ''),
                  ('systems', 'Systems', ''), ('offered', 'Offered in', '')]),
+    ('Taken at a contract board (a guild hall on Nyx I)', [
+        ('board.kinds', 'Board', ''), ('board.guilds', 'Guild board', ''), ('board.board', 'Contracts at a board', ''),
+        ('board.only_board', 'Not in the mobiGlas', ''), ('board.of', 'Of the set\'s contracts', ''),
+        ('board.reach', 'How far from the board', ''), ('board.where', 'Target', '')]),
+    ('Guild standing', [('guild.key', 'Guild', ''), ('guild.rank', 'Guild rank steps asked (from 0)', ''),
+                        ('guild.rep', 'Guild standing paid', 'reputation points')]),
     ('Pay', [('pay', 'Pay', 'aUEC'), ('pay_kind', 'Pay kind', ''), ('partial_pay', 'Partial pay', ''),
              ('buy_in', 'Buy-in', 'aUEC'), ('rep', 'Reputation paid', 'reputation points'), ('items', 'Items paid', '')]),
     ('Standing and law', [('ladder', 'Ladder', ''), ('rank', 'Rank steps (from 0)', ''),
@@ -434,6 +440,8 @@ hide blueprints | an empty blueprint summary on sets that pay none
 hide do_not_harm | an empty list on sets with no one to spare
 hide marks | an empty marking summary on sets that mark nothing
 hide site | an empty site summary on sets with no sites read
+hide board | an empty board summary on sets no contract board hands out
+hide guild | an empty guild summary on sets no guild counts
 ''', maps=('tiers',))
 
 
@@ -502,6 +510,10 @@ hide surface_sites.system | the system, which the head of the page shows
 hide surface_sites.region | the region's id, a link the links block shows
 hide surface_sites.town | the town's id, a link the links block shows
 hide no_base | a site the game's place list does not name yet
+text shops.notes | Shops and services
+text shops.amenities | Services the star map lists
+text shops.hangar | Largest hangar
+text shops.pad | Largest landing pad
 consume kind
 hide places_extra.place | the place's key in the star map table, which the id repeats
 hide places_extra.starmap | the star map record ids of the place, a build detail

@@ -550,9 +550,12 @@ class RealTable(unittest.TestCase):
                     self.assertEqual(b, {"mode": e["mode"], "setup": None, "modes": modes, "tool": tool})
                     continue
                 ship += 1
-                self.assertEqual(b["setup"], ["Overrun", "Deluge"] if e.get("trip") else ["Rieger-C3", "Rieger-C3"],
-                                 "the user's default, or the trip pair on the hardest ores (DECISIONS PG-28, Overrun"
-                                 " + Deluge since its amendment of Dec 13)")
+                self.assertEqual(b["setup"], ["Overrun", "Deluge"] if e.get("trip") else ["Rieger-C3", "Focus III"],
+                                 "the user's default (DECISIONS PG-36, Dec 19), or the trip pair on the hardest ores"
+                                 " (PG-28, Overrun + Deluge since its amendment of Dec 13)")
+                self.assertEqual([r["modules"] for r in b["harder"]],
+                                 ([] if e.get("trip") else [["Rieger-C3", "Rieger-C3"]]) + [["Surge", "Surge"]],
+                                 "the spare Rieger-C3 in the Focus III's place, then the Surges")
                 self.assertLessEqual(len(b["harder"]), 2)
                 self.assertEqual(b["harder"], modules.cut_harder([modules._rung(r, 2) for r in e["harder"]]))
                 self.assertEqual(b["harder"][-1]["modules"], ["Surge", "Surge"], "the last rung everywhere")
@@ -564,8 +567,12 @@ class RealTable(unittest.TestCase):
         if "Beryl" not in self.doc["ores"]:
             self.skipTest("no Beryl in the table")
         b = modules.block(self.ref, "Beryl")
-        self.assertEqual([r["modules"] for r in b["harder"]], [["Overrun", "Deluge"], ["Surge", "Surge"]])   # PG-28, Dec 13
+        self.assertEqual(b["setup"], ["Rieger-C3", "Focus III"])                                  # PG-36, Dec 19
+        self.assertEqual([r["modules"] for r in b["harder"]], [["Rieger-C3", "Rieger-C3"], ["Surge", "Surge"]])
         self.assertEqual([r["fire"] for r in b["harder"]], [None, ["Surge", "Surge"]])
+        self.assertEqual([r["modules"] for r in self.doc["ores"]["Beryl"]["harder"]],
+                         [["Rieger-C3", "Rieger-C3"], ["Overrun", "Deluge"], ["Surge", "Surge"]],
+                         "the crafted pair stands between them in the table: the cut leaves it out")
 
     def test_the_sabir_on_the_hardest_ores(self):
         """DECISIONS PG-26, kept by PG-28: the Pitman's resistance is +25 percent, so the ores where it keeps under a

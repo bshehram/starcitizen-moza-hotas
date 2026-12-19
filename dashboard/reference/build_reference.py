@@ -137,10 +137,10 @@ SYSTEM_ROOTS = ('Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socp
                 'Data\\ObjectContainers\\PU\\system\\nyx\\nyxsystem.socpak')
 GROUND_TEXTURES = ('_geo_soil_type.dds', '_elev.dds')     # a ground planet's two maps (`find_ground_ores`)
 OUTPUTS = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops',
-           'briefs', 'law', 'prices', 'mining', 'ship_weapons')
+           'briefs', 'law', 'prices', 'stock', 'mining', 'ship_weapons')
 MAIN_MAP = {'locations': 'locations', 'resources': 'resources', 'ores': 'ores', 'salvage': 'pieces',
             'refineries': 'stations', 'controls': 'modes', 'ships': 'ships', 'contracts': 'contracts', 'shops': 'shops',
-            'briefs': 'contracts', 'law': 'infractions', 'prices': 'commodities',
+            'briefs': 'contracts', 'law': 'infractions', 'prices': 'commodities', 'stock': 'goods',
             'mining': 'ores', 'ship_weapons': 'weapons'}
 SOURCES = {
     'game': 'Read from the installed game files for this build: Data\\Game2.dcb records, '
@@ -3051,7 +3051,8 @@ def build_contracts(game, hand, sources=None):
                     kind, view, setting = classify(hand, mshort, tname, types, (name, gname))
                     e = {'generator': gname, 'type': mshort,
                          'kind': kind, 'view': view, 'setting': setting,
-                         'giver': _text(game, giver) if giver and not TOKEN_RE.search(game.label(giver) or '') else None,
+                         'giver': (_text(game, giver) if giver and not TOKEN_RE.search(game.label(giver) or '') else None)
+                         or faction_giver(game, h.get('factionReputation')),
                          'title': _text(game, title), 'template': tname,
                          'legacy': True if be is not None else None, 'src': 'game'}
                     subs = [s for s in c.get('subContracts') or [] if s]
@@ -3143,6 +3144,151 @@ def build_contracts(game, hand, sources=None):
     used = set(e['type'] for e in contracts.values() if e.get('type'))
     types_out = {t: {'name': type_names.get(t), 'src': 'game'} for t in sorted(used)}
     return sort_map(contracts), gen_out, titles, patterns, types_out, dict(skipped), check
+
+
+# =========================================================================== boards and guilds
+# The contract boards of 5.0 (T1071): which contracts are handed out at a board rather than in the mobiGlas, how far
+# from the board the job lies, and what each guild's own standing asks and gives. All from the records; where the boards
+# stand comes from briefs.hand.json `boards` (read from Nyx I's own containers).
+BOARD_COMP = 'EntityComponentMissionBoardUIProvider'    # a board's entity: the guild and the companies it lists
+BOARD_ENTITY_RE = re.compile(r'board_Console_', re.I)
+BOARD_NOT_PLACED = 'Careerboard_Console_HighTech'       # an older set with another company list: in no guild hall
+BOARD_KINDS = {'Career': 'career', 'Notice': 'notice'}  # defaultAvailability.missionBoardAvailability
+BOARD_REACH = {'Cluster': 'town', 'Sector': 'region', 'PlanetaryBody': 'planet', 'SolarSystem': 'system'}
+BOARD_PEOPLE = {('LocationCondition_RequiredFactionHostility', 'Hostile'): 'outlaws',
+                ('LocationCondition_ExcludedFactionHostility', 'Hostile'): 'not outlaws',
+                ('LocationCondition_RequiredFactionHostility', 'Neutral'): 'neutral'}
+GUILD_SCOPE = 'SReputationScopeParams.ReputationScope_Guild'
+BOARD_WHERE = ('open', 'indoors', 'mixed')
+
+
+def faction_giver(game, record):
+    """A handler's faction reputation by its English name, or None. The giver of a contract whose contractor text is
+    filled at run time ("~mission(Contractor|...)", Adagio Holdings' way) or is not given at all (four of FTL Courier's), where the
+    handler names the company."""
+    d = game.dc.record(record, 2) if record else None
+    return _text(game, d.get('displayName')) if d else None
+
+
+class BoardReader:
+    """The career boards (one per guild, each listing its companies), the notice boards, and a contract's part in them."""
+
+    def __init__(self, game, br, hand):
+        self.game, self.br, self.hand = game, br, hand.get('boards') or {}
+        self.where = [(re.compile(r['match']), r['where']) for r in self.hand.get('where') or []]
+        ladder = br.ladders.get(GUILD_SCOPE) or {'ranks': [], 'from': []}
+        self.guilds, self.by_company, self.keys = {}, {}, {}
+        for r in game.dc.records:
+            if r['struct'] != 'EntityClassDefinition' or not BOARD_ENTITY_RE.search(r['name']) \
+                    or BOARD_NOT_PLACED.lower() in r['name'].lower():
+                continue
+            b = (_comp(game.dc.record(r, 4), BOARD_COMP) or {}).get('boardType') or {}
+            fac = b.get('guildFactionReputation')
+            if not fac:
+                continue
+            name = faction_giver(game, fac)
+            key = self.keys[fac] = slug(name)
+            g = self.guilds.setdefault(key, {'name': name, 'companies': set()})
+            for f in b.get('factions') or []:
+                g['companies'].add(faction_giver(game, f))
+                self.by_company[f] = key
+        for g in self.guilds.values():
+            g.update({'companies': sorted(g['companies']), 'ranks': list(ladder['ranks']), 'from': list(ladder['from']),
+                      'on_board': 0, 'in_mobiglas': 0, 'opens': [0] * len(ladder['ranks'])})
+        self.no_company = set()
+
+    def guild_key(self, faction):
+        """The guild of a faction-reputation record: one of a board's, else by its own name (a guild with no board)."""
+        if faction not in self.keys:
+            self.keys[faction] = slug(faction_giver(self.game, faction) or short_record(faction))
+        return self.keys[faction]
+
+    def read(self, h, c, props, template):
+        """(`board`, `guild`) of one contract entry, each None when the records give none. `board`: {kind: career or
+        notice, guild: the board's, reach: how far from the board the job lies (town, region, planet, system),
+        mobiglas: true when the record does not hide it there, people: whose site the job picks (outlaws, not outlaws,
+        neutral: the record's faction filter, required or excluded; a delivery's own drop-off only when it picks no
+        other) or null, size: the site sizes it asks for or null, where: open, indoors, mixed (briefs.hand.json) or null}. `guild`: {key,
+        rank: the lowest standing of the guild it asks for, as a step of guilds.<key>.ranks, or null for none, rep: the
+        guild standing it pays on Completed, or null}."""
+        a = h.get('defaultAvailability') or {}
+        kind = BOARD_KINDS.get(a.get('missionBoardAvailability'))
+        board = None
+        if kind:
+            fr = h.get('factionReputation')
+            if kind == 'career' and fr not in self.by_company:
+                self.no_company.add(short_record(fr or '-'))
+            # the sites the job picks: where it is done, or with no such site where it is delivered
+            spots = [(n, p['value']) for n, p in props.items()
+                     if (p.get('value') or {}).get('_type') == 'MissionPropertyValue_ScopedLocation']
+            spots = [v for n, v in spots if not n.lower().startswith('dropoff')] or [v for _n, v in spots]
+            people = set(BOARD_PEOPLE.get((f.get('_type'), f.get('hostility')))
+                         for f in (v.get('factionFilter') or {} for v in spots)) - {None}
+            sizes = set(short_record(x) for z in (v.get('locationSizeFilter') or {} for v in spots)
+                        if 'Required' in (z.get('_type') or '')
+                        for x in (z.get('locationSizes') or [z.get('locationSize')]) if x)
+            board = {'kind': kind, 'guild': self.by_company.get(fr) if kind == 'career' else None,
+                     'reach': BOARD_REACH.get((h.get('localGeneratorParams') or {}).get('scope')),
+                     'mobiglas': not a.get('hideInMobiGlas'), 'people': sorted(people) or None,
+                     'size': sorted(sizes) or None,
+                     'where': next((w for rx, w in self.where if rx.search(template or '')), None)}
+        rank = rep = key = None
+        for p in (a.get('prerequisites') or []) + (c.get('additionalPrerequisites') or []):
+            if p and p.get('_type') == 'ContractPrerequisite_Reputation' and p.get('scope') == GUILD_SCOPE:
+                key = self.guild_key(p.get('factionReputation'))
+                step = self.br.rank_step(GUILD_SCOPE, p.get('minStanding'))
+                rank = step if rank is None or (step or 0) > rank else rank
+        for r, _on in self.br.paid(c, 'ContractResult_LegacyReputation')[0]:
+            ra = r.get('contractResultReputationAmounts') or {}
+            if ra.get('reputationScope') == GUILD_SCOPE:
+                key = self.guild_key(ra.get('factionReputation'))
+                rep = (rep or 0) + (self.br.rep_amount(ra.get('reward')) or 0)
+        return board, ({'key': key, 'rank': rank, 'rep': rep} if key else None)
+
+    def mark(self, b, src, props):
+        """Put `board` and `guild` on a contract's row `b` (only where there is one), and its system: the boards stand
+        on one planet only, so a board's contract with no system of its own is in that planet's."""
+        board, guild = self.read(src['h'], src['c'], props, src['template']) if src['be'] is None else (None, None)
+        if board:
+            b['board'] = board
+            b['system'] = b['system'] or self.hand.get('system')
+        if guild:
+            b['guild'] = guild
+
+    def count(self, b):
+        """Count a top-level row in its guild's totals (`opens`: per rank, the contracts that rank opens)."""
+        g = self.guilds.get((b.get('guild') or {}).get('key') or (b.get('board') or {}).get('guild'))
+        if g:
+            g['on_board' if b.get('board') else 'in_mobiglas'] += 1
+            step = (b.get('guild') or {}).get('rank') or 0
+            if step < len(g['opens']):
+                g['opens'][step] += 1
+
+    def doc(self, rows):
+        """(`boards`, `guilds`) of briefs.json."""
+        tops = [b for b in rows.values() if not b.get('sub_of')]
+        n = {k: sum(1 for b in tops if (b.get('board') or {}).get('kind') == k) for k in ('career', 'notice')}
+        return ({'system': self.hand.get('system'), 'body': self.hand.get('body'), 'contracts': n,
+                 'halls': self.hand.get('halls') or []}, sort_map(self.guilds))
+
+
+def family_board(members):
+    """A family's `board` (null with no board contract): {board: how many of its contracts are handed out at a board,
+    only_board: how many of those the mobiGlas does not list, of: its contracts, kinds, guilds, reach: the different
+    ones in the order town, region, planet, system, where: the different words}; and its `guild` (null with none):
+    {key: the guild when all name one, else null, rank: [lowest, highest] asked, a contract that asks for none counted
+    as 0, rep: [lowest, highest] paid}."""
+    bs = [b['board'] for b in members if b.get('board')]
+    gs = [b['guild'] for b in members if b.get('guild')]
+    board = {'board': len(bs), 'only_board': sum(1 for x in bs if not x['mobiglas']), 'of': len(members),
+             'kinds': sorted(set(x['kind'] for x in bs)),
+             'guilds': sorted(set(x['guild'] for x in bs if x['guild'])),
+             'reach': [r for r in BOARD_REACH.values() if any(x['reach'] == r for x in bs)],
+             'where': [w for w in BOARD_WHERE if any(x['where'] == w for x in bs)]} if bs else None
+    keys = set(g['key'] for g in gs)
+    guild = {'key': next(iter(keys)) if len(keys) == 1 else None, 'rank': span((g['rank'] or 0) for g in gs),
+             'rep': span(g['rep'] for g in gs)} if gs else None
+    return board, guild
 
 
 # =========================================================================== contract briefs
@@ -3807,7 +3953,8 @@ class BriefReader:
         rows.sort(key=lambda x: (x[0], x[1]))       # rising standing: the records list some ladders top first
         key = re.sub(r'[^a-z0-9]+', '-', (d.get('scopeName') or short_record(r['name'])).lower()).strip('-')
         self.ladders[r['name']] = {'key': key, 'name': _text(self.game, d.get('displayName')),
-                                   'scope': d.get('scopeName'), 'ranks': [x[3] for x in rows]}
+                                   'scope': d.get('scopeName'), 'ranks': [x[3] for x in rows],
+                                   'from': [_whole(x[0]) for x in rows]}
         self.steps[r['name']] = {x[2]: step for step, x in enumerate(rows)}
 
     def cached(self, kind, key, fn):
@@ -3925,7 +4072,7 @@ def brief_row(br, row, src):
     props = _props(*layers)
     pv = lambda n: _pvalue(_prop(props, n))            # noqa: E731
     out = {'legacy': True} if legacy else {}
-    info = {'case_variants': _case_variants(*layers), 'off_ladder': 0}
+    info = {'case_variants': _case_variants(*layers), 'off_ladder': 0, 'props': props}
     # the side of the law: the handler's, else the template flag; both present and disagreeing: null
     fr = h.get('factionReputation') or ''
     side = True if '_Lawful_' in fr else (False if '_Unlawful_' in fr else None)
@@ -4284,6 +4431,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
     br = BriefReader(game, hand, resources, locations)
     br.sites = SiteReader(game, hand)
     br.enc = EncounterReader(game, br.sites.paths, ship_codes)
+    boards = BoardReader(game, br, hand)
     shapes = hand.get('shapes') or []
 
     def one(src):
@@ -4293,6 +4441,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
         fr = src['h'].get('factionReputation') or ''
         info['side'] = True if '_Lawful_' in fr else (False if '_Unlawful_' in fr else None)
         b['_foot'] = info['foot']              # dropped below: a family's `site` reads it
+        boards.mark(b, src, info.pop('props'))
         return b, info
 
     entries = [one(src) for src in sources.get('entries') or []]
@@ -4309,6 +4458,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
                                   'members': []})
         f['members'].append(b)
         b['family'] = key
+        boards.count(b)
         rows[name] = b
     for name, e in contracts.items():
         if e.get('sub_of'):
@@ -4346,6 +4496,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
         f['partial_pay'] = flag(m['partial_pay'] is not None for m in ms)
         f['has_deadline'] = flag(m['deadline'] is not None for m in ms)
         f['site'] = family_site(ms, sites)
+        f['board'], f['guild'] = family_board(ms)
         families[key] = f
     for b in rows.values():
         for k in ROW_ONLY + ('_foot',):
@@ -4354,7 +4505,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
     counts.update(br.enc.counts())
     counts['encounters'] = len(encounters)
     used = set(f['ladder'] for f in families.values() if f['ladder'])
-    ladders = {v['key']: {'name': v['name'], 'scope': v['scope'], 'ranks': v['ranks']}
+    ladders = {v['key']: {'name': v['name'], 'scope': v['scope'], 'ranks': v['ranks'], 'from': v['from']}
                for v in br.ladders.values() if v['key'] in used}
     scales = {}
     for key, _field, enum in BRIEF_SCALES:
@@ -4364,6 +4515,9 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
            'shapes': {s['id']: s['word'] for s in shapes}, 'ladders': sort_map(ladders),
            'families': families, 'contracts': rows, 'sites': sites,
            'encounters': dict(sorted(encounters.items()))}
+    doc['boards'], doc['guilds'] = boards.doc(rows)
+    if boards.no_company:
+        print('  briefs: career contracts of a company no board lists: %s' % ', '.join(sorted(boards.no_company)))
     doc['shapes'].setdefault('other', 'Other')
     return doc, counts, sorted(br.left_out)
 
@@ -4510,9 +4664,99 @@ def build_shops(game, ents, locs, hand):
             e['note'] = 'Not placed anywhere this build\'s object containers reach.'
         e['src'] = 'game'
         out[name] = e
+    shop_details(out, hand)
     for k, v in (hand.get('shops') or {}).items():
         out.setdefault(k, {}).update(v)
     return sort_map(out)
+
+
+def shop_details(out, hand):
+    """What the shop records lack, added to `out` in place (T1072).
+
+    1. A container names some shops twice: the entity, which has an inventory type, as `<name>-001`, and
+       the label its main .xml exposes, `<name>`, without one. The label takes the numbered entity's
+       inventory and kind when all the numbered ones agree.
+    2. A label rule of shops.hand.json may also say `sells` (what kind of goods, from UEX's reports),
+       `where` ({place id: the part of the place}, from the container the shop's own container is in),
+       `uex` (the name UEX gives the terminal, before " - <place>") and `name_src` ("ref" when the name
+       is not in the game's text)."""
+    numbered = defaultdict(list)
+    for name, e in out.items():
+        base = SHOP_SUFFIX_RE.sub('', name)
+        if base != name:
+            numbered[base].append(e)
+    for name, e in out.items():
+        if e['inventory'] is None and e['kind'] == 'other':
+            same = {(s['inventory'], s['kind']) for s in numbered.get(name, []) if isinstance(s['inventory'], str)}
+            if len(same) == 1:
+                e['inventory'], e['kind'] = same.pop()
+        rule = next((lb for lb in hand.get('labels') or [] if re.search(lb['pattern'], name)), {})
+        for field in ('sells', 'uex', 'name_src'):
+            if rule.get(field):
+                e[field] = rule[field]
+        where = {p: w for p, w in (rule.get('where') or {}).items() if p in e['places']}
+        if where:
+            e['where'] = where
+
+
+STARCH_RE = re.compile(r'^data\\objectcontainers\\pu\\(starchitect|loc\\mod\\outpost\\ht_a)\\.*\.socpak$')
+
+
+def starchitect_shops(game):
+    """(containers read, shop names found): the ground tiles a Genesis planet is built from (Nyx I, 5.0)
+    and their interiors. The hierarchy walk does not reach them, so a patch that puts a shop on such a
+    planet would otherwise pass unseen."""
+    paks = sorted(k for k in game.arc.idx if STARCH_RE.match(k))
+    return len(paks), sorted(scan_shops(game, paks))
+
+
+def build_services(game, locs, shops, hand):
+    """shops.json's `services`: per place, the services its star-map record lists (StarMapObject
+    amenities), the shops placed there, and the hand-written notes of shops.hand.json."""
+    dc = game.dc
+    words = {r['name']: (dc.record(r, 0) or {}).get('name') for r in dc.records
+             if r['struct'] == 'StarMapAmenityTypeEntry'}
+    at = defaultdict(list)
+    for name, s in shops.items():
+        for p in s.get('places') or []:
+            at[p].append(name)
+    out = {}
+
+    def entry(pid, code):
+        p = locs.places[code]
+        return out.setdefault(pid, {'name': p['name'], 'short': p['short'], 'system': p['system'], 'amenities': [],
+                                    'shops': sorted(at.get(pid, [])), 'src': 'game'})
+
+    code_of = {}
+    for code, p in sorted(locs.places.items()):
+        code_of.setdefault(p['place'], code)
+    for r in dc.records:
+        if r['struct'] != 'StarMapObject':
+            continue
+        code = short_record(r['name'])
+        pid = locs.place_of_code.get(code)
+        if not pid:
+            continue
+        names = [words.get(a) for a in (dc.record(r, 1) or {}).get('amenities') or []]
+        names = [n for n in names if n]
+        if names:
+            e = entry(pid, code)
+            e['amenities'] = sorted(set(e['amenities']) | set(names))
+    for pid in at:
+        if pid in code_of:
+            entry(pid, code_of[pid])
+    for pid, v in (hand.get('services') or {}).items():
+        if pid in code_of:
+            entry(pid, code_of[pid]).update(v)
+    for e in out.values():
+        for field, word in (('hangar', 'Hangar '), ('pad', 'Landing Pad ')):
+            sizes = [a[len(word):] for a in e['amenities'] if a.startswith(word)]
+            if sizes:
+                e[field] = max(sizes, key=lambda s: SIZE_ORDER.get(s, -1))
+    return sort_map(out)
+
+
+SIZE_ORDER = {'XS': 0, 'S': 1, 'M': 2, 'L': 3, 'XL': 4}
 
 
 def refinery_places(game, locs):
@@ -4562,27 +4806,29 @@ def _get_json(url):
 
 
 def fetch_snapshots(dest=None):
-    """The step that reaches UEX, and only with --fetch: UEX's commodity prices and terminals, saved
+    """The step that reaches UEX, and only with --fetch: UEX's commodity prices, terminals and shop stock, saved
     into dashboard/data/reference/uex/ (git-ignored). (The other online step, fetch_pay, reaches
     SCMDB only, with --fetch-pay.)"""
     dest = Path(dest or UEX_DIRS[0])
     print('Fetching UEX prices and terminals (the step that reaches UEX) ...')
     dest.mkdir(parents=True, exist_ok=True)
-    for key, fn in UEX_FILES.items():
+    for key, fn in dict(UEX_FILES, **STOCK_FILES).items():
         doc = _get_json(UEX + fn[:-len('.json')])
         (dest / fn).write_text(json.dumps(doc, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
         print('  saved %s' % (dest / fn).name)
 
 
-def load_uex(dirs=UEX_DIRS):
+def load_uex(dirs=UEX_DIRS, files=None):
     """UEX's two files from the first folder that has both, or None. Untrusted data: only the fields
-    used are read, and each is type-checked."""
+    used are read, and each is type-checked. `files`: other files of the snapshot to read as well
+    (STOCK_FILES)."""
+    files = dict(UEX_FILES, **(files or {}))
     for d in dirs:
         d = Path(d)
-        if not all((d / fn).is_file() for fn in UEX_FILES.values()):
+        if not all((d / fn).is_file() for fn in files.values()):
             continue
         out = {'dir': d}
-        for key, fn in UEX_FILES.items():
+        for key, fn in files.items():
             try:
                 doc = json.loads((d / fn).read_text(encoding='utf-8'))
             except (OSError, ValueError):
@@ -4612,10 +4858,10 @@ def _str(v):
     return v.strip() if isinstance(v, str) and v.strip() and len(v) < 200 else None
 
 
-def build_prices(locs_entries, resources, shops, snap):
-    """prices.json from the UEX snapshot: per commodity (by the game's English name), every terminal's
-    buy and sell price in aUEC per SCU, with the terminal's place and, where only one shop of that
-    kind is at that place, our shop name. Returns (commodities, terminals, counts)."""
+def uex_terminals(locs_entries, shops, rows):
+    """{UEX terminal id: {terminal, type, place, where, system, shop, src}}: UEX's terminals with our place id
+    and, where one shop of ours answers to it, our shop name: the shop a rule of shops.hand.json says UEX
+    calls by this name, else the only shop of the terminal's kind at that place."""
     by_name = {}
     for v in locs_entries.values():
         if v.get('place'):
@@ -4625,8 +4871,13 @@ def build_prices(locs_entries, resources, shops, snap):
     for sname, s in shops.items():
         for p in s.get('places') or []:
             shop_at[(p, s['kind'])].append(sname)
+    shops_at = defaultdict(list)                 # place -> shop names
+    shop_calls = {n: {c.lower() for c in s['uex']} for n, s in shops.items() if s.get('uex')}
+    for sname, s in shops.items():
+        for p in s.get('places') or []:
+            shops_at[p].append(sname)
     terms = {}
-    for t in snap['terminals']:
+    for t in rows:
         tid = t.get('id')
         if not isinstance(tid, int):
             continue
@@ -4643,11 +4894,25 @@ def build_prices(locs_entries, resources, shops, snap):
         if len(cand) > 1:                        # several of that kind there: the one whose name UEX uses
             named = [c for c in cand if shops[c]['name'].split()[0].lower() in tname]
             cand = named if len(named) == 1 else cand
+        called = tname.split(' - ')[0].strip()   # UEX's own name for the terminal, where a rule gives it
+        ours = sorted(n for n in shops_at.get(place, []) if called in shop_calls.get(n, ())) if place else []
+        if ours and len({shops[n].get('name') for n in ours}) == 1:
+            # one shop under several names (`<name>` and `<name>-001`, or two carts of one seller): the
+            # last that has an inventory of its own
+            cand = [([n for n in ours if shops[n].get('inventory')] or ours)[-1]]
         terms[tid] = {'terminal': _str(t.get('name')), 'type': _str(t.get('type')), 'place': place,
                       'where': _str(t.get('space_station_name')) or _str(t.get('city_name'))
                       or _str(t.get('outpost_name')) or _str(t.get('displayname')),
                       'system': _str(t.get('star_system_name')),
                       'shop': cand[0] if len(cand) == 1 else None, 'src': 'ref'}
+    return terms
+
+
+def build_prices(locs_entries, resources, shops, snap):
+    """prices.json from the UEX snapshot: per commodity (by the game's English name), every terminal's
+    buy and sell price in aUEC per SCU, with the terminal's place and, where only one shop of that
+    kind is at that place, our shop name. Returns (commodities, terminals, counts)."""
+    terms = uex_terminals(locs_entries, shops, snap['terminals'])
     names = {}
     for rid, r in resources.items():
         names.setdefault(r['name'].lower(), (r['name'], rid))
@@ -4673,6 +4938,68 @@ def build_prices(locs_entries, resources, shops, snap):
               'terminals_with_shop': sum(1 for t in tout.values() if t['shop']),
               'commodities_without_game_name': sum(1 for e in out.values() if e['resource'] is None)}
     return sort_map(out), tout, counts
+
+
+# =========================================================================== shop stock (UEX; online only with --fetch)
+STOCK_FILES = {'items': 'items_prices_all.json', 'ships': 'vehicles_purchases_prices_all.json',
+               'rentals': 'vehicles_rentals_prices_all.json', 'categories': 'categories.json'}
+STOCK_FIELDS = {'items': ('item_name', 'price_buy', 'price_sell'), 'ships': ('vehicle_name', 'price_buy', None),
+                'rentals': ('vehicle_name', 'price_rent', None)}
+
+
+def build_stock(locs_entries, shops, snap):
+    """stock.json from the UEX snapshot: what every item shop, ship dealer and rental desk was reported to
+    sell, by good. The game's own inventory files are encrypted, so this is the only source of a shop's
+    stock. Returns (terminals, goods, counts)."""
+    terms = uex_terminals(locs_entries, shops, snap['terminals'])
+    cats = {c.get('id'): c for c in snap['categories']}
+    goods, used = {}, set()
+    for kind, (name_f, buy_f, sell_f) in STOCK_FIELDS.items():
+        for r in snap[kind]:
+            name, tid = _str(r.get(name_f)), r.get('id_terminal')
+            buy, sell = _num(r.get(buy_f)), _num(r.get(sell_f)) if sell_f else None
+            if not name or tid not in terms or (buy is None and sell is None):
+                continue
+            used.add(tid)
+            word = {'items': 'item', 'ships': 'ship', 'rentals': 'rental'}[kind]
+            g = goods.setdefault('%s:%s' % (word, name), {'name': name, 'kind': word, 'rows': []})
+            c = cats.get(r.get('id_category')) if kind == 'items' else None
+            if c and _str(c.get('name')):
+                g.setdefault('section', _str(c.get('section')))
+                g.setdefault('category', _str(c.get('name')))
+            if kind == 'items' and _str(r.get('item_uuid')):
+                g.setdefault('uuid', _str(r.get('item_uuid')))
+            g['rows'].append([tid, buy, sell, _day(r.get('date_modified'))])
+    for g in goods.values():
+        g['rows'].sort(key=lambda x: (x[0], x[3] or ''))
+    tout = {str(t): terms[t] for t in sorted(used)}
+    return tout, sort_map(goods), {
+        'goods': len(goods), 'rows': sum(len(g['rows']) for g in goods.values()), 'terminals': len(tout),
+        'terminals_without_place': sum(1 for t in tout.values() if not t['place']),
+        'terminals_with_shop': sum(1 for t in tout.values() if t['shop'])}
+
+
+def stock_table(game, loc_entries, shops):
+    """stock.json's document, or None (said on the screen) without a snapshot that has UEX's shop files."""
+    snap = load_uex(files=STOCK_FILES)
+    if snap is None:
+        print('  stock: no UEX shop files on disk (--fetch gets them); stock.json not built')
+        return None
+    terms, goods, counts = build_stock(loc_entries, shops, snap)
+    m = meta(game, 'stock', {
+        'lookup': 'goods.<kind>:<name>.rows: one per terminal, [terminal id, buy, sell, date]: `buy` is what the shop '
+                  'charges in aUEC (for a rental, a day), `sell` what it pays, null when not reported; `date` the day '
+                  'UEX last updated the row. `kind`: item, ship or rental; `section` and `category` are UEX\'s. '
+                  'terminals.<id>: the terminal\'s name, its place id in locations.json and, where one shop of ours '
+                  'answers to it, the shop name in shops.json. Every row is crowd-reported (src ref): show its date.',
+        'source': 'UEX Corp API 2.0 (api.uexcorp.space): /items_prices_all, /vehicles_purchases_prices_all, '
+                  '/vehicles_rentals_prices_all, /categories and /terminals',
+        'fetched': snap['fetched_items'], 'why_not_in_git': PRICES_WHY, 'counts': counts})
+    m['inputs'] = inputs_hash([snap['dir'] / fn for fn in dict(UEX_FILES, **STOCK_FILES).values()])
+    print('  stock: %d goods, %d rows, %d terminals (%d without a place, %d with a shop) from %s'
+          % (counts['goods'], counts['rows'], counts['terminals'], counts['terminals_without_place'],
+             counts['terminals_with_shop'], snap['dir']))
+    return {'_meta': m, 'terminals': terms, 'goods': goods}
 
 
 # =========================================================================== pay estimates (SCMDB, --fetch-pay)
@@ -5163,7 +5490,8 @@ MINING_LOOKUP = (
     'the sets to change to when a rock reads '
     'impossible, in order, each listed only if it reaches further than the fitted set and every set before it, with '
     '`ratio` = its reach (fired, when `fire` names modules to fire) over the fitted set\'s: how much heavier a rock '
-    'it breaks; since Dec 13, 2026 also only if that `ratio` is 1.05 or more (a smaller gain is noise). `gadget` '
+    'it breaks; and only if it reaches 1.05 times as far or more as the fitted set (since Dec 13, 2026) and as the '
+    'rung listed before it (since Dec 19, 2026): a smaller gain is noise. `gadget` '
     'names the gadget on the ores where the laser keeps under `rule.gadget.under` of its power, '
     'as the last resort: `with` is the last rung of `harder` (fired; the fitted set when none is listed) and '
     '`ratio` its reach with the gadget on the rock over the fitted set\'s. `computed` is the first set of the fitted '
@@ -5195,7 +5523,8 @@ MINING_HAND_KEYS = ('laser', 'default', 'harder', 'trip', 'gadget', 'gadget_unde
 MINING_FILE_KEYS = ('laser', 'rules', 'gadget', 'gadget_under', 'target_mass', 'mass_proven', 'tools', 'flown')
 MINING_RULE_KEYS = ('default', 'harder')
 MINING_RULE_OPTIONAL = ('trip',)
-MINING_RUNG_MIN = 1.05   # a rung is listed only at this ratio over the fitted set or more (T689, Dec 13, 2026)
+MINING_RUNG_MIN = 1.05   # a rung is listed only at this ratio or more over the set before it on the ladder: the
+# fitted set (T689, Dec 13, 2026) or the rung listed last (T1073, Dec 19, 2026)
 # `tools` (plan T657 5.2): one entry per rock class, each with the keys it must have; `hand_first` beside them.
 MINING_TOOL_KEYS = {'ship': ('name', 'record'), 'vehicle': ('name', 'record', 'laser', 'low_power'),
                     'hand': ('name', 'record', 'head')}
@@ -5620,12 +5949,14 @@ def mining_rule(R, thin, laser, modules, params, hand, gadget_resistance=None):
     hardest ores, DECISIONS PG-28). `setup` is the fitted set's figures. `harder` lists, in the hand file's order,
     each rung whose best reach (fired, if it has an active module) is over the fitted set's always-on reach and over
     every rung listed before it, with `ratio` = that reach / the fitted set's (null when the fitted set's is 0); a
-    rung equal to the fitted set never reaches further, so it is not listed. Since Dec 13, 2026 (T689, DECISIONS
-    PG-28's amendment) a rung is also listed only when its `ratio`, as the table rounds it, is at least
-    `MINING_RUNG_MIN` (1.05): a gain under 5 % is noise in a reach not proven in play, and the dashboard prints the
-    ratio to one decimal, where it would read "1.0 times as heavy" (Laranite's Overrun + Deluge, x1.0025). A rung
-    left out for it moves neither the reach the next rung must beat nor the gadget's `with`. With the fitted set's
-    reach 0 (`ratio` null) the old test alone holds. `gadget` is the last resort
+    rung equal to the fitted set never reaches further, so it is not listed. A rung is also listed only when its
+    reach over that of the set before it on the ladder (the fitted set, or the rung listed last), rounded as the
+    table rounds a ratio, is at least `MINING_RUNG_MIN` (1.05): a gain under 5 % is noise in a reach not proven in
+    play, and the dashboard prints a ratio to one decimal. Over the fitted set since Dec 13, 2026 (T689, DECISIONS
+    PG-28's amendment), over the rung before it too since Dec 19 (T1073, PG-36): with two Rieger-C3 the first rung,
+    Laranite's Overrun + Deluge (x1.0025 of theirs) would stand after them at the same x1.32. A rung left out for it
+    moves neither the reach the next rung must beat nor the gadget's `with`. After a set whose reach is 0 the first
+    test alone holds. `gadget` is the last resort
     {name, ratio, with} when the laser keeps under `gadget_under`, else null: `with` names the last listed rung (the
     fitted set when none is listed) and `ratio` is its best reach with the gadget's resistance factor on the rock,
     over the fitted set's. `computed` walks the fitted set and then every rung of `harder` at `target_mass`: the
@@ -5639,10 +5970,12 @@ def mining_rule(R, thin, laser, modules, params, hand, gadget_resistance=None):
     ladder = [base] + [mining_setup(R, thin, p, laser, modules, params) for p in hand['harder']]
     harder, top, last = [], base['reach'], base
     for c in ladder[1:]:
-        ratio = round(_best(c) / base['reach'], 2) if base['reach'] else None
-        if _best(c) > top and (ratio is None or ratio >= MINING_RUNG_MIN):
+        step = round(_best(c) / top, 2) if top else None       # over the set before it on the ladder
+        if _best(c) > top and (step is None or step >= MINING_RUNG_MIN):
             top, last = _best(c), c
-            harder.append({'modules': c['modules'], 'ratio': ratio, 'fire': c['fire']})
+            harder.append({'modules': c['modules'],
+                           'ratio': round(_best(c) / base['reach'], 2) if base['reach'] else None,
+                           'fire': c['fire']})
     gadget = None
     if hand['gadget'] is not None and gadget_resistance is not None and kept < hand['gadget_under']:
         g = mining_setup(R, thin, last['modules'], laser, modules, params, 1 + gadget_resistance / 100.0)
@@ -5886,8 +6219,11 @@ def table_inputs(name, rig_file=RIG_FILE):
     return inputs_hash((SURFACE_FILE,) if name == 'locations' else (), rig_file=rig_file if name == 'controls' else None)
 
 
+LOCAL_TABLES = ('prices', 'stock')               # community data, git-ignored (PRICES_WHY)
+
+
 def out_path(name):
-    return DATA_REF / 'prices.json' if name == 'prices' else HERE / ('%s.json' % name)
+    return (DATA_REF if name in LOCAL_TABLES else HERE) / ('%s.json' % name)
 
 
 def meta(game, name, extra):
@@ -6191,6 +6527,11 @@ def main(argv=None):
     hs = hand['shops']
     shops = build_shops(game, ents, locs, hs)
     hand_keys['shops'] = set(hs.get('shops') or {})
+    services = build_services(game, locs, shops, hs)
+    n_tiles, tile_shops = starchitect_shops(game)
+    if tile_shops:
+        print('  shops: %d on Genesis ground tiles, which no table places yet: %s'
+              % (len(tile_shops), ', '.join(tile_shops[:8])))
     n_unique = sum(1 for s in shops.values() if s.get('place'))
     n_shared = sum(1 for s in shops.values() if len(s.get('places') or []) > 1)
     shop_doc = {'_meta': meta(game, 'shops', {
@@ -6199,11 +6540,18 @@ def main(argv=None):
                   'puts that name at exactly one place; a name shared by several places (one shop template used '
                   'across a chain) has `place` null and lists them in `places`: take the place from the last '
                   'inventory location the log printed before the line. `kind`: commodity terminal, item shop, '
-                  'refinery, rental, landing services or other, from the inventory type the game gives the shop '
+                  'refinery, rental, ship dealer, landing services or other, from the inventory type the game gives the shop '
                   '(`inventory`: COMMODITY or ITEM) and the rules in shops.hand.json. `name` is a display name: '
-                  'a rule in shops.hand.json, else a shop franchise name from the game, else the name in words.',
-        'counts': {'shops': len(shops), 'one_place': n_unique, 'shared': n_shared,
-                   'unplaced': len(shops) - n_unique - n_shared}}), 'shops': shops}
+                  'a rule in shops.hand.json, else a shop franchise name from the game, else the name in words '
+                  '(`name_src` ref: the name is UEX\'s, not in the game\'s text). `sells` is the kind of goods '
+                  'players reported to UEX (read 2026-12-19, src ref; from its name alone where it has no `uex`), `where` the part of the place by place id, '
+                  '`uex` what UEX calls the terminal. `services.<place id>`: what the star map lists there '
+                  '(`amenities`, in the game\'s words), the largest `hangar` and `pad` in them, the `shops` placed '
+                  'there, and hand-written `notes`, each with its source. The stock and its prices are in '
+                  'stock.json (git-ignored).',
+        'ground_tiles': {'containers': n_tiles, 'shops': tile_shops},
+        'counts': {'services': len(services), 'shops': len(shops), 'one_place': n_unique, 'shared': n_shared,
+                   'unplaced': len(shops) - n_unique - n_shared}}), 'shops': shops, 'services': services}
 
     # ---- refinery places: the Refinery amenity on the star map, and where a refinery shop is placed
     amen = refinery_places(game, locs)
@@ -6361,7 +6709,18 @@ def main(argv=None):
                   'one per option of the enum EMissionResult). `pay_kind` "calculated" means the server computes the '
                   'pay and `pay` is null; a family\'s `pay_kind` is the sorted list of its rows\' kinds. `rep` is the '
                   'amount paid on the contract\'s own ladder (the handler\'s faction and reputation scope), added '
-                  'where the record holds two such results; amounts on other ladders are left out. `blueprints` is a '
+                  'where the record holds two such results; amounts on other ladders are left out. A row has `board` '
+                  'only when the contract is handed out at a contract board (5.0, all on Nyx I: `boards`), null or '
+                  'absent otherwise: {kind: career (a guild\'s board) or notice, guild: a key of `guilds` or null, '
+                  'reach: how far from the board the job lies (town, region, planet, system), mobiglas: true when the '
+                  'record does not hide it in the mobiGlas, so a false one can only be taken at the board, people: '
+                  'whose site the job picks (outlaws, not outlaws, neutral) or null, size: the site sizes it asks for '
+                  'or null, where: open, indoors, mixed (briefs.hand.json `boards.where`) or null}; and `guild` only '
+                  'when it asks for or pays a guild\'s own standing: {key, rank: the lowest step of '
+                  'guilds.<key>.ranks it asks for, null for none, rep: the guild standing it pays on Completed}. A '
+                  'board\'s contract with no system of its own is in `boards.system`. A family\'s `board` and `guild` '
+                  'sum these up (null with none). ladders.<key>.from and guilds.<key>.from are the standing each rank '
+                  'starts at; guilds.<key>.opens counts, per rank, the contracts that rank opens. `blueprints` is a '
                   'list of {pool, size, chance} in the records\' order, null with none; a family\'s is {pools: the '
                   'different pools over its rows, chance: [lowest, highest] over every entry}. `marks` and '
                   '`do_not_harm` are null when the record gives none of their parts. A sub-contract row (`sub_of`) is '
@@ -6457,6 +6816,8 @@ def main(argv=None):
               % (pcounts['commodities'], pcounts['rows'], pcounts['terminals'], pcounts['terminals_without_place'],
                  snap['dir']))
 
+    stock_doc = stock_table(game, loc_entries, shops)
+
     # ---- controls per operator mode, worded from the card tables in tools/regen_cards.py
     hc = hand['controls']
     ctl_modes = build_controls(hc)
@@ -6480,6 +6841,8 @@ def main(argv=None):
             'law': law_doc, 'mining': mining_doc, 'ship_weapons': weapon_doc}
     if price_doc is not None:
         docs['prices'] = price_doc
+    if stock_doc is not None:
+        docs['stock'] = stock_doc
     for name, doc in docs.items():
         doc['_meta']['hand_keys'] = sorted(hand_keys.get(name, set()))
     loc_doc['_meta']['hand_patterns'] = sorted(p['prefix'] for p in hl.get('patterns') or [])

@@ -2940,6 +2940,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
    and the send button) */
 .otab__brk { flex: 0 0 100%; height: 0; margin-top: calc(-1 * var(--s-2)); }
 .otab--fam .otab__bar > .pbtn--quiet { margin-left: auto; }
+.otab__seg { display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; }   /* "Taken at" and its choices (T1076) */
+.otab__seg .cap { flex: none; }
 
 /* ------------------------------------------------------------- the goods table (stage CG2 part B1):
    the ore table's component with
@@ -3361,6 +3363,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .ppick__grp > dd { display: grid; gap: var(--s-1); }
 .ppick__fams { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 .ppick__fams li { color: var(--c-text); font-size: var(--t-s); }
+.ppick__fams .ppick__when { display: block; }      /* where a guild hall hands it out (T1076) */
 .ppick__acts { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-1); }
 .ppick__when { color: var(--c-text-3); }
 .ppick__wait { color: var(--c-text-2); }

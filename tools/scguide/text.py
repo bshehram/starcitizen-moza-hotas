@@ -39,7 +39,7 @@ MARK_KINDS = ("seen", "you", "game", "ref", "inf")
 # Every kind a link may name (plan 4.2): the game tables' kinds, then the store's own.
 GAME_KINDS = ("bp", "pool", "ore", "resource", "refinery", "method", "ship", "ship_item", "gear", "contract",
               "set", "giver", "event", "org", "ladder", "faction", "place", "shop", "jurisdiction", "crime",
-              "loot", "maker")
+              "loot", "maker", "board")
 STORE_KINDS = ("entry", "plan", "note", "objective")
 LINK_KINDS = GAME_KINDS + STORE_KINDS
 

@@ -420,7 +420,7 @@ drop-offs and pickups wait at the destination, and what its terminals buy and se
 **Contracts**, when you hold two or more contracts of different kinds and have worked none since
 the newest accept: the contract tracker. Every contract you hold, a row each: its objective, its
 progress, where it sends you, its pay and reputation, and the game's records on it (lawful or not,
-whether it can be flown alone). The one the dashboard follows is marked. **Pin** on a row makes the
+whether it can be flown alone), and for a job from a guild hall's board, which the mobiGlas does not show, the hall's board. The one the dashboard follows is marked. **Pin** on a row makes the
 dashboard follow that contract, and its kind's view comes back; **Unpin** gives the choice back.
 
 <a href="screenshots/view-mission-portrait.png"><img src="screenshots/view-mission-portrait.png" width="360" alt="The Mission view"></a>

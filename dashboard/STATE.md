@@ -925,8 +925,8 @@ T534 ignores the keys; a payload from before T534 has none of them, and the page
 **Mining modules** (`modules`: the catalog's rows, the picks block's `ores`, Mining's cards, each beside
 `best_spots`; T544 stage M, `scdash/modules.py`; the plan is `.claude/scbot/notes/T544/PLAN.md` 6.4). The mining
 modules to fit in the laser `reference/mining.hand.json` names as fitted for an ore, one for each of the laser's
-slots (since Dec 10, 2026 the Pitman on the Drake Golem Teach's Special, two slots, DECISIONS PG-26, with two
-Rieger-C3 since Dec 12, PG-28; the
+slots (since Dec 10, 2026 the Pitman on the Drake Golem Teach's Special, two slots, DECISIONS PG-26, with
+Rieger-C3 + Focus III since Dec 19, PG-36, and two Rieger-C3 from Dec 12, PG-28; the
 Prospector's Helix I, two slots, and Hofstede-S1, one, earlier that day, PG-25 and PG-24; the Hofstede-S2 on the
 Argo MOLE's turret 1 from Dec 9, two slots, PG-23; the Pitman before), and the sets to change to when a
 rock reads impossible, from `reference/mining.json` (T544 stage R) through `RefData.mining_entry`. One function
@@ -934,19 +934,20 @@ rock reads impossible, from `reference/mining.json` (T544 stage R) through `RefD
 table's (cleaned, cut to 40 characters), a figure the table's own number; the page writes the line.
 
 ```json
-{"mode": "ship", "setup": ["Rieger-C3", "Rieger-C3"], "reach": null,
- "harder": [{"modules": ["Overrun", "Deluge"], "ratio": 1.43, "fire": null},
-            {"modules": ["Surge", "Surge"], "ratio": 2.46, "fire": ["Surge", "Surge"]}],
+{"mode": "ship", "setup": ["Rieger-C3", "Focus III"], "reach": null,
+ "harder": [{"modules": ["Rieger-C3", "Rieger-C3"], "ratio": 1.32, "fire": null},
+            {"modules": ["Surge", "Surge"], "ratio": 3.24, "fire": ["Surge", "Surge"]}],
  "gadget": null}
 ```
 
-(Beryl's, with the Pitman's rule of PG-28 as amended on Dec 13, 2026. With a laser of one slot each set names one, as the Hofstede-S1's
+(Beryl's, with the Pitman's rule of PG-36, Dec 19, 2026; the table's Overrun + Deluge, x1.88, stands between the two
+and is cut. With a laser of one slot each set names one, as the Hofstede-S1's
 of PG-24 did: `"setup": ["Rieger-C3"]`, a rung `{"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge"]}`.)
 
 | Key | Notes |
 | --- | --- |
 | `mode` | `"ship"`. A hand or vehicle ore's block is `{"mode": "hand", "setup": null, "modes": ["hand", "vehicle"], "tool": "ATLS GEO"}` (or `"vehicle"`): no module applies. `modes` is the table entry's list of its rocks' classes (each of the three words, once; Carinite's both), `[mode]` when the table has none or another shape. `tool` is the table's `tools.vehicle.name` (cleaned, cut to 40 characters) when "vehicle" is among the modes, or when the mode is hand and `tools.vehicle` has a `low_power` with a factor (the vehicle's beam turned down for small rocks, listed beside the hand tool: the user's words of Dec 12, DECISIONS PG-28; T657 plan 5.5, stage W, T668); else null, and null for a table with no `tools` or one `modules.py` cannot read: a fault there costs `tool`, never the block. Read through `RefData.mining_tools()` (the table's `tools` when it is an object and the table is in use, else `{}`). With the table of Dec 12 every hand or vehicle ore names the ATLS GEO. |
-| `setup` | The default set, one name for each of the laser's slots (one or two): the user's rule, two Rieger-C3 on every ship ore in the Golem Teach's Special's Pitman since Dec 12, 2026 (DECISIONS PG-28), and Overrun + Deluge (two Overrun until Dec 13, 2026, PG-28's amendment) on the four hardest ores, where the table's entry has `trip` true (the pair the user fits for a trip to them, PG-28); Rieger-C3 + Focus III from Dec 10 (PG-26; the same pair in the Prospector's Helix I earlier that day, PG-25, and one Rieger-C3 in its Hofstede-S1, PG-24; Rieger-C3 + Focus III in the MOLE's Hofstede-S2 from Dec 9, PG-23; two Rieger-C3 before, T544 PLAN 4.2). A set of another size is no block (null). |
+| `setup` | The default set, one name for each of the laser's slots (one or two): the user's rule, Rieger-C3 + Focus III on every ship ore in the Golem Teach's Special's Pitman since Dec 19, 2026 (DECISIONS PG-36; two Rieger-C3 from Dec 12, PG-28), and Overrun + Deluge (two Overrun until Dec 13, 2026, PG-28's amendment) on the four hardest ores, where the table's entry has `trip` true (the pair the user fits for a trip to them, PG-28); Rieger-C3 + Focus III from Dec 10 (PG-26; the same pair in the Prospector's Helix I earlier that day, PG-25, and one Rieger-C3 in its Hofstede-S1, PG-24; Rieger-C3 + Focus III in the MOLE's Hofstede-S2 from Dec 9, PG-23; two Rieger-C3 before, T544 PLAN 4.2). A set of another size is no block (null). |
 | `reach` | The largest rock mass the default set breaks, the table's figure, only when the table's `mass_proven` is exactly true; null until then (the scale of the masses is not confirmed in play, PLAN 4.1). The page shows no mass while it is null. |
 | `harder` | The sets to change to when a rock reads impossible, in the table's order, cut to at most two: the first that fires nothing (an always-on set), if there is one, and the last (the most reach); `[]` for none. Each: `modules` (as many names as `setup`; a rung of another size makes the whole block null), `ratio` (how much heavier a rock it breaks than the default set, a number over 1, no mass needed) and `fire` (the active modules to fire for it, one to as many names as `modules`, or null). |
 | `gadget` | `{"name": "Sabir", "ratio": 2.87, "with": ["Surge", "Surge"]}` for the hardest ores, else null: since PG-28 the last resort, the rung `with` names (the last, two Surge, fired) with the gadget on the rock, its ratio over the fitted set. `with` is one name to as many as `setup` (cleaned and cut), null in a table from before Dec 12; a `with` of another shape makes the whole block null, as any gadget fault. With the Pitman (PG-26, PG-28): Lindinium, Quantainium, Riccite and Savrilium. |
@@ -2812,6 +2813,14 @@ bool, a text, 7.0, a 0 and an 8, the scales' eighth word "No content like this y
 | `blueprints` | "2 pools, 25 to 100%", "1 pool, 100%"; null. |
 | `harm` | Stage CB1 (`catalogs.harm_text`): the family's do-not-harm flags in words: "Allies: do not harm" ("all"), "Allies: do not harm on some" ("some"), the same with "Civilians", allies first, joined by "; "; null with neither, with "none", or with no flags. |
 | `site.own_text` | Stage CB1 (`catalogs.own_text`), in every site cell: who stands at the listed sites, in words: "The site's own people are not hostile by default at all 37 sites" ("at its 1 site" for one), "... at 22 of 43 sites" ("some"), "The site's own people: ?" ("?"), null for "none". Cut at `CARD_CHARS`, not 60. |
+
+**Where a contract is taken (T1076, Dec 19):**
+
+- Contract catalog, a row's new keys: `taken` (null for the mobiGlas, else {`text` 'Guild hall: Mercenary Guild board' / 'Guild hall: notice board' / 'Guild hall board, some in the mobiGlas', `hall` the card's sentence, `job` 'job: same town, same region, Nyx I', `where` 'indoors', 'indoors on 3, partly indoors on 4', 'indoors or open: ?' on foot with no word, or null}), `taken_at` (the filter's words that fit: "mobiGlas", "Guild board", "Notice board"; [] with a table that knows no boards), `guild` ({`name`, `rank` 'none to Contractor (1,550)' or null, `rank_min`, `rep` '+100 to +200 Mercenary Guild'} or null). `filters.taken`: the words some row has, [] with fewer than two.
+- A card (`after`): `taken` and `guild`, over the pick's part.
+- `picks.contracts.items[]`: `taken`, the row's `text` over the pick's part, or null.
+- A contract block's `brief.taken` ('Guild hall: ...' or null); `brief.needs` adds ' and Mercenary Guild Contractor (1,550)'; `payout.rep` adds ', +100 with Mercenary Guild'. `brief.site` of a board contract: `where` from the template's hand word, `own` whose site the job picks ('An outlaws' site', 'Not an outlaws' site', 'A neutral site', else "?"), `candidates` null. On foot an unknown `where` reads "?" (toned on Combat as any "?" there); off foot a contract with no word has no `site`.
+- The giver of a notice board's contract: 'Notice board' (`state._generator_words`).
 
 ### The goods catalog (`GET /api/catalog/goods`)
 

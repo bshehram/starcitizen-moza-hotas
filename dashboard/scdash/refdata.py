@@ -201,7 +201,9 @@ def _freeze(v):
 
 def _shops_hook(d):
     if "kind" in d and "places" in d and "name" in d:
-        return ("H", _s(d.get("kind")), _s(d.get("name")), _s(d.get("place")))
+        where = d.get("where") if isinstance(d.get("where"), dict) else {}
+        return ("H", _s(d.get("kind")), _s(d.get("name")), _s(d.get("place")), _s(d.get("sells")),
+                {k: w for k, w in where.items() if isinstance(w, str)})
     return d
 
 
@@ -565,6 +567,8 @@ class RefData:
         self._op_records = None                    # ships.json `operator_records`: name -> record (T252)
         self._op_distinct = None
         self._shops = None
+        self._services = {}                        # shops.json `services`: place -> what is there (T1072)
+        self._stock = None                         # stock.json: (terminals, goods)
         self._resources = None
         self._controls = None
         self._refineries = None
@@ -835,8 +839,71 @@ class RefData:
             data = _load(self.folder / "shops.json", _shops_hook)
             shops = data.get("shops") if isinstance(data, dict) else None
             self._shops = {k: v for k, v in (shops or {}).items() if isinstance(v, tuple) and v[0] == "H"}
+            services = data.get("services") if isinstance(data, dict) else None
+            self._services = {k: v for k, v in (services or {}).items() if isinstance(v, dict)}
             self._note("shops", isinstance(data, dict))
         return self._shops
+
+    def place_services(self, place):
+        """What a place offers (shops.json `services`, T1072), or None for a place the table does not
+        have: its name and system, the star map's `amenities`, the largest `hangar` and `pad`, the `shops`
+        there (a shop's `<name>` and `<name>-001` once), each with kind, name, what it `sells` and `where`
+        in the place, and the `notes`, each a (text, source letter) pair."""
+        table = self._shop_table()
+        e = self._services.get(place)
+        if e is None:
+            return None
+        shops, seen = [], set()
+        for code in e.get("shops") or []:
+            s = table.get(code)
+            key = re.sub(r"-\d+$", "", code)
+            if s is None or key in seen:
+                continue
+            seen.add(key)
+            shops.append({"shop": code, "kind": s[1], "name": s[2], "sells": s[4], "where": s[5].get(place)})
+        shops.sort(key=lambda s: (s["kind"] or "", s["name"] or ""))
+        notes = [(n["text"], _s(n.get("src"))) for n in e.get("notes") or []
+                 if isinstance(n, dict) and isinstance(n.get("text"), str)]
+        return {"place": place, "name": _s(e.get("name")), "system": _s(e.get("system")),
+                "amenities": [a for a in e.get("amenities") or [] if isinstance(a, str)],
+                "hangar": _s(e.get("hangar")), "pad": _s(e.get("pad")), "shops": shops, "notes": notes}
+
+    def _stock_table(self):
+        """stock.json beside prices.json (git-ignored; absent: no stock), as (terminals, goods)."""
+        if self._stock is None:
+            data = _load(self.prices_path.with_name("stock.json"), lambda d: d)
+            terms = data.get("terminals") if isinstance(data, dict) else None
+            goods = data.get("goods") if isinstance(data, dict) else None
+            self._stock = (terms if isinstance(terms, dict) else {}, goods if isinstance(goods, dict) else {})
+            self._note("stock", isinstance(data, dict))
+        return self._stock
+
+    def _stock_rows(self):
+        terms, goods = self._stock_table()
+        for g in goods.values():
+            if not isinstance(g, dict) or not isinstance(g.get("name"), str):
+                continue
+            for r in g.get("rows") or []:
+                t = terms.get(str(r[0])) if isinstance(r, list) and len(r) == 4 else None
+                if isinstance(t, dict):
+                    yield g, t, _num(r[1]), _num(r[2]), _s(r[3])
+
+    def stock_at(self, place):
+        """What the shops of a place were reported to sell [ref: UEX]: one row per terminal and good,
+        {terminal, shop, good, kind, category, price, date}, by terminal then good. [] when nothing is known."""
+        out = [{"terminal": _s(t.get("terminal")), "shop": _s(t.get("shop")), "good": g["name"],
+                "kind": _s(g.get("kind")), "category": _s(g.get("category")), "price": buy, "date": day}
+               for g, t, buy, _sell, day in self._stock_rows() if buy is not None and t.get("place") == place]
+        return sorted(out, key=lambda r: (r["terminal"] or "", r["good"]))
+
+    def sold_where(self, good):
+        """Where a good is sold [ref: UEX]: {place, where, system, terminal, shop, price, date}, the cheapest
+        first; the name as the game writes it, case aside. [] when no report has it."""
+        low = (good or "").strip().lower()
+        out = [{"place": _s(t.get("place")), "where": _s(t.get("where")), "system": _s(t.get("system")),
+                "terminal": _s(t.get("terminal")), "shop": _s(t.get("shop")), "price": buy, "date": day}
+               for g, t, buy, _sell, day in self._stock_rows() if buy is not None and g["name"].lower() == low]
+        return sorted(out, key=lambda r: (r["price"], r["terminal"] or ""))
 
     def _resource_table(self):
         if self._resources is None:
@@ -2003,7 +2070,8 @@ class RefData:
         (its rows, sub rows included, as the builder counts them) at or below `up_to` in `tiers`'
         order; the contracts with no tier word are then left out. `up_to` None is the whole family.
         `up_to` is added. None for a family the table lacks, and for an `up_to` the family's `tiers`
-        lack. `ladder`, `offered`, `site` and the family's own words (giver, shape, kind, view,
+        lack. `board` and `guild` (T1076: where the contracts are taken, and their guild's ranks and standing)
+        are worked out again too. `ladder`, `offered`, `site` and the family's own words (giver, shape, kind, view,
         setting, lawful) stay the whole family's: no row carries the first two, and `site` is a
         summary of the sites table, not a figure."""
         got = self._span_rows(key, up_to)
@@ -2163,6 +2231,40 @@ class RefData:
     def family_keys(self):
         """The families' keys in the table's order; () with no table."""
         return tuple(self._brief_table().families)
+
+    def boards(self):
+        """Where the contract boards stand (briefs.json `boards`, 5.0): {"system", "body", "halls": how many}, each
+        None when the table's is of another type; None with a table that knows no boards (an older build's)."""
+        b = self._brief_table().boards
+        if b is None:
+            return None
+        halls = b.get("halls")
+        return {"system": b["system"] if isinstance(b.get("system"), str) else None,
+                "body": b["body"] if isinstance(b.get("body"), str) else None,
+                "halls": len(halls) if isinstance(halls, list) else None}
+
+    def guild(self, key):
+        """{"name", "ranks", "from"} of a guild of the table (`from`: the standing each rank starts at), a new
+        object, or None. `key` is the table's own."""
+        g = self._brief_table().guilds.get(key) if isinstance(key, str) else None
+        if g is None:
+            return None
+        return {"name": g["name"] if isinstance(g.get("name"), str) else None,
+                "ranks": [x for x in g["ranks"] if isinstance(x, str)] if isinstance(g.get("ranks"), list) else [],
+                "from": list(g["from"]) if isinstance(g.get("from"), list) else []}
+
+    def board_wheres(self, key, up_to=None):
+        """How many of a family's board contracts carry each `where` word (None: the record gives none), over
+        exactly the rows `family_span(key, up_to)` covers; {} with no board contract, or where that answers None."""
+        got = self._span_rows(key, up_to)
+        out = {}
+        for r in got[1] if got is not None else ():
+            b = _field(r, "board")
+            if isinstance(b, _Obj):
+                w = _field(b, "where")
+                w = w if w in SITE_WORDS else None
+                out[w] = out.get(w, 0) + 1
+        return out
 
     def family_contracts(self, key, up_to=None):
         """The internal names of a family's rows (sub rows included), in the table's order; (). With
@@ -2482,6 +2584,8 @@ class _Briefs:
         tiers = _field(top, "tiers")
         self.tiers = tuple(x for x in tiers if isinstance(x, str)) if isinstance(tiers, tuple) and \
             not isinstance(tiers, _Obj) else ()
+        self.boards = _thaw(_field(top, "boards")) if isinstance(_field(top, "boards"), _Obj) else None
+        self.guilds = {k: _thaw(v) for k, v in _map(top, "guilds").items()}
         self.norm_family = _norm_index(self.families)
         self.norm_ladder = _norm_index(self.ladders)
         members = {}
@@ -2553,7 +2657,32 @@ def _span_part(rows, tier_order):
         if harm else None
     for name, f in (("escape", "escape"), ("partial_pay", "partial_pay"), ("has_deadline", "deadline")):
         out[name] = _flag(_field(r, f) is not None for r in rows)
+    out["board"], out["guild"] = _board_part(rows)
     return out
+
+
+_REACH = ("town", "region", "planet", "system")      # the builder's BOARD_REACH, nearest first
+_WHERE = ("open", "indoors", "mixed")                # ... and its BOARD_WHERE
+
+
+def _board_part(rows):
+    """(`board`, `guild`) over `rows` (frozen contract rows), as the builder's `family_board` works them out
+    for a whole family; each None with no contract that has one."""
+    bs = [b for b in (_field(r, "board") for r in rows) if isinstance(b, _Obj)]
+    gs = [g for g in (_field(r, "guild") for r in rows) if isinstance(g, _Obj)]
+    board = guild = None
+    if bs:
+        def each(key):
+            return [_field(b, key) for b in bs]
+        board = {"board": len(bs), "only_board": sum(1 for v in each("mobiglas") if not v), "of": len(rows),
+                 "kinds": sorted(set(k for k in each("kind") if isinstance(k, str))),
+                 "guilds": sorted(set(k for k in each("guild") if isinstance(k, str))),
+                 "reach": [w for w in _REACH if w in each("reach")], "where": [w for w in _WHERE if w in each("where")]}
+    if gs:
+        keys = set(_field(g, "key") for g in gs)
+        guild = {"key": next(iter(keys)) if len(keys) == 1 else None, "rank": _span((_field(g, "rank") or 0) for g in gs),
+                 "rep": _span(_field(g, "rep") for g in gs)}
+    return board, guild
 
 
 GROUP_STEP = 7                     # the step of the mental, risk and skill scales that names help or a group

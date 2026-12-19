@@ -2864,9 +2864,12 @@ def _contract_out(c):
 
 
 def _generator_words(g):
-    """A generator name the table does not know, in words ('Example_Generator' -> 'Example')."""
+    """A generator name the table gives no giver for, in words ('Example_Generator' -> 'Example'; a guild
+    hall's notice board, 'NoticeBoard_Nyx1' -> 'Notice board': its contracts name nobody, T1076)."""
     if not g:
         return None
+    if g.startswith("NoticeBoard"):
+        return "Notice board"
     words = re.sub(r"_?Generator$", "", g).replace("_", " ").strip()
     return words or None
 
