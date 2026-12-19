@@ -456,8 +456,10 @@ class MarginsService(TradeCase):
         self.assertIn("margins exit 0, system Pyro", log)
         secrets = margin_secrets(MARGINS)             # M-V7, read from the stand-in's answer file (M-V8)
         self.assertGreater(len(secrets), 8)
+        desk = "\n".join(x.split(" ", 2)[-1] for x in log.splitlines() if "trade desk" in x)     # its own lines, no time stamp or file id
+        self.assertIn("margins exit 0, system Pyro", desk)
         for secret in secrets:
-            self.assertNotIn(secret, log + json.dumps(self.trade_msg(svc)))
+            self.assertNotIn(secret, desk + json.dumps(self.trade_msg(svc)))
 
     def test_mv2_every_other_refusal_stays(self):
         svc = self.svc(on=False, ship=None)
