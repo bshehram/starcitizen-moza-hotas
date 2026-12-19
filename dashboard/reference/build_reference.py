@@ -2950,7 +2950,8 @@ def build_contracts(game, hand, sources=None):
                     kind, view, setting = classify(hand, mshort, tname, types, (name, gname))
                     e = {'generator': gname, 'type': mshort,
                          'kind': kind, 'view': view, 'setting': setting,
-                         'giver': _text(game, giver) if giver and not TOKEN_RE.search(game.label(giver) or '') else None,
+                         'giver': (_text(game, giver) if giver and not TOKEN_RE.search(game.label(giver) or '') else None)
+                         or faction_giver(game, h.get('factionReputation')),
                          'title': _text(game, title), 'template': tname,
                          'legacy': True if be is not None else None, 'src': 'game'}
                     subs = [s for s in c.get('subContracts') or [] if s]
@@ -3042,6 +3043,151 @@ def build_contracts(game, hand, sources=None):
     used = set(e['type'] for e in contracts.values() if e.get('type'))
     types_out = {t: {'name': type_names.get(t), 'src': 'game'} for t in sorted(used)}
     return sort_map(contracts), gen_out, titles, patterns, types_out, dict(skipped), check
+
+
+# =========================================================================== boards and guilds
+# The contract boards of 5.0 (T1071): which contracts are handed out at a board rather than in the mobiGlas, how far
+# from the board the job lies, and what each guild's own standing asks and gives. All from the records; where the boards
+# stand comes from briefs.hand.json `boards` (read from Nyx I's own containers).
+BOARD_COMP = 'EntityComponentMissionBoardUIProvider'    # a board's entity: the guild and the companies it lists
+BOARD_ENTITY_RE = re.compile(r'board_Console_', re.I)
+BOARD_NOT_PLACED = 'Careerboard_Console_HighTech'       # an older set with another company list: in no guild hall
+BOARD_KINDS = {'Career': 'career', 'Notice': 'notice'}  # defaultAvailability.missionBoardAvailability
+BOARD_REACH = {'Cluster': 'town', 'Sector': 'region', 'PlanetaryBody': 'planet', 'SolarSystem': 'system'}
+BOARD_PEOPLE = {('LocationCondition_RequiredFactionHostility', 'Hostile'): 'outlaws',
+                ('LocationCondition_ExcludedFactionHostility', 'Hostile'): 'not outlaws',
+                ('LocationCondition_RequiredFactionHostility', 'Neutral'): 'neutral'}
+GUILD_SCOPE = 'SReputationScopeParams.ReputationScope_Guild'
+BOARD_WHERE = ('open', 'indoors', 'mixed')
+
+
+def faction_giver(game, record):
+    """A handler's faction reputation by its English name, or None. The giver of a contract whose contractor text is
+    filled at run time ("~mission(Contractor|...)", Adagio Holdings' way) or is not given at all (four of FTL Courier's), where the
+    handler names the company."""
+    d = game.dc.record(record, 2) if record else None
+    return _text(game, d.get('displayName')) if d else None
+
+
+class BoardReader:
+    """The career boards (one per guild, each listing its companies), the notice boards, and a contract's part in them."""
+
+    def __init__(self, game, br, hand):
+        self.game, self.br, self.hand = game, br, hand.get('boards') or {}
+        self.where = [(re.compile(r['match']), r['where']) for r in self.hand.get('where') or []]
+        ladder = br.ladders.get(GUILD_SCOPE) or {'ranks': [], 'from': []}
+        self.guilds, self.by_company, self.keys = {}, {}, {}
+        for r in game.dc.records:
+            if r['struct'] != 'EntityClassDefinition' or not BOARD_ENTITY_RE.search(r['name']) \
+                    or BOARD_NOT_PLACED.lower() in r['name'].lower():
+                continue
+            b = (_comp(game.dc.record(r, 4), BOARD_COMP) or {}).get('boardType') or {}
+            fac = b.get('guildFactionReputation')
+            if not fac:
+                continue
+            name = faction_giver(game, fac)
+            key = self.keys[fac] = slug(name)
+            g = self.guilds.setdefault(key, {'name': name, 'companies': set()})
+            for f in b.get('factions') or []:
+                g['companies'].add(faction_giver(game, f))
+                self.by_company[f] = key
+        for g in self.guilds.values():
+            g.update({'companies': sorted(g['companies']), 'ranks': list(ladder['ranks']), 'from': list(ladder['from']),
+                      'on_board': 0, 'in_mobiglas': 0, 'opens': [0] * len(ladder['ranks'])})
+        self.no_company = set()
+
+    def guild_key(self, faction):
+        """The guild of a faction-reputation record: one of a board's, else by its own name (a guild with no board)."""
+        if faction not in self.keys:
+            self.keys[faction] = slug(faction_giver(self.game, faction) or short_record(faction))
+        return self.keys[faction]
+
+    def read(self, h, c, props, template):
+        """(`board`, `guild`) of one contract entry, each None when the records give none. `board`: {kind: career or
+        notice, guild: the board's, reach: how far from the board the job lies (town, region, planet, system),
+        mobiglas: true when the record does not hide it there, people: whose site the job picks (outlaws, not outlaws,
+        neutral: the record's faction filter, required or excluded; a delivery's own drop-off only when it picks no
+        other) or null, size: the site sizes it asks for or null, where: open, indoors, mixed (briefs.hand.json) or null}. `guild`: {key,
+        rank: the lowest standing of the guild it asks for, as a step of guilds.<key>.ranks, or null for none, rep: the
+        guild standing it pays on Completed, or null}."""
+        a = h.get('defaultAvailability') or {}
+        kind = BOARD_KINDS.get(a.get('missionBoardAvailability'))
+        board = None
+        if kind:
+            fr = h.get('factionReputation')
+            if kind == 'career' and fr not in self.by_company:
+                self.no_company.add(short_record(fr or '-'))
+            # the sites the job picks: where it is done, or with no such site where it is delivered
+            spots = [(n, p['value']) for n, p in props.items()
+                     if (p.get('value') or {}).get('_type') == 'MissionPropertyValue_ScopedLocation']
+            spots = [v for n, v in spots if not n.lower().startswith('dropoff')] or [v for _n, v in spots]
+            people = set(BOARD_PEOPLE.get((f.get('_type'), f.get('hostility')))
+                         for f in (v.get('factionFilter') or {} for v in spots)) - {None}
+            sizes = set(short_record(x) for z in (v.get('locationSizeFilter') or {} for v in spots)
+                        if 'Required' in (z.get('_type') or '')
+                        for x in (z.get('locationSizes') or [z.get('locationSize')]) if x)
+            board = {'kind': kind, 'guild': self.by_company.get(fr) if kind == 'career' else None,
+                     'reach': BOARD_REACH.get((h.get('localGeneratorParams') or {}).get('scope')),
+                     'mobiglas': not a.get('hideInMobiGlas'), 'people': sorted(people) or None,
+                     'size': sorted(sizes) or None,
+                     'where': next((w for rx, w in self.where if rx.search(template or '')), None)}
+        rank = rep = key = None
+        for p in (a.get('prerequisites') or []) + (c.get('additionalPrerequisites') or []):
+            if p and p.get('_type') == 'ContractPrerequisite_Reputation' and p.get('scope') == GUILD_SCOPE:
+                key = self.guild_key(p.get('factionReputation'))
+                step = self.br.rank_step(GUILD_SCOPE, p.get('minStanding'))
+                rank = step if rank is None or (step or 0) > rank else rank
+        for r, _on in self.br.paid(c, 'ContractResult_LegacyReputation')[0]:
+            ra = r.get('contractResultReputationAmounts') or {}
+            if ra.get('reputationScope') == GUILD_SCOPE:
+                key = self.guild_key(ra.get('factionReputation'))
+                rep = (rep or 0) + (self.br.rep_amount(ra.get('reward')) or 0)
+        return board, ({'key': key, 'rank': rank, 'rep': rep} if key else None)
+
+    def mark(self, b, src, props):
+        """Put `board` and `guild` on a contract's row `b` (only where there is one), and its system: the boards stand
+        on one planet only, so a board's contract with no system of its own is in that planet's."""
+        board, guild = self.read(src['h'], src['c'], props, src['template']) if src['be'] is None else (None, None)
+        if board:
+            b['board'] = board
+            b['system'] = b['system'] or self.hand.get('system')
+        if guild:
+            b['guild'] = guild
+
+    def count(self, b):
+        """Count a top-level row in its guild's totals (`opens`: per rank, the contracts that rank opens)."""
+        g = self.guilds.get((b.get('guild') or {}).get('key') or (b.get('board') or {}).get('guild'))
+        if g:
+            g['on_board' if b.get('board') else 'in_mobiglas'] += 1
+            step = (b.get('guild') or {}).get('rank') or 0
+            if step < len(g['opens']):
+                g['opens'][step] += 1
+
+    def doc(self, rows):
+        """(`boards`, `guilds`) of briefs.json."""
+        tops = [b for b in rows.values() if not b.get('sub_of')]
+        n = {k: sum(1 for b in tops if (b.get('board') or {}).get('kind') == k) for k in ('career', 'notice')}
+        return ({'system': self.hand.get('system'), 'body': self.hand.get('body'), 'contracts': n,
+                 'halls': self.hand.get('halls') or []}, sort_map(self.guilds))
+
+
+def family_board(members):
+    """A family's `board` (null with no board contract): {board: how many of its contracts are handed out at a board,
+    only_board: how many of those the mobiGlas does not list, of: its contracts, kinds, guilds, reach: the different
+    ones in the order town, region, planet, system, where: the different words}; and its `guild` (null with none):
+    {key: the guild when all name one, else null, rank: [lowest, highest] asked, a contract that asks for none counted
+    as 0, rep: [lowest, highest] paid}."""
+    bs = [b['board'] for b in members if b.get('board')]
+    gs = [b['guild'] for b in members if b.get('guild')]
+    board = {'board': len(bs), 'only_board': sum(1 for x in bs if not x['mobiglas']), 'of': len(members),
+             'kinds': sorted(set(x['kind'] for x in bs)),
+             'guilds': sorted(set(x['guild'] for x in bs if x['guild'])),
+             'reach': [r for r in BOARD_REACH.values() if any(x['reach'] == r for x in bs)],
+             'where': [w for w in BOARD_WHERE if any(x['where'] == w for x in bs)]} if bs else None
+    keys = set(g['key'] for g in gs)
+    guild = {'key': next(iter(keys)) if len(keys) == 1 else None, 'rank': span((g['rank'] or 0) for g in gs),
+             'rep': span(g['rep'] for g in gs)} if gs else None
+    return board, guild
 
 
 # =========================================================================== contract briefs
@@ -3706,7 +3852,8 @@ class BriefReader:
         rows.sort(key=lambda x: (x[0], x[1]))       # rising standing: the records list some ladders top first
         key = re.sub(r'[^a-z0-9]+', '-', (d.get('scopeName') or short_record(r['name'])).lower()).strip('-')
         self.ladders[r['name']] = {'key': key, 'name': _text(self.game, d.get('displayName')),
-                                   'scope': d.get('scopeName'), 'ranks': [x[3] for x in rows]}
+                                   'scope': d.get('scopeName'), 'ranks': [x[3] for x in rows],
+                                   'from': [_whole(x[0]) for x in rows]}
         self.steps[r['name']] = {x[2]: step for step, x in enumerate(rows)}
 
     def cached(self, kind, key, fn):
@@ -3824,7 +3971,7 @@ def brief_row(br, row, src):
     props = _props(*layers)
     pv = lambda n: _pvalue(_prop(props, n))            # noqa: E731
     out = {'legacy': True} if legacy else {}
-    info = {'case_variants': _case_variants(*layers), 'off_ladder': 0}
+    info = {'case_variants': _case_variants(*layers), 'off_ladder': 0, 'props': props}
     # the side of the law: the handler's, else the template flag; both present and disagreeing: null
     fr = h.get('factionReputation') or ''
     side = True if '_Lawful_' in fr else (False if '_Unlawful_' in fr else None)
@@ -4183,6 +4330,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
     br = BriefReader(game, hand, resources, locations)
     br.sites = SiteReader(game, hand)
     br.enc = EncounterReader(game, br.sites.paths, ship_codes)
+    boards = BoardReader(game, br, hand)
     shapes = hand.get('shapes') or []
 
     def one(src):
@@ -4192,6 +4340,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
         fr = src['h'].get('factionReputation') or ''
         info['side'] = True if '_Lawful_' in fr else (False if '_Unlawful_' in fr else None)
         b['_foot'] = info['foot']              # dropped below: a family's `site` reads it
+        boards.mark(b, src, info.pop('props'))
         return b, info
 
     entries = [one(src) for src in sources.get('entries') or []]
@@ -4208,6 +4357,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
                                   'members': []})
         f['members'].append(b)
         b['family'] = key
+        boards.count(b)
         rows[name] = b
     for name, e in contracts.items():
         if e.get('sub_of'):
@@ -4245,6 +4395,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
         f['partial_pay'] = flag(m['partial_pay'] is not None for m in ms)
         f['has_deadline'] = flag(m['deadline'] is not None for m in ms)
         f['site'] = family_site(ms, sites)
+        f['board'], f['guild'] = family_board(ms)
         families[key] = f
     for b in rows.values():
         for k in ROW_ONLY + ('_foot',):
@@ -4253,7 +4404,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
     counts.update(br.enc.counts())
     counts['encounters'] = len(encounters)
     used = set(f['ladder'] for f in families.values() if f['ladder'])
-    ladders = {v['key']: {'name': v['name'], 'scope': v['scope'], 'ranks': v['ranks']}
+    ladders = {v['key']: {'name': v['name'], 'scope': v['scope'], 'ranks': v['ranks'], 'from': v['from']}
                for v in br.ladders.values() if v['key'] in used}
     scales = {}
     for key, _field, enum in BRIEF_SCALES:
@@ -4263,6 +4414,9 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
            'shapes': {s['id']: s['word'] for s in shapes}, 'ladders': sort_map(ladders),
            'families': families, 'contracts': rows, 'sites': sites,
            'encounters': dict(sorted(encounters.items()))}
+    doc['boards'], doc['guilds'] = boards.doc(rows)
+    if boards.no_company:
+        print('  briefs: career contracts of a company no board lists: %s' % ', '.join(sorted(boards.no_company)))
     doc['shapes'].setdefault('other', 'Other')
     return doc, counts, sorted(br.left_out)
 
@@ -6248,7 +6402,18 @@ def main(argv=None):
                   'one per option of the enum EMissionResult). `pay_kind` "calculated" means the server computes the '
                   'pay and `pay` is null; a family\'s `pay_kind` is the sorted list of its rows\' kinds. `rep` is the '
                   'amount paid on the contract\'s own ladder (the handler\'s faction and reputation scope), added '
-                  'where the record holds two such results; amounts on other ladders are left out. `blueprints` is a '
+                  'where the record holds two such results; amounts on other ladders are left out. A row has `board` '
+                  'only when the contract is handed out at a contract board (5.0, all on Nyx I: `boards`), null or '
+                  'absent otherwise: {kind: career (a guild\'s board) or notice, guild: a key of `guilds` or null, '
+                  'reach: how far from the board the job lies (town, region, planet, system), mobiglas: true when the '
+                  'record does not hide it in the mobiGlas, so a false one can only be taken at the board, people: '
+                  'whose site the job picks (outlaws, not outlaws, neutral) or null, size: the site sizes it asks for '
+                  'or null, where: open, indoors, mixed (briefs.hand.json `boards.where`) or null}; and `guild` only '
+                  'when it asks for or pays a guild\'s own standing: {key, rank: the lowest step of '
+                  'guilds.<key>.ranks it asks for, null for none, rep: the guild standing it pays on Completed}. A '
+                  'board\'s contract with no system of its own is in `boards.system`. A family\'s `board` and `guild` '
+                  'sum these up (null with none). ladders.<key>.from and guilds.<key>.from are the standing each rank '
+                  'starts at; guilds.<key>.opens counts, per rank, the contracts that rank opens. `blueprints` is a '
                   'list of {pool, size, chance} in the records\' order, null with none; a family\'s is {pools: the '
                   'different pools over its rows, chance: [lowest, highest] over every entry}. `marks` and '
                   '`do_not_harm` are null when the record gives none of their parts. A sub-contract row (`sub_of`) is '

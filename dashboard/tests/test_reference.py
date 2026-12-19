@@ -2081,7 +2081,7 @@ class Briefs(unittest.TestCase):
         parent's row but for `sub_of`. And the parts of section 5.3.1."""
         d = self.doc
         self.assertEqual(list(d), ['_meta', 'scales', 'tiers', 'shapes', 'ladders', 'families', 'contracts', 'sites',
-                                   'encounters'])
+                                   'encounters', 'boards', 'guilds'])
         self.assertEqual(set(self.rows), set(self.con))
         self.assertEqual(set(d['sites']), set(k for b in self.rows.values() for k in b['sites'] or []))   # FW2b
         self.assertEqual(list(d['encounters']), sorted(d['encounters']))   # ruling U36: each encounter once, by key
@@ -2099,7 +2099,7 @@ class Briefs(unittest.TestCase):
         named = {}
         for name, b in self.rows.items():
             with self.subTest(contract=name):
-                self.assertEqual(set(b) - {'legacy', 'sub_of'}, BRIEF_ROW_KEYS)
+                self.assertEqual(set(b) - {'legacy', 'sub_of', 'board', 'guild'}, BRIEF_ROW_KEYS)
                 self.assertIn(b['family'], self.fams)
                 self.assertIn(b['shape'], d['shapes'])
                 self.assertTrue(b['encounter'] is None or b['encounter'] in d['encounters'])
@@ -2475,7 +2475,7 @@ class Briefs(unittest.TestCase):
         self.assertTrue(some and len(some) < len(self.rows))
         for name, b in self.rows.items():
             if not b.get('legacy') and 'sub_of' not in b:
-                self.assertEqual(set(b), BRIEF_ROW_KEYS, name)
+                self.assertEqual(set(b) - {'board', 'guild'}, BRIEF_ROW_KEYS, name)
 
     def test_outcome_enum(self):
         """Ruling U26: the run stops when EMissionResult is missing or moved, or a result's flags do not fit it."""
@@ -2503,6 +2503,163 @@ class Briefs(unittest.TestCase):
         self.assertLess((REF / 'briefs.json').stat().st_size, BRIEF_SIZE_MAX)
         self.assertLessEqual(BRIEF_SIZE_MAX, 2500000)      # the ceiling no stage passes
 
+
+
+class Boards(unittest.TestCase):
+    """The contract boards and the guilds in briefs.json (T1071): where a contract is taken, and what the guild's own
+    standing asks and gives. Against contracts.json, the hand file and figures read from the records by hand."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc, cls.hand = load('briefs.json'), load('briefs.hand.json')['boards']
+        cls.con = load('contracts.json')['contracts']
+        cls.rows, cls.guilds = cls.doc['contracts'], cls.doc['guilds']
+
+    def test_rows(self):
+        """Every contract of a board generator has a `board`, every one with a `board` is in a system, and its parts are
+        of the known words; a career board names its guild, a notice board none; a sub row is its parent's."""
+        for name, e in self.con.items():
+            if e['generator'].endswith('_CareerBoard') or e['generator'].startswith('NoticeBoard'):
+                self.assertIn('board', self.rows[name], name)
+        n = {'career': 0, 'notice': 0}
+        for name, b in self.rows.items():
+            g = b.get('guild')
+            if g:
+                self.assertEqual(set(g), {'key', 'rank', 'rep'}, name)
+                self.assertIn(g['key'], self.guilds)
+                self.assertTrue(g['rank'] is not None or g['rep'] is not None, name)
+                self.assertTrue(g['rank'] is None or 0 < g['rank'] < len(self.guilds[g['key']]['ranks']), name)
+            x = b.get('board')
+            if not x:
+                continue
+            with self.subTest(contract=name):
+                self.assertEqual(set(x), {'kind', 'guild', 'reach', 'mobiglas', 'people', 'size', 'where'})
+                self.assertIn(x['reach'], ('town', 'region', 'planet', 'system'))
+                self.assertIn(x['where'], ('open', 'indoors', 'mixed', None))
+                self.assertIsInstance(x['mobiglas'], bool)
+                self.assertTrue(x['people'] is None or set(x['people']) <= {'outlaws', 'not outlaws', 'neutral'})
+                self.assertTrue(b['system'])
+                self.assertEqual(x['guild'] is None, x['kind'] == 'notice')
+                if x['guild'] and g:
+                    self.assertEqual(g['key'], x['guild'])
+                if b.get('sub_of'):
+                    self.assertEqual(x, self.rows[b['sub_of']]['board'])
+                else:
+                    n[x['kind']] += 1
+                if self.con[name]['generator'].endswith('_CareerBoard'):
+                    self.assertTrue(self.con[name]['giver'])
+        self.assertEqual(n, self.doc['boards']['contracts'])
+        self.assertTrue(n['career'] and n['notice'])
+
+    def test_guilds(self):
+        """Each guild's ranks rise from 0, its company list holds each giver its board's contracts come from, and its
+        totals are the rows'."""
+        self.assertEqual({g['name'] for g in self.guilds.values()},
+                         {'Mercenary Guild', 'Interstellar Transport Guild', 'United Resource Workers', 'Academy of Science'})
+        for key, g in self.guilds.items():
+            with self.subTest(guild=key):
+                self.assertEqual(len(g['ranks']), len(g['from']))
+                self.assertEqual(g['from'], sorted(set(g['from'])))
+                self.assertEqual(g['from'][0], 0)
+                mine = [(n, b) for n, b in self.rows.items() if not b.get('sub_of')
+                        and ((b.get('guild') or {}).get('key') or (b.get('board') or {}).get('guild')) == key]
+                self.assertEqual(g['on_board'], sum(1 for _n, b in mine if b.get('board')))
+                self.assertEqual(g['in_mobiglas'], sum(1 for _n, b in mine if not b.get('board')))
+                self.assertEqual(sum(g['opens']), len(mine))
+                givers = set(self.con[n]['giver'].split()[0] for n, b in mine if b.get('board'))
+                self.assertLessEqual(givers, set(c.split()[0] for c in g['companies']))
+        for lad in self.doc['ladders'].values():
+            self.assertEqual(len(lad['ranks']), len(lad['from']))
+            self.assertEqual(lad['from'], sorted(lad['from']))
+
+    def test_halls(self):
+        """25 guild halls, each town once, each with its region and the site that holds the hall; and where the place
+        table knows Nyx I's towns, every hall's place is one of them."""
+        halls = self.doc['boards']['halls']
+        self.assertEqual(halls, self.hand['halls'])
+        self.assertEqual(len(halls), 25)
+        self.assertEqual(len(set(h['town'] for h in halls)), 25)
+        self.assertTrue(all(h['region'] and h['site'] and h['place'] for h in halls))
+        places = set(v.get('place') for v in load('locations.json')['locations'].values())
+        known = [h for h in halls if h['place'] in places]
+        self.assertIn(len(known), (0, 25))
+
+    def test_families(self):
+        """A family's `board` and `guild` sum its rows up, null with none."""
+        for key, f in self.doc['families'].items():
+            ms = [b for b in self.rows.values() if b['family'] == key]
+            bs = [b['board'] for b in ms if b.get('board')]
+            with self.subTest(family=key):
+                self.assertEqual(f['board'] is None, not bs)
+                self.assertEqual(f['guild'] is None, not any(b.get('guild') for b in ms))
+                if bs:
+                    self.assertEqual((f['board']['board'], f['board']['of']), (len(bs), f['contracts']))
+                    self.assertEqual(f['board']['only_board'], sum(1 for x in bs if not x['mobiglas']))
+                    self.assertIn('Nyx', f['systems'])
+
+    def test_pinned(self):
+        """Read from the records by hand (T1071, build 5.0.205.33738): Eckhart's "Put a Stop to" at medium sites
+        (EckhartSecurity_CareerBoard, the Regional handler: Sector, hidden in the mobiGlas; required hostility Hostile;
+        GuildRepReward_Medium 150, FactionRepReward_Medium 175), and Shubin's system-wide ice order (not hidden in the
+        mobiGlas, the delivery's Hostile sites excluded)."""
+        b = self.rows['CB_MG_R_Eckhart_KillHVT_M']
+        self.assertEqual(b['board'], {'kind': 'career', 'guild': 'mercenary-guild', 'reach': 'region', 'mobiglas': False,
+                                      'people': ['outlaws'], 'size': ['Medium'], 'where': 'indoors'})
+        self.assertEqual((b['guild']['rep'], b['rep'], b['system']), (150, 175, 'Nyx'))
+        s = self.rows['CB_URW_S_Shubin_RG_SMine_Nyx_MediumQuantity_Ice_Hub']['board']
+        self.assertEqual((s['reach'], s['mobiglas'], s['people']), ('system', True, ['not outlaws']))
+        self.assertEqual(self.guilds['mercenary-guild']['from'], [0, 650, 1550, 2600, 3750, 5050])
+
+    def test_reader(self):
+        """The builder on invented records: a notice board has no guild; a required and an excluded faction filter read
+        apart; a drop-off's filter counts only when the job picks no other site; the highest asked guild rank wins; a
+        contract off every board with a guild reward has a `guild` and no `board`."""
+        br = import_generator()
+        r = object.__new__(br.BoardReader)
+        r.by_company, r.keys, r.no_company = {'F.A': 'g'}, {'G.X': 'g'}, set()
+        r.where = [(re.compile('_Racks_'), 'indoors')]
+
+        class Brief:
+            def rank_step(self, scope, rec):
+                return {'S.2': 2, 'S.4': 4}.get(rec)
+
+            def rep_amount(self, rec):
+                return {'R.M': 150}.get(rec)
+
+            def paid(self, c, _t):
+                return [(x, 'Completed') for x in c.get('paid') or []], 0
+        r.br = Brief()
+
+        def spot(name, kind, hostility, sizes=()):
+            return (name, {'value': {'_type': 'MissionPropertyValue_ScopedLocation',
+                                     'factionFilter': {'_type': 'LocationCondition_%sFactionHostility' % kind,
+                                                       'hostility': hostility},
+                                     'locationSizeFilter': {'_type': 'LocationCondition_RequiredLocationSizes',
+                                                            'locationSizes': ['Z.' + x for x in sizes]}}})
+
+        def need(rec):
+            return {'_type': 'ContractPrerequisite_Reputation', 'scope': br.GUILD_SCOPE, 'factionReputation': 'G.X',
+                    'minStanding': rec}
+        h = {'factionReputation': 'F.A', 'localGeneratorParams': {'scope': 'Sector'},
+             'defaultAvailability': {'missionBoardAvailability': 'Career', 'hideInMobiGlas': True,
+                                     'prerequisites': [need('S.2')]}}
+        pay = {'contractResultReputationAmounts': {'reputationScope': br.GUILD_SCOPE, 'factionReputation': 'G.X',
+                                                   'reward': 'R.M'}}
+        props = dict([spot('missionlocation_bp', 'Required', 'Hostile', ['Medium']),
+                      spot('dropofflocation_bp', 'Excluded', 'Hostile')])
+        board, guild = r.read(h, {'additionalPrerequisites': [need('S.4')], 'paid': [pay]}, props, 'Attack_Racks_01')
+        self.assertEqual(board, {'kind': 'career', 'guild': 'g', 'reach': 'region', 'mobiglas': False,
+                                 'people': ['outlaws'], 'size': ['Medium'], 'where': 'indoors'})
+        self.assertEqual(guild, {'key': 'g', 'rank': 4, 'rep': 150})
+        n = {'localGeneratorParams': {'scope': 'Cluster'}, 'defaultAvailability': {'missionBoardAvailability': 'Notice'}}
+        board, guild = r.read(n, {}, dict([spot('dropofflocation_bp', 'Excluded', 'Hostile')]), None)
+        self.assertEqual((board['kind'], board['guild'], board['mobiglas'], board['people'], board['where'], guild),
+                         ('notice', None, True, ['not outlaws'], None, None))
+        board, guild = r.read({'defaultAvailability': {'missionBoardAvailability': 'None'}}, {'paid': [pay]}, {}, None)
+        self.assertEqual((board, guild), (None, {'key': 'g', 'rank': None, 'rep': 150}))
+        self.assertFalse(r.no_company)
+        r.read(dict(h, factionReputation='F.B'), {}, {}, None)
+        self.assertEqual(r.no_company, {'B'})
 
 class Sites(unittest.TestCase):
     """Stage FW2b: the sites on-foot contracts can pick, each contract's
@@ -4203,7 +4360,7 @@ class HandAndGenerated(unittest.TestCase):
         self.assertEqual(set(load('contracts.hand.json')),
                          {'_doc', 'types', 'templates', 'template_settings', 'setting_rules', 'rules'})
         self.assertEqual(set(load('briefs.hand.json')), {'_doc', 'shapes', 'localities', 'units', 'interior_tags', 'sites',
-                                                         'expect'})
+                                                         'expect', 'boards'})
         self.assertEqual(set(load('mining.hand.json')), {'_doc', 'laser', 'rules', 'gadget', 'gadget_under',
                                                          'target_mass', 'mass_proven', 'tools', 'flown'})
 

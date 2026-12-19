@@ -550,7 +550,7 @@
    "offered": 1455,
    "offered_legacy": 402,
    "orders_named": 1888,
-   "system": 1908,
+   "system": 2093,
    "system_prop": 350,
    "deadlines": {
     "300": 698,
@@ -689,5 +689,229 @@
    "encounter_people_no_at_once": 14,
    "encounters": 360
   }
+ },
+ "boards": {
+  "_doc": "The contract boards of 5.0 (T1071). system, body, halls: where the boards stand, read from Nyx I's own containers (T1068, build 5.0.205.33738 [game]): 25 guild halls, one per town named, each with the four career boards and two notice boards; no board was found in any other container searched, so every board contract is taken on Nyx I [inferred]. where: the first row whose `match` fits a board contract's template says whether its target stands in the open, indoors, or both (mixed); `src` gives the count of that target over the planet's placed tiles (open / indoors, an indoor tile by its name) [game], and the template's name ties the two [inferred].",
+  "system": "Nyx",
+  "body": "Nyx I",
+  "halls": [
+   {
+    "town": "Last Junction",
+    "region": "Eastern Expanse",
+    "site": "Rayari Embleton Hub",
+    "place": "last-junction"
+   },
+   {
+    "town": "Rocky Hold",
+    "region": "Eastern Expanse",
+    "site": "Baltz's Main Site",
+    "place": "rocky-hold"
+   },
+   {
+    "town": "Winter Junction",
+    "region": "Eastern Expanse",
+    "site": "Covalex Main Site J6IT41",
+    "place": "winter-junction"
+   },
+   {
+    "town": "Big Junction",
+    "region": "Fenwick Territories",
+    "site": "Covalex Complex L2EO13",
+    "place": "big-junction"
+   },
+   {
+    "town": "Lucky Wells",
+    "region": "Fenwick Territories",
+    "site": "Drury's Capital",
+    "place": "lucky-wells"
+   },
+   {
+    "town": "Port Hamlet",
+    "region": "Fenwick Territories",
+    "site": "Shubin Center FTK-723",
+    "place": "port-hamlet"
+   },
+   {
+    "town": "Shadow Territory",
+    "region": "Fenwick Territories",
+    "site": "Devera's Square",
+    "place": "shadow-territory"
+   },
+   {
+    "town": "Little Tract",
+    "region": "Holcomb Territories",
+    "site": "Martucci's Main Site",
+    "place": "little-tract"
+   },
+   {
+    "town": "Vera Vista",
+    "region": "Holcomb Territories",
+    "site": "Nam's Hub",
+    "place": "vera-vista"
+   },
+   {
+    "town": "Keystone Crest",
+    "region": "Keern Region",
+    "site": "Shubin Hub MGB-229",
+    "place": "keystone-crest"
+   },
+   {
+    "town": "Last County",
+    "region": "Keern Region",
+    "site": "Covalex Hub G7DD04",
+    "place": "last-county"
+   },
+   {
+    "town": "Prosperous Mission",
+    "region": "Keern Region",
+    "site": "Covalex Center W9IG05",
+    "place": "prosperous-mission"
+   },
+   {
+    "town": "Vera Rest",
+    "region": "Keern Region",
+    "site": "Rayari Fakier Complex",
+    "place": "vera-rest"
+   },
+   {
+    "town": "Amity Range",
+    "region": "Northern Reach",
+    "site": "Covalex Central N0UY29",
+    "place": "amity-range"
+   },
+   {
+    "town": "Big Ridge",
+    "region": "Northern Reach",
+    "site": "Covalex Hub T4UC27",
+    "place": "big-ridge"
+   },
+   {
+    "town": "Golden Tract",
+    "region": "Northern Reach",
+    "site": "Covalex Main Site I2EE57",
+    "place": "golden-tract"
+   },
+   {
+    "town": "Blackburn Range",
+    "region": "Planters Claim",
+    "site": "Spooner's Operations",
+    "place": "blackburn-range"
+   },
+   {
+    "town": "Crystal Rock",
+    "region": "Planters Claim",
+    "site": "Dohm's Complex",
+    "place": "crystal-rock"
+   },
+   {
+    "town": "Liar's Ford",
+    "region": "Planters Claim",
+    "site": "Burchard's Main Site",
+    "place": "liar-s-ford"
+   },
+   {
+    "town": "Rising Park",
+    "region": "Planters Claim",
+    "site": "Covalex Complex U3QN17",
+    "place": "rising-park"
+   },
+   {
+    "town": "Lone Ridge",
+    "region": "Unified Autonomous Region",
+    "site": "Covalex Center R1YW67",
+    "place": "lone-ridge"
+   },
+   {
+    "town": "New Haven",
+    "region": "Unified Autonomous Region",
+    "site": "Barraclough's Main Site",
+    "place": "new-haven"
+   },
+   {
+    "town": "Free Crest",
+    "region": "Western Expanse",
+    "site": "Shubin Hub EBN-082",
+    "place": "free-crest"
+   },
+   {
+    "town": "Happy Crest",
+    "region": "Western Expanse",
+    "site": "Shubin Operations SIO-397",
+    "place": "happy-crest"
+   },
+   {
+    "town": "Keystone Park",
+    "region": "Western Expanse",
+    "site": "Shubin Complex FOE-759",
+    "place": "keystone-park"
+   }
+  ],
+  "where": [
+   {
+    "match": "_ServerRacks_",
+    "where": "indoors",
+    "src": "server racks 0 / 1,256"
+   },
+   {
+    "match": "_Supplies$",
+    "where": "open",
+    "src": "supplies 4,713 / 24"
+   },
+   {
+    "match": "^DestroyItems_Starchitect_",
+    "where": "open",
+    "src": "gas tanks 423 / 0, power generators 1,147 / 0"
+   },
+   {
+    "match": "Interior-?Only",
+    "where": "indoors",
+    "src": "the template's own name; interior spawn closets 0 / 741"
+   },
+   {
+    "match": "^FindAndDeliverIntel_Diagnostics",
+    "where": "mixed",
+    "src": "diagnostic terminals 891 / 118"
+   },
+   {
+    "match": "^FindAndDeliverIntel",
+    "where": "indoors",
+    "src": "espionage terminals 0 / 1,509"
+   },
+   {
+    "match": "^UploadData",
+    "where": "indoors",
+    "src": "location and sabotage terminals 0 / 1,284"
+   },
+   {
+    "match": "^PowerOnEquipment_(Antenna|Sprinkle)",
+    "where": "open",
+    "src": "antennas 362 / 0, sprinklers 101 / 0"
+   },
+   {
+    "match": "^PowerOn_",
+    "where": "mixed",
+    "src": "relays 29 / 0, extractors 120 / 0, the plasma batteries 4,128 / 1,595"
+   },
+   {
+    "match": "_LostCargo$",
+    "where": "open",
+    "src": "lost cargo 7,516 / 0 (1 SCU)"
+   },
+   {
+    "match": "^Courier_(StealRetrieve|Recover_|Retrieve_TeachVehicle)",
+    "where": "indoors",
+    "src": "stolen goods 0 / 3,523, personal items 0 / 2,428, safes 0 / 575, Teach's vehicle parts 0 / 12"
+   },
+   {
+    "match": "^MissingPerson_Starch",
+    "where": "open",
+    "src": "missing people 1,159 / 0"
+   },
+   {
+    "match": "^(EliminateSpecific|Locate|MultiLocate|Chain_Locate)",
+    "where": "mixed",
+    "src": "spawn closets 7,518 / 810 outdoors to indoors; the locked ones 0 / 38"
+   }
+  ]
  }
 }

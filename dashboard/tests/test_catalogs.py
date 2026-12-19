@@ -1551,9 +1551,9 @@ class RealTable(unittest.TestCase):
         scales = [(r.get("mental"), r.get("risk"), r.get("skill")) for r in self.raw["contracts"].values()]
         self.assertEqual(sum(1 for v in scales if v == (None, None, None)), 584)
         self.assertEqual(sum(1 for v in scales if all(type(x) is int and 1 <= x <= 7 for x in v)), len(scales) - 584)
-        self.assertEqual(len(doc["rows"]), 198)
-        self.assertEqual(tally, {"all": 2, "some": 20, "none": 162, "?": 14})
-        self.assertEqual(tier_tally, {"all": 19, "some": 2, "none": 262, "?": 13})
+        self.assertEqual(len(doc["rows"]), 195)
+        self.assertEqual(tally, {"all": 2, "some": 20, "none": 159, "?": 14})
+        self.assertEqual(tier_tally, {"all": 19, "some": 2, "none": 261, "?": 13})
         self.assertEqual(at_sum, 130)
         self.assertTrue(all(r["group"] in ("some", "all") for r in doc["rows"] if (r["solo"] or {}).get("worst") == 7))
         nulls = [r for r in doc["rows"] if r["solo"] is None]
