@@ -229,8 +229,8 @@ does not make the service save `state.json`.
 | `stale` | True while the stream is connected but silent: the last readings, kept for at most 10 s (`readouts.HOLD_S`), then the block goes. Draw them dimmed. The seat they came with holds as long ("The seat" below); Combat's countermeasure figures do not (they need a fresh model). | - |
 | `verified` | *Since stage M3 (2026-12-02).* True when every reading behind what the band draws for this block is one the user has compared with the cockpit (`telemetry_readings.VERIFIED`), and, while `mode.operator` is drawn, the user has checked the rig's operator rule in a ship (`operatormode.CHECKED`, true since 2026-12-03). The readings counted (`readouts.shown`): H2, gear, coupled, Lights, LAMP, the five power flags of the four lamps, decoys and noise always while `ship` is an object; the balance while `balance` is not null; QT fuel only while `qt_fuel` is not null; the speed while `jump` is false, and otherwise (in a quantum jump, or while the jump rule cannot tell) the six readings of `readouts.JUMP_RULE` instead (the speed's dash comes from them); VTOL only while `vtol` is not null; while `mode.master` is not null, 5.0's `master_mode` alone for a snapshot that carries it, and otherwise what the master rule reads (`warn_qdrv`, the shield generators and emitters, the engines, the power plant) while the rule is not yet checked in a ship (`readouts.MASTER_RULE_CHECKED`), and nothing since it is (2026-12-03: the rule's word counts as checked, and its readings count only as the Pwr lamps that draw them). Never: the seat, the vehicle and the class readings (`readouts.NEVER_SHOWN`). With `ship` null no reading is counted and it is true. Checked so far: the decoys and noise (the user, 2026-12-01, in the Liberator), and since 2026-12-02 (stage 5, the Golem OX) H2, speed, coupled, gear, VTOL, Lights, LAMP, the Wpn, Thr and Shd lamps and the balance. Since 2026-12-03 (the user's flight in the Golem, the rig's reader on: "when i switched modes the dashboard updated", with the mode knob and the NAV key) the operator rule and the master rule's word are checked in a ship. Not checked: QT fuel, the Main lamp, the jump rule's readings (`readouts.JUMP_RULE`), the quantum drive's light and 5.0's `master_mode` as readings, and the missile toggle's GUN / MSL flip (under the operator rule's check, but not settled: during many combinations of knob and stick-toggle presses, at some point the MODE cell did not reflect the game, by the user's report later that morning, the case not pinned down, task T216); so in a ship today it is false while the band draws Main (always), for Main, not for the MODE cell. The page does not draw it (since T221, 2026-12-03, `DECISIONS.md` VW-10: until then it drew the key's "Not yet checked in a ship" and a ring); it is kept for the docs, the tests and the session recorder. A stale block keeps its last fresh model, so it counts the same readings. | - |
 | `balance` | The aUEC balance, thousands separated, no unit (the page's label is "aUEC"). Sent on foot too. | null: the cell is not drawn. |
-| `fuel.text` | Hydrogen, whole percent rounded down, never "0%" for a value above 0 (then "1%"). `tone` "warn" under 20% (`views.FUEL_WARN`), "bad" under 10% (`views.FUEL_BAD`). `fill` is the fraction, 0 to 1, for the meter. | `text` null, `fill` 0: an empty meter and a dash. The stream sends no fuel until the ship has power, and cannot tell that from an empty tank. |
-| `qt_fuel` | *Added 2026-12-01 (T135).* Quantum fuel, in the same form as `fuel` (text, fill, tone, the same thresholds), sent only with a value: "0%" is an empty tank, which the model gives only while the engines' power is on (T1054; with it off 0 is "not known", for `fuel` too). The page draws it as a row under H2 in the H2 cell. | null: no QT row at all. That is every snapshot today: the field was never sent in the recordings of 2026-11-27, a quantum jump included [seen], other tools read it as 0 on 4.10 [ref], which is null here too, and the user saw no QT row in the Golem OX on 2026-12-02 (their report), through a quantum jump to New Babbage (target set 8:08 AM, arrival 8:10:50 AM [seen in `Game.log`]); why is task T164's. |
+| `fuel.text` | Hydrogen, whole percent rounded down, never "0%" for a value above 0 (then "1%"). `tone` "warn" under 20% (`views.FUEL_WARN`), "bad" under 10% (`views.FUEL_BAD`). `fill` is the fraction, 0 to 1, for the meter. | `text` null, `fill` 0: an empty meter and a dash. "0%" is an empty tank, which the model gives only while the engines' power is on (T1054); with it off, or not known, a 0 is "not known": 5.0 reads hydrogen at 0 in every frame with the engines off [seen 2026-12-19]. |
+| `qt_fuel` | *Added 2026-12-01 (T135).* Quantum fuel, in the same form as `fuel` (text, fill, tone, the same thresholds), sent only with a value: "0%" is an empty tank, which the model gives only while the engines' power is on (T1054; with it off 0 is "not known", for `fuel` too). The page draws it as a row under H2 in the H2 cell. | null: no QT row at all. 4.10 never sent the field; 5.0 sends it while the engines are on, and the band drew the row in both sessions on 5.0, Dec 18 and 19 [seen, the recordings]. |
 | `speed.text` | Whole m/s, thousands separated; `unit` is always "m/s". | null in a quantum jump (the stream's speed is frozen then), when the jump rule cannot tell (`jump` null), or when missing: a dash. Since T761 (2026-12-13) a spell of the jump rule is a jump only with the drive's mark at its first snapshot (`readouts.JUMP_MARK`, `JumpMark`): ESP read true at most 2.5 s before with G-safe not on, no ESP read yet in the stay with G-safe off, or the vehicle of the last marked spell with ESP not read true since; without it the speed shows (Arena Commander's NAV, where ESP reads false for a whole flight). |
 | `gear.text` | "Up", "Down", "Moving" (`tone` "warn" while moving). | `gear` null: a dash. |
 | `vtol` | `{"text": "In" / "Out" / "Moving", "tone": ...}` as gear. Shown only for a vehicle whose VTOL the stream has shown moving (`readouts.SHOW_VTOL`), which since 2026-12-08 is a change of its VTOL word within one stay (`DECISIONS.md` TM-19; before, any word other than deployed): since 2026-12-04 remembered by the vehicle's class for the service's run, so a seat change keeps it (`DECISIONS.md` TM-17; a vehicle with no class, only since its part appeared). | null: no VTOL row under Gear (since M3's rework; before it, no cell at all). |
@@ -374,7 +374,8 @@ Nowhere else: not in the strip, `readouts`, an alert or a key `service.page_proj
 #### Stage EM's keys (every other field of 5.0's stream)
 
 *Added 2026-12-19 with stage EM of plan T1049 (`readouts._stage_e`, `telemetry_readings.TABLE`).* As stage B's: in
-`Readouts.sample()`'s model, never in `clean()`'s without `sdk`. **No view reads them yet.** None has been compared with
+`Readouts.sample()`'s model, never in `clean()`'s without `sdk`. Read by the band (`doors` and `ifcs`, above), the alerts
+(`warnings`; "Alert" below), and the models of "The status pages" and of `free` beside them. None has been compared with
 the cockpit. A number out of its range, not finite or of the wrong type (a bool is no number) is None, and so is a word
 outside its set or a value not sent. A range marked `#` is of a float rounded to one decimal.
 
@@ -389,7 +390,7 @@ outside its set or a value not sent. A range marked `#` is of a float rounded to
 | `me` | As `vitals`. `locomotion` `"foot"`, `"eva"`, `"seated"`; `role` `"pilot"`, `"gunner"`, `"crew"`, None when not seated; `turret`, a manned turret's message is there; `turret_lamp`, its light amplification, None outside one |
 | `stream` | Always. `sequence` and `game_time_ms` (whole, 0 to 2^53); `events`, how many of each kind `sample()` has taken in this run (`spawn`, `dead`, `enter_seat`, `leave_seat`, `respawn`, `downed`) and `last_event`, the last one's word; `force_feedback`, the samples whose snapshot held a force feedback part (CIG fills none yet; a part whose every value is 0 is not seen). All 0 and None from `clean()` |
 | `cig` | CIG's own text of each of the 38 catalog fields of `readouts.CIG_IDS` that has one, by its id: 1 to 24 characters, printable ASCII, `°`, `³` or `—` |
-| `warnings` | From `sample()` alone (`readouts.Warnings`): the lit ones in `readouts.LIMITS`' order, `{"id", "level": "warn" or "bad"}`: `oxygen`, `health`, `body_temp`, `hunger`, `thirst`, `radiation`, `intoxication`, `fuel_h2`, `fuel_qt`, `missile`. Lit after 3 samples in a row past a limit, up a level at once, down or out after 5 in a row under it (`missile`: 1 and 3). `[]` while stale. `readouts.level(model, limit)` is the same table's word with no memory, for a page's tone |
+| `warnings` | From `sample()` alone (`readouts.Warnings`): the lit ones in `readouts.LIMITS`' order, `{"id", "level": "warn" or "bad"}`: `oxygen`, `health`, `body_temp`, `hunger`, `thirst`, `radiation`, `intoxication`, `fuel_h2`, `fuel_qt`, `missile`. Lit after 3 samples in a row past a limit, up a level at once, down or out after 5 in a row under it (`missile`: 1 and 3). `[]` while stale. `readouts.level(model, limit)` is the same table's word with no memory, for a page's tone. The page's alerts are made from it, the missile first ("Alert" below) |
 | in `debug` | `net_in_bps`, `net_out_bps` (0 to 2^40), `server_min_ms`, `server_max_ms` (# 0 to 100,000), `server_hitches` (0 to 2^32), `universe_ms` (0 to 2^53) |
 | in `game` | `mode`, the game mode's id, only as 1 to 32 letters, digits and `_` |
 | in `texts` | `ship` (48, None when it holds six digits in a row, an entity's id), `maker` (48), both only with the ship part, and `preset` (32) |
@@ -417,11 +418,13 @@ whose block differs from the last one drawn:
   rework, the user's choice AB of the MODE cell's design, 2026-12-02; Flight was a cell of its
   own after VTOL until then: the triangle when its tone is "warn"), H2 (the meter from
   `fuel.fill`, `fuel.text`; since 2026-12-01 with QT stacked under it in the same cell and columns,
-  the same form from `qt_fuel`, only when it is not null, and never "0%": a "0%" is a dash), Speed
+  the same form from `qt_fuel`, only when it is not null, its "0%" drawn as H2's is), Speed
   (`speed.text` and `speed.unit`), Gear, with VTOL stacked under it in the same cell and columns
   (since M3's rework; only when `vtol` is not null, and the Gear cell is then Gear alone), Lights and
-  LAMP (since 2026-12-01, drawn as Flight is, never with the triangle), Pwr (the four `power` lamps
-  by their `label`, lit when `on` is true), Decoy, Noise, and the key. A `tone` of "warn" is amber,
+  LAMP (since 2026-12-01, drawn as Flight is, never with the triangle), with DOORS stacked under Lights
+  while `doors` is an object (its `text`, or a dimmed "?" for null, amber with the triangle at "warn"), Pwr
+  (the four `power` lamps by their `label`, lit when `on` is true), with IFCS stacked under it while `ifcs`
+  has a lamp (the first two entries with a label: lit at "on", unlit at "off", else the label with "?"), Decoy, Noise, and the key. A `tone` of "warn" is amber,
   "bad" red, on the value (and the meter's lit segments); in a cell of two rows each row takes its
   own tone, so Flight's amber never reaches MODE's word, nor Gear's VTOL's. Words are drawn upper
   case by the stylesheet. QT's row appearing or going moves no other cell; VTOL's widens the Gear
@@ -448,14 +451,14 @@ whose block differs from the last one drawn:
 
 | Key | Notes |
 | --- | --- |
-| `id` | Stable across rebuilds and rereads: use it as the element's key. The monitored-space alert's `comms:<t>` is the time of the newest "monitored space down" notice the state noted (`state.notable`, kind `monitored_down`), else the zone's `t`; its own `t` stays the zone's. So an armistice or jurisdiction change while monitored space stays down keeps the id (plan DX §5.3; until DX it was the zone's `t`, which every zone event rewrote). |
-| `key` | Since plan DX (stage DX-S): the box's key, `"a"` and 24 hex digits (`dismiss.KEY_RE`), a digest of the alert's `id`, `level`, `kind` and `title` (and for the preflight alert the missing devices: the names of `preflight.missing`, then their labels), made before the scrub and the clip. Never of `text` or `do` (worded with the clock), so an alert keeps its key across local midnight and while its wait counts up. `POST /api/dismiss` takes it. |
+| `id` | Stable across rebuilds and rereads: use it as the element's key. The monitored-space alert's `comms:<t>` is the time of the newest "monitored space down" notice the state noted (`state.notable`, kind `monitored_down`), else the zone's `t`; its own `t` stays the zone's. So an armistice or jurisdiction change while monitored space stays down keeps the id (plan DX §5.3; until DX it was the zone's `t`, which every zone event rewrote). A stream warning's is `w:<warning>` (stage EA), with no occurrence in it. |
+| `key` | Since plan DX (stage DX-S): the box's key, `"a"` and 24 hex digits (`dismiss.KEY_RE`), a digest of the alert's `id`, `level`, `kind` and `title` (and for the preflight alert the missing devices: the names of `preflight.missing`, then their labels), made before the scrub and the clip. Never of `text` or `do` (worded with the clock), so an alert keeps its key across local midnight and while its wait counts up. A stream warning's level is in it and its reading is not: dismissed at amber, it is a box again at red. `POST /api/dismiss` takes it. |
 | `level` | `bad`, `warn` or `ok`. |
-| `kind` | The small label above the title: "Preflight failed", "Downed", "Dead", "Attention", "Attacked", "Law", "Contract", "Ship lost", "Server", "Injury", "Done", "Received", "Paid", "Cargo" (stage FW4). |
+| `kind` | The small label above the title: "Preflight failed", "Downed", "Dead", "Attention", "Attacked", "Law", "Contract", "Ship lost", "Server", "Injury", "Done", "Received", "Paid", "Cargo" (stage FW4), and the stream's "Vitals", "Fuel" and "Missile" (stage EA). |
 | `title` | The large line. |
 | `text` | A second line, or null. |
 | `do` | What to do, or null. |
-| `t`, `t_ms` | When it happened (the event's own time). |
+| `t`, `t_ms` | When it happened (the event's own time); null for a stream warning, which sorts after the log's alerts of its level. |
 | `until_ms` | When it expires, or null for one that lasts while its condition holds. |
 | `since_ms` | On every alert; null except on the hangar alert, where it is when the user joined the queue. The text gives the estimate ("The estimate was 2 min 00 s."); the page counts the wait up from `since_ms`. |
 
@@ -478,6 +481,26 @@ notices [game: `global.ini` of 4.10.3, none seen in a log]: "Cargo Transfer Comp
 `cargo_transfer_complete`, `cargo_obstruction`, `cargo_repossessed` and `hostile_territory`.
 "Leaving Hostile Territory", "Assigned Loading Area Revoked" and the other cargo interruptions raise
 nothing and stay feed lines.
+
+Stage EA (plan T1049 5.4; `DECISIONS.md` PG-33) adds the stream's: one for each entry of the model's
+`warnings` ("Stage EM's keys" above has the limits' ids and the delays), the missile first, then in
+`readouts.LIMITS`' order, with no time, no `do`, no `until_ms` and nothing added to `next_change_ms`.
+`alerts.STREAM_ALERTS` words them, with CIG's own formatted value from the model's `cig`:
+
+| Warning | Amber; red | Kind, title | Text (example) |
+| --- | --- | --- | --- |
+| `oxygen` | at or under 50 % of its max; 25 % | Vitals, "Oxygen" | "Blood oxygen 22%" |
+| `health` | 50 %; 25 %. None while the log says downed or dead | Vitals, "Health" | "Health 41.5" |
+| `body_temp` | 35.5 or under, 38 or over; 35, 39 | Vitals, "Body temperature" | "34.8°, too cold" or ", too hot" |
+| `hunger`, `thirst` | 25 %; 10 % | Vitals, "Hunger", "Thirst" | "Hunger 21.0: eat", "Thirst 22.4: drink" |
+| `radiation` | 0.3 or over; 0.7 | Vitals, "Radiation" | "Radiation 0.412" |
+| `intoxication` | level 2; level 3 | Vitals, "Intoxicated"; "Overdosed" | null |
+| `fuel_h2` | 20 % or under; 10 % | Fuel, "Hydrogen fuel" | "Hydrogen 18%" |
+| `fuel_qt` | 20 % or under; never red | Fuel, "Quantum fuel" | "Quantum fuel 15%" |
+| `missile` | red alone, while the `misl` lamp is lit | Missile, "Missile" | "Incoming missile" |
+
+A value that is missing leaves `text` null: the title alone, never a guess. None while the model is stale or
+null, while the game does not run, or with the config's `alerts.stream` off.
 
 ### Timer
 
@@ -586,13 +609,17 @@ when the hints are worked out). It is absent until the first dismiss.
 
 **The user block's `dismissed`** (plan DX, stage DX-S): `{"keys": [box key, ...]}`, absent until the
 first dismissal; newest last, each once, at most 200 (past it the oldest goes). Changed only by the
-operations `("dismiss", key)` (the key moved to the end) and `("dismiss_notes", key or None)` (every
-alert key kept, and of the note keys only that one). Read from the file by
+operations `("dismiss", key)` (the key moved to the end), `("dismiss_notes", key or None)` (every
+alert key kept, and of the note keys only that one) and `("dismiss_over", [box keys])` (the stream's
+warnings that are over, forgotten). Read from the file by
 `service.dismissed_from_file` through `dismiss.clean`: only the list's last 800 entries are looked
 at; entries that are not keys, doubled, before the tail or over the cap are left out and counted in
 the one log line; a `dismissed` that is not an object is left out; an unknown key of it is left out
-and counted. Alert keys are never pruned when their alert is absent (only the cap removes them);
-note keys are forgotten when the notice changes or goes (`notice_dropped`).
+and counted. The log's alerts' keys are never pruned when their alert is absent (only the cap removes them); a stream
+warning's keys, both levels', are forgotten once it is over (stage EA, `alerts.stream_over`): a fresh, not
+stale model has its reading back on the good side of its limit and the warning is not lit, while a stale or
+missing model, or a reading not sent, forgets nothing; note keys are forgotten when the notice changes or goes
+(`notice_dropped`).
 
 **The pick groups in the user block's `picks`** (stage FW1), beside P1's four keys,
 each an object, absent until the user sets it: `"contracts": {"items": [{"key", "up_to"?}], "at"}`,
@@ -612,9 +639,10 @@ does not know them. Nothing deletes a list but the user;
 the service removes only a dropped pin.
 
 **`hints`**: what the service works out beside the build and hands to `board.build(..., hints=)`:
-`{"last_seen": ..., "catalog_rev": ..., "caught_up": ..., "catalog_revs": ..., "carried_ids": ..., "ledger": ..., "carried_for": ..., "last": ...}`. It is part of the
+`{"last_seen": ..., "catalog_rev": ..., "caught_up": ..., "catalog_revs": ..., "carried_ids": ..., "ledger": ..., "carried_for": ..., "last": ..., "stats_limits": ...}`. It is part of the
 service's rebuild signature (`Service._board_inputs()`), so a changed hint is in the next message
-with no other change. **`last`** (plan T539 §5.8, stage K2) is the closing state's glance,
+with no other change. **`stats_limits`** is the stats panel's limits as set in the settings pop-up, by which the
+Game page's model tones its figures (`ctx.stats_limits`). **`last`** (plan T539 §5.8, stage K2) is the closing state's glance,
 `{"when", "cut_short", "balance", "ship", "fuel", "qt"}` with each part `{"v", "t"}` or null
 (`closing.glance`), or null; `Service._last_turn` keeps it, each turn before the board is judged:
 null while the recorder's switch is off and in a replay (nothing read); `last.json` read once at the
@@ -2689,6 +2717,7 @@ or FW2c (no `sites`, `encounters` empty, null keys) is normal: those answers are
 | `pay_estimate(internal)`, `pay_source()` | SCMDB's figure (a number above 0; a sub row without one takes its parent's) and `{"source", "fetched"}`, only when pay.json was read, is well formed (`_meta` with `change`, `source` and a `fetched` day, `pay` an object) and its `_meta.change` equals contracts.json's (read from the head of contracts.json); else None. Whoever words a figure writes "est." and names the source and day. |
 | `infraction(name)` | `{"name", "felony", "fine_x", "lifetime"}` from law.json by the name the log prints (through `norm()`); None. `lifetime` is the record's figure, in a unit neither the records nor the game's text name. |
 | `stock_fit(cls)` | Stage CB1 (ruling U83): the class's `fit` as `ships.json` has it, `{"guns": [{"size", "n"}], "racks": [...], "shields": [...], "turrets": {"guns": [...], "racks": [...], "unlisted": n}}`, a copy; found as `ship()` finds a class (exact, then without regard to case). None for a class the table lacks, a row with no `fit`, or a `cls` that is not a text. `ship()`'s own dict has no `fit`. |
+| `ship_weapon(name)` | Stage EN (T1053): `{"class", "name", "size", "kind"}` of a ship weapon from `reference/ship_weapons.json`, by the name the telemetry stream gives it: the class as it is, else the class with one entity id (`_` and six digits or more) taken off; None for any other name (nothing is guessed from its parts) and without the table, and the caller then shows the class. `name` is the name the game shows, `size` a whole number or None, `kind` one of gun, rocket pod, missile rack, bomb rack, mining laser, salvage head, tractor beam, towing beam, EMP, quantum interdiction. |
 | `family_contracts(key, up_to)` | With `up_to` (stage CB1): the internal names of exactly the rows `family_span(key, up_to)` covers, in the table's order; `()` where that answers None. Without it, as below. |
 | `family_keys()`, `family_contracts(key)`, `scale_word(scale, step)`, `price_commodities()`, `goods_prices(name)` | What the two catalogs read: the families in the table's order, a family's rows, a scale's word (steps from 1), the price table's names A to Z, and a commodity's lowest dated buy, highest dated sell and each place's own prices over the rows that count (a place, a day, a figure above 0). Since stage CG1b (the addendum's DK2) each place's entry is `{"buy", "sell", "buy_date", "sell_date"}`, all four always there: the raw day of the row the place's lowest buy and highest sell came from (among rows with the same figure, the newer day), None where the figure is None. |
 | `sells(place)`, `trades_at(place)` | Stage CG1b (rulings U107, U111): what a terminal at `place` sells, a tuple of `{"commodity", "buy", "date"}`, one per commodity with a row there that counts on the buy side as `goods_prices` counts one: that place's lowest buy (a tie: the newer day) with its own row's raw day, by name A to Z; `()` for a place that is no text or is empty, no table, nothing sold. `trades_at`: true when at least one row at `place` counts on either side, else false. Neither raises on a damaged table, and neither keeps anything. |

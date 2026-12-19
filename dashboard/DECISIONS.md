@@ -1138,6 +1138,23 @@ the clock). "Ready" only with both at 100 %; the words between are "Idle", "Spoo
 capture of Dec 19, 5:37 to 6:26 AM, replayed through the view code before and after.] *Who:* the lead's ruling on T1044's report; the words T1048's, open to change. *Source:*
 the brief of T1048; plan T1009 P.7, items 2, 5, 6 and 10.
 
+**VW-69. The band's two rows for 5.0: DOORS under Lights, G-SAFE under Pwr (Dec 19; plan T1049 5.3, stage EP2).** Both are states the rig has no
+light for. DOORS is one word, `OPEN` or `UNLOCKED`, amber while the ship is not landed, and no row while the doors are closed and locked: both words together
+cost a third line in portrait. G-SAFE lit means in effect now, so it goes dark in a boost, in a quantum jump and with the engines off. **LIMIT, the speed limiter's lamp, is
+built and held back** (`views.IFCS_BAND`) until a press of js2 13 in a recording shows the game's reading follow it both ways: no recording holds such a press, and the
+reading has changed twice with none [seen]. **A plain `UNLOCKED` on a four-face ship may take a second line in landscape** (the lead, Dec 19): the design had measured the
+plain word as `OPEN` only. Portrait keeps its lines in every state [measured on the built page]. *Who:* the user, Dec 19, about 7:45 AM (picture `q3-band-rows.png`,
+"Add both (Recommended)") [told]; LIMIT's hold the plan's, kept by the lead. *Turned down:* the two assists as a third row of MODE's cell (the band taller in
+every state). *Source:* `CLAUDE.md`, "The band's DOORS and IFCS rows".
+
+**VW-70. Everything 5.0's telemetry offers, on three pages and in the free lower part of the views (Dec 19; plan T1049).** The user: "i want you to add everything the 5.0
+telemetry now offers" [told]. A page each for the ship, for the user's own body and surroundings, and for the game and its server (Ship, Me, Game), drawn in one grammar and picked by
+hand, never by themselves; and, because a page needs the mouse, the readings that fit the moment also by themselves in the empty lower part of seven views (Now, Travel, Combat,
+Mining, Salvage, Cargo, Mission), where they give way first. The Ship page is one page, not a page for the ship and one for its weapons. Nothing of a view that exists moves or shrinks for
+them. A warning lamp is shown as a state, not judged: several light in routine flight [seen, the capture of Dec 19]. *Who:* the user, Dec 19, about 7:45 AM
+(`q1-free-space.png`, "Both (Recommended)"; `q2-ship-one-or-two.png`, "One page (Recommended)") [told]. *Turned down:* pages alone; two Ship pages; a raw list of every field in the rig
+reference. *Built so far:* the models (stages EM and EV), not the drawing. *Source:* plan T1049 sections 5, 7, 11 and 12 (git-ignored).
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
@@ -1620,6 +1637,15 @@ hand keeps its block, with no law line (the brief). With no place from the log a
 instead of "Place not known" (the lead, Dec 18, on T1036's question). The name keeps the lead's two lines, so a 48-character name
 takes the next smaller size on two lines; the design's drawing, made with no fit, had it at the largest size on
 three. Built and tested headless; not seen on the side monitor, nor with a real 5.0 stream.
+
+**PG-33. The game's stream raises alerts, in the boxes the page has (Dec 19; plan T1049 5.4, stage EA).** Ten readings light one: blood oxygen, health, body temperature,
+hunger, thirst, radiation, intoxication, hydrogen, quantum fuel and an incoming missile. The limits are one table, `readouts.LIMITS`: CIG's catalog's where it has them;
+hunger's and thirst's (25 and 10 percent) and hydrogen's red (10 percent) are ours. Each waits three seconds, the missile none. **The missile is first among the
+stream's** (the lead, Dec 19): the page draws three alerts. **A dismissed warning is forgotten once its reading is good again** (the lead, Dec 19, an amendment to the plan): its key
+names no occurrence, so one click on the x would otherwise have hidden that warning for good, restarts included. It keeps PG-20: the box shows again when it comes back, and at red when it was
+dismissed at amber; a stale or missing reading forgets nothing. On by default; `alerts.stream` false takes them out, and a value that cannot be used means off. No alert from
+any other warning lamp, from an open door or from G-safe. Not seen lit yet. *Who:* the missile's, the user, Dec 19, about 9:30 AM ("Keep it"; TM-18
+has the trail); the rest the plan's (Architect, T1049) under the user's "everything", open to change. *Source:* `STATE.md`, "Alert".
 
 ## 6. Settings: color, light look, layout
 
@@ -2348,7 +2374,10 @@ lights, among them hit, missile and shields; the dashboard raises no alert from 
 game's own HUD and sound say them sooner and closer to the eye. *Who:* the user, Dec 5, between
 about 6:00 and 6:45 AM (the recommendation), a question review T301 raised on the plan for every
 activity. *Turned down:* missile, hit and shield warnings as alerts. *Source:*
-UPDATES §11 (b), §13.
+UPDATES §11 (b), §13. **Amended on Dec 19, for the missile alone:** an incoming missile
+raises an alert (PG-33); the other nine lights still raise none. It came with plan T1049 ("everything the 5.0 telemetry
+now offers"), which had not weighed this entry. Asked about 9:30 AM, with this answer of Dec 5 in front of them, the lead's
+recommendation to take the box out, and that it can light up to a second after the game's own warning, the user chose "Keep it" [told].
 
 **TM-19. The VTOL row only for a VTOL reading that changes within one stay (Dec 8).** TM-17's
 "shown moving" is now a change of the stream's `vtol` word between two messages of one stay (the
@@ -2530,8 +2559,8 @@ TRAVELING, every other state none, so the speed shows while the drive aligns) an
 a word we do not know, today's rule decides; each rule runs underneath all along, so it is right the moment
 the word goes. The force feedback's master and jump follow the same words. A reading that changes with no rig
 press in the 3 s before it (a Stream Deck key, the keyboard) is `not ours` in the recording checks: an
-evidence line, never a verdict. Quantum mode under an SCM word still reads `SCM/?`. *Open until a 5.0
-recording (B0):* which word Guns mode sends (FLIGHT and COMBAT both read GUN) and what the Golem OX's tractor
+evidence line, never a verdict. Quantum mode under an SCM word still reads `SCM/?`. Guns mode sends
+COMBAT [seen, the capture of Dec 19]. *Open until a recording shows it:* what the Golem OX's tractor
 view sends **[verify]**; the rig reference has no mode of its own for TURRET, REFUEL, INACTIVE or STEALTH.
 *Who:* the user (plan Q4, Dec 18, about 11:46 AM: "the game's own mode first, the rig-press rule as
 fallback"); the plan's R-B4 (Architect, T1009); the words TURRET, REFUEL, INACTIVE the Designer's (T1012).
@@ -2558,6 +2587,12 @@ only where it has something specific to Star Citizen (the user, Dec 19, about 6:
 `force_feedback` part is not filled yet (`ffb/CLAUDE.md`). *The way back:* the git tag `own-telemetry-reader`, the
 last commit with our reader. *Who:* the user; the plan's S7 (Architect, T1009; the user's answer Q7 of Dec 18:
 remove the old reader once the SDK path is proven on LIVE). Built in T1043. *Source:* T1009's PLAN.md 4.7.
+
+**TM-31. The model holds every field the game fills, once a second (Dec 19; plan T1049 stage EM).** Only the four private paths (the player's handle, the contract's and the
+shard's ids and the shard's name) stay out; the force feedback part, which the game does not fill yet, is counted and no more. Everything moves with the one sample a second the
+band already had, flight instruments included. **A fuel of 0 is an empty tank only while the engines' power is on** (the lead, Dec 19; both tanks): with it off 5.0 reads hydrogen at 0 in every
+frame [seen], so that 0 is "not known" and raises no red and no alert. A weapon is named from the game's own records (`ship_weapons.json`), since the stream sends its class. *Who:* the
+user's word (VW-70); the plan's choices (Architect, T1049), open to change. *Turned down:* a faster road for the instruments. *Source:* `CLAUDE.md`, "The whole frame in the model".
 
 ## 11. The Claude terminal
 

@@ -491,6 +491,13 @@ withdrawn (amber, 5 min), a severe or critical injury (amber, 5 min), a ship los
 a server crash (red) or an inactivity kick (amber, 5 min), a refinery work order complete (green,
 10 min), a blueprint received (green, 5 min), and pay received (green, 2 min).
 
+With [the telemetry stream](#optional-the-telemetry-stream) on, the game's own readings raise alerts
+too, for as long as they last: low blood oxygen, low health, hunger, thirst, a body too cold or too hot,
+radiation, intoxication, and low hydrogen fuel (each amber, then red), low quantum fuel (amber), and an
+incoming missile (red). Each waits three seconds before it shows. The missile does not wait, and stands
+first among them, but it can still light up to a second after the game's own warning. They are new on December 19, 2026, and none has come up in play yet.
+`"alerts": {"stream": false}` in `data/config.json` (then `stop` and `start`) leaves them out.
+
 **The x.** An alert, the plan's note and a pop-up message each carry a small gray **x**: a click
 hides the box while the same thing still holds. It shows again when it changes or comes back later,
 and nothing new is ever hidden. The dashboard keeps
@@ -591,30 +598,40 @@ order:
 
 - **MODE**, with **Flight** under it: the ship's mode (below), and Coupled or Decoupled (amber when
   decoupled).
+- **Shld** and **Hull**: the shields and the hull, each a meter and a percentage. On a ship with two or
+  four shield faces, a small mark shows each face and the weakest is named beside it.
 - **H2**: hydrogen fuel, a meter and a percentage (amber under 20 %, red under 10 %), with a **QT**
-  row for quantum fuel under it when the game sends that reading (so far it never has).
-- **Speed**, in m/s (a dash during a quantum jump, when the game's figure is frozen).
+  row for quantum fuel under it. 0 % is an empty tank; with the engines off, hydrogen is a dash and the QT
+  row goes, since the game does not say then what is left.
+- **Speed**, in m/s (a dash during a quantum jump, when the game's figure is frozen), with a row under it
+  while you are in an armistice zone or have a CrimeStat.
 - **Gear**: Up, Down or Moving, with a **VTOL** row under it on a ship whose VTOL the stream has
   shown moving. A ship you sit in with its VTOL already in gets the row once its VTOL moves, unless
   a ship of its kind moved its VTOL earlier while the dashboard was running.
-- **Lights** and **LAMP** (light amplification): On or Off.
+- **Lights** and **LAMP** (light amplification): On or Off. A **Doors** row comes under Lights while a
+  door is open or the doors are unlocked: OPEN or UNLOCKED, amber unless the ship is landed. No row means
+  closed and locked.
 - **Pwr**: four lamps, the master power and the weapons, thrusters and shields power. Shields read
   off in NAV mode, which is normal. The master power lamp has not been compared with the cockpit
-  yet.
+  yet. Under them, **G-SAFE** is lit while G-force safety is limiting the ship: it goes dark during a boost
+  and a quantum jump, with the engines off, and when you switch it off.
 - **Decoy** and **Noise**: the countermeasures left.
 - **No new readings**, with a triangle, at the end when the stream has gone quiet (the band then
   dims, and goes after 10 seconds).
+
+The Doors and G-SAFE rows are new on December 19, 2026, and have not been seen in play yet.
 
 **The MODE cell** shows the ship's master mode and, with [the rig reader](#optional-the-rig-reader-moza-only),
 the seat's operator mode: "SCM" or "NAV" alone until a mode control is pressed after you take the
 seat; "SCM/GUN", "SCM/MSL", "SCM/SCN", "NAV/GUN" and so on with both; "MINING" or "SALVAGE" in
 those modes. A question mark stands where the dashboard cannot tell what the game did: "SCM/?" or
 "NAV/?" after a press, or a switch between SCM and NAV, whose result the game's files do not
-settle, and "?" alone when the master mode is not known either. NAV's quantum mode will read
-"NAV/QTM"; until the game's behavior there is pinned down, it reads "NAV/?". The game's stream has
-no master mode on the current version, so "SCM" and "NAV" are worked out from the quantum drive's
-warning light and the power flags; the operator part comes from the rig's own button presses, read
-against the modes each ship's pilot seat has in the game's files. Both parts have been
+settle, and "?" alone when the master mode is not known either. NAV's quantum mode reads
+"NAV/QTM". Since Star Citizen 5.0 the game's stream says both parts itself, and the cell shows the game's
+word; its master part is amber while the ship is still switching over. Where the game sends no word, the
+dashboard works it out: "SCM" and "NAV" from the quantum drive's warning light and the power flags, the
+operator part from the rig's own button presses, read
+against the modes each ship's pilot seat has in the game's files. Before 5.0 both parts were
 compared with the cockpit in one ship, the operator part with the MTQ's mode knob and the master
 part with switches between SCM and NAV. The stick's missile toggle has not been compared yet, and
 in one long run of many knob and toggle presses the cell at some point did not match the game, a
@@ -778,6 +795,7 @@ player usually changes:
 | `page.controls` | `"show"` | `"hide"` leaves the controls off the activity views (also in the pop-up). |
 | `telemetry.enabled` | `true` | `false` leaves the game's telemetry stream alone ([Telemetry](#optional-the-telemetry-stream)). |
 | `telemetry.capture` | `false` | `true` records the stream to files on this PC ([Telemetry](#optional-the-telemetry-stream)). |
+| `alerts.stream` | `true` | `false` raises no alerts from the game's telemetry stream (oxygen, hunger, fuel, a missile); the log's alerts stay ([Alerts and timers](#alerts-and-timers)). |
 | `rig_input.enabled` | `false` | `true` reads the MOZA rig's mode buttons ([Rig reader](#optional-the-rig-reader-moza-only)). |
 | `record.enabled` | `false` | `true` keeps a recording of each run of the game ([Session recorder](#optional-the-session-recorder)). |
 | `terminal.enabled` | `false` | The Claude terminal (also in the pop-up). `terminal.program`, `terminal.brief` and the rest are in [Claude terminal](#optional-the-claude-terminal). |
@@ -994,8 +1012,10 @@ with what it decided last.
 ## Optional: the telemetry stream
 
 Since Star Citizen 5.0 the game has an official, documented telemetry service: a data stream on your
-own PC with your aUEC balance and, in a ship's seat, fuel, speed, gear, power and countermeasures.
-The dashboard reads it for the ship band, through one small program, the *bridge*, built on Cloud
+own PC with your aUEC balance, your health and surroundings, and, in a ship's seat, its fuel, speed, gear,
+shields, doors, power and much more. The dashboard shows it in the ship band, the alerts, the quantum part
+of Travel, the place and law on Now, and the contract you track in the game; pages for the rest of it are
+being built. It reads the stream through one small program, the *bridge*, built on Cloud
 Imperium Games' (CIG's) own Star Citizen SDK ([`../scsdk/README.md`](../scsdk/README.md)). The author runs
 with it on. To switch it on:
 
