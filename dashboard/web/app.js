@@ -108,6 +108,7 @@
     ["now", "Now", "dot"], ["travel", "Travel", "jump"], ["mining", "Mining", "pick"],
     ["salvage", "Salvage", "salv"], ["combat", "Combat", "target"], ["cargo", "Cargo", "box"],
     ["mission", "Mission", "doc"], ["contracts", "Contracts", "flag"], ["refinery", "Refinery", "flask"], ["crafting", "Crafting", "doc"], ["trade", "Trade", "coin"],
+    ["ship", "Ship", "ship"], ["me", "Me", "walk"], ["game", "Game", "pad"],     // the status pages (plan T1049, stage EP1)
     ["selling", "Selling", "sell"],
     ["preflight", "Preflight", "stick"], ["idle", "Idle", "moon"], ["reference", "Rig reference", "stick"],
   ];
@@ -312,6 +313,7 @@
   }
   function writeMore() {
     for (const n of ui.host.querySelectorAll("[data-more]")) writeMoreOne(n);
+    sxFoot();                          // a status page's line of the sections the fit dropped
   }
   function writeMoreOne(n) {
     const scope = n.closest("[data-more-scope]") || n.parentNode;
@@ -1107,6 +1109,9 @@
     return b;
   }
   let alertsAt = 0;                    // when renderAlerts last rebuilt the band (Date.now()): the x's guard
+  let alertShape = null;               // the drawn alerts without their texts, as JSON
+  let alertNow = [];                   // the newest alerts: what the drawn boxes' texts are written from
+  let alertTexts = [];                 // the writers of those texts
 
   function renderAlerts(b) {
     let items = (b && b.alerts) || [];
@@ -1118,9 +1123,22 @@
     const key = JSON.stringify(items);
     if (ui.alerts.dataset.key === key) return;
     ui.alerts.dataset.key = key;
-    alertsAt = Date.now();             // past the return above: an unchanged band does not start the guard again
+    alertNow = items;
+    // A stream alert's text holds a reading that can change every second (plan T1049 5.4). With nothing but texts
+    // different they are written in place: no box is drawn anew under the pointer, so a click on an x in between is
+    // taken, unless a text that took or gave up a line moved the boxes.
+    const shape = JSON.stringify(items.map((a) => Object.assign({}, a, { text: !!a.text })));
+    if (shape === alertShape) {
+      const high = ui.alerts.offsetHeight;
+      for (const put of alertTexts) put();
+      if (ui.alerts.offsetHeight !== high) alertsAt = Date.now();
+      return;
+    }
+    alertShape = shape;
+    alertsAt = Date.now();             // past the returns above: an unchanged band does not start the guard again
     ui.alerts.textContent = "";
     lives.alerts = [];
+    alertTexts = [];
     // The band is capped (the board sends the most severe first): past ALERTS_SHOWN the rest are
     // one "+N more" line, so the view keeps the room its main figures need.
     const rest = items.length > ALERTS_SHOWN ? items.slice(ALERTS_SHOWN - 1) : [];
@@ -1146,11 +1164,14 @@
       if (num(a.since_ms)) {
         // The hangar queue: the page counts the wait up; the text has the estimate.
         const wait = h("span", "alert__text alert__wait num");
-        const since = a.since_ms, rest = a.text;
+        const since = a.since_ms;
+        const put = (now) => setText(wait, "Waiting " + minSec(now - since) + "." + (alertNow[i].text ? " " + alertNow[i].text : ""));
         body.appendChild(wait);
-        lives.alerts.push((now) => setText(wait, "Waiting " + minSec(now - since) + "." + (rest ? " " + rest : "")));
+        lives.alerts.push(put);
+        alertTexts.push(() => put(nowMs()));
       } else if (a.text) {
         body.appendChild(text);
+        alertTexts.push(() => setTip(text, alertNow[i].text));
       }
       const box = h("div", "alert alert--" + tone, icon(ic, "alert__icon"), body, a.do ? t("p", "alert__do", a.do, 3) : null, xOf(a));
       box.setAttribute("role", "alert");
@@ -1289,7 +1310,7 @@
     const mark = (n, on) => {
       n.classList.toggle("is-cut", on);
       hollow(n.closest(".blk"));
-      if (n.dataset.row !== undefined) writeMore();
+      if (n.dataset.row !== undefined || n.dataset.sx !== undefined) writeMore();
     };
     if (host.name !== "reference" && overflows()) {            // the reference scrolls its own rows
       // Each block's place in the page, except that a list's rows with `data-drop` share out their
@@ -1417,6 +1438,7 @@
       capBelow();                      // a lead grown back may stand as large as the objective again
       ui.view.classList.toggle("is-over", overflows());
     }
+    sxFigures(ui.host);                // at the step the pass chose; it moves no height (below, the status pages)
     handsAfterFit(handsAt);
   }
   /* A row of large figures (the Mining view's scan readings) shares one size: the stylesheet's,
@@ -8568,6 +8590,242 @@
     return g;
   }
 
+  // ---------------------------------------------------------------- the status pages: Ship, Me, Game
+  /* Plan T1049 section 7, stage EP1; the look is the design's (T1050). A page is its head, a note when the model
+     has one, and one block holding every section (`views.ship_status` and its two siblings make the model; STATE.md,
+     "The status pages"). A section is a pane with its title in a gutter and its cells beside it, in one of two sizes:
+     big (label over value) for SX_BIG, a row (label left, value right) for the rest.
+
+     **Nodes once, values live.** The block's data is the page's shape (sxShape: keys, titles, tiers, the cells' kinds
+     and labels), so a message that changes values only finds the same nodes: each cell's `put` writes texts (through
+     the one text node it was built with), classes and a meter's fill. A new shape builds the block again.
+     **No value moves a height**: a figure's line keeps its step's height when its type steps down (sxFigures), a
+     meter with nothing to show keeps its place, and the rows are of one height; so the fit, which runs at every
+     message, always lands on the same step and drops the same sections.
+     **The fit**: the block has two type steps under its own size (SX_STEPS, at the controls' level), then the sections
+     go by tier, the last of the page first (`data-cut`: the tier, and the place in the page as its fraction, since in
+     landscape the columns part the page's order). A tier 3 section does not come back while a tier 2 one stays
+     dropped (fresh()), and a tier 1 section never goes. The foot line says what is not shown.
+     The free space of the live views draws the same sections: sxPage([section], { step: "m" }) and its `put`. */
+  const SX_STEPS = "m s";              // the stylesheet's `.sx-page[data-step]` rules; its own size is l
+  const SX_BIG = new Set(["flight", "doors", "vitals", "surroundings", "client"]);
+  const SX_KINDS = new Set(["figure", "gauge", "lamp", "text", "weapon"]);
+  const SX_MAX = Object.freeze({ sections: 12, cells: 40, lamps: 3 });     // drawn at most: a model holds 8 sections, 14 cells
+  const SX_TONE = { warn: " sc--warn", bad: " sc--bad" };
+  const SX_LAMP = { on: "on", off: "off", na: "na" };                      // any other state is not known
+  const sxStr = (x) => (typeof x === "string" ? x : num(x) ? String(x) : null);
+  const sxName = (x) => (typeof x === "string" && /^[a-z0-9_]{1,24}$/.test(x) ? x : "other");     // a key as a class
+
+  function sxCells(s) {                // a section's cells the page knows how to draw, in order
+    return (Array.isArray(s.cells) ? s.cells : []).filter((c) => roObj(c) && SX_KINDS.has(c.kind)).slice(0, SX_MAX.cells);
+  }
+  function sxSections(status) {
+    return (Array.isArray(status.sections) ? status.sections : []).filter((s) => roObj(s) && sxCells(s).length).slice(0, SX_MAX.sections);
+  }
+  function sxLamps(c) {
+    return (Array.isArray(c.lamps) ? c.lamps : []).filter(roObj).slice(0, SX_MAX.lamps);
+  }
+  function sxShape(s) {
+    return { key: sxName(s.key), title: sxStr(s.title) || "", tier: s.tier === 1 || s.tier === 2 ? s.tier : 3,
+             cells: sxCells(s).map((c) => ({ k: sxName(c.k), kind: c.kind, label: sxStr(c.label) || "",
+                                             lamps: c.kind === "weapon" ? sxLamps(c).map((x) => sxStr(x.label) || "") : undefined })) };
+  }
+  // an element with one text node, and its text: written in place, so no node comes or goes
+  function sxT(tag, cls, text) {
+    const n = h(tag, cls);
+    n.appendChild(document.createTextNode(text || ""));
+    return n;
+  }
+  function sxPut(n, text, tip) {
+    const s = text === null ? "" : text;
+    if (n.lastChild.data !== s) n.lastChild.data = s;
+    if (tip && n.title !== s) n.title = s;
+  }
+  // the two marks of a tone, its triangle and its octagon (PG-1): the cell's tone class shows its own
+  const sxMarks = () => [icon("warn", "sc__warn"), icon("stop", "sc__bad")];
+
+  /* One cell: { node, put(c) }. A lamp's state is told by its square first (on filled, off empty, not installed a
+     dash, not known dashed), then by the label's shade, then by the word. */
+  function sxCell(shape, big) {
+    const base = "sc sc--" + shape.kind + " sc--f-" + shape.k;
+    const key = sxT("span", "sc__k", shape.label);
+    key.title = shape.label;
+    if (shape.kind === "weapon") {
+      const lamps = shape.lamps.map(() => ({ sq: h("span", "sq"), q: h("span", "wp__q", "?") }));
+      const name = sxT("span", "wp__n", shape.label);
+      name.title = shape.label;        // the game's own names run past the column: an ellipsis, the whole in the title
+      return { node: h("div", base + " wp", name, lamps.map((x) => h("span", "wp__l", x.sq, x.q))), put: (c) => {
+        const got = sxLamps(c);
+        lamps.forEach((x, i) => {
+          const s = SX_LAMP[got[i] && got[i].state] || "q";
+          setClass(x.sq, "sq sq--" + s);
+          show(x.sq, s !== "q");
+          show(x.q, s === "q");
+        });
+      } };
+    }
+    const word = sxT("span", "sc__w"), v = h("b", "sc__v");
+    if (shape.kind === "lamp") {
+      const sq = h("span", "sq"), mark = [sxMarks(), sq];
+      v.append(word);
+      if (big) v.prepend(...mark.flat());
+      return { node: big ? h("div", base, key, v) : h("div", base, mark, key, v), put: (c, node) => {
+        const s = SX_LAMP[c.state] || "q";
+        setClass(sq, "sq sq--" + s);
+        setClass(node, base + " sc--" + s + (SX_TONE[c.tone] || ""));
+        sxPut(word, s === "q" ? "?" : sxStr(c.text) || "?");
+      } };
+    }
+    const unit = sxT("span", "sc__u"), of = sxT("span", "sc__of"), mark = sxT("span", "sc__t");
+    const text = shape.kind === "text", bar = shape.kind === "gauge" ? meter(0, "meter--live") : null;
+    const m = text ? null : h("span", "sc__m", sxMarks(), mark);
+    if (text && big) v.append(...sxMarks());
+    v.append(word);
+    if (!text) v.append(unit, of);
+    const node = h("div", base, key, text && !big ? sxMarks() : m, v, bar);
+    return { node: node, put: (c) => {
+      const full = sxStr(c.text), tone = SX_TONE[c.tone] || "", says = text ? null : sxStr(c.mark);
+      // what follows the first space of a number is its unit, drawn smaller; a text that is no number is never split
+      const cut = big && !text && full !== null && /^[-+\u2212\d]/.test(full) ? full.indexOf(" ") : -1;
+      setClass(node, base + (full === null ? " sc--q" : "") + tone);
+      sxPut(word, full === null ? "?" : cut < 0 ? full : full.slice(0, cut), text);
+      if (text) return;
+      sxPut(unit, cut < 0 ? "" : full.slice(cut + 1));
+      sxPut(of, full === null ? "" : sxStr(c.of));
+      sxPut(mark, says);
+      show(unit, cut >= 0);
+      show(of, full !== null && !!sxStr(c.of));
+      show(mark, !!says);
+      show(m, !!says || !!tone);
+      if (!bar) return;
+      const fill = String(num(c.fill) ? Math.max(0, Math.min(1, c.fill)) : 0);
+      if (bar.style.getPropertyValue("--v") !== fill) bar.style.setProperty("--v", fill);
+      bar.classList.toggle("is-none", full === null || !num(c.fill));
+    } };
+  }
+
+  /* One section: { node, put(section) }, `at` its place in the page. */
+  function sxSection(shape, at) {
+    const big = SX_BIG.has(shape.key), cells = shape.cells.map((c) => sxCell(c, big));
+    const g = h("div", "sx__g"), guns = shape.cells.filter((c) => c.kind === "weapon");
+    let heads = Math.min(2, guns.length);               // the weapons stand two a line: a head for each half
+    cells.forEach((c, i) => {
+      if (shape.cells[i].kind === "weapon") {
+        for (; heads > 0; heads--) g.appendChild(h("div", "wp wp--h", h("span"), guns[0].lamps.map((x) => h("span", "", x))));
+      }
+      g.appendChild(c.node);
+    });
+    const more = sxT("span", "sx__more");
+    const n = h("section", "sx frame sx--" + shape.key + (big ? " sx--big" : " sx--row"), h("h2", "sx__t", shape.title, more), g);
+    n.dataset.sx = shape.title;
+    n.dataset.n = String(shape.cells.length);
+    n.dataset.at = String(at);
+    n.style.order = String(at);
+    if (shape.tier === 2) cut(n, 2 + at / 100);
+    else if (shape.tier === 3) fresh(n, 3 + at / 100);
+    return { node: n, put: (s) => {
+      sxCells(s).forEach((c, i) => cells[i].put(c, cells[i].node));
+      const k = num(s.more) && s.more > 0 ? Math.floor(s.more) : 0;
+      sxPut(more, k ? "+" + k + " more" : "");
+      show(more, !!k);
+    } };
+  }
+
+  /* The sections of `shapes` in one block: { node, put(sections, stale) }, `sections` of the very shapes it was
+     built from. `o.right`: the keys that stand in the right column where the view is wide enough for two. `o.step`:
+     a step the block is drawn at and keeps; without one the fit takes its steps. */
+  function sxPage(shapes, o) {
+    const a = h("div", "sx-col"), b = h("div", "sx-col"), right = new Set((o && o.right) || []);
+    const list = shapes.map((s, i) => sxSection(s, i));
+    list.forEach((s, i) => (right.has(shapes[i].key) ? b : a).appendChild(s.node));
+    const has = (k) => shapes.some((s) => s.key === k);
+    const base = "sx-page" + (has("doors") && has("ship") ? " sx-page--pair" : "");
+    const foot = sxT("p", "sx-foot");
+    foot.hidden = true;
+    const n = h("div", base, a, b, foot);
+    if (o && o.step) n.dataset.step = o.step;
+    else {
+      n.dataset.shrink = String(CTL_SHRINK);
+      n.dataset.steps = SX_STEPS;
+    }
+    return { node: n, put: (sections, stale) => {
+      n.classList.toggle("is-old", stale === true);
+      sections.forEach((s, i) => { if (list[i]) list[i].put(s); });
+    } };
+  }
+  /* "+26 more: Assists, Settings": the cells of the sections the fit dropped, then their titles in the page's order. */
+  function sxFoot() {
+    for (const f of ui.host.querySelectorAll(".sx-foot")) {
+      const gone = Array.from(f.parentNode.querySelectorAll("[data-sx].is-cut")).sort((x, y) => x.dataset.at - y.dataset.at);
+      sxPut(f, gone.length ? "+" + gone.reduce((k, x) => k + +x.dataset.n, 0) + " more: " + gone.map((x) => x.dataset.sx).join(", ") : "");
+      show(f, gone.length > 0);
+    }
+  }
+  /* A big figure too long for its cell steps down twice, to --t-xl and then --t-l; past that it ends in an ellipsis
+     (a text of no shape the game sends). Measured at the block's own step, so it runs after the fit's pass has chosen
+     it; the line keeps its height and the cell clips its own width, so nothing it does can change that choice.
+     `root`: the view, or one section of it. */
+  function sxFigures(root) {
+    const all = Array.from(root.querySelectorAll(".sx--big :is(.sc--figure, .sc--gauge) > .sc__v")).filter((v) => v.offsetParent);
+    const past = (v) => {
+      const k = drawnScale(), end = v.getBoundingClientRect().right / k + 0.5;
+      return Array.from(v.children).some((x) => x.getBoundingClientRect().right / k > end);
+    };
+    for (const v of all) v.classList.remove("is-long", "is-longer");
+    const long = all.filter(past);
+    for (const v of long) v.classList.add("is-long");
+    for (const v of long.filter(past)) v.classList.add("is-longer");
+  }
+
+  let sxNow = null;                    // the newest model of the page drawn: { status, sections }, what the live writers read
+  function sxView(name, status, right) {
+    const sections = sxSections(status), shapes = sections.map(sxShape);
+    sxNow = { status: status, sections: sections };
+    return [
+      B("head", "sx-head", { name: name }, (d, live) => {
+        const title = sxT("p", "act__where"), sub = sxT("p", "sx-head__sub");
+        const old = h("p", "stale-key", icon("warn"), "No new readings");
+        live.push(() => {
+          const s = sxNow.status;
+          sxPut(title, sxStr(s.title), true);
+          show(title, !!sxStr(s.title));
+          sxPut(sub, sxStr(s.sub), true);
+          show(sub, !!sxStr(s.sub));
+          show(old, s.stale === true);
+        });
+        return h("header", "", h("div", "act__head", h("h1", "act__kind", icon(VIEW_ICON[d.name] || "dot"), VIEW_LABEL[d.name] || d.name), title, old), sub);
+      }),
+      sxStr(status.note) ? B("note", "sx-note" + (shapes.length ? " sx-note--line" : ""), null, (d, live) => {
+        const n = sxT("p", "");
+        live.push(() => sxPut(n, sxStr(sxNow.status.note)));
+        return n;
+      }) : null,
+      shapes.length ? B("status", "", { page: name, sections: shapes }, (d, live) => {
+        const page = sxPage(d.sections, { right: right });
+        live.push(() => page.put(sxNow.sections, sxNow.status.stale));
+        return page.node;
+      }) : null,
+    ];
+  }
+  /* The ship you sit in, from the game's telemetry: flight, doors, power, warning lamps, assists, weapons, settings. */
+  function vShip(m) {
+    if (!roObj(m.status)) return frameOnly("ship");
+    const right = ["power", "lamps", "assists", "settings"];      // the weapons stay under Flight, in the page's other column
+    return sxView("ship", m.status, right);
+  }
+  /* You: vitals, what is around you, and the seat. */
+  function vMe(m) {
+    if (!roObj(m.status)) return frameOnly("me");
+    const right = ["surroundings", "seat"];                       // beside the vitals, the page's figures
+    return sxView("me", m.status, right);
+  }
+  /* The game itself: this PC's frame and memory, the network, its server and the stream the readings come from. */
+  function vGame(m) {
+    if (!roObj(m.status)) return frameOnly("game");
+    const right = ["network", "server", "stream"];                // beside this PC's own figures
+    return sxView("game", m.status, right);
+  }
+
   // ---------------------------------------------------------------- the contract tracker (stage TR2)
   /* The Contracts view (DECISIONS VW-19, VW-20; rulings
      U73 to U81). The model is views.contracts_view's (STATE.md, "`contracts`"): every word, figure and
@@ -8755,7 +9013,8 @@
 
   const RENDERERS = {
     now: vNow, travel: vTravel, mining: vMining, salvage: vSalvage, combat: vCombat, cargo: vCargo,
-    mission: vMission, contracts: vContracts, refinery: vRefinery, crafting: vCrafting, trade: vTrade, selling: vSelling, preflight: vPreflight, idle: vIdle,
+    mission: vMission, contracts: vContracts, refinery: vRefinery, crafting: vCrafting, trade: vTrade,
+    ship: vShip, me: vMe, game: vGame, selling: vSelling, preflight: vPreflight, idle: vIdle,
     reference: vReference,
   };
 

@@ -433,8 +433,8 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     resting in its idle detent; and the four strafe directions on the same mini-stick.
   - The AB6 wings as a power panel (in their first arrangement), and master power off on the MTQ's
     rocker.
-  - The landing-gear lever both ways, headlights on, LAMP night vision both ways (on its stock
-    tap: on the press since December 18, below), the VTOL switch, and boost.
+  - The landing-gear lever both ways, headlights on, LAMP night vision both ways (on the press
+    since December 18), the VTOL switch, and boost.
   - The MTQ's toggle A: up unlocks and opens all doors and unlocks the ports, down closes and locks
     them (in Star Citizen 4.10; moved for 5.0, below).
   - Shield faces on the MTQ's WPN hat: the four raises and the reset, in a Corsair.
@@ -453,9 +453,9 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
 
   **Loaded and accepted by the game, not yet confirmed in a ship:**
 
-  - Twelve more buttons firing the moment they are pressed (December 18, ahead of Star Citizen
+  - Eleven more buttons firing the moment they are pressed (December 18, ahead of Star Citizen
     5.0, where the missile-mode toggle is a quick tap by default): the missile-mode toggle on the
-    stick's upper thumb button, LAMP on MTQ A4, the left and right salvage beams on A2 and A3
+    stick's upper thumb button, the left and right salvage beams on MTQ A2 and A3
     (each press toggles), the speed limiter and G-safe presses of the two encoders, all five
     inputs of the COM hat, and the camera-view press of the left module's mini-stick. The cargo
     jettison on A1 stays a hold.

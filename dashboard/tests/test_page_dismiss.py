@@ -622,6 +622,50 @@ class TheX(unittest.TestCase):
         self.take()
         self.unbusy()
 
+    def test_dx_r51_a_text_written_in_place_takes_no_click_away(self):
+        """A stream alert's text holds a reading (plan T1049 5.4): it is written in place, so a click on an x 100 ms
+        after it changed is taken, and no box is drawn anew. A text that takes a second line moves the boxes: then the
+        guard starts again. Any other change draws the band anew, as before."""
+        p = self.page
+        low = lambda n, **kw: [dict(alert("W1", "bad", "You", "Oxygen", "Blood oxygen %d%%" % n), **kw), alert("W2", "warn", "You", "Thirst", "Thirst %d" % n), dict(A3, text="The estimate was %d min." % n)]
+        drawn = "Array.from(document.querySelectorAll('#alerts *')).filter((n) => !n.closest('svg')).map((n) => n.textContent)"
+        self.feed([])
+        t0 = p.js("Date.now()") + 200000
+        p.js("window.__dx.now = %d" % t0)
+        self.feed(low(40), settle=False)
+        p.js("""window.__nodes = Array.from(document.querySelectorAll("#alerts *"))""")
+        for i in range(1, 13):
+            p.js("window.__dx.now = %d" % (t0 + 1000 * i))
+            self.feed(low(40 - i), settle=False)
+            self.assertIn("Blood oxygen %d%%" % (40 - i), p.js(drawn))
+        self.assertTrue(p.js("""(() => { const now = Array.from(document.querySelectorAll("#alerts *")); return now.length === window.__nodes.length && now.every((n, i) => n === window.__nodes[i]); })()"""), "the same boxes")
+        self.assertEqual(p.js("document.querySelector('#alerts .alert__text').title"), "Blood oxygen 28%")
+        n0 = self.sent()
+        p.js("window.__dx.now = %d" % (t0 + 12100))
+        p.click(self.x_of(1))
+        self.assertEqual(self.sent(), n0 + 1, "a click on the x 100 ms after the text changed")
+        self.assertEqual(self.take()[2], '{"key":"%s"}' % low(1)[0]["key"])
+        self.unbusy()
+        # a second line moves the boxes under the pointer
+        t1 = t0 + 30000
+        for text, taken in (("A long invented text. " * 12, 0), ("An even longer invented text. " * 12, 1)):
+            p.js("window.__dx.now = %d" % t1)
+            self.feed(low(20, text=text), settle=False)
+            p.js("window.__dx.now = %d" % (t1 + 100))
+            n0 = self.sent()
+            p.click(self.x_of(1))
+            self.assertEqual(self.sent(), n0 + taken, "the box grew: the click is not taken" if not taken else "the box kept its two lines")
+            t1 += 10000
+        self.take()
+        self.unbusy()
+        # a wait's text follows too, and another level draws the band anew
+        self.feed([dict(A3, text="The estimate was 6 min.")])
+        self.feed([dict(A3, text="The estimate was 9 min.")])
+        self.assertIn("The estimate was 9 min.", p.js("document.querySelector('#alerts .alert__wait').textContent"))
+        p.js("""window.__nodes = document.querySelector("#alerts .alert")""")
+        self.feed([dict(A3, text="The estimate was 9 min.", level="bad")])
+        self.assertTrue(p.js("""!window.__nodes.isConnected && document.querySelector("#alerts .alert").classList.contains("alert--bad")"""))
+
     def test_dx_r51_the_note_the_same_three_ways(self):
         p = self.page
         n0 = p.js("window.__dx.sent.length")

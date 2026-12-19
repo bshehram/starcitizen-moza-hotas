@@ -812,7 +812,7 @@ STATUS = [
         {'In': '§4 Mode switching & LAMP', 'Text': 'Confirmed working in cockpit view.'}]},
     {'Control': 'js1 4', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': '§4 Mode switching & LAMP', 'Text': "The missile-mode button's press mode is loaded and accepted by the game (2026-12-18), not yet flown."},
-        {'In': 'reference/ISSUES.md item 40', 'Text': 'All twelve press modes of this item are loaded and accepted by the game (2026-12-18, on 5.0), not yet flown.'}]},
+        {'In': 'reference/ISSUES.md item 40', 'Text': "All of this item's twelve press modes but LAMP's are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
     {'Control': 'js1 5', 'Part': 'salvage', 'Status': 'trial', 'Quote': [
         {'In': '§4 Tractor beam', 'Text': ("Trial, untried in a ship: whether these actions reach a vehicle tractor beam at all "
                                           "is not known, and the game's control hints for Salvage mode name none of them.")},
@@ -900,16 +900,15 @@ STATUS = [
                                      'left / right · ↓ flip the beam axis · press = gimbal reset, with fire left / right '
                                      'on MTQ A2 / A3.')},
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."},
-        {'In': 'reference/ISSUES.md item 40', 'Text': 'All twelve press modes of this item are loaded and accepted by the game (2026-12-18, on 5.0), not yet flown.'}]},
+        {'In': 'reference/ISSUES.md item 40', 'Text': "All of this item's twelve press modes but LAMP's are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
     {'Control': 'js2 3', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': '§4 Salvage', 'Text': ('Salvage bank on the MHG right hat (since 2026-11-26): ↑ focus all · ← / → focus '
                                      'left / right · ↓ flip the beam axis · press = gimbal reset, with fire left / right '
                                      'on MTQ A2 / A3.')},
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."},
-        {'In': 'reference/ISSUES.md item 40', 'Text': 'All twelve press modes of this item are loaded and accepted by the game (2026-12-18, on 5.0), not yet flown.'}]},
-    {'Control': 'js2 4', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Mode switching & LAMP', 'Text': "LAMP's press mode on A4 is loaded and accepted by the game (2026-12-18), not yet flown."},
-        {'In': 'reference/ISSUES.md item 40', 'Text': 'All twelve press modes of this item are loaded and accepted by the game (2026-12-18, on 5.0), not yet flown.'}]},
+        {'In': 'reference/ISSUES.md item 40', 'Text': "All of this item's twelve press modes but LAMP's are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
+    {'Control': 'js2 4', 'Part': None, 'Status': 'flown', 'When': '2026-12-19', 'Quote': [
+        {'In': 'reference/ISSUES.md item 40', 'Text': "LAMP's press mode on A4 is confirmed in a ship both ways by the recording and the trace of 2026-12-19."}]},
     {'Control': 'js2 5', 'Part': None, 'Status': 'flown', 'When': '2026-12-08', 'Quote': [
         {'In': '§4 Flight & movement',
          'Text': "The NAV key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by the dashboard's recording of that evening."},
@@ -946,7 +945,7 @@ STATUS = [
          'Text': "The AP key is confirmed working in a ship by the user's report of 2026-12-09, the log and the telemetry agreeing."}]},
     {'Control': 'js2 16', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': '§4 Flight & movement', 'Text': "The G-safe press's press mode is loaded and accepted by the game (2026-12-18), not yet flown."},
-        {'In': 'reference/ISSUES.md item 40', 'Text': 'All twelve press modes of this item are loaded and accepted by the game (2026-12-18, on 5.0), not yet flown.'}]},
+        {'In': 'reference/ISSUES.md item 40', 'Text': "All of this item's twelve press modes but LAMP's are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
     {'Control': 'js2 20', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': '§4 Mode switching', 'Text': ("The knob's way out of the OX's tractor view is loaded and accepted by the game "
                                             "(2026-12-14), not yet reported working in a ship (reference/ISSUES.md item 38).")},
@@ -1008,7 +1007,7 @@ STATUS = [
                                      'raises (js2 53 to 56) and the reset on the hat press (js2 52).')}]},
     {'Control': 'js2 57', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': '§4 Targeting', 'Text': "The COM hat's five press modes are loaded and accepted by the game (2026-12-18), not yet flown."},
-        {'In': 'reference/ISSUES.md item 40', 'Text': 'All twelve press modes of this item are loaded and accepted by the game (2026-12-18, on 5.0), not yet flown.'}]},
+        {'In': 'reference/ISSUES.md item 40', 'Text': "All of this item's twelve press modes but LAMP's are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
     {'Control': 'js2 57', 'Part': 'salvage', 'Status': 'trial', 'Quote': [
         {'In': '§4 Tractor beam', 'Text': ("Trial, untried in a ship: whether these actions reach a vehicle tractor beam at all "
                                           "is not known, and the game's control hints for Salvage mode name none of them.")},
@@ -1019,28 +1018,28 @@ STATUS = [
                                      'of that day, §10.3).')},
         {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'},
         {'In': '§4 Targeting', 'Text': "The COM hat's five press modes are loaded and accepted by the game (2026-12-18), not yet flown."},
-        {'In': 'reference/ISSUES.md item 40', 'Text': 'All twelve press modes of this item are loaded and accepted by the game (2026-12-18, on 5.0), not yet flown.'}]},
+        {'In': 'reference/ISSUES.md item 40', 'Text': "All of this item's twelve press modes but LAMP's are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
     {'Control': 'js2 59', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
         {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'},
         {'In': '§4 Targeting', 'Text': "The COM hat's five press modes are loaded and accepted by the game (2026-12-18), not yet flown."},
-        {'In': 'reference/ISSUES.md item 40', 'Text': 'All twelve press modes of this item are loaded and accepted by the game (2026-12-18, on 5.0), not yet flown.'}]},
+        {'In': 'reference/ISSUES.md item 40', 'Text': "All of this item's twelve press modes but LAMP's are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
     {'Control': 'js2 60', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
         {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'},
         {'In': '§4 Targeting', 'Text': "The COM hat's five press modes are loaded and accepted by the game (2026-12-18), not yet flown."},
-        {'In': 'reference/ISSUES.md item 40', 'Text': 'All twelve press modes of this item are loaded and accepted by the game (2026-12-18, on 5.0), not yet flown.'}]},
+        {'In': 'reference/ISSUES.md item 40', 'Text': "All of this item's twelve press modes but LAMP's are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
     {'Control': 'js2 61', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
         {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'},
         {'In': '§4 Targeting', 'Text': "The COM hat's five press modes are loaded and accepted by the game (2026-12-18), not yet flown."},
-        {'In': 'reference/ISSUES.md item 40', 'Text': 'All twelve press modes of this item are loaded and accepted by the game (2026-12-18, on 5.0), not yet flown.'}]},
+        {'In': 'reference/ISSUES.md item 40', 'Text': "All of this item's twelve press modes but LAMP's are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
     {'Control': 'js2 62', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': '§4 View & camera', 'Text': "The camera-cycle press's press mode is loaded and accepted by the game (2026-12-18), not yet flown."},
-        {'In': 'reference/ISSUES.md item 40', 'Text': 'All twelve press modes of this item are loaded and accepted by the game (2026-12-18, on 5.0), not yet flown.'}]},
+        {'In': 'reference/ISSUES.md item 40', 'Text': "All of this item's twelve press modes but LAMP's are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
     {'Control': 'js2 65', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
         {'In': 'reference/ISSUES.md item 36', 'Text': "Boost is confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
     {'Control': 'js2 RY', 'Part': None, 'Status': 'flown', 'When': '2026-11-27', 'Quote': [

@@ -3993,3 +3993,160 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 @container view (width >= 1500px) {
   .mg__divs { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--s-6); }
 }
+/* ---- the status pages Ship, Me and Game (plan T1049 stage EP1; the look: the design T1050 drew, one Ship page) ---- */
+/* A section is a pane: its title in a left gutter (`--sx-gut`), its cells beside it. Two sizes of one cell: big, the
+   label over the value, and a row, the label left and the value right. The sizes are the step's (the three rules of
+   `.sx-page` below); the fit writes `data-step`, and the free space of a live view draws the same parts at "m".
+   No value moves a height: see `.sx--big .sc__v`, `.meter.is-none` and `.sx--row .sc`. */
+.sx-page { --sx-row: 32px; --sx-type: var(--t-m); --sx-rcols: 2; --sx-fig: var(--t-2xl); --sx-lead: var(--t-3xl); --sx-vital: var(--t-4xl);
+  --sx-word: var(--t-xl); --sx-pad: var(--s-4); --sx-rgap: var(--s-4); --sx-tt: 4px; --sx-wp: 60px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); min-width: 0; }
+.sx-page[data-step="m"], .sx-page[data-step="s"] { --sx-type: var(--t-s); --sx-rcols: 3; --sx-fig: var(--t-xl); --sx-lead: var(--t-2xl);
+  --sx-vital: var(--t-3xl); --sx-word: var(--t-l); --sx-pad: var(--s-3); --sx-rgap: var(--s-3); --sx-tt: 5px; --sx-wp: 50px; gap: var(--s-3); }
+.sx-page[data-step="s"] { --sx-row: 27px; --sx-vital: var(--t-2xl); --sx-pad: 10px; --sx-rgap: var(--s-2); --sx-tt: 2px; }
+.sx-col { display: contents; }         /* one column: the page's order is each section's own `order` */
+.sx, .sx-foot { grid-column: 1 / -1; }
+.sx-page--pair .sx--doors, .sx-page--pair .sx--ship { grid-column: auto; align-self: stretch; }
+.sx { display: grid; grid-template-columns: var(--sx-gut, 132px) minmax(0, 1fr); column-gap: var(--s-4); align-items: start;
+  padding: var(--sx-pad) var(--s-5); --fill: var(--c-pane); min-width: 0; }
+.sx-page--pair .sx--ship { --sx-gut: 64px; }
+.sx-page--pair .sx--doors { --sx-gut: 84px; --sx-word: var(--t-l); }
+.sx__t { font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .04em; text-transform: uppercase;
+  color: var(--c-accent); min-width: 0; margin-right: calc(-1 * var(--s-3)); overflow-wrap: anywhere; }   /* "Surroundings" takes some of the gap */
+.sx--row > .sx__t { padding-top: var(--sx-tt); }
+.sx__more { display: block; margin-top: var(--s-2); text-transform: none; font-weight: 500; color: var(--c-text-3); }
+.sx__g { display: grid; grid-template-columns: repeat(var(--sx-cols, 4), minmax(0, 1fr)); column-gap: var(--s-5); min-width: 0; }
+
+/* the big form (tier 1): label over value. The value's line is the step's figure, whatever size its type steps down
+   to (`is-long`, `is-longer`: sxFigures() in app.js), and the cell clips its own width only */
+.sx--big .sx__g { row-gap: var(--sx-rgap); }
+.sc { min-width: 0; }
+.sx--big :is(.sc--figure, .sc--gauge) { overflow-x: clip; }
+.sx--big .sc { --sx-f: var(--sx-fig); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; row-gap: var(--s-1); }
+.sx--big .sc__k { font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .12em; text-transform: uppercase;
+  color: var(--c-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sx--big .sc__v { grid-column: 1 / -1; display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; height: var(--sx-f); white-space: nowrap;
+  font: 400 var(--sx-f)/var(--sx-f) var(--f-ui); font-stretch: var(--w-semi); font-variant-numeric: tabular-nums; color: var(--c-text); }
+.sx--big .sc__v > * { flex: none; }
+.sx-page .sx--big .sc__v.is-long { font-size: var(--t-xl); }
+.sx-page .sx--big .sc__v.is-longer { font-size: var(--t-l); }
+.sx--big .sc__v.is-longer > .sc__w { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sx--big :is(.sc--text, .sc--lamp) .sc__v { align-items: center; font-weight: 500; font-size: var(--sx-word); line-height: 1; }
+.sx--big :is(.sc--text, .sc--lamp) .sc__w { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 2px 0; }
+.sx--big .sc--lamp .sc__v { font-size: var(--t-l); text-transform: uppercase; letter-spacing: .04em; gap: var(--s-3); }
+.sc__u { font: 400 var(--t-m)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); }
+.sc__of { font: 400 var(--t-s)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); }
+.sc__m { display: flex; align-items: center; gap: 6px; height: 1.2em; font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond);
+  letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; color: var(--c-accent); }
+.sx--big .sc__m { grid-column: 2; grid-row: 1; margin-left: var(--s-2); }
+.sx--big .sc .meter { grid-column: 1 / -1; margin-top: var(--s-1); }
+.sc .meter.is-none { visibility: hidden; }      /* nothing to show: its place is kept, so the pane keeps its height */
+
+/* the row form: one line a cell, of the step's height */
+.sx--row .sx__g { grid-template-columns: repeat(var(--sx-rcols), minmax(0, 1fr)); }
+.sx--row .sc { display: flex; align-items: center; gap: var(--s-2); height: var(--sx-row); white-space: nowrap;
+  font: 500 var(--sx-type)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .02em; }
+.sx--row .sc__k { flex: 1 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 2px 0; color: var(--c-text-2); }
+.sx--row .sc__v { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 2px 0; font-weight: 600; color: var(--c-text);
+  font-variant-numeric: tabular-nums; }
+.sx--row .sc--text .sc__k { flex-shrink: 0; }          /* a text gives way before its label; a figure and a lamp's word after it */
+.sx--row .sc__m { flex: none; }
+
+/* the lamp: its four states are told by the square, then the label's shade, then the word */
+.sq { width: 12px; height: 12px; flex: none; box-shadow: inset 0 0 0 1px var(--c-br); }
+.sq--on { background: var(--c-accent); box-shadow: 0 0 0 1px var(--c-accent); }
+.sq--na { height: 2px; background: var(--c-line-2); box-shadow: none; }            /* not installed: a dash, no lamp */
+.sq--q { box-shadow: none; outline: 1px dashed var(--c-br); outline-offset: -1px; }
+.sx--row .sc--on > .sc__k { color: var(--c-text); }
+.sx--row .sc--on > .sc__v { color: var(--c-text-2); }
+.sx--row .sc--off > .sc__v { color: var(--c-text-3); font-weight: 500; }
+.sx--row .sc--na > :is(.sc__k, .sc__v) { color: var(--c-text-3); font-weight: 400; }
+.sx .sc--q > .sc__v { color: var(--c-text-3); }
+
+/* a tone has its shape (PG-1): the triangle or the octagon, before the value or in the lamp's square's place. It is on
+   the value, its meter, the mark word and the icon, never on the label */
+.sc__warn, .sc__bad { display: none; font-size: 18px; flex: none; stroke-width: 2.2; stroke-linejoin: round; }
+.sc--warn .sc__warn, .sc--bad .sc__bad { display: block; }
+.sx--row .sc > :is(.sc__warn, .sc__bad) { margin: 0 -3px; }
+.sx--big .sc--text :is(.sc__warn, .sc__bad) { font-size: var(--t-l); }
+.sc--lamp:is(.sc--warn, .sc--bad) .sq { display: none; }
+.sx .sc--warn > :is(.sc__v, .sc__m, .sc__warn), .sc--warn .sc__u { color: var(--c-warn); }
+.sx .sc--bad > :is(.sc__v, .sc__m, .sc__bad), .sc--bad .sc__u { color: var(--c-bad); }
+.sx--big :is(.sc--warn, .sc--bad) .sc__v { font-weight: 500; }
+.sc--warn .meter > i { background: repeating-linear-gradient(90deg, var(--c-warn) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
+.sc--bad .meter > i { background: repeating-linear-gradient(90deg, var(--c-bad) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
+
+/* weapons: two a line, the three lamps under their heads */
+.sx--weapons .sx__g { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sx--row .wp { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, var(--sx-wp)); gap: 0; align-items: center; }
+.sx--weapons .sc { border-bottom: var(--hair); }
+.wp__n { overflow: hidden; text-overflow: ellipsis; padding: 2px 0; color: var(--c-text); }
+.wp__l { display: flex; justify-content: center; }
+.wp__q { color: var(--c-text-3); }
+.sx--row .wp--h { height: 24px; white-space: nowrap; color: var(--c-text-3); font: 400 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); }
+.wp--h > span { justify-self: center; }
+
+/* the sections' own columns */
+.sx--doors .sx__g { --sx-cols: 2; }
+.sx--surroundings .sx__g { --sx-cols: 3; }
+.sx--vitals .sx__g { --sx-cols: 6; }
+.sx--vitals .sc { grid-column: span 2; }
+.sx--vitals .sc--gauge { --sx-f: var(--sx-vital); grid-column: span 3; }
+.sx--vitals .sc--gauge > .sc__v { font-weight: 300; }
+.sx--vitals .sc--gauge:is(.sc--warn, .sc--bad) > .sc__v { font-weight: 500; }
+.sx--vitals .meter { height: 12px; }
+.sx--client :is(.sc--f-vram, .sc--f-mode) { grid-column: span 2; }
+.sx--client .sc--f-universe .sc__v { font-size: var(--t-xl); }
+.sx--ship .sx__g { grid-template-columns: minmax(0, 1fr); }
+.sx:is(.sx--seat, .sx--network, .sx--server, .sx--stream) .sx__g { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sx--stream :is(.sc--f-last_event, .sc--f-force_feedback, .sc--f-events) { grid-column: 1 / -1; gap: var(--s-4); }
+.sx--stream :is(.sc--f-last_event, .sc--f-force_feedback, .sc--f-events) > .sc__k { flex: none; }
+.sx--stream :is(.sc--f-last_event, .sc--f-force_feedback, .sc--f-events) > .sc__v { flex: 1 1 0; text-align: right; }
+.sx--stream .sc--f-events { height: calc(2 * var(--sx-row)); align-items: start; }      /* two lines, kept whatever it says */
+.sx--stream .sc--f-events > :is(.sc__k, .sc__v) { line-height: var(--sx-row); padding: 0; }
+.sx--stream .sc--f-events > .sc__v { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+/* Flight: three lines at its own size, two at steps m and s, 24 shares a line (the share is what its longest value needs) */
+.sx--flight .sx__g { --sx-cols: 12; }
+.sx--flight .sc { grid-column: span 3; }
+.sx--flight :is(.sc--f-alt, .sc--f-radar_alt) { --sx-f: var(--sx-lead); grid-column: span 6; }
+.sx--flight :is(.sc--f-alt, .sc--f-radar_alt) > .sc__v { font-weight: 300; }
+.sx-page[data-step] .sx--flight .sx__g { --sx-cols: 24; column-gap: 0; }
+.sx-page[data-step] .sx--flight .sc { grid-column: span 5; padding-right: 14px; }
+.sx-page[data-step] .sx--flight :is(.sc--f-climb, .sc--f-heading) { --sx-f: var(--sx-lead); }
+.sx-page[data-step] .sx--flight :is(.sc--f-climb, .sc--f-heading) > .sc__v { font-weight: 300; }
+.sx-page[data-step] .sx--flight .sc--f-landed { --sx-f: var(--sx-lead); grid-column: span 4; padding-right: 0; }
+.sx-page[data-step] .sx--flight .sc--f-landed > .sc__v { font-size: var(--t-m); gap: var(--s-2); }
+.sx-page[data-step] .sx--flight :is(.sc--f-g, .sc--f-g_peak) { grid-column: span 4; }
+.sx-page[data-step] .sx--flight .sc--f-boost { grid-column: span 6; }
+.sx-page[data-step] .sx--flight .sc--f-boost_out { padding-right: 0; }
+
+/* landscape with the terminal off: two columns of sections, each its own stack */
+@container view (min-width: 1500px) {
+  .sx-page { align-items: start; }
+  .sx-col { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+  .sx-page--pair .sx--ship, .sx-page--pair .sx--doors { --sx-gut: 132px; align-self: auto; }
+}
+/* a short region (three alerts above it in landscape): tier 1 is made to fit, since it is never dropped. Doors and Ship
+   take one line of their column again, and you get your four vitals on one line */
+@container view (min-width: 1500px) and (max-height: 480px) {
+  .sx-page--pair > .sx-col:first-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sx-page--pair .sx--ship { --sx-gut: 64px; align-self: stretch; }
+  .sx-page--pair .sx--doors { --sx-gut: 84px; align-self: stretch; }
+}
+@container view (max-width: 1499px) and (max-height: 500px) {
+  .sx--vitals .sx__g { --sx-cols: 12; }
+  .sx--vitals .sc { grid-column: span 4; }
+  .sx--vitals .sc--gauge { grid-column: span 3; }
+}
+
+/* the head's second line, the note, what is not shown, and old readings: values dimmed, labels whole */
+.sx-head { display: grid; gap: var(--s-1); }
+.sx-head .act__where { flex: 1 1 auto; color: var(--c-text); font-size: var(--t-m); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-block: 2px; }
+.sx-head__sub { min-width: 0; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sx-head .stale-key { display: flex; align-items: center; gap: var(--s-2); flex: none; margin: 0 0 0 auto; color: var(--c-text-3); font-size: var(--t-s); }
+.sx-note { padding: var(--s-5) 0; font: 300 var(--t-2xl)/1.1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); }
+.sx-note--line { padding: 0; font: 500 var(--t-m)/1.3 var(--f-ui); font-stretch: var(--w-semi); }
+.sx-foot { order: 99; color: var(--c-text-3); font: 500 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sx-page.is-old :is(.sc__v, .sc__m, .meter, .sq, .wp__q, .sc__warn, .sc__bad, .sx__more) { opacity: .45; }
+.sx-page.is-old :is(.sc__v, .sc__m) :is(.sq, .sc__warn, .sc__bad) { opacity: 1; }      /* once, with the value it stands in */
