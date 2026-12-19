@@ -145,8 +145,8 @@ PERIOD_RAW_PER_MS = 1
 # user's answer to N2, Dec 13, about 3:56 PM; 24576 at 75 % from about 6:28 PM; 16384 at 50 % from
 # Dec 14, about 4:25 PM, task T823; 13107 at 40 % since Dec 14, about 5:45 PM, task T828); a test pins
 # the two together, so either one raised alone raises nothing.
-RAW_CEILING = 13107     # 40 % of full torque, the user's "lets change "hard" ceiling percent to be 40%"
-# (Dec 14, about 5:45 PM; 16384 at 50 % from about 4:25 PM that day, 24576 at 75 % from Dec 13 about
+RAW_CEILING = 6553      # 20 % of full torque, the user's "cut that hard cap into 20%" (Dec 19, task T1046)
+# (13107 at 40 % from Dec 14, about 5:45 PM; 16384 at 50 % from about 4:25 PM that day, 24576 at 75 % from Dec 13 about
 # 6:12 PM, 26214 at 80 % for minutes at 6:28 PM, 8192 at 25 % before)
 # A saturation's raw limit in size (plan 4.7 W3, 13.22.10 R122): the raw value of limits.SPRING_CAP_PCT
 # at the measured unit (two thirds of 25 %, 16.666... % of 32767, is 5,461.17, sent as 5,461), and no
@@ -158,7 +158,8 @@ RAW_CEILING = 13107     # 40 % of full torque, the user's "lets change "hard" ce
 # full torque, from stage G-B to Dec 14, about 4:25 PM, when the spring's cap went to two thirds of 25
 # with the ceiling (task T823). It stayed at 5,461 when the ceiling went to 40 % (task T828): the
 # spring's cap did not move with it (limits.SPRING_CAP_PCT, the user's words there).
-SATURATION_CEILING = 5461
+# 1,820 since Dec 19 (task T1046), when the spring's cap went to a third with the sizes.
+SATURATION_CEILING = 1820
 # A coefficient's raw limit in size (U2): 100 % of ours, in the convention.
 COEFFICIENT_CEILING = 10000
 # THE BENCH'S OWN RAW CEILINGS FOR A SPRING (plan 13.22.4 G7, R120): `BenchBase.spring_raw` and
@@ -183,9 +184,11 @@ BENCH_CENTER_MAX = 32767
 # THE SERVICE'S GATE (plan section 4.5 U3, section 4.7 W5, R42, R45): None, or the record of the
 # bench's passed `scale` step on this base: {"stamp": "<the result file's stamp>", "full_scale":
 # 32767, "raw_ceiling": <RAW_CEILING then>}. `MozaBase.periodic` and `.spring` are refused before any
-# DLL call unless it is such a dict, its stamp a non-empty string and both numbers equal to the
-# present FULL_SCALE["magnitude"] and RAW_CEILING (so a raised ceiling closes the service until the
-# bench has run at it); `BenchBase` is not held by it. Set by stage M2's Worker only after the lead's
+# DLL call unless it is such a dict, its stamp a non-empty string, its full scale equal to the present
+# FULL_SCALE["magnitude"] and its raw ceiling a whole number (an int, not a bool) at least the present
+# RAW_CEILING (so a raised ceiling closes the service until the bench has run at it; a lowered one does
+# not since task T1046, Dec 19, the lead's ruling: the passed ladder sent every size up to its own
+# ceiling, so a lower one sends nothing the bench has not sent, as SPRING_CONFIRMED's gate reads); `BenchBase` is not held by it. Set by stage M2's Worker only after the lead's
 # passed real `scale` run with a period on both axes and `found` "32767" (ffb/BENCH.md quotes it); a
 # change of the ceiling sets it back to None in the same commit. Set Dec 13, 2026, from the passed
 # real run of 5:44 PM (`bench --step period`, carrying the 5:07 PM ladder; ffb/BENCH.md *Results*).
@@ -202,6 +205,7 @@ BENCH_CENTER_MAX = 32767
 # ceiling and its record is set here. The 50 % record before it: stamp 20261214-171719, raw_ceiling 16384.
 # Set Dec 14, 2026, from the passed real run of 6:32 PM at the 40 % ceiling (`bench --step scale`,
 # bench-20261214-183200.json: found 32767, E y 33071 x 28299, periods 101.5 / 100.7 ms).
+# It covers the 20 % ceiling of Dec 19 (RAW_CEILING 6,553, task T1046).
 UNITS_CONFIRMED = {"stamp": "20261214-183200", "full_scale": 32767, "raw_ceiling": 13107}
 # THE SPRING'S GATE (plan section 13.7, R61; 13.22.4 G8, 13.22.10 R122): None, or the record of the
 # bench's passed `grip` step on this base: {"stamp": "<the result file's stamp>", "unit": <its `found`
@@ -372,7 +376,7 @@ class ScaleUnset(base.Refused):
 
 class UnitsUnconfirmed(base.Refused):
     """A service effect while UNITS_CONFIRMED is not the record of a passed `scale` step at the
-    present full scale and raw ceiling (R42, R45): refused before any DLL call."""
+    present full scale and at or above the present raw ceiling (R42, R45; T1046): refused before any DLL call."""
 
 
 class SpringUnconfirmed(base.Refused):
@@ -885,11 +889,13 @@ class MozaBase(base.Base):
 
     def _units_gate(self):
         """R42, R45: the service's effects wait for the bench's confirmation of the units, made at
-        the present full scale and raw ceiling."""
+        the present full scale and at or above the present raw ceiling (T1046)."""
         u = UNITS_CONFIRMED
+        ceiling = u.get("raw_ceiling") if isinstance(u, dict) else None
         if not (isinstance(u, dict) and isinstance(u.get("stamp"), str) and u["stamp"].strip()
                 and _same(u.get("full_scale"), FULL_SCALE.get("magnitude"))
-                and _same(u.get("raw_ceiling"), RAW_CEILING)):
+                and isinstance(ceiling, int) and not isinstance(ceiling, bool)
+                and RAW_CEILING <= ceiling):
             raise UnitsUnconfirmed("units not confirmed by the bench at this ceiling")
 
     def _spring_gate(self):
