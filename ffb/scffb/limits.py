@@ -83,8 +83,9 @@ MAX_CMDS_PER_S = 60
 # live at full, the periodic effects share the 23.33 % left, so a size of 30 % plays there at 23.33 %
 # (governor rule 3: the room left, when that is at least half its size).
 # A third of that since Dec 19 (task T1046), with the sizes (30 to 10 %): 5.56 % of full torque, raw 1,820.
-# Kept at 16.67 under a cap of 20 it would leave 3.33 on its axis, under half a size of 10, so every other
-# effect there would stop while it plays at full (governor rule 3). At 5.56 it leaves 14.44: a full size fits.
+# Kept at 16.67 under a cap of 20 it would leave 3.33 on its axis while it plays at full: under half a
+# size of 10, so every cadence there would stop, and the beds would share the 3.33 (governor rules 3 and
+# 4; an event takes the spring's room). At 5.56 it leaves 14.44: a full size fits.
 # The lead's reading, the same balance as before; the base's own Spring, the centering, is not touched.
 SPRING_CAP_PCT = 25.0 * 2 / 9
 

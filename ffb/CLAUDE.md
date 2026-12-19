@@ -13,14 +13,42 @@ band's `FFB` row, the settings part and its window, `POST /api/ffb`) is in
 Labels as everywhere here: `[seen]` read on this PC (with the date), `[told]` the user's word (as
 relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 
-## Where it stands (2026-12-14, about 12:20 AM, `main` at `77ee01e`; the ceilings of 4:25 PM, T823, and 5:45 PM, T828)
+## Where it stands (the ceiling and sizes: 2026-12-19, T1046; the rest 2026-12-14 to 12-19, as dated)
 
-- **The ceiling is 40 % and every effect 30 % since about 5:45 PM on Dec 14 (task T828); `scale`
-  passed at 40 % at 6:32 PM (`ffb/data/bench/bench-20261214-183200.json`: `found` 32767, E y 33,071
-  x 28,299, periods 101.5 / 100.7 ms) `[seen]`, and its record is `moza.UNITS_CONFIRMED`.** After
-  the user raised Adaptive Centering to 40 / 20 (about 7:12 PM), `scale` failed at 7:13 PM ("E 25226
-  on x, under 26000", `bench-20261214-191335.json`) `[seen]`: the bench is closed until a ruling
-  (T836) and a pass; the service still plays (its gate is `UNITS_CONFIRMED` alone) `[seen]`.
+- **The ceiling is 20 % and every effect 10 % since Dec 19, about 6:40 AM (task T1046): live on the
+  service, not flown.** The user, about 6:39 AM: "ok so lets go ahead and cut that hard cap into 20%
+  and trhe soft cap to 10%" `[told, through the lead]`. `limits.HARD_CAP_PCT` 20.0 with
+  `moza.RAW_CEILING` 6,553; `effects.SIZE_PCT` 10.0 (raw 3,277) and the flight reader's copy
+  (`flight.SIZE_PCT`). 40 / 30 from Dec 14 (T828), 50 / 46.67 that afternoon (T823), 75 / 70 before.
+  - **Our spring's cap went to a third with the sizes** (the lead's ruling): `limits.SPRING_CAP_PCT`
+    5.56 (raw 1,820, `moza.SATURATION_CEILING`), from 16.67. Kept, it would leave 3.33 of the 20 on its
+    axis: every cadence there dropped (under half a size) and the beds sharing 3.33 while it plays at
+    full (events take its room); at 5.56 it leaves 14.44. The base's own Spring (75) and Adaptive
+    Centering (40 / 20) are the user's Cockpit settings: not written by this service, not changed.
+  - **No new `scale` run was needed** (the lead's ruling): `moza._units_gate` takes a record whose raw
+    ceiling is a whole number at or above the present one, so a lowered ceiling leaves the service
+    open and a raised one closes it. `UNITS_CONFIRMED` stays the 40 % record of Dec 14, 6:32 PM, whose
+    ladder sent 1.6 to 40 %. The bench's own gate after `scale` still wants the exact ceiling.
+  - **Two full sizes fit on one axis** (2 x 10 = 20): an event no longer lowers the bed beside it, and
+    the rules of section 13.5 lower or drop something from the third on
+    (`test_governor.py` `test_T1046_two_of_the_plans_size_fit_side_by_side`; the other stacking tests
+    use an invented size of 15, so that the rules have something to lower).
+  - **The beds that follow a reading start later:** `FLOOR_PCT`, 1 % of torque, is a tenth of a size
+    now and was a thirtieth. `thrust` first plays at a load of 0.325 (0.275 before), `buffet` at q
+    57,000 (52,333 before): 216 and 207 m/s in air of 1.22.
+  - **The bench:** `grip`'s cap and raw ceiling went down to the hard ceiling, `offset` lost its top
+    level, `damper` pushes 10 %, and the `effects` step runs at master 45, which sends what it sent
+    before (BENCH.md's top note).
+- **MOZA's SDK stays the way this service drives the base** (the user, Dec 19, about 6:40 AM: "we should
+  absolutely contrinue to use Moza SDK as much as possible i dont thik CIG will ever supersede that
+  unless iuts something super specific to SC that we missed") `[told, through the lead]`. CIG's SDK is
+  our source of the game's telemetry; for force it is looked at only for something specific to Star
+  Citizen.
+- **The ceiling was 40 % and every effect 30 % from about 5:45 PM on Dec 14 to Dec 19 (task T828);
+  `scale` passed at 40 % at 6:32 PM (`ffb/data/bench/bench-20261214-183200.json`: `found` 32767, E y
+  33,071 x 28,299, periods 101.5 / 100.7 ms) `[seen]`, and its record is `moza.UNITS_CONFIRMED`.**
+  After the user raised Adaptive Centering to 40 / 20 (about 7:12 PM), `scale` failed at 7:13 PM ("E
+  25226 on x, under 26000", `bench-20261214-191335.json`) `[seen]`, which led to ruling T836.
   Since ruling T836 (task T839, reviewed by T844; run on the base on Dec 15 at 7:26 AM, at Adaptive
   Centering 60 / 30, passed) `scale` judges `found` by the fast squares' line `E_fast`, records the
   40 Hz line `E` and only notes it when under 26,000, and reads each period square's period by a
@@ -32,51 +60,29 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   largest); B, `E_unit` or `E_fast` not read, with no fall back to the 40 Hz line. Any of them gives
   `found` "not known"; a passed step has "32767" or "weaker", and `gate_word` opens on no other.
   The 7:26 AM record judged again by the four parts passes (BENCH.md's top note).
-  The user's words `[told, through the lead]`: "lets change "hard" ceiling percent to be 40% and the
-  "soft" ceiling percent to be 30% across the board": `limits.HARD_CAP_PCT` 40.0 with
-  `moza.RAW_CEILING` 13,107 (40 % of 32767 is 13,106.8); `effects.SIZE_PCT` 30.0 (raw 9,830), one size
-  for all, and the flight reader's copy (`flight.SIZE_PCT`); `moza.UNITS_CONFIRMED` the 40 % record
-  (the 50 % record of 5:17 PM no longer matched). **The spring stays:** "i think the spring main setting should stay
-  constant i enjoy the auto centering feel when i let go of the stick and i also like the resistance
-  and desire of the stick to want to spring back to center ... i dont mind that resistance and desire
-  for stick to be centered to be strong". That centering is the base's own Spring (MOZA Cockpit's
-  preset, 75), which the service never writes; our `stiffness` cap `limits.SPRING_CAP_PCT` stays
-  16.67 % (raw 5,461, `SATURATION_CEILING` unchanged), the lead's reading. It is under the 40 % cap but
-  now takes 16.67 of it: on an axis where it is live at full, the other effects share the 23.33 % left
-  (a size of 30 plays there at 23.33). The bench keeps its own sizes (the lead's rulings A and A2,
-  Dec 14, about 5:50 PM): the `effects` step's master stays 15, so it sends every size at 4.5 (7.0
-  before), the spring at 2.5 and the coefficient at 15 as before, no new raw, and its own governor
-  cap `EFFECTS_CAP` goes from 7.5 to 5.0 so that every stack stops what it stopped before
-  (`HANDS_OFF_PCT` stays 7.5); `scale`'s ladder of shares now lands on 1.6 to 40 % of torque.
-- **The ceiling was 50 % from about 4:25 PM on Dec 14 (task T823), and `scale` passed there at 5:17 PM
-  (`bench-20261214-171719.json`, found 32767); the service played at it until T828.** After their first flight with every effect and `stiffness` the user found
-  it "super intense ... it was making my desk shake too much" and chose a top of 50 %, every effect
-  scaled by two thirds with the same balance (their pick, "Scale all by 2/3") `[told, through the
-  lead]`: `limits.HARD_CAP_PCT` 50.0 with `moza.RAW_CEILING` 16,384; every effect at
-  `effects.SIZE_PCT`, 70 x 2/3 = 46.67 % (raw 15,291); `limits.SPRING_CAP_PCT` 25 x 2/3 = 16.67 %
-  with `moza.SATURATION_CEILING` 5,461 (`SPRING_CONFIRMED`'s ceiling, 8,192, still covers it).
-  `moza.UNITS_CONFIRMED` was `None` from the change until the lead's `bench --step scale` passed at
-  50 % (5:17 PM, found 32767, E y 30,576 x 30,762, periods 101.6 / 101.9 ms) and its record was set
-  (`{"stamp": "20261214-171719", "full_scale": 32767, "raw_ceiling": 16384}`) [seen]. The bench keeps its own sizes (the lead's rulings, Dec 14, about 4:55 PM): the
-  7.5 % hands-off cap, the `scale` step's absolute limits, the spring and damper raws, `grip`'s
-  `GRIP_CAP_PCT` 25.0, and the `effects` step's sends (its master 10 -> 15 keeps them at 7.0 and a
-  spring of 2.5); the ladder's shares of the cap now land on 2 to 50 % of torque. The governor's
-  `pilot` key opens for a seated `PILOT` or `CREW` (`limits.SEAT_ROLES`; the Golem OX's tractor
-  view reports the seat as crew, and the force cut out there), the user's words of about 4:30 PM:
-  "i dont want it disabled via the rig even if its automatic to help with the tractor beam id
-  ratgher keep it on" `[told, through the lead]`.
+  The user's words on the spring that evening: "i think the spring main setting should stay constant
+  i enjoy the auto centering feel when i let go of the stick" `[told, through the lead]`. That
+  centering is the base's own Spring, which the service never writes; our `stiffness` cap stayed at
+  16.67 % then. The `effects` step went to its own cap of 5.0 (`EFFECTS_CAP`, 7.5 before) so that
+  every stack stops what it stopped before (the lead's ruling A2).
+- **The ceiling was 50 % and every effect 46.67 % from about 4:25 PM on Dec 14 (task T823) until
+  T828 that evening:** after their first flight with every effect, at 70 % under 75 %, the user found
+  it "super intense ... it was making my desk shake too much" and picked "Scale all by 2/3" `[told,
+  through the lead]`; `scale` passed there at 5:17 PM (`bench-20261214-171719.json`) `[seen]`. The same
+  change opened the governor's `pilot` key for a crew seat (`limits.SEAT_ROLES`; the safety table has
+  the user's words).
 - **Built:** the service with 33 effects, the bench, the flight reader and the logon task's code
   (stages B1 to E6 and E7a/b of the plan, each with its tests). The effects are the 14 of plan
   §13.4 (flight and combat), the 6 of §13.10.4 (mining and salvage) and the 13 of §13.16 (the radar
   ping, eleven cues on the shared slot 24, the jump tunnel, the ground rush); the names are
   `effects.EFFECTS` and `settings.NAMES`. Every effect was 70 % of the base's full torque (raw
   22,937) under a 75 % ceiling (raw 24,576), the user's numbers of about 6:28 PM on Dec 13 `[told]`,
-  until the changes above (46.67 % under 50 %, then 30 % under 40 %).
+  until the changes above.
   **`stiffness` plays since stage G-B (T812, Dec 14), not yet flown:** the spring's unit was measured
   hands on by `grip` (K7, 2:13 PM, `ffb/data/bench/bench-20261214-141337.json`, passed: `found` 32767,
   `sat_raw_max` 8,192) `[seen, BENCH.md]`, so `moza.FULL_SCALE["saturation"]` is 32767,
-  `SATURATION_CEILING` 8,192 (a true quarter of torque, `SPRING_CAP_PCT` 25.0; 5,461 and 16.67 since
-  T823) and
+  `SATURATION_CEILING` 8,192 (a true quarter of torque, `SPRING_CAP_PCT` 25.0; 5,461 and 16.67 from
+  T823, 1,820 and 5.56 since T1046) and
   `SPRING_CONFIRMED` `{"stamp": "20261214-141337", "unit": 32767, "ceiling": 8192}`. Until then
   `MozaBase.spring` refused with no DLL call (`SpringUnconfirmed`, not a fault): the unit could not be
   found hands off (plan §13.18.5). The gate still refuses a record of another unit, or whose
@@ -92,7 +98,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   stick's own swing and the bench's clock; after tuning rounds 0 and 1 and the review fixes, K6c
   (10:12 PM) and K6d (11:45 PM) passed `bursts` and `effects` (every effect alone and every stack,
   no scene with the free stick over 3 % out), and J6 (10:43 PM) showed a reader beside a playing
-  sender harmless. Nothing at an effect's full size (70 % then, 46.67 % from T823, 30 % since T828): the bench stays at 7.5 % hands off.
+  sender harmless. Nothing at an effect's full size (70 % then, 10 % now): the bench stays at 7.5 % hands off.
 - **Tuned without the user (plan §13.9 rounds 0 and 1):** round 0 from a no-force replay of 60 of
   the user's recorded sessions (K0; plan §13.19, `10eda36`): buffet starts near a Golem's top speed
   at sea level, a quantum spell needs the drive's mark (no false spools in Arena Commander), the
@@ -105,8 +111,8 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 - **The hands-on spring step `grip` (plan §13.22, stage G-A, T769, Dec 14): ran on the base as K7
   on Dec 14 (2:12 PM void, "released"; 2:13 PM passed, unit 32767).** It finds the spring's unit with the user holding the stick at
   the end of its travel (BENCH.md, "The steps" and K7), through the bench's raw spring
-  (`BenchBase.spring_raw`, ceilings of its own: coefficient 32,767, saturation 8,192 since T833,
-  16,384 before); stage G-B
+  (`BenchBase.spring_raw`, ceilings of its own: coefficient 32,767, saturation 6,553 since T1046,
+  8,192 from T833, 16,384 before); stage G-B
   (T812) set the service's saturation scale, ceiling and `SPRING_CONFIRMED` from the passed run. The
   hands-off `spring` step (K3's) sends fixed raws since (250 to 2,500, `SPRING_SATURATION_RAWS`, the
   lead's ruling): the new scale moves nothing the hands-off bench sends there. Its hands-off partner **`coef` (G-A part 2, T770): ran on the base on Dec 14 at 7:40 AM,
@@ -183,8 +189,8 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   felt great", but "super intense" `[told, through the lead]`, which led to the 50 % ceiling.
   A flight at 46.67 % in the session the game started at 5:20 PM on Dec 14 (the user asked to lower
   the force again at about 5:45 PM): its effect log has every event at 46.67 `[seen, T830]`, read
-  below. **Not flown
-  at 30 %, nor after tuning.** Benched is not flown, and
+  below. Flown at 30 % from the evening of Dec 14 to Dec 18 (the reads below; root `CLAUDE.md` section 6,
+  item 37). **Not flown at 10 %.** Benched is not flown, and
   no effect is tuned (plan §13.9: each is "at its starting shape" until a flight after its last
   change shows no false and no missing play and the user's word on it is on record).
 - **The 46.67 % flight read (T830, Dec 14, about 6:50 PM; `trace-20261215-012018.jsonl`):** its 6
@@ -254,22 +260,20 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   they fly.
 - **The bench's leftover safety items (ruling T831, task T833, Dec 14, about 7:10 PM): built on the
   fakes, reviewed (T838, Dec 15: pass, three low findings, F-a fixed by T845), never run on the
-  base.** The bench's raw saturation ceiling is 8,192 (16,384
-  before) and `grip`'s phase C ends "ceiling" rather than ask for more; a raw spring counts its true
-  share of torque in the bench's per-axis sum; `grip` refuses to start under a ceiling below its cap
-  of 25 % (exit 7); `--judge` prints a stored failure of `coef` and `spring`; `spring` and `coef`
+  base.** The bench's raw saturation ceiling went to 8,192 (16,384
+  before; 6,553 since T1046) and `grip`'s phase C ends "ceiling" rather than ask for more; a raw spring counts its true
+  share of torque in the bench's per-axis sum; `grip` refuses to start under a ceiling its largest
+  send would cross (exit 7, the next bullet); `--judge` prints a stored failure of `coef` and `spring`; `spring` and `coef`
   stop at the first spring play over 1.25 times its baseline and 0.5 % of travel more (BENCH.md).
   It changes nothing a bench step sends at the measured unit (the five steps' fake send logs equal
   call for call before and after) and nothing of the service.
 - **`grip`'s refusal judges its largest send since task T845 (Dec 15; the lead's ruling on review
   T838's F-a): built on the fakes, not reviewed, never run on the base.** `grip_refusal` refuses
   (exit 7, before any line or command) when the largest raw saturation `grip` may send
-  (`grip_largest_raw`, 8,192 at the bench's ceiling) counts over `limits.HARD_CAP_PCT` by the
+  (`grip_largest_raw`: 6,144, 18.75 %, at the bench's ceiling of 6,553) counts over `limits.HARD_CAP_PCT` by the
   per-axis sum's own count and test (`raw_spring_share`, which `Bench.spring_raw` now sends by), or
-  when the saturation's unit is not set. So at the measured unit it refuses under any ceiling
-  below 25.0008 %, 25.0 included, where the bullet above's comparison with its cap of 25 % let it
-  start and stop in the middle of a hold. At today's 40 % `grip` starts and sends as before
-  (BENCH.md, the `grip` section).
+  when the saturation's unit is not set. As shipped it never refuses: the bench's
+  ceiling is the hard ceiling's share (BENCH.md, the `grip` section).
 
 ## The stream: CIG's bridge, its port, and why it is missing (plan T1009 stage S7, Dec 19)
 
@@ -346,8 +350,8 @@ Citizen (the user, Dec 19, about 6:40 AM) `[told]`.
 
 | Property | Enforced in | Shown by |
 | --- | --- | --- |
-| No force above the ceiling, from any caller. | `base.check_command` (percent at most `limits.HARD_CAP_PCT`, duration 1 to `MAX_LIFE_MS`) in `FakeBase` and in `MozaBase` before any DLL call (R2); `moza.raw()` on the integer sent, per field (`RAW_CEILING` 13,107 since T828, Dec 14, 16,384 from T823 and 24,576 before; `SATURATION_CEILING` 5,461 since T823, from 8,192; `COEFFICIENT_CEILING` 10,000); the governor's per-axis sum (R5, §13.5). | `test_moza_effects.py` (the shipped ceilings, the raw ceiling with the cap), `test_governor_stack.py` (2,000 random sets), `test_fence.py` (the plan's constants). |
-| A percent is never more force than it says. | `moza.FULL_SCALE["magnitude"]` 32767, measured on the base (plan §4.7); the gate `UNITS_CONFIRMED` (a record whose numbers equal the present constants, else `UnitsUnconfirmed` before any DLL call, R42, R45); `None` since T828 until `scale` passes at 40 %, so nothing is sent. | The 5:17 PM `scale` record of Dec 14 (at 50 %; none yet at 40 %); `test_moza_effects.py` (`test_T823_the_shipped_gate_refuses_with_no_dll_call`). |
+| No force above the ceiling, from any caller. | `base.check_command` (percent at most `limits.HARD_CAP_PCT`, duration 1 to `MAX_LIFE_MS`) in `FakeBase` and in `MozaBase` before any DLL call (R2); `moza.raw()` on the integer sent, per field (`RAW_CEILING` 6,553 and `SATURATION_CEILING` 1,820 since T1046, Dec 19; `COEFFICIENT_CEILING` 10,000); the governor's per-axis sum (R5, §13.5). | `test_moza_effects.py` (the shipped ceilings, the raw ceiling with the cap), `test_governor_stack.py` (2,000 random sets), `test_fence.py` (the plan's constants). |
+| A percent is never more force than it says. | `moza.FULL_SCALE["magnitude"]` 32767, measured on the base (plan §4.7); the gate `UNITS_CONFIRMED` (a record whose full scale is the present one and whose raw ceiling, an int, is at or above the present `RAW_CEILING`, else `UnitsUnconfirmed` before any DLL call, R42, R45, T1046). | The 6:32 PM `scale` record of Dec 14 (at 40 %); `test_moza_effects.py` (`test_P11_anything_but_a_record_at_this_ceiling_refuses`, `test_T1046_a_record_at_the_ceiling_or_above_it_sends`). |
 | No force outlives the service by more than `MAX_LIFE_MS` (500 ms). | A duration on every command, refreshed every `REFRESH_S` while wanted; no "infinite" path (R3). | `life` and `kill` on the base (7:03 PM, and again in K3b). |
 | No force without fresh data, a seated pilot or crew member in a spaceship, the game in front and the switch on. | `Governor.tick`, the one function every send passes (R6, R7, R8): its gate keys `fresh`, `seated`, `pilot`, `spaceship`, `front`; `pilot` opens for a `PILOT` or `CREW` seat (`limits.SEAT_ROLES`, since Dec 14: "i dont want it disabled via the rig even if its automatic to help with the tractor beam id ratgher keep it on", the user, about 4:30 PM `[told, through the lead]`); `enabled` in the settings. No rig mute (`limits.MUTED_DETENTS` is `()`, `SWITCH` `None`). | `test_governor*.py`; `test_fence.py` (no `Base` call outside `governor.py` and `bench.py`). |
 | No net push. | The protocol has no offset; only `BenchBase` has a constant and a damper, and only `bench.py` names it (R4). | `test_fence.py`. |
@@ -362,31 +366,29 @@ Citizen (the user, Dec 19, about 6:40 AM) `[told]`.
 The safety constants are in `scffb/limits.py` and the raw ceilings and gates in `scffb/moza.py`;
 nothing of them is read from a file, and settings can only lower a strength.
 
-- **The ceiling** (`limits.HARD_CAP_PCT` 40.0 with `moza.RAW_CEILING` 13,107, which a test pins
-  together; 50.0 and 16,384 from T823, 75.0 and 24,576 until Dec 14) and **the life**
-  (`MAX_LIFE_MS` 500): the user's word only. A changed ceiling needs `moza.UNITS_CONFIRMED` set back
-  to `None`, and the service sends nothing until the lead's `bench --step scale` has passed at the
-  new one (BENCH.md, "Running it"). It is `None` since T828: no `scale` has passed at 40 % yet.
-- **The sizes** (`effects.SIZE_PCT`, 30 % (raw 9,830) since T828, the user's "soft" ceiling, on
-  every effect in `effects.py`; 46.67 % from T823, 70.0 before), and the spring's `SPRING_CAP_PCT`,
-  25 x 2/3 = 16.67 % (raw 5,461; 25.0 until T823), kept when the ceiling went to 40 % on the user's
-  words about the spring (above): the user's default; one moves only with a reason the lead puts to
+- **The ceiling** (`limits.HARD_CAP_PCT` 20.0 with `moza.RAW_CEILING` 6,553 since T1046, which a test
+  pins together) and **the life** (`MAX_LIFE_MS` 500): the user's word only. A ceiling raised above
+  the record in `moza.UNITS_CONFIRMED` (40 %, raw 13,107) closes the service until the lead's `bench
+  --step scale` has passed at it and its record is set (BENCH.md, "Running it"); a lowered one needs
+  no run. The bench's `BENCH_SATURATION_CEILING` and `GRIP_CAP_PCT` go down with it (below).
+- **The sizes** (`effects.SIZE_PCT`, 10 % (raw 3,277) since T1046, the user's "soft" cap, on
+  every effect in `effects.py`), and the spring's `SPRING_CAP_PCT`, 25 x 2/9 = 5.56 % (raw 1,820),
+  which went to a third with them: the user's default; one moves only with a reason the lead puts to
   the user (plan §13.9).
 - **An effect's shape and timing** (period, length, gap, threshold): changed in tuning, each change
   a row in BENCH.md's "Tuning" with its evidence and the user's words (plan §13.9); a third change
   of the same value on the same effect goes back to an Architect.
 - **The spring's scale, ceiling and gate** (`moza.FULL_SCALE["saturation"]` 32767,
-  `SATURATION_CEILING` 5,461 since T823 (8,192 before), the raw of `SPRING_CAP_PCT`, `SPRING_CONFIRMED` with `stamp`, `unit` and `ceiling`): set only from
+  `SATURATION_CEILING` 1,820 since T1046, the raw of `SPRING_CAP_PCT`, `SPRING_CONFIRMED` with `stamp`, `unit` and `ceiling`): set only from
   a passed real `grip` record (stage G-B, plan §13.22 R122); the gate refuses unless the record's
   unit is the present scale and its `ceiling` at least the present `SATURATION_CEILING` (plan
   §13.22.4 G8), so either one changed alone closes the service's spring until the bench has run at
   it. The coefficient's scale (10000, the convention) moves only in stage G-C, on an Architect's word.
 - **The bench's raw ceilings** (`moza.BENCH_COEFFICIENT_CEILING` 32,767 and
-  `moza.BENCH_SATURATION_CEILING` 8,192, which hold only `BenchBase.spring_raw` and `damper_raw`):
-  move only on an Architect's word, with a reason, and the saturation's never above the hard
-  ceiling's share (`limits.HARD_CAP_PCT`). The saturation's is a true quarter of torque at the
-  measured unit, `grip`'s `GRIP_CAP_PCT` 25 and what its passed run sent; 16,384 until T833 (ruling
-  T831), while the unit was not known. A test pins it to both.
+  `moza.BENCH_SATURATION_CEILING` 6,553, which hold only `BenchBase.spring_raw` and `damper_raw`):
+  move only on an Architect's or the lead's word, with a reason, and the saturation's never above the
+  hard ceiling's share (`limits.HARD_CAP_PCT`), which it is since T1046, as `grip`'s `GRIP_CAP_PCT`
+  20 (8,192 and 25, what the passed run sent, from T833). A test pins it to both.
 - **No rig mute, no rig switch, no hands-off guard, no heat or duty limit of ours:** the user's
   words of Dec 13 (about 6:26 PM, 12:50 PM, 6:36 PM and 6:25 PM) `[told]`. Do not add one unasked.
 - **Off by default:** `tractor` (`settings.DEFAULT_OFF`), until the throw on js1 2 is reported
@@ -452,22 +454,20 @@ from before T767 are one per service start and read the same; `test_service_trac
 Outside the repo: the hold, `%LOCALAPPDATA%\scffb\hold.lock` with its note `hold.json`. Nothing
 personal is written in any of them.
 
-## What is open (2026-12-14, about 12:20 AM; the ceiling's item, 5:45 PM)
+## What is open (2026-12-14, about 12:20 AM; the ceiling's item, Dec 19)
 
-**Next: the user's first flight at 40 % / 30 %,** read with `python ffb/scffb.py flight`. `scale`
-passed at 40 % at 6:32 PM on Dec 14, and its record is `moza.UNITS_CONFIRMED` (it passed at 50 % at
-5:17 PM the same day). Not flown at 40 %; a flight at 50 % is likely but not read (*Where it stands*).
+**Next: the user's first flight at 20 % / 10 %,** read with `python ffb/scffb.py flight`.
 
-1. **Not flown at today's sizes (30 %, since Dec 14, T828) or after tuning;** flown once at 70 % with
-   every effect (Dec 14). Rounds 2 and 3 of plan §13.9 are
+1. **Not flown at today's sizes (10 %, since Dec 19, T1046);** flown at 30 % from Dec 14 to 18, and no
+   effect tuned one by one. Rounds 2 and 3 of plan §13.9 are
    the user's flights (F1 to F4 of §13.8), read with `python ffb/scffb.py flight` on the service's
    trace: the logon task starts the service with `--trace` since Dec 14, so every flight after a
    sign-in is recorded. Since T767 a trace file holds one game launch, so `flight` with no argument
    reads the newest launch (an earlier one by its file name); traces are trimmed to 14 days and
    500 MB (the data files below). A launch that never got a snapshot (the telemetry stream off)
    leaves an empty file, the newest: name the flight's file to `flight` then.
-2. **`stiffness` plays since stage G-B (Dec 14), flown once at its cap of 25 % (Dec 14), not at
-   16.67 %.** (a) **R137** was never put to work: the
+2. **`stiffness` plays since stage G-B (Dec 14), flown at its caps of 25 and 16.67 %, not at
+   5.56 %.** (a) **R137** was never put to work: the
    hands-off cross-check was closed on the user's word (Q-H, Dec 14, about 3:50 PM) with no passed
    `offset` record. Were one ever to pass, a unit other than 32767 goes to an Architect with both
    records before the next flight.

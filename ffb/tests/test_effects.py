@@ -10,9 +10,9 @@ import fixtures as fx
 from scffb import effects, limits
 
 # The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
-# 30 since task T828 (the user's "soft" ceiling, "30% across the board", Dec 14, about 5:45 PM);
-# two thirds of 70 from task T823 (their "Scale all by 2/3", about 4:25 PM), 70 before.
-SIZE = 30.0
+# 10 since task T1046 (the user's "soft cap to 10%", Dec 19); 30 from task T828 (their "30% across the
+# board", Dec 14); two thirds of 70 from task T823 (their "Scale all by 2/3"), 70 before.
+SIZE = 10.0
 
 TICK = limits.TICK_S
 
@@ -314,7 +314,7 @@ class Buffet(unittest.TestCase):
     def test_R83_a_quarter_way_and_full(self):
         """250 m/s at 1.2 (q 75,000) settles at 30 x 25/70, about 10.71 (25.0 at the old size of
         70); 350 m/s at 1.0 (q 122,500, over Q_MAX) at SIZE, each within 0.1 after 5 s."""
-        for density, speed, size in ((1.2, 250.0, 30.0 * 25 / 70), (1.0, 350.0, SIZE)):
+        for density, speed, size in ((1.2, 250.0, SIZE * 25 / 70), (1.0, 350.0, SIZE)):
             with self.subTest(speed=speed):
                 got = self.fly(density, speed)
                 self.assertIsNotNone(got[-1])
@@ -342,7 +342,7 @@ class Buffet(unittest.TestCase):
         # full; the filter's peak is under it, its first step from 0 under half of it.
         top = effects.BUFFET_PCT * (1.2 * fx.CLIMB_SPEED ** 2 - effects.Q_MIN) / (
             effects.Q_MAX - effects.Q_MIN)
-        self.assertAlmostEqual(top, 30.0 * 25 / 70, 9)
+        self.assertAlmostEqual(top, SIZE * 25 / 70, 9)
         self.assertLess(got[0].args[3], 0.5 * top)                      # low-passed from 0
         self.assertGreater(max(c.args[3] for c in got), 0.6 * top)
         self.assertLess(max(c.args[3] for c in got), top)
@@ -432,7 +432,7 @@ class RawPin(unittest.TestCase):
     100 and master 100, as the integer moza.raw makes of it, pinned."""
 
     AFTER = dict.fromkeys(("boost", "gear", "vtol", "countermeasure", "touchdown least",
-                           "touchdown most", "buffet most"), 9830)      # 30 % (T828; 15,291 at 46.67, 22,937 at 70)
+                           "touchdown most", "buffet most"), 3277)      # 10 % (T1046; 9,830 at 30, 22,937 at 70)
 
     def test_M_each_effect_keeps_its_raw_value(self):
         from scffb import moza
@@ -442,8 +442,9 @@ class RawPin(unittest.TestCase):
         self.assertEqual({k: moza.raw("magnitude", v) for k, v in sent.items()}, self.AFTER)
         # 25.0 (W4): raw 2,500 at the convention's unit until stage G-B; since then a true quarter
         # of full torque at the unit `grip` measured, raw 8,192 (plan 13.22 R122); since T823 two
-        # thirds of it, raw 5,461, kept by T828 (the user's spring words, limits.SPRING_CAP_PCT).
-        self.assertEqual(moza.raw("saturation", limits.SPRING_CAP_PCT), 5461)
+        # thirds of it, raw 5,461, kept by T828 (the user's spring words, limits.SPRING_CAP_PCT);
+        # a third of that since T1046, with the sizes.
+        self.assertEqual(moza.raw("saturation", limits.SPRING_CAP_PCT), 1820)
 
     def test_W4_the_springs_saturation_follows_the_spring_cap(self):
         with mock.patch.object(limits, "SPRING_CAP_PCT", 6.0):

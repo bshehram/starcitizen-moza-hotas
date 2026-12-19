@@ -19,13 +19,10 @@ are each effect's own maximum: the governor scales them by strength and master, 
 rank (section 13.5), caps them and sends them; this module sends nothing, keeps no clock and reads
 no file.
 
-Every size is SIZE_PCT, 10 % of the base's full torque (raw 3,277), under the 20 % ceiling (Dec 19; 30 under 40 before): the user's
-"soft" ceiling, "30% across the board" (Dec 14, about 5:45 PM, task T828), with the
-ceiling from 50 % to 40 %; two thirds of 70 % (46.67 %) from their "Scale all by 2/3" of Dec 14 (about
-4:25 PM, task T823), and 70 % from their "set the cap to be 70%" of Dec 13 (about 6:28 PM) before that.
-One size for all; where two things could no longer be told
-apart by size they differ by wave or rate (section 13.4). A magnitude's percent is of the base's
-full torque (raw 32767, plan section 4.7 W2).
+Every size is SIZE_PCT, 10 % of the base's full torque (raw 3,277) under the 20 % ceiling: the user's
+"soft cap to 10%" (Dec 19, task T1046; the sizes before it are beside SIZE_PCT below). One size for
+all; where two things could no longer be told apart by size they differ by wave or rate (section
+13.4). A magnitude's percent is of the base's full torque (raw 32767, plan section 4.7 W2).
 
 Each Command carries a rank (section 13.5, P1): 0 an event (a short one-shot, served first at its
 full size), 1 a cadence (gunfire, the missile warning), 2 a bed (boost, thrust, buffet, the quantum
@@ -102,10 +99,10 @@ G_SCALE = 10.0                 # ... and this is used instead
 LOAD_MIN = 0.25                # thrust's size and stiffness's coefficient are 0 at this load
 
 # --- the size (13.4): every effect's own maximum, one size for all ---------------------------
-# 30 % of full torque (raw 9,830 at the measured 32767), the user's "soft" ceiling, "30%
-# across the board" (Dec 14, about 5:45 PM, task T828) with limits.HARD_CAP_PCT at 40; two thirds of 70
-# (46.67 %) from their "Scale all by 2/3" (Dec 14, about 4:25 PM, task T823), 70.0 before that.
-# 10 % since Dec 19 (task T1046), the user's "soft cap to 10%" (raw 3,277), with limits.HARD_CAP_PCT at 20.
+# 10 % of full torque (raw 3,277 at the measured 32767) since Dec 19 (task T1046), the user's "soft cap
+# to 10%", with limits.HARD_CAP_PCT at 20. 30 under 40 from Dec 14, about 5:45 PM ("30% across the
+# board", task T828); 46.67, two thirds of 70, from about 4:25 PM that day ("Scale all by 2/3", task
+# T823); 70 from Dec 13 ("set the cap to be 70%").
 SIZE_PCT = 10.0
 
 # --- thrust (13.4 #1): x, sine, a bed refreshed while load is over LOAD_MIN -------------------
