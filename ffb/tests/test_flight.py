@@ -840,12 +840,13 @@ class FlightTests(unittest.TestCase):
         self.assertIn("thrust at the floor at +2.000 s", self.excused(text))
         self.assertEqual(flight.LOAD_PLACES, service.LOAD_PLACES)
 
-    def shared_flight(self, cap=None, spring_cap=16.67, size=30, event=None):
-        """Buffet at full (q at Q_MAX) the whole flight, played; thrust at 1.12 % (load 0.278)
-        from 2 to 4 s, not played; the spring played over it. Under a 40 % cap the spring's 16.67
-        leaves 23.33 for buffet 30 and thrust 1.12: a factor of 0.75 puts thrust at 0.84, under
-        1 % (the trace of Dec 15 at +691.672 s). `cap`: the log's start lines carry the sizes."""
-        f = Flight(seconds=12.0).at(0.0, 12.0, q=flight.Q_MAX).at(2.0, 4.0, load=0.278)
+    def shared_flight(self, cap=None, spring_cap=16.67, size=30, event=None, load=0.278):
+        """Buffet at full (q at Q_MAX) the whole flight, played; thrust at 1.12 % (load 0.278 at a
+        size of 30; at today's 10 it takes 0.334) from 2 to 4 s, not played; the spring played
+        over it. Under a 40 % cap the spring's 16.67 leaves 23.33 for buffet 30 and thrust 1.12: a
+        factor of 0.75 puts thrust at 0.84, under 1 % (the trace of Dec 15 at +691.672 s). `cap`:
+        the log's start lines carry the sizes."""
+        f = Flight(seconds=12.0).at(0.0, 12.0, q=flight.Q_MAX).at(2.0, 4.0, load=load)
         f.play(0.03, "buffet", "buffet", 500)
         f.play(2.03, "stiffness", "g_force", 500).end(4.03, "stiffness")
         if event is not None:
@@ -868,19 +869,22 @@ class FlightTests(unittest.TestCase):
 
     def test_T852_a_log_with_no_cap_uses_todays_limits_only_at_todays_size(self):
         """No `cap` on the log's lines: today's limits.HARD_CAP_PCT when the flight's size is
-        today's SIZE_PCT (T850's (b)); a flight at 46.67 % is not restated and reads as before."""
+        today's SIZE_PCT (T850's (b)); a flight at 46.67 % is not restated and reads as before.
+        At today's own limits the spring's 5.56 leaves 14.44 of the 20, room for buffet 10 and
+        thrust 1.12 (load 0.334), so thrust unplayed is missing (T1046); limits patched to a third
+        of Dec 15's, 13.33 and 5.56, leave 7.78: a factor of 0.70, thrust at 0.78, shared."""
+        code, text = self.read(self.shared_flight(load=0.334))
+        self.assertEqual([x[2:4] for x in self.findings(text)], [["missing", "thrust"]], text)
+        self.assertIn("today's, 20 % (the log records none)", text)
         with mock.patch.object(limits, "HARD_CAP_PCT", 40.0 / 3), \
                 mock.patch.object(limits, "SPRING_CAP_PCT", 16.67 / 3):
-            code, text = self.read(self.shared_flight())
+            code, text = self.read(self.shared_flight(load=0.334))
             self.assertEqual((code, self.findings(text)), (0, []), text)
             self.assertIn("thrust shared at +2.000 s", self.excused(text))
-            self.assertIn("today's, 40 % (the log records none)", text)
-            code, text = self.read(self.shared_flight(event=46.67))
+            self.assertIn("today's, 13.3333 % (the log records none)", text)
+            code, text = self.read(self.shared_flight(load=0.334, event=46.67))
             self.assertEqual([x[2:4] for x in self.findings(text)], [["missing", "thrust"]], text)
             self.assertIn("not restated: the log records no cap", text)
-        with mock.patch.object(limits, "HARD_CAP_PCT", 75.0):
-            code, text = self.read(self.shared_flight())
-            self.assertEqual([x[2:4] for x in self.findings(text)], [["missing", "thrust"]], text)
 
     def test_T852_the_starver_runs_the_governors_own_plan(self):
         """The reader restates no stacking of its own: a patched Governor._plan that gives every
