@@ -243,6 +243,7 @@ def combat_models():
             f(*a, **k)
 
 
+@browser_gate.real_browser
 class _Page(unittest.TestCase):
     """One scene, one browser and one page for the module."""
     page = None
@@ -318,6 +319,7 @@ class OwnIsTodays(_Page):
         self.assertEqual(PINS["fresh"], sha(self.html()))
 
 
+@browser_gate.real_browser
 class _Read(_Page):
 
     def read(self, ro, ffb=None):

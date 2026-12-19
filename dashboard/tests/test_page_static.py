@@ -2214,7 +2214,9 @@ class Leads(unittest.TestCase):
         # number the model's `obj_n` (T456), "•" without one
         self.assertRegex(self.js, r'h\("span", "obj__n", num\(o\.obj_n\) && o\.obj_n > 0 \? two\(o\.obj_n\) : "•"\),\s*'
                                   r'lead\("span", "obj__t", o\.text, "sentence", 2\)')
-        self.assertEqual(len(re.findall(r'lead\("span", "obj__t"', self.js)), 3)
+        # plan T1009 stage B5: the contract the game tracks, its objective (or the words for none)
+        self.assertRegex(self.js, r'lead\("span", "obj__t" \+ \(x\.wait \|\| !objective \? " obj__none" : ""\), objective \|\| "No objective shown in the game", "sentence", 3\)')
+        self.assertEqual(len(re.findall(r'lead\("span", "obj__t"', self.js)), 4)
         self.assertEqual(len(re.findall(r't\("span", "obj__t"', self.js)), 1, "only the rows that are not current")
         # no renderer (and not contractCard) hides the builder behind a local of that name: vCargo's `lead`
         # did, and its next step threw "This view could not be drawn" until it was renamed `step`; vCombat's

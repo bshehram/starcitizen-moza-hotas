@@ -322,9 +322,9 @@ class TheResets(RigCase):
 
     def test_a_ship_appearing_resets(self):
         svc, stub, ro = self.started(rd.model("foot"))
-        stub.press((MTQ, 19))                               # Scanning: in every seat record's lists
-        self.turn(svc)
-        self.assertEqual(self.op(svc), "SCN", "a press on foot is followed")
+        stub.press((MTQ, 19))                               # Scanning: in every seat record's lists but one
+        self.turn(svc)                                      # (5.0's SalvageTurret, Salvage alone), so "?"
+        self.assertEqual(self.op(svc), "?", "a press on foot is followed, its word not known")
         ro.model = seated()
         self.turn(svc)
         self.assertIsNone(self.op(svc), "and dropped when a ship appears")
@@ -342,7 +342,7 @@ class TheResets(RigCase):
         svc, stub, ro = self.started(None)
         stub.press((MTQ, 19))
         self.turn(svc, 3)
-        self.assertEqual(self.op(svc), "SCN")
+        self.assertEqual(self.op(svc), "?", "followed and not reset: a reset would leave None")
 
     def test_a_reset_comes_before_the_turn_s_presses(self):
         svc, stub, ro = self.started(rd.model("foot"))
@@ -458,7 +458,7 @@ class TheMasterAndTheSeat(TheResets):
         # Fix round T252 (review T235 item 3): another seat, an unknown class, no stream: every distinct
         # record of the table (RefData.operator_records), a word only when they all give it.
         records = refdata.shared().operator_records()
-        self.assertEqual(len(records), 12)
+        self.assertEqual(len(records), 13)                  # 12 on 4.10; 5.0 adds SalvageTurret [game]
         for model in (seated(seat="seat"), seated(cls="NOT_A_CLASS_9"), rd.model("foot"), None):
             svc, stub, ro = self.started(model)
             stub.press((MTQ, 21))
@@ -467,7 +467,10 @@ class TheMasterAndTheSeat(TheResets):
             self.assertEqual(svc.operator.seat, records, model)
             stub.press((MTQ, 19))
             self.turn(svc)
-            self.assertEqual(self.op(svc), "SCN", ("Scanning is in every record's lists", model))
+            self.assertEqual(self.op(svc), "?", ("Scanning is in every record's lists but SalvageTurret's", model))
+            stub.press((MTQ, 17))
+            self.turn(svc)
+            self.assertEqual(self.op(svc), "?", ("and no mode is in all 13", model))
         svc, stub, ro = self.started(None)
         stub.press((MTQ, 20))
         self.turn(svc)

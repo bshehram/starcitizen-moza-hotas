@@ -839,7 +839,7 @@ class Sampler:
         self._live, self._log = live, log
         self._mono, self._clock, self._cpu_time, self._every = mono, clock, cpu_time, every
         self._settings = settings
-        self._stream = stream                   # plan T1009 stage B6a
+        self._game_stream = stream              # plan T1009 stage B6a
         self._lock = threading.Lock()           # the thread handle and the status fields
         self._thread = None
         self._halt = None
@@ -978,7 +978,7 @@ class Sampler:
     def _stream_now(self):
         """The stream's model as it is now, or None (no callable, or one that raises)."""
         try:
-            return self._stream() if self._stream is not None else None
+            return self._game_stream() if self._game_stream is not None else None
         except Exception:                                               # noqa: BLE001
             return None
 
