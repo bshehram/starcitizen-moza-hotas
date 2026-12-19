@@ -168,6 +168,29 @@ class Orgs(Base):
         self.assertEqual(org['links']['ally'], ['org:factionreputation_samplers'])      # the placeholder ally is not linked
         self.assertEqual(org['allied_at']['rank'], 'repstanding_testing_rank1')
 
+    def test_lore_the_game_has_not_written_is_left_out_and_named(self):
+        """5.0's guilds carry "TBD" and "WIP Area" as their texts, and one a year as its leadership (T1077)."""
+        def prop(name, value):
+            return {'_type': 'SBBProperty', 'name': name, 'dynamicProperty': {'_type': 'SBBDynamicPropertyString', 'value': value}}
+        self.rec('FactionReputation.FactionReputation_Samplers')['data']['propertiesBB'] = [
+            prop('entityDescription', 'TBD'), prop('entityArea', 'WIP Area'), prop('entityLeadership', '2542'),
+            prop('entityFounded', '2542'), prop('entityFocus', 'WIP ships of every maker, and more')]
+        doc = self.table()
+        self.assertEqual(doc['records']['factionreputation_samplers']['lore'],
+                         {'founded': '2542', 'focus': 'WIP ships of every maker, and more'})
+        self.assertEqual(doc['_meta']['lore_unwritten'],
+                         {'factionreputation_samplers': ['area', 'description', 'leadership']})
+
+    def test_a_guild_is_known_by_the_ladder_its_page_shows(self):
+        """The shared ladder of scope `Guild`, or one whose guild words are the organization's own name (T1077)."""
+        self.assertEqual(self.table()['_meta']['guilds']['with_an_organisation'], [])
+        self.rec('SReputationScopeParams.ReputationScope_Testing')['data']['scopeName'] = 'Guild'
+        self.assertEqual(self.table()['_meta']['guilds']['with_an_organisation'], ['Example Company'])
+        recs = {'l': {'scope': 'Hunt_HuntersGuild', 'guild': 'Hunters Guild'}}
+        org = {'name': 'Hunters Guild', 'links': {'ladder': ['ladder:l']}}
+        self.assertTrue(reputation.is_guild(org, recs))
+        self.assertFalse(reputation.is_guild(dict(org, name='Other'), recs))
+
     def test_org_without_thresholds_or_context(self):
         org = self.table()['records']['factionreputation_samplers']
         for k in ('hostile_at', 'allied_at', 'context', 'lore', 'ladders_left_out'):

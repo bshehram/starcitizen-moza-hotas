@@ -1011,3 +1011,5 @@ PENDING.update(['blueprints', 'ores', 'ships', 'contracts', 'locations', 'ship_c
 # The other tables' pages, declared per group in their own modules (C3 part A, second half); each takes its
 # tables out of PENDING as they are declared.
 from scguide import display_core, display_items  # noqa: E402,F401
+# What the contract boards and guilds add to those pages (T1077), and the board's own page.
+from scguide import display_boards  # noqa: E402,F401
