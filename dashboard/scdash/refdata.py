@@ -22,6 +22,9 @@ checked by `_blueprints_hook`; the pools index `families_awarding` reads is made
 mining.json (each ore's mining modules for the Golem's laser; T544, reference/build_reference.py) is
 read at the first `mining_entry()`, and set aside whole when it is of another build than ores.json.
 
+ship_weapons.json (a ship weapon's class -> the name the game shows, its size and kind; stage EN of plan
+T1049, reference/build_reference.py) is read at the first `ship_weapon()`.
+
 The fleet (which ships are the user's, and each one's job) is ships.json's own `fleet` block, except
 where a fleet file stands in for it: one given as `RefData(fleet=...)`, else the file named by the
 environment variable SCDASH_TEST_FLEET (`FLEET_ENV`), which the dashboard's tests set to their fixed
@@ -2220,6 +2223,33 @@ class RefData:
         return {"name": own if _text_ok(own) else k, "felony": felony if isinstance(felony, bool) else None,
                 "fine_x": _figure_or_none(fine_x), "lifetime": _figure_or_none(lifetime)}
 
+    # -- the ship weapons' names (stage EN of plan T1049) ---------------------------------------
+
+    def _weapon_table(self):
+        t = getattr(self, "_weapons", None)
+        if t is None:
+            data = _load(self.folder / "ship_weapons.json", _weapons_hook)
+            rows = data.get("weapons") if isinstance(data, dict) else None
+            t = self._weapons = {k: v for k, v in rows.items() if isinstance(v, tuple) and v[0] == "W"} \
+                if isinstance(rows, dict) else {}
+            self._note("ship_weapons", isinstance(rows, dict))
+        return t
+
+    def ship_weapon(self, name):
+        """{"class", "name", "size", "kind"} of a ship weapon from ship_weapons.json, by the name the telemetry
+        stream gives it: the weapon's class as it is, else the class with the entity id behind it taken
+        off (WEAPON_ID_RE, once), else None. Nothing is guessed from the parts of a name, so a class the
+        table lacks, one that only differs in case, a name that is no text and a missing table all answer
+        None, and the caller shows what it has. `name` is the game's display name ("CF-117 Bulldog
+        Repeater"), `size` a whole number or None, `kind` the table's word ("gun", "missile rack",
+        "mining laser"...) or None. A new dict each call."""
+        if not isinstance(name, str) or not name or len(name) > MAX_LOOKUP:
+            return None
+        t = self._weapon_table()
+        cls = name if name in t else WEAPON_ID_RE.sub("", name)
+        row = t.get(cls)
+        return {"class": cls, "name": row[1], "size": row[2], "kind": row[3]} if row is not None else None
+
     # -- the goods catalog's reading of the price table (stage FW3) ---------------
 
     def price_commodities(self):
@@ -2590,6 +2620,20 @@ def _law_hook(d):
     """law.json: an infraction as ("L", name, felony, fine_x, lifetime)."""
     if "felony" in d or "fine_x" in d:
         return ("L", d.get("name"), d.get("felony"), d.get("fine_x"), d.get("lifetime"))
+    return d
+
+
+# An entity id behind a weapon's class: 12 digits in every frame of the capture of Dec 19, 2026 [seen]. Six at
+# least, so a class's own ending ("..._S3_Military_1") is never taken for one.
+WEAPON_ID_RE = re.compile(r"_[0-9]{6,}\Z", re.ASCII)
+
+
+def _weapons_hook(d):
+    """ship_weapons.json: a weapon as ("W", name, size, kind); a row without a name is dropped (None)."""
+    if "kind" in d and "name" in d:
+        size = d.get("size")
+        return ("W", d["name"], size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None,
+                _s(d["kind"]) if _text_ok(d["kind"]) else None) if _text_ok(d["name"]) else None
     return d
 
 
