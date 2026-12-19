@@ -797,9 +797,8 @@ Then `python dashboard/reference/site_places.py --check` (the place reader behin
 place, a new folder in `_meta.open_folders`), and correct its vocabulary, its `TWINS`, or the hand file's
 `sites` entries (with each entry's `n` and `expect.counts`' four site figures) and the pins in
 `tests/test_site_places.py`, before committing `reference/site_places.json`. A changed `briefs.hand.json`
-moves the reference tables' input hash, so run `build_reference.py` again after it. For 5.0 (T988, Dec 18) the
-`TWINS` part is done on `main`, and `.claude/scbot/notes/T988/live_day_hand.py` makes the hand-file part,
-checking LIVE's new tables first and writing nothing if they differ from the PTU's.
+moves the reference tables' input hash, so run `build_reference.py` again after it. Both were done for 5.0 on
+its LIVE day (Dec 18, T988 and T1038).
 
 | Table | The caveat |
 | --- | --- |
@@ -8047,6 +8046,10 @@ from the game's own files, or second-hand from other tools' parsers.
   id in the same log, one names no vehicle there, and none names one at another id within three
   **[seen]**. Shown as "your parked <ship>" or "your parked ship", with a capital where it stands
   alone (`views.alone`), never the id (`names.marker_vehicle`, `State.place_word`).
+- **Since 5.0 a destination can be a bare entity id** (`route to destination 990520733884`, a spot on
+  Nyx I, Dec 18 **[seen]**; whether other systems' codes changed too is not seen yet): shown as "an
+  unnamed place" (`names.UNNAMED`), never the number. The stream's own place names come with the SDK
+  source (stages B3 and B7).
 - **A refinery kiosk's refusal is logged; its acceptance is not** (T215, 2026-12-03 at MIC-L1):
   `[Error] <CEntityComponentMiningShopUIProvider::RmToken_RefineryTransactionResponse> Commodity
   Refinery Response Error - playerId[..] result[InvalidQuantityError] type[Selling]`, 0.46 s after
