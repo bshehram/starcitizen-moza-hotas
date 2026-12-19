@@ -5304,8 +5304,10 @@ the sources of both services may not do: name a call that makes the game act, st
 `test_telemetry_sdk.py` (the reader over a fake bridge), `test_telemetry_layout.py` and
 `test_telemetry_readings.py` (the sparse tree and the table, held to frames our old decoder gave, kept in
 `telemetry_sparse_golden.json`), `test_telemetry_auth.py` (the switches), `test_readouts*.py` (the model, the
-gate, the service) and `test_telemetry_bridge_dump.py` (the real `scbridge dump`; it skips, saying why,
-unless `scsdk/bin/scbridge.exe` passes `check_program`). The bridge's own tests are Rust's
+gate, the service) and `test_telemetry_bridge_dump.py` (the tests' own printing, `stream_lib.printed`, held
+frame by frame to the real `scbridge dump`; it skips, saying why, unless `scsdk/bin/scbridge.exe` passes
+`check_program`). `tests/wire_lib.py` writes the protobuf captures this and `test_readouts_fields.EndToEnd` feed
+the real programs; nothing in the dashboard itself reads or writes protobuf. The bridge's own tests are Rust's
 (`../scsdk/bridge/CLAUDE.md`, *Running*).
 
 The cost of the stream in this service (processor time, memory) was measured on 2026-11-29 with our
@@ -6843,7 +6845,8 @@ The page's side of plan T658 (the service's side is `scdash/sysstats.py` in the 
   (no server joined) itself: `stWrite` reads either as no value, so it has no unit and no level. With no
   event for 3.5 s the three read `?` like every other number. The pop-up needed no change for the three
   server limits: the rows come from the message (nine on the SDK path). Measured [seen, T1037, Dec 18,
-  headless]: with nine rows the pop-up fits at step 15 in portrait (16 with six) and scrolls inside itself at
+  headless]: with nine rows and without force feedback's part the pop-up fits at step 15 in portrait (16 with six; with the
+  part at step 14, DECISIONS ST-23) and scrolls inside itself at
   step 12 in landscape, as with six (229 px past its box; 107 with six).
 - **Tests of B6b:** `tests/test_page_stats_server.py` (30 tests, about 90 s): today's panel and pop-up pinned
   by SHA-256 from the page before the stage (the markup, and each drawn node's place, size and color in the
@@ -6943,8 +6946,8 @@ and `.ffbset__*` in `web/style.css`, copied from the Designer's `ffb.css` (token
 `test_page_ffb`) [seen]: the band at 1080 x 1920 keeps its two lines and the view its 1,006 px in every state; LAMP's cell is 146 px wide
 without the row and with "?", 170 with "Live", 207 with "Dry run", 254 with "Not in front" and 257 with "Base
 faults" (the mockup measured 146, 170 and 254). At 1920 x 1080 the band keeps one line at everyday values (LAMP's
-cell 138 to 249 px). The settings pop-up at 1080 x 1920 is drawn at step 16 without the part, 15 with it (the
-mockup measured 15) and 14 with the invalid file's amber line; at 1920 x 1080 it is at step 12 and scrolls inside
+cell 138 to 249 px). The settings pop-up at 1080 x 1920 was drawn at step 16 without the part, 15 with it (the
+mockup measured 15) and 14 with the invalid file's amber line (since Dec 19, with nine limit rows, at 14 with it: DECISIONS ST-23); at 1920 x 1080 it is at step 12 and scrolls inside
 itself, as it did before the part (content 1,175 px without it, 1,307 with it, 1,345 with the amber line, in a
 1,046 px box). The window with seven effects has no step: 985 px high in portrait and 925 in landscape (1,070 and
 1,006 with the amber line). With the 33 effects the service lists on `main`: step 13 and no scroll in portrait

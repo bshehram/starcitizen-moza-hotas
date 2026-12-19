@@ -370,12 +370,22 @@ class FfbInTheBrowser(unittest.TestCase):
             time.sleep(0.2)
 
     # V5
-    def test_v5_settings_in_portrait_at_15_or_larger(self):
+    def test_v5_settings_in_portrait_whole_at_14_and_never_under_12(self):
         self.open_settings()
         f = self.fit("settings")
         self.assertFalse(self.page.js("document.getElementById('set-ffb').hidden"))
-        self.assertTrue(f["step"] is None or int(f["step"]) >= 15, f)
-        self.assertTrue(f["fits"], f)
+        self.assertEqual((f["step"], f["fits"]), ("14", True), "today's parts, nine limit rows among them, whole (DECISIONS ST-23): %s" % f)
+        self.assertEqual(f["min"], 14, f)
+        # a part more takes it down the steps, 12 px the last, where it scrolls instead
+        for extra, step, fits in ((120, "13", True), (2000, "12", False)):
+            self.page.js("(() => { const d = document.createElement('div'); d.id = 'v5-more'; d.style.height = '%dpx';"
+                         " document.querySelector('#settings .set__box').append(d); })()" % extra)
+            self.over(block())                                       # a message: the fit is made again
+            f = self.fit("settings")
+            self.page.js("document.getElementById('v5-more').remove()")
+            self.assertEqual((f["step"], f["fits"], f["min"]), (step, fits, int(step)), (extra, f))
+        self.over(block())
+        self.assertEqual(self.fit("settings")["step"], "14", "back with the part gone")
         self.page.js("document.getElementById('settings').close()")
         self.page.size(1920, 1080)
         self.over(None)

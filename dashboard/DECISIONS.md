@@ -43,7 +43,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-32
-6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-22 open §7)
+6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-23 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
@@ -1829,7 +1829,7 @@ opens **over** Settings, not in its place, so Escape returns to Settings. Built 
 **ST-19. A part's name beside its switch, in every switch part of Settings (Dec 17, about 11:20 AM; plan T943,
 stage TD4).** The trade desk's part ("Trade desk", the `trade.enabled` switch and its help sentence) made the
 pop-up step its type down to 14 px in portrait (1080x1920, the terminal band on and off), under the 15 px floor
-`test_page_ffb` test_v5 holds: at step 15 the box was 134 px over, and the part alone was 161.5 px, so no
+`test_page_ffb` test_v5 held (12 px since ST-23): at step 15 the box was 134 px over, and the part alone was 161.5 px, so no
 tightening of it could fit. Now every part of the settings pop-up that has a switch (`.seg`: Force feedback,
 Appearance, Layout, Rig controls, Claude terminal, Frame rate capture, System stats, Trade desk) puts its name and
 a narrower switch on one row, everything else of the part under them at full width (two rules on `#settings
@@ -1871,6 +1871,17 @@ apart from a slow PC; the graphics settings line gives way while they come, and 
 frame rate; the game's frame rate and frame times stay out. *Who:* the user, option A, Dec 18 (T1012's pick);
 the rest the Designer's (T1012). *Turned down:* option B, a second row of three tiles, which would have dropped
 the GPU power, memory and CPU power rows from the full form.
+
+**ST-23. The settings pop-up's text may go down to 12 px in portrait: 15 px is no longer its floor (Dec 19, about
+7:55 AM; plan T1009 stage S7).** The game's three server limits are always among the stats colors' rows now (nine,
+since CIG's SDK is the one source). With force feedback's part shown the pop-up is then 87 px too tall at step 15
+at 1080x1920 (the terminal band on and off) and is drawn at step 14, whole and with no scroll; ST-19 had held it at
+15. The floor is now the steps' own, 12 px (ST-16), in this window only: the page keeps PG-2's 18 px. The steps are
+as they were, the largest that fits, so a further part takes the pop-up to 13 or 12 before it scrolls.
+`test_page_ffb` V5 pins the floor and today's step. *Who:* the user, asked whether 14 px is all right there: "i am
+actually fine making it even 12 px if needed so we have more space, i can see it fine." *Turned down with that
+answer:* winning 15 px back by a change of look (a row's name and unit on one line saves 44 px, a pop-up 820 px
+wide 21 px: neither is enough alone). Measured in T1043 [seen, Dec 19, headless Edge].
 
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the
