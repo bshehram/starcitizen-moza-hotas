@@ -1,6 +1,6 @@
 """The bench's `effects` step (plan T693 section 13.7's last paragraph, R63, K5): the real governor
-at `Governor(cap=5.0)` and master 45 on the bench's base (cap 7.5 until task T828; master 15 until
-T1046, 10 until T823), driven by a fixed script of invented Inputs and presses, each effect alone and then the
+at `Governor(cap=5.0)` and master 15 on the bench's base (cap 7.5 until task T828, master 10 until
+T823), driven by a fixed script of invented Inputs and presses, each effect alone and then the
 stacks, judged on the command log and the stick. Every run here is --fake on the simulated clock; no
 test opens a device (the fence of scffb_testlib)."""
 import json
@@ -9,14 +9,18 @@ import sys
 import unittest
 from unittest import mock
 
-import scffb_testlib as tl  # noqa: F401  (the fence; puts ffb/ on sys.path)
+import scffb_testlib as tl          # the fence; puts ffb/ on sys.path
 from scffb import base, bench, effects, governor
 
-# The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
-# 10 since task T1046 (the user's "soft cap to 10%", Dec 19); 30 from task T828 (their "30% across the
-# board", Dec 14); two thirds of 70 from task T823 (their "Scale all by 2/3"), 70 before.
-SIZE = 10.0
+SIZE = tl.SIZE                  # the plan's one size (13.4), the tests' own copy of it
 from test_bench import PASSED, Tmp
+
+
+def setUpModule():
+    """The bench's tests run at a ceiling of 40 %, whatever the shipped one is: their figures were worked
+    out by hand there. The bench at the shipped ceiling is test_bench_caps.py."""
+    tl.module_at(40)
+
 
 ALONE = [s for s in bench.effects_scenes() if s.rule is None]
 STACKS = [s for s in bench.effects_scenes() if s.rule is not None]
@@ -41,9 +45,9 @@ class Step(Tmp):
         self.assertEqual(code, bench.EXIT_OK, self.failed(r))
         step = r["steps"]["effects"]
         self.assertEqual(step["failed"], [])
-        # master 45 since T1046: the sizes of 10 play at 4.5 and the spring at 2.5, as the sizes of 30
-        # did at master 15 (T823, T828); the step's own cap 5.0 since T828 (7.5 before)
-        self.assertEqual((step["cap"], step["master"], step["size"]), (5.0, 45.0, 4.5))
+        # master 15 since T823, kept by T828 (the lead's rulings A and A2): the sizes of 30 play at
+        # 4.5 (7.0 before), the spring still at 2.5; the step's own cap 5.0 since T828 (7.5 before)
+        self.assertEqual((step["cap"], step["master"], step["size"]), (5.0, 100 * 4.5 / SIZE, 4.5))
         rows = {row["name"]: row for row in step["rows"]}
         self.assertEqual(list(rows), [s.name for s in bench.effects_scenes()])
         for s in ALONE:
@@ -78,7 +82,7 @@ class Step(Tmp):
             if row["name"] in [s.name for s in ALONE] and row["name"] not in ("thrust", "buffet",
                                                                                "tunnel"):
                 sizes = {x[4] for x in row["log"] if x[1] == "periodic"}
-                self.assertTrue(sizes <= {4.5}, (row["name"], sizes))     # 10 x master 45 %
+                self.assertTrue(sizes <= {4.5}, (row["name"], sizes))     # 30 x master 15 %
 
     def test_R63_fails_with_a_rank_swapped(self):
         with mock.patch.object(effects, "CADENCE", effects.BED):     # gunfire a bed beside boost
@@ -117,8 +121,8 @@ class Step(Tmp):
         self.assertTrue(all(c.sums["y"] <= 5.0 + 1e-9 for c in y))     # nothing over was sent
 
     def test_R63_a_size_above_7_5_is_never_sent(self):
-        with mock.patch.object(bench, "EFFECTS_MASTER", 100.0), \
-                mock.patch.object(bench, "EFFECTS_CAP", 10.0):        # every size at 10 %, its full size
+        with mock.patch.object(bench, "EFFECTS_MASTER", 100.0 * 10 / SIZE), \
+                mock.patch.object(bench, "EFFECTS_CAP", 10.0):        # every size at 10 %
             code, r = self.run_effects()
         self.assertEqual(code, bench.EXIT_FAIL)
         words = self.failed(r)
@@ -313,7 +317,7 @@ class MiningAndSalvage(Tmp):
         self.assertTrue(any(w.startswith("effects, module: module: slot") for w in words), words)
 
     def test_R71_a_new_effect_above_7_5_is_never_sent(self):
-        # the laser's size raised to 80: at master 45 it would be 36; the governor's cap and the
+        # the laser's size raised to 80: at master 10 it would be 8.0; the governor's cap and the
         # bench's guard keep every send at or under 7.5, and the scene fails on its size
         with mock.patch.object(effects, "LASER_PCT", 80.0):
             code, r = self.run_effects()
@@ -340,7 +344,7 @@ def cue_shape(why):
 class WiderSet(Tmp):
     """RW8 (plan 13.16.7), the bench's part (stage E7c): `periodic` and `bursts` play each of
     13.16.4 at its bench size, and `effects` fires each of the thirteen alone and in 13.16's three
-    stacks through the real governor at a cap of 5.0 and master 45 (7.5 and 10 at first), failing
+    stacks through the real governor at a cap of 5.0 and master 15 (7.5 and 10 at first), failing
     when one's slot, axis or period is changed in effects.py, when the ground rush leaves slot 12
     and when two cues overlap on slot 24. Every shape here is read from effects.py by name."""
     run_effects, failed = Step.run_effects, Step.failed

@@ -10,10 +10,7 @@ import scffb_testlib as tl
 import fixtures as fx
 from scffb import effects, governor, limits
 
-# The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
-# 10 since task T1046 (the user's "soft cap to 10%", Dec 19); 30 from task T828 (their "30% across the
-# board", Dec 14); two thirds of 70 from task T823 (their "Scale all by 2/3"), 70 before.
-SIZE = 10.0
+SIZE = tl.SIZE                  # the plan's one size (13.4), the tests' own copy of it
 
 TICK = limits.TICK_S
 MINE, SALV = 4, 5
