@@ -351,7 +351,7 @@ An example (invented):
 | `contract` | The tracked contract (`SdkReader.contract()`): `revision`, `done` and `total` (the visible objectives completed, and active or completed; 0 to 999), `ends_in_s` the whole seconds from the frame's `header.game_time_unix_ms` to its `ends_at_unix_ms` (both the server's clock, never the PC's; 0 once past), `waiting` False. Since stage BM also while one is tracked whose details have not arrived (no latched contract, and the frame's own `actor.state.tracked_contract.revision` is a whole number above 0): that `revision`, `done`, `total` and `ends_in_s` None, `waiting` True. | The whole block: nothing tracked. `ends_in_s`: no time limit, no game time in the frame, or past a year. |
 | `texts` | The seven texts the game sent, each through `words.clean_text`, its ends stripped and cut (since stage BM a longer text is its first characters and "…", together at most its cut, so the page cuts none): `place` (the last of `actor.state.location.hierarchy`, 48), `system` (its first, 48), `jurisdiction` (48), `destination` (the quantum target, 48, only with `qt`), `contract_title` (60), `contract_giver` (40), `contract_objective` (120). Shown on the page only, with `textContent` (plan T1009 R-B3). | The key is absent when `telemetry.texts` is false (config.json; default true, the user's answer to plan Q1). A value is None when not sent or empty once cleaned; `place` is None with fewer than two levels of hierarchy. |
 
-**What never holds a text** (R-B1 to R-B3, `tests/test_readouts_fields.py`): the trade desk's request (its place and
+**What never holds a text** (R-B1 to R-B3, `tests/test_readouts_fields.py` and, for stage EM's three, `tests/test_readouts_all.py`): the trade desk's request (its place and
 system stay the log's), `status`, `service.log`, the session records and the recordings (the recorder keeps only its
 own named readings and the numbers and flags of `other`). The four private paths (`player_name`, `contract_id`,
 `shard_id`, `shard_name`) never reach the model.
@@ -360,6 +360,33 @@ own named readings and the numbers and flags of `other`). The four private paths
 `tracked.giver`, `.title` and `.objective` on Now, Combat and Cargo; Now's `where.name`, `.system` and `.law.name`.
 Nowhere else: not in the strip, `readouts`, an alert or a key `service.page_projection` reads, so a recording's
 `page` line has the keys it had (`ProjectionUnchanged`).
+
+#### Stage EM's keys (every other field of 5.0's stream)
+
+*Added 2026-12-19 with stage EM of plan T1049 (`readouts._stage_e`, `telemetry_readings.TABLE`).* As stage B's: in
+`Readouts.sample()`'s model, never in `clean()`'s without `sdk`. **No view reads them yet.** None has been compared with
+the cockpit. A number out of its range, not finite or of the wrong type (a bool is no number) is None, and so is a word
+outside its set or a value not sent. A range marked `#` is of a float rounded to one decimal.
+
+| Key | Value |
+| --- | --- |
+| `flight` | None while the ship part is not drawn or with no flight message. `landed`; `altitude_m`, `radar_altitude_m` (# -100,000 to 10,000,000; None with no body near); `vertical_speed` (# m/s, 100,000 either way); `heading` (# 0 to 360); `g` and `g_peak`, the highest G endured, not a limit (# 1,000 either way); `density` (kg/m³, 0 to 1,000, 3 decimals); `boost` `{"engaged", "output", "reserves", "critical"}` (flags, and fractions 0 to 1 to 4 decimals); `transformation` `"in"`, `"out"`, `"moving"` |
+| `assists` | None as `flight`. `coupled`, `esp`, `gravity_compensation`, `g_safe`, `cruise`, `speed_limiter`, `proximity_assist`, `proximity_assist_landing`, `stability`, `ifcs_core`, `wind_compensation`, `command_behaviour`, each `{"can": installed, "on": active now}`; and the flags `spacebrake_boost`, `g_safe_off_by_boost`, `hud_scm`, `hud_nav`, `hud_labels`, `course_prediction` |
+| `systems` | None while the ship part is not drawn. `power`: nine flags (`powerplants`, `engines`, `weapons`, `coolers`, `life_support`, `gravity_generators`, `sensors`, `shield_generators`, `shield_emitters`). `lamps`: `pwr`, `wpn`, `thr`, `shld`, `cool`, `qdrv`, `radr`, `prox`, `hit`, `misl`, each `nominal`, `off`, `minor_flashing`, `minor`, `major_flashing` or `major`. `doors`: `{"open": "open" or "closed", "lock": "locked" or "unlocked"}`. Each of the three is None when its message is absent |
+| `weapons` | None while the ship part is not drawn or with no `weapons` left in the snapshot's `other` (an unarmed ship's message, whose list is empty, leaves none). `preset` (the index plus 1, 1 to 64); `ready` and `total`, over every weapon; `list`, the first 16, `{"class", "powered", "ready", "in_preset"}`; `more`, how many past them; `settings`: the flags `fallback_convergence`, `magnified_ui`, `precision_lines`, `staggered_fire`, `lag_pips`, `single_pips`, `fading_pips`, `gimbals_locked`. `class` is the weapon's name with its entity id cut (one trailing `_<digits>`), in the shape of a class name, else None, also when it still holds six digits in a row |
+| `vitals` | None with no player's part. `health`, `oxygen`, `hunger`, `thirst`: `{"now", "max"}` (# 0 to 100,000; the oxygen, a fraction, to 4 decimals); low is hungry and thirsty; `body_temp_c` (# -273.15 to 10,000); `heart_rate` (# 0 to 1,000); `intoxication` (0 sober to 3 overdosed) |
+| `surroundings` | As `vitals`. `gravity_g`, `pressure_atm` (0 to 1,000) and `radiation` (0 to 1,000,000), to 3 decimals; `external_temp_c` (# -273.15 to 10,000); `breathable` |
+| `me` | As `vitals`. `locomotion` `"foot"`, `"eva"`, `"seated"`; `role` `"pilot"`, `"gunner"`, `"crew"`, None when not seated; `turret`, a manned turret's message is there; `turret_lamp`, its light amplification, None outside one |
+| `stream` | Always. `sequence` and `game_time_ms` (whole, 0 to 2^53); `events`, how many of each kind `sample()` has taken in this run (`spawn`, `dead`, `enter_seat`, `leave_seat`, `respawn`, `downed`) and `last_event`, the last one's word; `force_feedback`, the samples whose snapshot held a force feedback part (CIG fills none yet; a part whose every value is 0 is not seen). All 0 and None from `clean()` |
+| `cig` | CIG's own text of each of the 38 catalog fields of `readouts.CIG_IDS` that has one, by its id: 1 to 24 characters, printable ASCII, `°`, `³` or `—` |
+| `warnings` | From `sample()` alone (`readouts.Warnings`): the lit ones in `readouts.LIMITS`' order, `{"id", "level": "warn" or "bad"}`: `oxygen`, `health`, `body_temp`, `hunger`, `thirst`, `radiation`, `intoxication`, `fuel_h2`, `fuel_qt`, `missile`. Lit after 3 samples in a row past a limit, up a level at once, down or out after 5 in a row under it (`missile`: 1 and 3). `[]` while stale. `readouts.level(model, limit)` is the same table's word with no memory, for a page's tone |
+| in `debug` | `net_in_bps`, `net_out_bps` (0 to 2^40), `server_min_ms`, `server_max_ms` (# 0 to 100,000), `server_hitches` (0 to 2^32), `universe_ms` (0 to 2^53) |
+| in `game` | `mode`, the game mode's id, only as 1 to 32 letters, digits and `_` |
+| in `texts` | `ship` (48, None when it holds six digits in a row, an entity's id), `maker` (48), both only with the ship part, and `preset` (32) |
+| in `ship` | `lamp` is the turret's own while `me.turret` is True |
+
+The whole sets of keys, every range's edges, the words and the privacy canaries: `tests/test_readouts_all.py`. The recorder
+writes the new readings by name (`recorder.TEL_*`) but `frame_sequence`, `debug_universe_ms` and `game_mode`.
 
 ### How the page draws `readouts` (stage 6b-C)
 

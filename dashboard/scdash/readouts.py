@@ -17,12 +17,14 @@ instead (`tests/test_telemetry_static.py` decides what a file that imports telem
 
 **The model is a whitelist.** `clean()` reads the reader's readings by name, checks each for
 type and range, and builds a small fixed dict of numbers, booleans and words from fixed sets.
-No text the game sent reaches it but the seven cut texts under `texts` (stage B,
-plan T1009 R-B3: below): the ship's class is kept only when it has the shape of a class
+No text the game sent reaches it but the ten cut texts under `texts` (stage B's seven,
+plan T1009 R-B3, and stage EM's three, plan T1049: below): the ship's class is kept only when it has the shape of a class
 name, as a key for the reference table (and, in `Readouts`, for the VTOL row's memory, MAX_VTOL_CLASSES
 below), and is never shown as it is. Of the `other` tree, where a
-later build's new fields land (a 5.0 build may add some that name players), only `_stage_b` reads:
-the place's names, the frame's game clock and the tracked contract's revision, each by its path.
+later build's new fields land (a 5.0 build may add some that name players), only `_stage_b` and
+`_stage_e` read: the place's names, the frame's game clock, the tracked contract's revision, the
+weapons list (a class and three flags of each, never its name, which holds an entity id) and whether
+there is a force feedback part, each by its path.
 
 **The readings never enter the state.** The model goes to `board.build` beside the state; it is
 never in `State`, `to_dict()`, `state.json` or a session summary, so it cannot move the
@@ -37,6 +39,7 @@ import math
 import os
 import re
 import time
+from collections import namedtuple
 
 from . import operatormode
 from . import telemetry_auth
@@ -293,6 +296,110 @@ TEXT_CUTS = {"place": 48, "system": 48, "jurisdiction": 48, "destination": 48, "
 CIG_TEXT = re.compile(r"[\x20-\x7e]{1,16}", re.ASCII)
 CIG_TEXT_IDS = {"eta_text": "qt_eta", "distance_text": "qt_dist", "shields_text": "shields"}
 
+# Stage EM (plan T1049 6.1 to 6.4, 2026-12-19): every other field of 5.0's stream, in the model with `sdk`
+# only, as stage B's (`_stage_e`; dashboard/STATE.md, "`readouts`", has each key, range and word). Nothing
+# on the page draws them yet, so `shown()` and the key ring do not count them, and none has been compared
+# with the cockpit. Each limit below is the edge that is still a value; past it the value is None.
+MIN_ALTITUDE, MAX_ALTITUDE = -100000.0, 1e7        # m, the altitude and the radar altitude
+MAX_CLIMB = 100000.0                               # m/s, either way
+MAX_HEADING = 360.0
+MAX_G = 1000.0                                     # G, either way (`g` and `g_peak`)
+MAX_DENSITY = 1000.0                               # kg/m3
+MAX_POINTS = 100000.0                              # a vital's `now` and `max`
+MIN_TEMP_C, MAX_TEMP_C = -273.15, 10000.0          # the body and the outside
+MAX_HEART = 1000.0                                 # beats a minute
+MAX_INTOXICATION = 3                               # CIG: 0 sober, 1 mildly, 2 intoxicated, 3 overdosed
+MAX_GRAVITY = 1000.0                               # G
+MAX_PRESSURE = 1000.0                              # atm
+MAX_RADIATION = 1e6
+MAX_PRESET = 64                                    # the preset's number, its index plus 1
+MAX_WEAPONS = 16                                   # weapons in `weapons.list`; `more` counts the rest
+MAX_RATE = 2 ** 40                                 # bits a second
+MAX_SERVER_MS = 100000.0                           # mine: the plan names no range for the server's frame times
+MAX_HITCHES = 2 ** 32
+MAX_WHOLE = 2 ** 53                                # mine: what JSON carries whole (the sequence, the two clocks)
+LAMPS = {"NOMINAL": "nominal", "OFF": "off", "MINOR_FLASHING": "minor_flashing", "MINOR_ON": "minor",
+         "MAJOR_FLASHING": "major_flashing", "MAJOR_ON": "major"}
+LAMP_NAMES = ("pwr", "wpn", "thr", "shld", "cool", "qdrv", "radr", "prox", "hit", "misl")
+DOOR_OPEN = {"OPENED": "open", "CLOSED": "closed"}
+DOOR_LOCK = {"LOCKED": "locked", "UNLOCKED": "unlocked"}
+TRANSFORMATION = {"RETRACTED": "in", "DEPLOYED": "out", "RETRACTING": "moving", "DEPLOYING": "moving"}
+LOCOMOTIONS = {"ON_FOOT": "foot", "EVA": "eva", "SEATED": "seated"}
+ROLES = {"PILOT": "pilot", "GUNNER": "gunner", "CREW": "crew"}
+EVENTS = {"ACTOR_SPAWN": "spawn", "ACTOR_DEAD": "dead", "ACTOR_ENTER_SEAT": "enter_seat",
+          "ACTOR_LEAVE_SEAT": "leave_seat", "ACTOR_RESPAWN": "respawn", "ACTOR_DOWNED": "downed"}
+POWER_FLAGS = ("powerplants", "engines", "weapons", "coolers", "life_support", "gravity_generators", "sensors",
+               "shield_generators", "shield_emitters")
+ASSISTS = tuple(name for name, _, _ in telemetry_readings.ASSISTS)
+FLIGHT_SETTINGS = ("spacebrake_boost", "g_safe_off_by_boost", "hud_scm", "hud_nav", "hud_labels", "course_prediction")
+WEAPON_SETTINGS = ("fallback_convergence", "magnified_ui", "precision_lines", "staggered_fire", "lag_pips",
+                   "single_pips", "fading_pips", "gimbals_locked")
+# A vital: (model key, its readings' names, decimals). The oxygen is a fraction (1.0 of 1.0), so it is kept
+# to 4 places as `_fraction` keeps one: to one place 0.54 would read 0.5 and light its warning.
+VITALS = (("health", "health", "health_max", 1), ("oxygen", "oxygen_frac", "oxygen_max", 4),
+          ("hunger", "hunger", "hunger_max", 1), ("thirst", "thirst", "thirst_max", 1))
+# The readings whose being there says the message is: the flight block's (its state and its instruments), the
+# assists' (the settings') and the player's (the actor's three parts).
+FLIGHT_READ = ("landed", "transformation", "altitude_m", "radar_altitude_m", "vertical_speed_mps", "heading_deg",
+               "g_force", "g_limit", "atmospheric_density", "boost_engaged", "boost_output_frac",
+               "boost_reserves_frac", "boost_critical")
+ASSISTS_READ = ASSISTS + tuple(a + "_available" for a in ASSISTS) + FLIGHT_SETTINGS
+PLAYER_READ = ("locomotion", "crew_role", "balance_auec", "crime_stat", "heart_rate_bpm", "gravity_g", "pressure_atm",
+               "intoxication", "external_temperature_c", "radiation_rate", "breathable", "health", "health_max",
+               "oxygen_frac", "oxygen_max", "hunger", "hunger_max", "thirst", "thirst_max", "body_temperature_c")
+# The debug block's six more keys: as DEBUG, with "int" a whole number from 0 to `top`.
+DEBUG_MORE = (("net_in_bps", "debug_net_in_bps", "int", MAX_RATE), ("net_out_bps", "debug_net_out_bps", "int", MAX_RATE),
+              ("server_min_ms", "debug_server_min_ms", "num", MAX_SERVER_MS),
+              ("server_max_ms", "debug_server_max_ms", "num", MAX_SERVER_MS),
+              ("server_hitches", "debug_server_hitches", "int", MAX_HITCHES),
+              ("universe_ms", "debug_universe_ms", "int", MAX_WHOLE))
+GAME_MODE_RE = re.compile(r"[A-Za-z0-9_]{1,32}", re.ASCII)
+# Three more texts the game sent, under `texts` by the same rule (R-B3): the ship's name, its maker's and the
+# weapon preset's.
+TEXT_CUTS_E = {"ship": 48, "maker": 48, "preset": 32}
+# No entity id leaves `clean()` (R-E4). A weapon's name is its class and an id, `<CLASS>_<digits>` [seen
+# 2026-12-19, the capture], so one trailing `_<digits>` is cut; a class or a ship's name that still holds ID_RE
+# (a run of six digits, longer than any model's number) is not kept.
+ENTITY_TAIL = re.compile(r"_[0-9]+\Z", re.ASCII)
+ID_RE = re.compile(r"[0-9]{6}", re.ASCII)
+# R-B6 for the status pages (plan T1049 7): CIG's own text of every catalog field they name, by its id, under
+# the model's `cig`: 1 to 24 characters, printable ASCII or the degree sign, the superscript three and the dash
+# [seen 2026-12-19: the capture's longest is 18 and it holds no other]. Never the balance's, a name's or a
+# place's field.
+CIG_IDS = ("alt", "radar_alt", "vsi", "heading", "g_current", "g_max", "atmo_density", "health", "oxygen", "hunger",
+           "thirst", "body_temp", "heart_rate", "intoxication", "breathable", "pressure", "ext_temp",
+           "ambient_radiation", "gravity", "fps", "frame_ms", "main_ms", "render_ms", "gpu_ms", "vram", "ping",
+           "packet_loss", "server_fps") + tuple("ann_" + n for n in LAMP_NAMES)
+CIG_WORDS = re.compile("[\\x20-\\x7e\u00b0\u00b3\u2014]{1,24}")
+
+# The warnings (plan T1049 5.4 and 6.4), one row each, in the order the model lists them: where the reading is
+# in the model (`of`: a path), how it is read (`kind`: "share" a vital's `now` as a percent of its own `max`,
+# "percent" a fraction as a percent, "number" as it is, "lamp" a word of MISSILE_LIT), and its levels: `low` (at
+# or under) and `high` (at or over), each (warn, bad) with None for a level it has not. `on` samples in a row
+# light it and `off` clear it. `source`: where the limits come from.
+WARN_ON, WARN_OFF = 3, 5
+MISSILE_LIT = ("minor_flashing", "minor", "major_flashing", "major")
+Limit = namedtuple("Limit", "id of kind low high on off source")
+_CATALOG = "CIG's catalog (scsdk/fields.toml)"
+_MINE = "this project's own (plan T1049 5.4) [verify: the game's HUD levels not read]"
+LIMITS = (
+    Limit("oxygen", ("vitals", "oxygen"), "share", (50.0, 25.0), None, WARN_ON, WARN_OFF, _CATALOG),
+    Limit("health", ("vitals", "health"), "share", (50.0, 25.0), None, WARN_ON, WARN_OFF, _CATALOG),
+    Limit("body_temp", ("vitals", "body_temp_c"), "number", (35.5, 35.0), (38.0, 39.0), WARN_ON, WARN_OFF, _CATALOG),
+    Limit("hunger", ("vitals", "hunger"), "share", (25.0, 10.0), None, WARN_ON, WARN_OFF, _MINE),
+    Limit("thirst", ("vitals", "thirst"), "share", (25.0, 10.0), None, WARN_ON, WARN_OFF, _MINE),
+    Limit("radiation", ("surroundings", "radiation"), "number", None, (0.3, 0.7), WARN_ON, WARN_OFF, _CATALOG),
+    Limit("intoxication", ("vitals", "intoxication"), "number", None, (2, 3), WARN_ON, WARN_OFF,
+          "CIG's words for the levels (types.proto)"),
+    Limit("fuel_h2", ("ship", "fuel"), "percent", (20.0, 10.0), None, WARN_ON, WARN_OFF,
+          _CATALOG + " (its danger level); the 10 % this project's own"),
+    Limit("fuel_qt", ("ship", "qt_fuel"), "percent", (20.0, None), None, WARN_ON, WARN_OFF,
+          _CATALOG + " (its danger level)"),
+    Limit("missile", ("systems", "lamps", "misl"), "lamp", None, None, 1, 3,
+          "CIG's comment on the lamp: 'Incoming missile warning' (types.proto)"),
+)
+LEVELS = ("warn", "bad")
+
 
 # --------------------------------------------------------------------------- the model
 
@@ -307,10 +414,13 @@ def clean(snapshot, vtol_ok=False, sdk=None):
                           "power": {"main", "weapons", "thrusters", "shields"},
                           "decoys", "noise"},
          and with `sdk` (stage B1) also "qt", "shields", "hull", "crime", "armistice", "game",
-         "debug", "contract" and, unless `sdk["texts"]` is not True, "texts" (`_stage_b`)}
+         "debug", "contract" and, unless `sdk["texts"]` is not True, "texts" (`_stage_b`); and (stage
+         EM) "flight", "assists", "systems", "weapons", "vitals", "surroundings", "me", "stream" and
+         "cig" (`_stage_e`)}
 
     `vtol_ok`: show the VTOL state (`Readouts` says when). `seat_entries` is 0 here: one snapshot
-    carries no count, and `Readouts.sample()` puts its own in. `master_field`: True when the
+    carries no count, and `Readouts.sample()` puts its own in, as it does `stream`'s counts; the model's
+    `warnings` are there from `sample()` alone (`Warnings`). `master_field`: True when the
     snapshot carries 5.0's `master_mode` reading, which then decides `master` alone (for the key
     ring's shown set, `shown()`). Whether the readings are checked is not in the model: it depends
     on what the band draws, which the view decides (`shown()`, `verified()`). `jump` here is the rule
@@ -448,6 +558,9 @@ def _clean(snapshot, vtol_ok, hide_ship, mark=True, sdk=None):
             # which the service's operatormode.Tracker runs (`Tracker.stream` takes this word)
             word = operatormode.stream_word(r.get("operator_mode"))
             ship["operator"] = {"word": word, "from": "stream" if word is not None else "rule"}
+            if r.get("in_turret") is True:     # stage EM: a manned turret's own light amplification
+                ship["lamp"] = _bool(r.get("turret_light_amplification"))
+        _stage_e(out, r, snapshot.get("other"), ship is not None, sdk)
     return out
 
 
@@ -515,6 +628,171 @@ def _stage_b(r, other, ship_shown, sdk):
             "contract_objective": _text(objective.get("text") if isinstance(objective, dict) else None,
                                         TEXT_CUTS["contract_objective"])}
     return out
+
+
+def _stage_e(out, r, other, ship_shown, sdk):
+    """Stage EM's keys (plan T1049 6.2) into the model `out` that `_stage_b` has filled, from one
+    snapshot's readings `r`, its `other` tree (the weapons list and the frame's header) and `sdk`.
+    `flight`, `assists`, `systems` and `weapons` are None while the ship part is not drawn; a block, and
+    in `systems` each of `power`, `lamps` and `doors`, is None when its message is absent; the player's
+    three are None with no player's part, else whole, and a value inside any is None when it was not
+    sent or is out of range. `stream`'s counts are 0 here (one snapshot has no memory:
+    `Readouts.sample()` puts its own in). Pure."""
+    other = other if isinstance(other, dict) else {}
+    flight = assists = systems = weapons = None
+    if ship_shown:
+        if any(n in r for n in FLIGHT_READ):
+            flight = {"landed": _bool(r.get("landed")),
+                      "altitude_m": _within(r.get("altitude_m"), MIN_ALTITUDE, MAX_ALTITUDE),
+                      "radar_altitude_m": _within(r.get("radar_altitude_m"), MIN_ALTITUDE, MAX_ALTITUDE),
+                      "vertical_speed": _within(r.get("vertical_speed_mps"), -MAX_CLIMB, MAX_CLIMB),
+                      "heading": _within(r.get("heading_deg"), 0, MAX_HEADING),
+                      "g": _within(r.get("g_force"), -MAX_G, MAX_G),
+                      "g_peak": _within(r.get("g_limit"), -MAX_G, MAX_G),
+                      "density": _within(r.get("atmospheric_density"), 0, MAX_DENSITY, 3),
+                      "boost": {"engaged": _bool(r.get("boost_engaged")),
+                                "output": _fraction(r.get("boost_output_frac")),
+                                "reserves": _fraction(r.get("boost_reserves_frac")),
+                                "critical": _bool(r.get("boost_critical"))},
+                      "transformation": _word(r.get("transformation"), TRANSFORMATION)}
+        if any(n in r for n in ASSISTS_READ):
+            assists = {a: {"can": _bool(r.get(a + "_available")), "on": _bool(r.get(a))} for a in ASSISTS}
+            assists.update((n, _bool(r.get(n))) for n in FLIGHT_SETTINGS)
+        power = lamps = doors = None
+        if any("power_" + f in r for f in POWER_FLAGS):
+            power = {f: _bool(r.get("power_" + f)) for f in POWER_FLAGS}
+        if any("warn_" + n in r for n in LAMP_NAMES):
+            lamps = {n: _word(r.get("warn_" + n), LAMPS) for n in LAMP_NAMES}
+        if "doors_open" in r or "doors_locked" in r:
+            doors = {"open": _word(r.get("doors_open"), DOOR_OPEN), "lock": _word(r.get("doors_locked"), DOOR_LOCK)}
+        systems = {"power": power, "lamps": lamps, "doors": doors}
+        if isinstance(other.get("weapons"), dict):
+            weapons = _weapons(r, other["weapons"].get("weapons"))
+    vitals = surroundings = me = None
+    if any(n in r for n in PLAYER_READ):
+        vitals = {key: {"now": _within(r.get(now), 0, MAX_POINTS, digits),
+                        "max": _within(r.get(top), 0, MAX_POINTS, digits)}
+                  for key, now, top, digits in VITALS}
+        vitals.update(body_temp_c=_within(r.get("body_temperature_c"), MIN_TEMP_C, MAX_TEMP_C),
+                      heart_rate=_within(r.get("heart_rate_bpm"), 0, MAX_HEART),
+                      intoxication=_int(r.get("intoxication"), MAX_INTOXICATION))
+        surroundings = {"gravity_g": _within(r.get("gravity_g"), 0, MAX_GRAVITY, 3),
+                        "pressure_atm": _within(r.get("pressure_atm"), 0, MAX_PRESSURE, 3),
+                        "external_temp_c": _within(r.get("external_temperature_c"), MIN_TEMP_C, MAX_TEMP_C),
+                        "radiation": _within(r.get("radiation_rate"), 0, MAX_RADIATION, 3),
+                        "breathable": _bool(r.get("breathable"))}
+        loco = _word(r.get("locomotion"), LOCOMOTIONS)
+        turret = _bool(r.get("in_turret"))
+        me = {"locomotion": loco, "role": _word(r.get("crew_role"), ROLES) if loco == "seated" else None,
+              "turret": turret, "turret_lamp": _bool(r.get("turret_light_amplification")) if turret else None}
+    out.update(flight=flight, assists=assists, systems=systems, weapons=weapons, vitals=vitals,
+               surroundings=surroundings, me=me,
+               stream={"sequence": _int(r.get("frame_sequence"), MAX_WHOLE),
+                       "game_time_ms": _int(_path(other, ("header", "game_time_unix_ms")), MAX_WHOLE),
+                       "last_event": None, "events": dict.fromkeys(EVENTS.values(), 0), "force_feedback": 0},
+               cig=_cig_texts(sdk.get("fields")))
+    if out.get("debug") is not None:
+        out["debug"].update((key, _int(r.get(name), top) if kind == "int" else _ranged(r.get(name), top))
+                            for key, name, kind, top in DEBUG_MORE)
+    if out.get("game") is not None:
+        mode = r.get("game_mode")
+        out["game"]["mode"] = mode if isinstance(mode, str) and GAME_MODE_RE.fullmatch(mode) else None
+    if "texts" in out:
+        ship = _text(r.get("vehicle_entity"), TEXT_CUTS_E["ship"]) if ship_shown else None
+        out["texts"].update(ship=ship if ship is None or not ID_RE.search(ship) else None,
+                            maker=_text(r.get("vehicle_manufacturer"), TEXT_CUTS_E["maker"]) if ship_shown else None,
+                            preset=_text(r.get("weapon_preset"), TEXT_CUTS_E["preset"]))
+
+
+def _weapons(r, items):
+    """The model's `weapons`: the preset's number, the counts over every weapon of the list `items`, the
+    first MAX_WEAPONS of them and the eight settings. A flag not in an item is False (proto3)."""
+    items = [w for w in items if isinstance(w, dict)] if isinstance(items, list) else []
+    index = _int(r.get("weapon_preset_index"), MAX_PRESET - 1)
+    return {"preset": None if index is None else index + 1,
+            "ready": sum(1 for w in items if w.get("ready_to_fire") is True), "total": len(items),
+            "more": max(0, len(items) - MAX_WEAPONS),
+            "list": [{"class": _weapon_class(w.get("name")), "powered": _bool(w.get("is_powered", False)),
+                      "ready": _bool(w.get("ready_to_fire", False)),
+                      "in_preset": _bool(w.get("contained_in_preset", False))} for w in items[:MAX_WEAPONS]],
+            "settings": {n: _bool(r.get("wpn_" + n)) for n in WEAPON_SETTINGS}}
+
+
+def _weapon_class(name):
+    """A weapon's class from its name, or None (ENTITY_TAIL and ID_RE above): never the name itself."""
+    cls = _class(ENTITY_TAIL.sub("", name)) if isinstance(name, str) else None
+    return cls if cls is None or not ID_RE.search(cls) else None
+
+
+def _cig_texts(fields):
+    """CIG's formatted texts of CIG_IDS (R-B6): {id: text}, an id without one left out."""
+    out = {}
+    for fid in CIG_IDS:
+        f = fields.get(fid) if isinstance(fields, dict) else None
+        t = f.get("text") if isinstance(f, dict) else None
+        if isinstance(t, str) and CIG_WORDS.fullmatch(t):
+            out[fid] = t
+    return out
+
+
+# --------------------------------------------------------------------------- the warnings
+
+def level(model, limit):
+    """"bad", "warn" or None: what `limit` (a row of LIMITS) says of the model's reading now, with no
+    memory, so a page's tone and the alert of one reading come from the one table (plan T1049 R-E9). None
+    for a reading that is not there, and for a vital without a `max`. Pure."""
+    v = _path(model, limit.of)
+    if limit.kind == "lamp":
+        return "bad" if isinstance(v, str) and v in MISSILE_LIT else None
+    if limit.kind == "share":
+        now, top = (v.get("now"), v.get("max")) if isinstance(v, dict) else (None, None)
+        v = now / top * 100.0 if _number(now) and _number(top) and top > 0 else None
+    elif limit.kind == "percent":
+        v = v * 100.0 if _number(v) else None
+    if not _number(v):
+        return None
+    for i, word in reversed(tuple(enumerate(LEVELS))):
+        low, high = limit.low and limit.low[i], limit.high and limit.high[i]
+        if (low is not None and v <= low + 1e-9) or (high is not None and v >= high - 1e-9):
+            return word
+    return None
+
+
+class Warnings:
+    """The warnings' memory over the samples in order (plan T1049 6.4, R-E8): `step(model)` once a sample.
+    A reading past a limit for `on` samples in a row lights its warning, at the level it reads then; a
+    lit one rises at once, and leaves a level once it has not reached it for `off` samples in a row (to
+    the level under it while that holds, else out). A stale model or None clears every count. It keeps
+    counts and levels, never a reading. Never raises for a model `clean()` made."""
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self._on = dict.fromkeys((lim.id for lim in LIMITS), 0)              # samples in a row past a limit
+        self._off = {lim.id: [lim.off] * len(LEVELS) for lim in LIMITS}      # samples in a row under each level
+        self._lit = dict.fromkeys((lim.id for lim in LIMITS), 0)             # 0 dark, 1 warn, 2 bad
+
+    def step(self, model):
+        """The lit warnings in LIMITS' order, `{"id", "level"}` each."""
+        if not isinstance(model, dict) or model.get("stale") is not False:
+            self.clear()
+            return []
+        out = []
+        for lim in LIMITS:
+            word = level(model, lim)
+            now = LEVELS.index(word) + 1 if word is not None else 0
+            off = self._off[lim.id] = [0 if now > i else n + 1 for i, n in enumerate(self._off[lim.id])]
+            self._on[lim.id] = self._on[lim.id] + 1 if now else 0
+            lit = self._lit[lim.id]
+            if lit or self._on[lim.id] >= lim.on:
+                lit = max(lit, now)
+            while lit and off[lit - 1] >= lim.off:
+                lit -= 1
+            self._lit[lim.id] = lit
+            if lit:
+                out.append({"id": lim.id, "level": LEVELS[lit - 1]})
+        return out
 
 
 # --------------------------------------------------------------------------- the key ring
@@ -618,6 +896,11 @@ def _bool(v):
 def _ranged(v, hi):
     """A real number from 0 to `hi` as a float rounded to 0.1, else None (stage B)."""
     return round(float(v), 1) if _number(v) and 0 <= v <= hi else None
+
+
+def _within(v, lo, hi, digits=1):
+    """A real number from `lo` to `hi` as a float rounded to `digits` places, else None (stage EM)."""
+    return round(float(v), digits) + 0.0 if _number(v) and lo <= v <= hi else None      # + 0.0: no "-0.0"
 
 
 def _faces(v):
@@ -793,6 +1076,10 @@ class Readouts:
         self._jumps = JumpMark()      # the drive's mark over the fresh snapshots (JUMP_MARK, T761)
         self._events = 0              # stream events taken (counted, not used)
         self._seat_entries = 0        # of them, ACTOR_ENTER_SEAT: the model's `seat_entries` (stage M1)
+        self._event_counts = dict.fromkeys(EVENTS.values(), 0)     # of them, each kind (stage EM: `stream.events`)
+        self._last_event = None       # the last kind's word; no time is kept
+        self._ff_samples = 0          # samples whose snapshot held a force feedback part (R-E12)
+        self._warnings = Warnings()   # the warnings' memory (stage EM)
         self._built_key = None        # bridge_built(): the files' stats its answer was made for
         self._built = None
         self._live_dir = live_dir
@@ -845,17 +1132,26 @@ class Readouts:
         """The model now, or None. Call once a second. Its `seat_entries` is the number of
         ACTOR_ENTER_SEAT events this object has taken from the stream, ever: a count only, so a
         caller (stage M2's operator mode) sees a seat entry as the number moving; the events
-        themselves are never kept."""
+        themselves are never kept. Its `stream` has the same count for each kind of event, the last
+        kind's word, and how many samples' snapshots held a force feedback part (CIG fills none yet: the
+        first is the sign that it does). Its `warnings` are `Warnings`' over the samples."""
         events = self._reader.take_events()
         if isinstance(events, list):
             self._events += len(events)
-            self._seat_entries += sum(1 for e in events
-                                      if isinstance(e, dict) and e.get("name") == SEAT_EVENT)
+            names = [e.get("name") for e in events if isinstance(e, dict)]
+            self._seat_entries += sum(1 for n in names if n == SEAT_EVENT)
+            for word in (_word(n, EVENTS) for n in names):
+                if word is not None:
+                    self._event_counts[word] += 1
+                    self._last_event = word
         m, snap = None, None
         if self._on:
             snap, age = self._reader.latest()
             now = self._clock()
             if snap is not None:
+                o = snap.get("other") if isinstance(snap, dict) else None
+                if isinstance(o, dict) and "force_feedback" in o:
+                    self._ff_samples += 1
                 m = self._fresh = self._from(snap, _age(age) or 0.0, now)
             else:
                 a = _age(age)
@@ -864,8 +1160,11 @@ class Readouts:
         if snap is None and m is None:      # no stream, the gate shut, or silent past HOLD_S
             self._fresh = None
             self._forget_vehicle()
+        warnings = self._warnings.step(m)
         if m is not None:
-            m = dict(m, seat_entries=self._seat_entries)
+            m = dict(m, seat_entries=self._seat_entries, warnings=warnings,
+                     stream=dict(m["stream"], last_event=self._last_event, events=dict(self._event_counts),
+                                 force_feedback=self._ff_samples))
         if m != self.model:
             self.model = m
             self.version += 1
