@@ -571,7 +571,8 @@ head tier | Tier
 head modes | Mined by
 head refined | Refines into
 head resource | Resource
-table found[] | Where it spawns | name:Place, mode:Mined by, setting:Setting, share:Share of the spawns, inside:Inside, slots:Slot configs, on_starmap:On the star map, src:Mark
+table found[] | Where it spawns | name:Place, mode:Mined by, setting:Setting, share:Share of the spawns, share_is:Share is, inside:Inside, slots:Slot configs, on_starmap:On the star map, src:Mark
+table ground[] | The ground it stands on | place:Place, ground:Ground, per_km2:Rocks a km², towns:Towns wholly on it, regions:Towns on it by region
 custom ore_rocks
 stats Quality
 group Distribution
@@ -595,6 +596,8 @@ element.cluster_factor | Cluster factor |
 consume found
 consume traces
 hide found[].spot | the spot's key in the ores table, whose places the compile links
+hide found[].grounds | the ground's keys, named in the table of the ground it stands on
+hide found[].per_km2 | the rocks a square kilometer, in the table of the ground it stands on
 hide found[].rock | the rock record of the spawn, listed by name under Rocks
 hide traces[].rock | the rock record holding the trace, a build detail
 hide quality.values | the figures a lot snaps to, the Snaps to column of the bands

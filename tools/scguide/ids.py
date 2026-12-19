@@ -266,9 +266,25 @@ def blueprints(table, doc, tables):
         yield n
 
 
+def ore_grounds(v, spots):
+    """[{place, ground, per_km2, towns, regions}]: where on a ground planet (Nyx I, T1067) the ore's rocks stand, from its
+    `found` entries' `grounds` and the spot's own list of them (names, the towns wholly on it, the regions by towns)."""
+    out = []
+    for f in v.get('found') or []:
+        known = (spots.get((f or {}).get('spot')) or {}).get('grounds') or {}
+        for g in (f or {}).get('grounds') or []:
+            d = known.get(g) or {}
+            out.append({'place': f.get('name'), 'ground': d.get('name') or g, 'per_km2': f.get('per_km2'),
+                        'towns': ['%s (%s)' % (t.get('name'), t.get('region')) for t in d.get('towns') or []],
+                        'regions': ['%s, %s of %s towns' % (r.get('name'), r.get('towns'), r.get('of')) for r in d.get('regions') or []]})
+    return out
+
+
 def ores(table, doc, _tables):
     spots = doc.get('spots') or {}
     for raw, v in (doc.get('ores') or {}).items():
+        ground = ore_grounds(v, spots)
+        v = dict(v, ground=ground) if ground else v
         n = Node('ore', raw, raw, table, v, words=[v.get('refined')])
         n.link('resource', 'resource', v.get('resource'))
         seen = []
