@@ -145,7 +145,7 @@ PERIOD_RAW_PER_MS = 1
 # user's answer to N2, Dec 13, about 3:56 PM; 24576 at 75 % from about 6:28 PM; 16384 at 50 % from
 # Dec 14, about 4:25 PM, task T823; 13107 at 40 % since Dec 14, about 5:45 PM, task T828); a test pins
 # the two together, so either one raised alone raises nothing.
-RAW_CEILING = 6553      # 20 % of full torque, the user's "cut that hard cap into 20%" (Dec 19, task T1046)
+RAW_CEILING = 13107     # 40 % of full torque again, the user's word of Dec 19, ~10:35 AM (6553 at 20 % that morning, task T1046)
 # (13107 at 40 % from Dec 14, about 5:45 PM; 16384 at 50 % from about 4:25 PM that day, 24576 at 75 % from Dec 13 about
 # 6:12 PM, 26214 at 80 % for minutes at 6:28 PM, 8192 at 25 % before)
 # A saturation's raw limit in size (plan 4.7 W3, 13.22.10 R122): the raw value of limits.SPRING_CAP_PCT
@@ -159,7 +159,8 @@ RAW_CEILING = 6553      # 20 % of full torque, the user's "cut that hard cap int
 # with the ceiling (task T823). It stayed at 5,461 when the ceiling went to 40 % (task T828): the
 # spring's cap did not move with it (limits.SPRING_CAP_PCT, the user's words there).
 # 1,820 since Dec 19 (task T1046), when the spring's cap went to a third with the sizes.
-SATURATION_CEILING = 1820
+# 5,461 again with the caps back at 40 / 30 (Dec 19, ~10:35 AM).
+SATURATION_CEILING = 5461
 # A coefficient's raw limit in size (U2): 100 % of ours, in the convention.
 COEFFICIENT_CEILING = 10000
 # THE BENCH'S OWN RAW CEILINGS FOR A SPRING (plan 13.22.4 G7, R120): `BenchBase.spring_raw` and

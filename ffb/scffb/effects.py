@@ -103,7 +103,8 @@ LOAD_MIN = 0.25                # thrust's size and stiffness's coefficient are 0
 # to 10%", with limits.HARD_CAP_PCT at 20. 30 under 40 from Dec 14, about 5:45 PM ("30% across the
 # board", task T828); 46.67, two thirds of 70, from about 4:25 PM that day ("Scale all by 2/3", task
 # T823); 70 from Dec 13 ("set the cap to be 70%").
-SIZE_PCT = 10.0
+# Back to 30 (raw 9,830) under the 40 % ceiling: the user's word, Dec 19, ~10:35 AM, flying at 20 / 10: "too weak now. lets revert the max cap percent to be 40% and the soft cap to now be 30%".
+SIZE_PCT = 30.0
 
 # --- thrust (13.4 #1): x, sine, a bed refreshed while load is over LOAD_MIN -------------------
 THRUST_PCT, THRUST_PERIOD_MS = SIZE_PCT, 28      # SIZE_PCT at load 1.0, linear from 0 at LOAD_MIN
