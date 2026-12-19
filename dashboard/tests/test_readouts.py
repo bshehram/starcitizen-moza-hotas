@@ -288,7 +288,7 @@ class CleanTest(unittest.TestCase):
         """T135 (2026-12-01): through the fake's encoding and the readings table, as the stream
         sends them. Lights and LAMP: True and False, and not sent is proto3's false. The quantum
         fuel: not sent (the recordings), 0, and a value too small to round above 0 give no
-        reading; 0.42 and 1.0 do."""
+        reading with the engines off; 0.42 and 1.0 do. With them on, test_a_tank_at_0_..."""
         def ship(**kw):
             return ro.clean(snap(seated(**kw)))["ship"]
         for v, want in ((True, True), (False, False), (None, False)):
@@ -303,8 +303,20 @@ class CleanTest(unittest.TestCase):
         r = {"locomotion": "SEATED", "in_vehicle": True, "crew_role": "PILOT"}
         for qt, want in ((0, None), (0.0, None), (0.00004, None), (0.00006, 0.0001), (0.42, 0.42), (True, None)):
             self.assertEqual(ro.clean({"readings": dict(r, fuel_quantum_frac=qt)})["ship"]["qt_fuel"], want, qt)
-        # the hydrogen fuel keeps its 0 (the page draws "0%" for it): only the quantum fuel loses it
-        self.assertEqual(ro.clean({"readings": dict(r, fuel_hydrogen_frac=0.0)})["ship"]["fuel"], 0.0)
+
+    def test_a_tank_at_0_is_empty_only_with_the_engines_on(self):
+        """T1054, the lead's ruling of Dec 19: 5.0 reads hydrogen at 0 in every frame with the engines off [seen, the
+        capture]. Both tanks, both sides; engines not known is as off; a value above 0 needs no engines."""
+        r = {"locomotion": "SEATED", "in_vehicle": True, "crew_role": "PILOT"}
+        for name, key in (("fuel_hydrogen_frac", "fuel"), ("fuel_quantum_frac", "qt_fuel")):
+            for engines, v, want in ((True, 0.0, 0.0), (True, 0, 0.0), (True, 0.00004, 0.0), (True, 0.3, 0.3), (True, None, None),
+                                     (False, 0.0, None), (False, 0.00004, None), (False, 0.3, 0.3),
+                                     (None, 0.0, None), ("on", 0.0, None)):
+                m = ro.clean({"readings": dict(r, power_engines=engines, **{name: v})})
+                self.assertEqual(m["ship"][key], want, (name, engines, v))
+        # from the stream's bytes (4.10's layout: the quantum fuel has no presence there, so its 0 is not sent: none)
+        self.assertEqual(ro.clean(snap(seated(fuel=0.0, power=POWER_ALL)))["ship"]["fuel"], 0.0)
+        self.assertIsNone(ro.clean(snap(seated(qt=0.0, power=POWER_ALL)))["ship"]["qt_fuel"])
 
     def test_hostile_values_give_none_and_never_raise(self):
         bad = ["187", "0.5", float("nan"), float("inf"), -float("inf"), -5, -0.25, 10 ** 30,
@@ -1718,11 +1730,11 @@ class PayloadTest(unittest.TestCase):
             self.assertEqual(sh(**{k: False})[k], {"text": "Off", "tone": None}, k)
             for v in (None, 1, 0, "On", "true", [True]):
                 self.assertIsNone(sh(**{k: v})[k], (k, v))
-        # the quantum fuel: none unless above 0, then the hydrogen fuel's form (never "0%")
-        for qt in (None, 0, 0.0, -0.1, float("nan"), True, "0.42", [0.42]):
+        # the quantum fuel: none without a value, then the hydrogen fuel's form; 0 is an empty tank (T1054)
+        for qt in (None, -0.1, float("nan"), True, "0.42", [0.42]):
             self.assertIsNone(sh(qt_fuel=qt)["qt_fuel"], repr(qt))
         for qt, text, tone in ((0.42, "42%", None), (1.0, "100%", None), (0.15, "15%", "warn"),
-                               (0.08, "8%", "bad"), (0.0001, "1%", "bad")):
+                               (0.08, "8%", "bad"), (0.0001, "1%", "bad"), (0.0, "0%", "bad")):
             self.assertEqual(sh(qt_fuel=qt)["qt_fuel"], {"text": text, "fill": qt, "tone": tone}, qt)
         self.assertEqual(sh(qt_fuel=1.5)["qt_fuel"], {"text": None, "fill": 0, "tone": None}, "out of range: a dash")
         # power: always four, a missing flag reads off
@@ -1942,14 +1954,15 @@ class ShownSetTest(unittest.TestCase):
         self.assertIn("fuel_quantum_frac", self.read(model("pilot", master=None, qt_fuel=0.42))[1])
         self.assertIn("fuel_quantum_frac", self.read(model("pilot", master=None, qt_fuel=1.5))[1],
                       "an out-of-range value is a row with a dash: drawn")
-        for qt in (None, 0, 0.0, -0.1, "0.42", True):
+        self.assertIn("fuel_quantum_frac", self.read(model("pilot", master=None, qt_fuel=0.0))[1], "an empty tank is a row")
+        for qt in (None, -0.1, "0.42", True):
             with self.subTest(qt=qt):
                 block, names, _ = self.read(model("pilot", master=None, qt_fuel=qt))
                 self.assertIsNone(block["ship"]["qt_fuel"])
                 self.assertNotIn("fuel_quantum_frac", names, "QT never holds the ring while its row is hidden")
-        # from the stream: 4.10 sends no quantum fuel (or 0): never counted
-        for qt in (None, 0.0):
-            m = ro.clean(snap(seated(fuel=0.9, power=POWER_ALL, qt=qt)))
+        # from the stream: none sent, or 0 with the engines off: never counted
+        for kw in ({"power": POWER_ALL}, {"qt": 0.0}):
+            m = ro.clean(snap(seated(fuel=0.9, **kw)))
             self.assertNotIn("fuel_quantum_frac", self.read(m)[1])
         self.assertIn("fuel_quantum_frac", self.read(ro.clean(snap(seated(fuel=0.9, power=POWER_ALL, qt=0.5))))[1])
 

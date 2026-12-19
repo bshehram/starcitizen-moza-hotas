@@ -373,7 +373,15 @@ class Absent(unittest.TestCase):
             self.assertEqual(self.without(*names)["systems"], dict(EXPECTED["systems"], **{key: None}))
 
     def test_no_weapons_part(self):
-        self.assertIsNone(model(o={"header": {"game_time_unix_ms": GAME_MS}})["weapons"])
+        self.assertIsNone(self.without(*ro.WEAPONS_READ)["weapons"])
+        self.assertIsNone(model(r=full(**{n: DROP for n in ro.WEAPONS_READ}),
+                                o={"header": {"game_time_unix_ms": GAME_MS}})["weapons"])
+
+    def test_an_unarmed_ship_has_its_preset_and_settings(self):
+        """T1054: the message is there with no weapon in it (the readings take every other field out of `other`)."""
+        want = dict(EXPECTED["weapons"], ready=0, total=0, list=[])
+        for o in ({"header": {"game_time_unix_ms": GAME_MS}}, other(weapons=[]), other(weapons=None)):
+            self.assertEqual(model(o=o)["weapons"], want)
 
     def test_no_players_part(self):
         m = self.without(*ro.PLAYER_READ)
@@ -557,9 +565,13 @@ class Weapons(unittest.TestCase):
         self.assertEqual(w["ready"], 0)
 
     def test_the_class_of_a_name(self):
-        for name, want in (("INVT_Gun_S1_" + ID_A, "INVT_Gun_S1"), ("INVT_Gun_S1", "INVT_Gun_S1"), ("INVT_Gun_S3_7", "INVT_Gun_S3"),
+        for name, want in (("INVT_Gun_S1_" + ID_A, "INVT_Gun_S1"), ("INVT_Gun_S1", "INVT_Gun_S1"),
+                           # a number of the class's own stays, with an id behind it and without (T1054)
+                           ("INVT_Beam_S1_Utility_1", "INVT_Beam_S1_Utility_1"),
+                           ("INVT_Beam_S1_Utility_1_" + ID_A, "INVT_Beam_S1_Utility_1"),
+                           ("INVT_Gun_99999", "INVT_Gun_99999"), ("INVT_Gun_100000", "INVT_Gun"),
                            ("Invented Badger Laser", None), ("", None), ("_" + ID_A, None), ("G" * 65 + "_1", None),
-                           ("G" * 64 + "_1", "G" * 64), ("INVT_Gun_" + ID_A + "\n", None), (None, None), (5, None),
+                           ("G" * 64 + "_" + ID_A, "G" * 64), ("INVT_Gun_" + ID_A + "\n", None), (None, None), (5, None),
                            (ID_A, None), ("INVT_%s_2" % ID_A, None), ("INVT%s_Gun" % ID_A, None)):
             self.assertEqual(self.of([weapon(name)])["list"][0]["class"], want, repr(name))
 
@@ -735,8 +747,9 @@ class Warnings(unittest.TestCase):
         "thirst": ("thirst", ((50.1, None), (50.0, "warn"), (20.1, "warn"), (20.0, "bad")), {"thirst_max": 200.0}),
         "radiation": ("radiation_rate", ((0.299, None), (0.3, "warn"), (0.699, "warn"), (0.7, "bad")), {}),
         "intoxication": ("intoxication", ((0, None), (1, None), (2, "warn"), (3, "bad")), {}),
-        "fuel_h2": ("fuel_hydrogen_frac", ((0.21, None), (0.2, "warn"), (0.11, "warn"), (0.1, "bad"), (0.01, "bad")), {}),
-        "fuel_qt": ("fuel_quantum_frac", ((0.21, None), (0.2, "warn"), (0.01, "warn")), {}),
+        "fuel_h2": ("fuel_hydrogen_frac", ((0.21, None), (0.2, "warn"), (0.11, "warn"), (0.1, "bad"), (0.01, "bad"),
+                                           (0.0, "bad")), {}),
+        "fuel_qt": ("fuel_quantum_frac", ((0.21, None), (0.2, "warn"), (0.01, "warn"), (0.0, "warn")), {}),
         "missile": ("warn_misl", (("OFF", None), ("MINOR_ON", "bad")), {})}
 
     def test_each_limit_at_its_edges(self):
@@ -746,6 +759,12 @@ class Warnings(unittest.TestCase):
                 w, m = ro.Warnings(), warned(**dict(extra, **{name: value}))
                 got = [w.step(m) for _ in range(3)][-1]
                 self.assertEqual(got, [{"id": wid, "level": want}] if want else [], (wid, value))
+
+    def test_a_tank_at_0_raises_nothing_with_the_engines_off(self):
+        """T1054: 5.0 reads hydrogen at 0 in every frame with the engines off; that 0 is "not known", no warning."""
+        for name in ("fuel_hydrogen_frac", "fuel_quantum_frac"):
+            w, m = ro.Warnings(), warned(power_engines=False, **{name: 0.0})
+            self.assertEqual([w.step(m) for _ in range(4)][-1], [], name)
 
     def test_no_max_no_warning(self):
         for top in (DROP, 0.0, None, -5.0):

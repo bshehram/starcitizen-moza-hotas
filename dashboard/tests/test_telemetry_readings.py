@@ -71,6 +71,12 @@ class ReadingsTest(unittest.TestCase):
         self.assertEqual(r["speed_mps"], 12.5)
         self.assertNotIn("vtol", r)
         self.assertEqual(out["withheld"], {"vtol": "DEPLOYED"})
+        # a fuel at 0: an empty tank only while the engines' power is on (T1054); the quantum fuel only when sent
+        for engines, h2 in ((True, 0.0), (False, None)):
+            for sent, qt in (({"quantum_fuel": 0.0}, h2), ({}, None), ({"quantum_fuel": 0.5}, 0.5)):
+                r = self.r.build({"vehicle": {"state": {"flight": {"instruments": sent},       # as decoded: a 0 that was sent
+                                                        "power": {"engines": engines}}}})["readings"]
+                self.assertEqual((r["fuel_hydrogen_frac"], r["fuel_quantum_frac"]), (h2, qt), (engines, sent))
         out = self.build({"vehicle": {"state": {"flight": {"instruments": {"hydrogen_fuel": 3.0}}}}})
         self.assertIsNone(out["readings"]["fuel_hydrogen_frac"])   # not a fraction
         out = self.build({"vehicle": {"state": {"flight": {"instruments": {"hydrogen_fuel": 0.25}}}}})

@@ -339,11 +339,13 @@ WEAPON_SETTINGS = ("fallback_convergence", "magnified_ui", "precision_lines", "s
 VITALS = (("health", "health", "health_max", 1), ("oxygen", "oxygen_frac", "oxygen_max", 4),
           ("hunger", "hunger", "hunger_max", 1), ("thirst", "thirst", "thirst_max", 1))
 # The readings whose being there says the message is: the flight block's (its state and its instruments), the
-# assists' (the settings') and the player's (the actor's three parts).
+# assists' (the settings'), the weapons' (never its list: an unarmed ship sends the message and no weapon, T1054)
+# and the player's (the actor's three parts).
 FLIGHT_READ = ("landed", "transformation", "altitude_m", "radar_altitude_m", "vertical_speed_mps", "heading_deg",
                "g_force", "g_limit", "atmospheric_density", "boost_engaged", "boost_output_frac",
                "boost_reserves_frac", "boost_critical")
 ASSISTS_READ = ASSISTS + tuple(a + "_available" for a in ASSISTS) + FLIGHT_SETTINGS
+WEAPONS_READ = ("weapon_preset", "weapon_preset_index") + tuple("wpn_" + n for n in WEAPON_SETTINGS)
 PLAYER_READ = ("locomotion", "crew_role", "balance_auec", "crime_stat", "heart_rate_bpm", "gravity_g", "pressure_atm",
                "intoxication", "external_temperature_c", "radiation_rate", "breathable", "health", "health_max",
                "oxygen_frac", "oxygen_max", "hunger", "hunger_max", "thirst", "thirst_max", "body_temperature_c")
@@ -358,9 +360,10 @@ GAME_MODE_RE = re.compile(r"[A-Za-z0-9_]{1,32}", re.ASCII)
 # weapon preset's.
 TEXT_CUTS_E = {"ship": 48, "maker": 48, "preset": 32}
 # No entity id leaves `clean()` (R-E4). A weapon's name is its class and an id, `<CLASS>_<digits>` [seen
-# 2026-12-19, the capture], so one trailing `_<digits>` is cut; a class or a ship's name that still holds ID_RE
-# (a run of six digits, longer than any model's number) is not kept.
-ENTITY_TAIL = re.compile(r"_[0-9]+\Z", re.ASCII)
+# 2026-12-19, the capture], so one trailing `_` with at least six digits is cut, as `RefData.ship_weapon` cuts it
+# (a class may end in a number of its own, `WEP_TractorBeam_S1_Utility_1`: T1054); a class or a ship's name that
+# still holds ID_RE (a run of six digits, longer than any model's number) is not kept.
+ENTITY_TAIL = re.compile(r"_[0-9]{6,}\Z", re.ASCII)
 ID_RE = re.compile(r"[0-9]{6}", re.ASCII)
 # R-B6 for the status pages (plan T1049 7): CIG's own text of every catalog field they name, by its id, under
 # the model's `cig`: 1 to 24 characters, printable ASCII or the degree sign, the superscript three and the dash
@@ -534,8 +537,8 @@ def _clean(snapshot, vtol_ok, hide_ship, mark=True, sdk=None):
                 "type": _word(r.get("vehicle_type"), VEHICLE_TYPES),
                 "speed": None if jump is not False else _speed(r.get("speed_mps")),
                 "jump": jump,
-                "fuel": _fraction(r.get("fuel_hydrogen_frac")),
-                "qt_fuel": _above_zero(_fraction(r.get("fuel_quantum_frac"))),
+                "fuel": _tank(r, "fuel_hydrogen_frac"),
+                "qt_fuel": _tank(r, "fuel_quantum_frac"),
                 "gear": _word(r.get("gear"), GEAR),
                 "vtol": _word(vtol, VTOL) if vtol_ok else None,
                 "coupled": _bool(r.get("coupled")),
@@ -666,8 +669,8 @@ def _stage_e(out, r, other, ship_shown, sdk):
         if "doors_open" in r or "doors_locked" in r:
             doors = {"open": _word(r.get("doors_open"), DOOR_OPEN), "lock": _word(r.get("doors_locked"), DOOR_LOCK)}
         systems = {"power": power, "lamps": lamps, "doors": doors}
-        if isinstance(other.get("weapons"), dict):
-            weapons = _weapons(r, other["weapons"].get("weapons"))
+        if any(n in r for n in WEAPONS_READ):
+            weapons = _weapons(r, _path(other, ("weapons", "weapons")))
     vitals = surroundings = me = None
     if any(n in r for n in PLAYER_READ):
         vitals = {key: {"now": _within(r.get(now), 0, MAX_POINTS, digits),
@@ -881,12 +884,13 @@ def _fraction(v):
     return round(float(v), 4) if 0.0 <= v <= 1.0 else None
 
 
-def _above_zero(v):
-    """A fraction that is above 0 once rounded, else None: the quantum fuel, which reads 0 on
-    4.10 when it is sent at all [ref: Starglance FIELDS.md] and was never sent in
-    the recordings of 2026-11-27, a quantum jump included [seen]. So 0 is "not sent",
-    never an empty tank, and the page draws no QT row for it."""
-    return v if v is not None and v > 0 else None
+def _tank(r, name):
+    """A fuel tank's fraction (both tanks, T1054, the lead's ruling of Dec 19): 0 once rounded is an empty tank,
+    with its 0 %, its red and its warning, only while the engines' power is on; with it off, or not known, 0 is
+    "not known" and raises nothing, as 5.0 reads hydrogen at 0 in every frame with the engines off [seen
+    2026-12-19, the capture]. The readings table has the same rule (`zero_unpowered`) for who reads them there."""
+    v = _fraction(r.get(name))
+    return None if v == 0 and r.get("power_engines") is not True else v
 
 
 def _bool(v):

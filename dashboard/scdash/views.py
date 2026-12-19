@@ -29,6 +29,7 @@ from . import operatormode
 from . import pickgroups
 from . import plan as planlib
 from . import readouts as readoutslib
+from . import sysstats as statslib                     # plan T1049 7.3: the stats panel's own judging
 from . import tradedesk as tradelib                 # plan T964 H-V2: what a press asks about, the service's own rule
 from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
 from .catalogs import LAW_WORDS, SETTING_WORDS
@@ -40,7 +41,7 @@ from .state import expected_of, match_joysticks     # T207: the preflight check'
 from . import gamepad as gamepadlib                 # T630: the Xbox controller's row on Preflight
 from . import keys as keyslib                        # stage K4: the keys and the hands block
 from .state import CRIPPLED, DESTROYED              # stage CB1: a tally row's level (ruling U90)
-from .words import hours_minutes, money, number, parse_time, scu, ship_class, short_day, signed_percent, week_day
+from .words import clock, hours_minutes, money, number, parse_time, scu, ship_class, short_day, signed_percent, week_day
 
 MAX_OBJS = 8                # objectives shown in a contract block (the mockup was drawn for 2 to 5)
 MAX_OTHERS = 4
@@ -90,6 +91,7 @@ class Ctx:
         self.keys = None              # stage K4: {"snap": keys.Snapshot or None, "word": KY-M6's}, set by board.build
         self.hands = None             # stage K4: the payload's `hands` block, set by board.build before the model
         self.trade = None             # plan T943 TD3: the service's `hints["trade"]` (a dict), set by board.build
+        self.stats_limits = None      # stage EV: the stats panel's pairs (`config.stats_limits`), None the recommended ones
 
     def when(self, t):
         return when(t, self.now, self.tz)
@@ -464,7 +466,7 @@ def readouts(ctx):
     if not isinstance(m, dict):
         return None
     sh = m.get("ship")
-    ship = _ship_readouts(sh, _ground_vehicle(ctx), ctx.rig, _fx(ctx)) if isinstance(sh, dict) else None
+    ship = _ship_readouts(sh, _ground_vehicle(ctx), ctx.rig, _fx(ctx), _ex(ctx)) if isinstance(sh, dict) else None
     balance = _figure(m.get("balance"), MAX_BALANCE)
     # The key ring follows what the band draws (stage M3): the shown set from the cells as worded
     # here, the master part from the MODE cell's word (not the model's), the operator's own check
@@ -485,15 +487,16 @@ def _ground_vehicle(ctx):
     return bool(cls) and (ctx.ref.ship(cls) or {}).get("kind") == GROUND_KIND
 
 
-def _ship_readouts(sh, ground=False, rig=None, fx=None):
+def _ship_readouts(sh, ground=False, rig=None, fx=None, ex=None):
     """The band's cells from the model's ship part `sh`. With `fx` (`_fx`: the SDK path's model) also
-    `fight`, `law` and `mode.spooling` (plan T1009 K1 to K3); with None none of the three exists."""
+    `fight`, `law` and `mode.spooling` (plan T1009 K1 to K3); with None none of the three exists. With `ex`
+    (`_ex`: a model with stage EM's keys) also `doors` and `ifcs` (plan T1049 5.3), by the same rule."""
     power = sh.get("power") if isinstance(sh.get("power"), dict) else {}
     speed = sh.get("speed")
     qt = sh.get("qt_fuel")
     band = {"fuel": _fuel(sh.get("fuel")),
-            # quantum fuel: drawn only above 0 (0 is "not sent" on 4.10, readouts._above_zero)
-            "qt_fuel": _fuel(qt) if _number(qt) and qt > 0 else None,
+            # quantum fuel: drawn only with a value; 0 is an empty tank (readouts._tank makes any other 0 None)
+            "qt_fuel": _fuel(qt) if _number(qt) and qt >= 0 else None,
             "speed": {"text": None if sh.get("jump") is not False else _figure(speed, 299792458),
                       "unit": "m/s"},
             "gear": _state_words(sh.get("gear"), GEAR_WORDS),
@@ -511,6 +514,9 @@ def _ship_readouts(sh, ground=False, rig=None, fx=None):
         band["mode"]["spooling"] = sh.get("master_spooling") is True and band["mode"]["master"] is not None
         band["fight"] = _guard(lambda: _fight(fx))
         band["law"] = _guard(lambda: _law_marks(fx, "CS"))
+    if ex is not None:
+        band["doors"] = _guard(lambda: _band_doors(ex))
+        band["ifcs"] = _guard(lambda: _band_ifcs(ex))
     return band
 
 
@@ -558,7 +564,8 @@ def _fight(fx):
     """K1, the shields and the hull. `shields` None: the ship sent no shields message (no row). Its text
     is CIG's, else the level's percent, else None (the page's `?`); red only at 0 with the shields' power on
     and outside NAV, never toned by a face: in NAV, and with their power off, the game itself takes them to 0
-    within seconds [seen, the capture of Dec 19, T1044], so that 0 is no alarm.
+    within seconds [seen, the capture of Dec 19, T1044], so that 0 is no alarm. The faces (and `low`, one of
+    them) are toned under the same condition alone: they pass through amber and red while they fall (T1054).
     `faces` with two or four of them; `low` the weakest, the first of the lowest in CIG's order, None when
     the faces are equal (none is weaker: all full, all down). `hull` text None: not sent."""
     sh, hull = fx.get("shields"), fx.get("hull")
@@ -567,10 +574,10 @@ def _fight(fx):
         level = sh.get("level") if _number(sh.get("level")) else None
         vals = sh.get("faces") if isinstance(sh.get("faces"), list) else []
         keys = FACE_KEYS.get(len(vals), "")
-        faces = [{"k": k, "fill": v, "tone": _level_tone(v)} for k, v in zip(keys, vals)]
-        low = min(faces, key=lambda f: f["fill"]) if len({f["fill"] for f in faces}) > 1 else None
         ship = fx.get("ship") or {}
         meant_up = (ship.get("power") or {}).get("shields") is True and ship.get("master") != "NAV"
+        faces = [{"k": k, "fill": v, "tone": _level_tone(v) if meant_up else None} for k, v in zip(keys, vals)]
+        low = min(faces, key=lambda f: f["fill"]) if len({f["fill"] for f in faces}) > 1 else None
         shields = {"text": sh.get("text") or _pct(level), "fill": level if level is not None else 0,
                    "tone": "bad" if level == 0 and meant_up else None, "faces": faces or None,
                    "low": {"text": "%s %s" % (low["k"], _pct(low["fill"])), "tone": low["tone"]} if low else None}
@@ -836,6 +843,472 @@ def injury_words(st):
     return "%s injury: %s, tier %d" % (i["severity"], i["part"].lower(), i["tier"])
 
 
+# ---------------------------------------------------------------------------- the status pages (stage EV)
+
+# 5.0's telemetry whole (plan T1049 section 7, stage EV, T1054): the pages Ship, Me and Game, made of sections.
+# One function makes a section, for its page and for the `free` of a live view (5.5), so the two cannot differ: a
+# dict {"key", "title", "tier", "cells"}, or None when its message is absent. The labels, the kinds and the order of
+# the cells are the tables below. A value with a catalog id is CIG's own text as it came (`cig`, R-E6), None (the
+# page's `?`) when it did not; only what CIG does not format is formatted here. A cell's `k` is its name in its
+# section, the same in every message. dashboard/STATE.md, "The status pages", has the shapes.
+FREE_VIEWS = ("now", "travel", "combat", "mining", "salvage", "cargo", "mission")
+FREE_SEAT = ("flight", "doors")                  # in a seat, top to bottom...
+FREE_SEAT_OF = {"combat": ("weapons", "lamps", "flight", "doors")}     # ...and on a view with a list of its own
+FREE_FOOT = ("vitals", "surroundings")           # on foot and in EVA
+SHIP_SECTIONS = ("flight", "doors", "ship", "power", "lamps", "assists", "weapons", "settings")
+ME_SECTIONS = ("vitals", "surroundings", "seat")
+GAME_SECTIONS = ("client", "network", "server", "stream")
+
+# (the cell's `k`, its label, its catalog id)
+FLIGHT_TOP = (("alt", "Altitude", "alt"), ("radar_alt", "Above ground", "radar_alt"), ("climb", "Climb", "vsi"),
+              ("heading", "Heading", "heading"))
+FLIGHT_FORCES = (("g", "G-force", "g_current"), ("g_peak", "Peak G", "g_max"), ("density", "Air density", "atmo_density"))
+VITAL_GAUGES = (("health", "Health"), ("oxygen", "Oxygen"), ("hunger", "Hunger"), ("thirst", "Thirst"))   # also their ids
+AIR_FIGURES = (("pressure", "Pressure", "pressure"), ("ext_temp", "Outside temperature", "ext_temp"))
+CLIENT_FIGURES = (("fps", "Frame rate", "fps"), ("frame_ms", "Frame time", "frame_ms"), ("main_ms", "Main thread", "main_ms"),
+                  ("render_ms", "Render thread", "render_ms"), ("gpu_ms", "GPU", "gpu_ms"))
+# (the model's key and the cell's `k`, its label)
+POWER_CELLS = (("powerplants", "Power plants"), ("engines", "Engines"), ("weapons", "Weapons"), ("coolers", "Coolers"),
+               ("life_support", "Life support"), ("gravity_generators", "Gravity generators"), ("sensors", "Sensors"),
+               ("shield_generators", "Shield generators"), ("shield_emitters", "Shield emitters"))
+LAMP_CELLS = (("pwr", "Power"), ("wpn", "Weapons"), ("thr", "Thrusters"), ("shld", "Shields"), ("cool", "Cooling"),
+              ("qdrv", "Quantum drive"), ("radr", "Radar"), ("prox", "Proximity"), ("hit", "Hit"), ("misl", "Missile"))
+ASSIST_CELLS = (("coupled", "Coupled"), ("esp", "ESP"), ("gravity_compensation", "Gravity compensation"), ("g_safe", "G-safe"),
+                ("cruise", "Cruise control"), ("speed_limiter", "Speed limiter"), ("proximity_assist", "Proximity assist"),
+                ("proximity_assist_landing", "Proximity (landing)"), ("stability", "Stability assist"),
+                ("ifcs_core", "IFCS core"), ("wind_compensation", "Wind compensation"), ("command_behaviour", "Control surfaces"))
+FLIGHT_SETTING_CELLS = (("spacebrake_boost", "Spacebrake uses boost"), ("g_safe_off_by_boost", "G-safe off in boost"),
+                        ("hud_scm", "Advanced HUD in SCM"), ("hud_nav", "Advanced HUD in NAV"), ("hud_labels", "HUD labels"),
+                        ("course_prediction", "Course prediction"))
+WEAPON_SETTING_CELLS = (("gimbals_locked", "Gimbals locked"), ("staggered_fire", "Staggered fire"),
+                        ("precision_lines", "Precision lines"), ("single_pips", "Single pip"), ("lag_pips", "Lag pips"),
+                        ("fading_pips", "Fading pips"), ("magnified_ui", "Magnified weapon view"),
+                        ("fallback_convergence", "Fallback convergence"))
+WEAPON_LAMPS = (("powered", "Power"), ("ready", "Ready"), ("in_preset", "Preset"))
+MAX_WEAPON_CELLS = 8
+# The words: the model's word -> the page's.
+DOOR_WORDS, LOCK_WORDS = {"open": "Open", "closed": "Closed"}, {"locked": "Locked", "unlocked": "Unlocked"}
+TYPE_WORDS = {"SPACESHIP": "Spaceship", "GROUND": "Ground vehicle", "GRAVLEV": "Gravlev", "BOAT": "Boat"}
+TRANSFORM_WORDS = {"in": "Retracted", "out": "Deployed", "moving": "Moving"}
+LOCO_WORDS = {"foot": "On foot", "eva": "EVA", "seated": "Seated"}
+ROLE_WORDS = {"pilot": "Pilot", "gunner": "Gunner", "crew": "Crew"}
+OPERATOR_FULL = {"GUN": "Guns", "MSL": "Missiles", "SCN": "Scanning", "MINE": "Mining", "SALV": "Salvage",
+                 "QTM": "Quantum navigation", "TUR": "Turret", "REFUEL": "Refuel", "INACTIVE": "Inactive"}
+GAME_STATE_WORDS = {"front_end": "Main menu", "loading": "Loading", "in_game": "In game"}
+EVENT_WORDS = {"spawn": "Spawned", "dead": "Died", "enter_seat": "Entered a seat", "leave_seat": "Left a seat",
+               "respawn": "Respawned", "downed": "Downed"}
+# A toned cell's mark word (PG-1: a color needs its shape and a word), (warn, bad): the body temperature's is the
+# side it crossed, at either level. Intoxication's own word is its mark, and the missile's is its lamp's.
+LIMIT_MARKS = {**dict.fromkeys(("oxygen", "health", "hunger", "thirst", "fuel_h2", "fuel_qt"), ("LOW", "VERY LOW")),
+               "radiation": ("HIGH", "VERY HIGH"), "intoxication": (None, None), "missile": (None, None)}
+NO_MODEL_NOTE = "No readings from the game"
+NO_SHIP_NOTES = {"foot": "No ship: you are on foot", "eva": "No ship: you are in EVA"}     # else "No ship"
+NO_ME_NOTE = "No reading of you yet"
+DEBUG_OFF_NOTE = "The game's Debug Info option is off"
+NO_FORCE_FEEDBACK = "Not sent by the game yet"
+
+
+def _ex(ctx):
+    """The stream's model when it has stage EM's keys (readouts._stage_e always gives the key `stream`), else
+    None. Every key of stage EV hangs on it (R-E10)."""
+    m = ctx.f.readouts
+    return m if isinstance(m, dict) and "stream" in m else None
+
+
+def _of(node, key):
+    """`node[key]` when it is a dict, else {}: a block of the model whose message may be absent."""
+    v = node.get(key) if isinstance(node, dict) else None
+    return v if isinstance(v, dict) else {}
+
+
+def _limit_tone(wid, model):
+    """(tone, mark) of the reading the warning `wid` of readouts.LIMITS watches, on its value now, with no memory:
+    the one table the alerts are worked out from (R-E9), so a cell and its alert cannot disagree."""
+    limit = next(lim for lim in readoutslib.LIMITS if lim.id == wid)
+    tone = readoutslib.level(model, limit)
+    if tone is None:
+        return None, None
+    if wid == "body_temp":
+        v = model["vitals"]["body_temp_c"]
+        return tone, "COLD" if v < (limit.low[0] + limit.high[0]) / 2 else "HOT"
+    return tone, LIMIT_MARKS[wid][readoutslib.LEVELS.index(tone)]
+
+
+def _stats_tone(name, value, limits, game=None):
+    """(tone, mark) as the stats panel judges `value` for its row `name` (sysstats._judged, with its own two words),
+    by `limits`, its pairs (`Ctx.stats_limits`; None: the recommended ones). None for the server's rows in the menu and
+    while loading (`game`, the model's), where no server is joined and the panel draws a dash."""
+    if value is None or (isinstance(game, dict) and game.get("state") in statslib.MENU_STATES):
+        return None, None
+    tone, mark = statslib._judged(name, value, limits, None, {}, {})
+    return (tone, mark) if tone in ("warn", "bad") else (None, None)
+
+
+def _sx(key, title, tier, cells):
+    return {"key": key, "title": title, "tier": tier, "cells": cells}
+
+
+def _c_figure(k, label, text, tone=None, mark=None):
+    return {"k": k, "label": label, "kind": "figure", "text": text, "tone": tone, "mark": mark}
+
+
+def _c_gauge(k, label, text, fill, tone=None, mark=None):
+    """`fill` None: not known, the text alone."""
+    return {"k": k, "label": label, "kind": "gauge", "text": text, "fill": fill, "tone": tone, "mark": mark}
+
+
+def _c_text(k, label, text, tone=None):
+    return {"k": k, "label": label, "kind": "text", "text": text, "tone": tone}
+
+
+def _lit(on):
+    return "on" if on is True else "off" if on is False else "unknown"
+
+
+def _c_lamp(k, label, on, words=("ON", "OFF"), can=True):
+    """A lamp from a flag: lit, dark, not installed (`can` False) or not known (no flag: no word either)."""
+    state = "na" if can is False else _lit(on)
+    text = {"on": words[0], "off": words[1], "na": "N/I"}.get(state)
+    return {"k": k, "label": label, "kind": "lamp", "state": state, "text": text, "tone": None}
+
+
+def _share(now, top):
+    """`now` of `top` as a fill, 0 to 1; None without both, or with a `top` of 0."""
+    if not _number(now) or not _number(top) or top <= 0:
+        return None
+    return round(min(1.0, max(0.0, now / top)), 4)
+
+
+def _sx_flight(ex):
+    f = ex.get("flight")
+    if not isinstance(f, dict):
+        return None
+    cig, boost = _of(ex, "cig"), _of(f, "boost")
+    tone, mark = ("bad", "CRITICAL") if boost.get("critical") is True else \
+        (None, "ENGAGED" if boost.get("engaged") is True else None)
+    return _sx("flight", "Flight", 1, [
+        *(_c_figure(k, label, cig.get(fid)) for k, label, fid in FLIGHT_TOP),
+        _c_lamp("landed", "Landed", f.get("landed"), ("LANDED", "IN FLIGHT")),
+        *(_c_figure(k, label, cig.get(fid)) for k, label, fid in FLIGHT_FORCES),
+        _c_gauge("boost", "Boost", _pct(boost.get("reserves")), boost.get("reserves"), tone, mark),
+        _c_gauge("boost_out", "Boost output", _pct(boost.get("output")), boost.get("output"))])
+
+
+def _sx_doors(ex):
+    d = _of(ex, "systems").get("doors")
+    if not isinstance(d, dict):
+        return None
+    tone = "warn" if _of(ex, "flight").get("landed") is False else None
+    return _sx("doors", "Doors", 1, [
+        _c_text("open", "Doors", DOOR_WORDS.get(d.get("open")), tone if d.get("open") == "open" else None),
+        _c_text("lock", "Locks", LOCK_WORDS.get(d.get("lock")), tone if d.get("lock") == "unlocked" else None)])
+
+
+def _sx_ship(ex):
+    sh, me = ex.get("ship"), _of(ex, "me")
+    if not isinstance(sh, dict):
+        return None
+    cells = [_c_text("type", "Type", TYPE_WORDS.get(sh.get("type")))]
+    moved = TRANSFORM_WORDS.get(_of(ex, "flight").get("transformation"))
+    if moved is not None:                              # only when sent: most ships have none
+        cells.append(_c_text("transformation", "Transformation", moved))
+    if me.get("turret") is True:
+        cells.append(_c_lamp("turret_lamp", "Turret light amplification", me.get("turret_lamp")))
+    return _sx("ship", "Ship", 1, cells)
+
+
+def _sx_power(ex):
+    p = _of(ex, "systems").get("power")
+    if not isinstance(p, dict):
+        return None
+    return _sx("power", "Power", 2, [_c_lamp(k, label, p.get(k)) for k, label in POWER_CELLS])
+
+
+def _sx_lamps(ex):
+    """The ten warning lamps: lit for a minor or a major state, whose flashing is in CIG's word alone (PG-3)."""
+    lamps, cig = _of(ex, "systems").get("lamps"), _of(ex, "cig")
+    if not isinstance(lamps, dict):
+        return None
+    cells = []
+    for k, label in LAMP_CELLS:
+        word = lamps.get(k) or ""
+        tone = "bad" if word.startswith("major") else "warn" if word.startswith("minor") else None
+        cells.append({"k": k, "label": label, "kind": "lamp", "state": "on" if tone else "off" if word else "unknown",
+                      "text": cig.get("ann_" + k) if word else None, "tone": tone})
+    return _sx("lamps", "Warning lamps", 2, cells)
+
+
+def _sx_assists(ex):
+    """Never toned: an assist that is off is a state (fact 7). Lit: in effect now; `na`: the ship has none."""
+    a = ex.get("assists")
+    if not isinstance(a, dict):
+        return None
+    return _sx("assists", "Assists", 2, [_c_lamp(k, label, _of(a, k).get("on"), can=_of(a, k).get("can"))
+                                         for k, label in ASSIST_CELLS])
+
+
+def _weapon_label(ref, cls):
+    """A weapon's name: the game's with its size, when the reference tables have the class (`RefData.ship_weapon`,
+    T1053), else the class in words, "KLWE LaserRepeater S1"; "Weapon" for one with no class."""
+    if not isinstance(cls, str):
+        return "Weapon"
+    look = getattr(ref, "ship_weapon", None)
+    row = _guard(lambda: look(cls)) if callable(look) else None
+    name, size = (row.get("name"), row.get("size")) if isinstance(row, dict) else (None, None)
+    if not isinstance(name, str) or not name:
+        return cls.replace("_", " ")
+    return "%s S%d" % (name, size) if isinstance(size, int) and not isinstance(size, bool) and size > 0 else name
+
+
+def _sx_weapons(ex, ref=None):
+    """`more`: the weapons without a cell. The preset's name is a text the game sent (R-E5)."""
+    w = ex.get("weapons")
+    if not isinstance(w, dict):
+        return None
+    items = w.get("list") or []
+    preset = _fx_texts(ex).get("preset") or ("Preset %d" % w["preset"] if w.get("preset") is not None else None)
+    cells = [_c_text("preset", "Preset", preset), _c_figure("ready", "Ready", "%d of %d" % (w["ready"], w["total"]))]
+    cells += [{"k": "w%d" % i, "label": _weapon_label(ref, x.get("class")), "kind": "weapon",
+               "lamps": [{"label": label, "state": _lit(x.get(key))} for key, label in WEAPON_LAMPS]}
+              for i, x in enumerate(items[:MAX_WEAPON_CELLS])]
+    return dict(_sx("weapons", "Weapons", 2, cells), more=max(0, len(items) - MAX_WEAPON_CELLS) + w.get("more", 0))
+
+
+def _sx_settings(ex):
+    """The flight settings' six (the assists' message) and the weapons' eight; those of an absent message are left
+    out."""
+    a, w = ex.get("assists"), _of(ex, "weapons").get("settings")
+    cells = [_c_lamp(k, label, a.get(k)) for k, label in FLIGHT_SETTING_CELLS] if isinstance(a, dict) else []
+    if isinstance(w, dict):
+        cells += [_c_lamp(k, label, w.get(k)) for k, label in WEAPON_SETTING_CELLS]
+    return _sx("settings", "Settings", 3, cells) if cells else None
+
+
+def _sx_vitals(ex):
+    v, cig = ex.get("vitals"), _of(ex, "cig")
+    if not isinstance(v, dict):
+        return None
+    cells = [_c_gauge(k, label, cig.get(k), _share(_of(v, k).get("now"), _of(v, k).get("max")), *_limit_tone(k, ex))
+             for k, label in VITAL_GAUGES]
+    return _sx("vitals", "Vitals", 1, cells + [
+        _c_figure("body_temp", "Body temp", cig.get("body_temp"), *_limit_tone("body_temp", ex)),
+        _c_figure("heart_rate", "Heart rate", cig.get("heart_rate")),
+        _c_text("intoxication", "Intoxication", cig.get("intoxication"), _limit_tone("intoxication", ex)[0])])
+
+
+def _sx_surroundings(ex):
+    cig = _of(ex, "cig")
+    if not isinstance(ex.get("surroundings"), dict):
+        return None
+    return _sx("surroundings", "Surroundings", 1, [
+        _c_text("air", "Air", cig.get("breathable")),
+        *(_c_figure(k, label, cig.get(fid)) for k, label, fid in AIR_FIGURES),
+        _c_figure("radiation", "Radiation", cig.get("ambient_radiation"), *_limit_tone("radiation", ex)),
+        _c_figure("gravity", "Gravity", cig.get("gravity"))])
+
+
+def _sx_seat(ex, rig=None):
+    """Role and Operator mode only while seated: CIG sets the operator mode only then. It is the MODE cell's (`rig`,
+    stage M2), else the stream's own word; the rule's "?" is not known."""
+    me = ex.get("me")
+    if not isinstance(me, dict):
+        return None
+    cells = [_c_text("state", "State", LOCO_WORDS.get(me.get("locomotion")))]
+    if me.get("locomotion") == "seated":
+        op = rig.get("operator") if isinstance(rig, dict) else None
+        op = op if op is not None else _of(_of(ex, "ship"), "operator").get("word")
+        cells += [_c_text("role", "Role", ROLE_WORDS.get(me.get("role"))),
+                  _c_text("operator", "Operator mode", OPERATOR_FULL.get(op) if isinstance(op, str) else None)]
+    crime = (_law_marks({"crime": ex.get("crime")}, "CrimeStat") or {}).get("crime") or {}
+    return _sx("seat", "Seat", 2, cells + [
+        _c_lamp("armistice", "Armistice", ex.get("armistice")),
+        _c_figure("crime", "CrimeStat", _figure(ex.get("crime"), readoutslib.MAX_CRIME), crime.get("tone"))])
+
+
+def _sx_client(ex, limits=None):
+    """The game's own figures of this PC (its Debug Info option), then its state, its mode's id and its menu; the
+    cells of an absent message are left out."""
+    d, g, cig = ex.get("debug"), ex.get("game"), _of(ex, "cig")
+    cells = []
+    if isinstance(d, dict):
+        used, top = d.get("vram_used_mb"), d.get("vram_budget_mb")
+        fill = _share(used, top)
+        vram = _c_gauge("vram", "Video memory", cig.get("vram"), fill,
+                        *_stats_tone("vram", None if fill is None else 100.0 * used / top, limits))
+        vram["of"] = None if fill is None else "of {:,} MB".format(top)
+        cells = [_c_figure(k, label, cig.get(fid)) for k, label, fid in CLIENT_FIGURES] + [
+            vram, _c_figure("universe", "Universe clock", _utc_clock(d.get("universe_ms")))]
+    if isinstance(g, dict):
+        cells += [_c_text("state", "State", GAME_STATE_WORDS.get(g.get("state"))), _c_text("mode", "Mode", g.get("mode")),
+                  _c_lamp("menu", "Pause menu", g.get("menu"), ("OPEN", "CLOSED"))]
+    return _sx("client", "Client", 1, cells) if cells else None
+
+
+def _sx_network(ex, limits=None):
+    d, cig, game = _of(ex, "debug"), _of(ex, "cig"), ex.get("game")
+    ping, loss, received, sent = (d.get(k) for k in ("ping_ms", "loss_pct", "net_in_bps", "net_out_bps"))
+    if ping is loss is received is sent is None:       # its message is absent (in the menu, or the option is off)
+        return None
+    return _sx("network", "Network", 2, [
+        _c_figure("ping", "Ping", cig.get("ping"),         # judged on the number the stats panel shows, as it does
+                  *_stats_tone("ping", None if ping is None else statslib._half_up(ping), limits, game)),
+        _c_figure("loss", "Packet loss", cig.get("packet_loss"),
+                  *_stats_tone("loss", None if loss is None else statslib._loss_shown(loss), limits, game)),
+        _c_figure("received", "Received", _rate(received)), _c_figure("sent", "Sent", _rate(sent))])
+
+
+def _sx_server(ex, limits=None):
+    d = _of(ex, "debug")
+    fps, low, top, hitches = (d.get(k) for k in ("server_fps", "server_min_ms", "server_max_ms", "server_hitches"))
+    if fps is low is top is hitches is None:
+        return None
+    return _sx("server", "Server", 2, [
+        _c_figure("fps", "Frame rate", _of(ex, "cig").get("server_fps"),
+                  *_stats_tone("server_fps", None if fps is None else statslib._half_up(fps), limits, ex.get("game"))),
+        _c_figure("min_ms", "Shortest frame", _ms_text(low)), _c_figure("max_ms", "Longest frame", _ms_text(top)),
+        _c_figure("hitches", "Hitches", _figure(hitches, readoutslib.MAX_HITCHES))])
+
+
+def _sx_stream(ex, tz=None):
+    s = _of(ex, "stream")
+    events, ff, at = _of(s, "events"), s.get("force_feedback") or 0, s.get("game_time_ms")
+    seen = ["%s %s" % (word, "{:,}".format(events[k])) for k, word in EVENT_WORDS.items() if events.get(k)]
+    return _sx("stream", "Stream", 2, [
+        _c_figure("sequence", "Game frame", _figure(s.get("sequence"), readoutslib.MAX_WHOLE)),
+        _c_figure("clock", "Game clock", clock(at / 1000, tz) if _last_t(at) else None),
+        _c_text("last_event", "Last event", EVENT_WORDS.get(s.get("last_event"), "None yet")),
+        _c_text("force_feedback", "Force feedback",
+                "Sent: {:,} sample{}".format(ff, "" if ff == 1 else "s") if ff else NO_FORCE_FEEDBACK),
+        _c_text("events", "Events", " · ".join(seen) or "None yet")])
+
+
+def _rate(bps):
+    """Bits a second as "850 kb/s", from 1,000 kb/s "1.2 Mb/s"; "0 kb/s" only for none at all."""
+    if not _number(bps) or bps < 0:
+        return None
+    kb = max(1 if bps else 0, int(bps / 1000 + 0.5))
+    return "%d kb/s" % kb if kb < 1000 else "{:,.1f} Mb/s".format(bps / 1e6)
+
+
+def _ms_text(v):
+    """Milliseconds: one decimal under 100, whole from there ("38.2 ms", "1,240 ms")."""
+    if not _number(v):
+        return None
+    return "%.1f ms" % v if round(v, 1) < 100 else "{:,} ms".format(int(v + 0.5))
+
+
+def _utc_clock(ms):
+    """The time of day in UTC of the game's universe clock, "2:14:07 PM". Its date is not shown: it reads a year of
+    its own [verify, plan T1049 fact 7]. 0 is proto3's "not sent"."""
+    if not isinstance(ms, int) or isinstance(ms, bool) or ms <= 0:
+        return None
+    s = ms // 1000 % 86400
+    return "%d:%02d:%02d %s" % ((s // 3600 + 11) % 12 + 1, s // 60 % 60, s % 60, "AM" if s < 43200 else "PM")
+
+
+def _section(ctx, ex, key):
+    """One section by its key, in a guard of its own: a fault costs that section."""
+    make = {"flight": _sx_flight, "doors": _sx_doors, "ship": _sx_ship, "power": _sx_power, "lamps": _sx_lamps,
+            "assists": _sx_assists, "weapons": lambda x: _sx_weapons(x, ctx.ref), "settings": _sx_settings,
+            "vitals": _sx_vitals, "surroundings": _sx_surroundings, "seat": lambda x: _sx_seat(x, ctx.rig),
+            "client": lambda x: _sx_client(x, ctx.stats_limits), "network": lambda x: _sx_network(x, ctx.stats_limits),
+            "server": lambda x: _sx_server(x, ctx.stats_limits), "stream": lambda x: _sx_stream(x, ctx.tz)}[key]
+    return _guard(lambda: make(ex))
+
+
+def _sections(ctx, ex, keys):
+    return [s for s in (_section(ctx, ex, k) for k in keys) if s is not None]
+
+
+def _status(name, ex, sections=(), title=None, sub=None, note=None):
+    return {"view": name, "status": {"page": name, "title": title, "sub": sub, "stale": ex is not None and ex.get("stale") is True,
+                                     "note": note if ex is not None else NO_MODEL_NOTE, "sections": list(sections)}}
+
+
+def ship_status(ctx):
+    """The Ship page (plan T1049 7.1). `title` and the maker in `sub` are texts the game sent (R-E5); without them
+    the ships table's name, and no maker."""
+    ex = _ex(ctx)
+    if ex is None:
+        return _status("ship", None)
+    if not isinstance(ex.get("ship"), dict):
+        return _status("ship", ex, note=NO_SHIP_NOTES.get(_of(ex, "me").get("locomotion"), "No ship"))
+    texts, landed = _fx_texts(ex), _of(ex, "flight").get("landed")
+    sub = [texts.get("maker"), TYPE_WORDS.get(ex["ship"].get("type")), {True: "Landed", False: "In flight"}.get(landed)]
+    return _status("ship", ex, _sections(ctx, ex, SHIP_SECTIONS),
+                   title=texts.get("ship") or _guard(lambda: _seat_ship_name(ctx, _ship_name(ctx))),
+                   sub=" · ".join(x for x in sub if x) or None)
+
+
+def me_status(ctx):
+    """The Me page (7.2)."""
+    ex = _ex(ctx)
+    if ex is None:
+        return _status("me", None)
+    me = ex.get("me")
+    if not isinstance(me, dict):
+        return _status("me", ex, note=NO_ME_NOTE)
+    words = [LOCO_WORDS.get(me.get("locomotion")), ROLE_WORDS.get(me.get("role"))]
+    return _status("me", ex, _sections(ctx, ex, ME_SECTIONS), title=" · ".join(x for x in words if x) or None)
+
+
+def game_status(ctx):
+    """The Game page (7.3)."""
+    ex = _ex(ctx)
+    if ex is None:
+        return _status("game", None)
+    return _status("game", ex, _sections(ctx, ex, GAME_SECTIONS), title=GAME_STATE_WORDS.get(_of(ex, "game").get("state")),
+                   note=DEBUG_OFF_NOTE if ex.get("debug") is None else None)
+
+
+def _free(ctx, view):
+    """The sections at the foot of the live view `view` (plan T1049 5.5): in a seat Flight and Doors (Combat's four),
+    on foot and in EVA Vitals and Surroundings, each the very section of its page; None when none is left."""
+    ex = _ex(ctx)
+    if isinstance(ex.get("flight"), dict):
+        keys = FREE_SEAT_OF.get(view, FREE_SEAT)
+    else:
+        keys = FREE_FOOT if isinstance(ex.get("vitals"), dict) else ()
+    made = _sections(ctx, ex, keys)
+    return {"stale": ex.get("stale") is True, "sections": made} if made else None
+
+
+def _with_free(ctx, made):
+    """A live view's model with its key `free`: on FREE_VIEWS, and only from a model with stage EM's keys (R-E10)."""
+    if made["view"] in FREE_VIEWS and _ex(ctx) is not None:
+        made["free"] = _guard(lambda: _free(ctx, made["view"]))
+    return made
+
+
+# The band's two rows (plan T1049 5.3). IFCS_BAND: the lamps the IFCS row may draw, in order. `limit` is held back
+# (Q2): no recording shows `speed_limiter` follow a press of js2 13, and it has changed with no press; the lead adds
+# it, ("g_safe", "limit"), once a recording shows it, or when the user says so.
+IFCS_BAND = ("g_safe",)
+IFCS_LAMPS = {"g_safe": ("G-SAFE", "g_safe"), "limit": ("LIMIT", "speed_limiter")}     # the label, the assist
+
+
+def _band_doors(ex):
+    """The DOORS row: None with no doors message and while closed and locked; one word, amber only while the ship is
+    not landed. `text` None (the page's `?`): the word cannot be made."""
+    d = _of(ex, "systems").get("doors")
+    if not isinstance(d, dict) or (d.get("open") == "closed" and d.get("lock") == "locked"):
+        return None
+    text = "OPEN" if d.get("open") == "open" else \
+        "UNLOCKED" if d.get("open") == "closed" and d.get("lock") == "unlocked" else None
+    return {"text": text, "tone": "warn" if text and _of(ex, "flight").get("landed") is False else None}
+
+
+def _band_ifcs(ex):
+    """The IFCS row's lamps: each assist of IFCS_BAND the ship has, lit while it is in effect now; None with none."""
+    out = []
+    for k in IFCS_BAND:
+        label, name = IFCS_LAMPS[k]
+        a = _of(_of(ex, "assists"), name)
+        if a.get("can") is True:
+            out.append({"k": k, "label": label, "state": _lit(a.get("on"))})
+    return out or None
+
+
 # ---------------------------------------------------------------------------- the views
 
 def now_view(ctx):
@@ -876,7 +1349,7 @@ def now_view(ctx):
     if fx is not None:                    # stage BM (plan T1009 K5, K6): the SDK path alone
         made["tracked"] = _guard(lambda: tracked_block(ctx, fx))
         made["where"] = _guard(lambda: _where_now(fx))
-    return made
+    return _with_free(ctx, made)
 
 
 def _here_digest(ctx):
@@ -1022,7 +1495,7 @@ def travel_view(ctx):
     fx = _fx(ctx)
     if fx is not None:                    # stage BM (plan T1009 K4): the SDK path alone
         made["qt"] = _guard(lambda: _qt(fx))
-    return made
+    return _with_free(ctx, made)
 
 
 def _targets(ctx):
@@ -1699,7 +2172,7 @@ def mining_view(ctx):
         ", ".join(x for x in (spot_name, body) if x)
     if ctx.run:
         where = (where + " · " if where else "") + "plan: %s" % ctx.run["name"]
-    return {"view": "mining",
+    made = {"view": "mining",
             "where": where or None,
             "spot": spot, "spot_known": ref["spot_known"],
             "ores_from": ores_from,
@@ -1713,6 +2186,7 @@ def mining_view(ctx):
             "refine": _refine_rows(ctx, [o["name"] for o in ores], system),
             "contract": _contract_of_view(ctx, "mining"),
             "controls": controls(ctx, "mining")}
+    return _with_free(ctx, made)
 
 
 def _refine_rows(ctx, ores, system=None):
@@ -1827,7 +2301,7 @@ def salvage_view(ctx):
         scan = None
     if sell is None:
         sell = _guard(lambda: _salvage_sell(ctx))
-    return {"view": "salvage",
+    made = {"view": "salvage",
             "where": where,
             "goal": g, "hold": hold,
             "next": sv.get("next") or (leg or {}).get("do"),
@@ -1835,6 +2309,7 @@ def salvage_view(ctx):
             "contract": _contract_of_view(ctx, "salvage"),
             "sell": sell,
             "controls": controls(ctx, "salvage")}
+    return _with_free(ctx, made)
 
 
 def _salvage_sell(ctx):
@@ -2288,7 +2763,7 @@ def combat_view(ctx):
     fx = _fx(ctx)
     if fx is not None:                    # stage BM (plan T1009 K5): the SDK path alone, in a ship and on foot
         made["tracked"] = _guard(lambda: tracked_block(ctx, fx))
-    return made
+    return _with_free(ctx, made)
 
 
 def cargo_view(ctx):
@@ -2377,7 +2852,7 @@ def cargo_view(ctx):
     fx = _fx(ctx)
     if fx is not None:                    # stage BM (plan T1009 K5): the SDK path alone
         model["tracked"] = _guard(lambda: tracked_block(ctx, fx))
-    return model
+    return _with_free(ctx, model)
 
 
 def _cargo_grid(ctx, need):
@@ -4558,10 +5033,11 @@ def mission_view(ctx):
             go = {"place": None, "sub": "Marker set by the contract"}
     others = [{"title": x["title"] or x["internal"] or "Untitled contract", "giver": x["giver_name"],
                "objective": x["objective"]} for x in cs if x is not c]
-    return {"view": "mission",
+    made = {"view": "mission",
             "contract": contract_block(ctx, c) if c else None,
             "go_next": go,
             "others": {"count": len(others), "items": others[:MAX_OTHERS]}}
+    return _with_free(ctx, made)
 
 
 def refinery_view(ctx):
@@ -5741,7 +6217,9 @@ def trade_view(ctx):
 MODELS = {"now": now_view, "travel": travel_view, "mining": mining_view, "salvage": salvage_view,
           "combat": combat_view, "cargo": cargo_view, "mission": mission_view, "refinery": refinery_view,
           "selling": selling_view, "preflight": preflight_view, "idle": idle_view,
-          "contracts": contracts_view, "crafting": crafting_view, "trade": trade_view}
+          "contracts": contracts_view, "crafting": crafting_view, "trade": trade_view,
+          # stage EV: the status pages. Not in plan.VIEWS until their page stage, so no pick reaches them yet
+          "ship": ship_status, "me": me_status, "game": game_status}
 
 
 def model(ctx, view, chosen=None):

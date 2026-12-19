@@ -162,6 +162,7 @@ def model(tracked=tf.DROP, hierarchy=("Stanton", "Invented Moon", "Invented Outp
 
 
 NEW_SHIP_KEYS = {"fight", "law"}
+STAGE_EV = {"free", "doors", "ifcs"}            # plan T1049's keys beside these: test_views_status.py pins them
 
 
 class TheNewKeys(unittest.TestCase):
@@ -177,8 +178,8 @@ class TheNewKeys(unittest.TestCase):
             for m in (model(), bare):
                 p = payload(view, m, RIG)
                 self.assertEqual(set(p), set(today))
-                self.assertEqual(set(p["model"]) - set(today["model"]), self.MODEL_KEYS[view], view)
-                self.assertEqual(set(p["readouts"]["ship"]) - set(today["readouts"]["ship"]), NEW_SHIP_KEYS)
+                self.assertEqual(set(p["model"]) - set(today["model"]) - STAGE_EV, self.MODEL_KEYS[view], view)
+                self.assertEqual(set(p["readouts"]["ship"]) - set(today["readouts"]["ship"]) - STAGE_EV, NEW_SHIP_KEYS)
                 self.assertEqual(set(p["readouts"]["ship"]["mode"]) - set(today["readouts"]["ship"]["mode"]), {"spooling"})
             self.assertFalse(self.MODEL_KEYS[view] & set(today["model"]), "never null: not there")
             self.assertEqual({k: v for k, v in p["model"].items() if k in self.MODEL_KEYS[view]},
@@ -195,8 +196,8 @@ class Fight(unittest.TestCase):
     """K1, `readouts.ship.fight`."""
 
     def fight(self, **readings):
-        f = readings.pop("f", None)
-        return payload("now", model(f=f, **readings))["readouts"]["ship"]["fight"]
+        f = readings.pop("f", None)      # the shields powered and in SCM unless a case says otherwise: only then is a face toned
+        return payload("now", model(f=f, **dict(self.UP, **readings)))["readouts"]["ship"]["fight"]
 
     def test_the_plans_example(self):
         self.assertEqual(self.fight(), {
@@ -243,6 +244,16 @@ class Fight(unittest.TestCase):
                                  ("the power not sent", {"power_shield_generators": tf.DROP}, None)):
             s = self.fight(f={}, shield_level=0.0, shield_faces=[0.0], **dict(self.UP, **over))["shields"]
             self.assertEqual((s["text"], s["fill"], s["tone"]), ("0%", 0, tone), what)
+
+    def test_the_faces_are_toned_only_while_the_shields_should_be_up(self):
+        """T1054: falling in NAV, or with their power off, they pass through amber and red: the same condition as the level's."""
+        for what, over, tones in (("in SCM, powered", {}, ["warn", "bad", None, None]),
+                                  ("in NAV, powered", {"master_mode": "NAVIGATION"}, [None] * 4),
+                                  ("in SCM, off", {"power_shield_generators": False}, [None] * 4),
+                                  ("the power not sent", {"power_shield_emitters": tf.DROP}, [None] * 4)):
+            s = self.fight(shield_faces=[0.4, 0.1, 0.9, 1.0], **over)["shields"]
+            self.assertEqual([x["tone"] for x in s["faces"]], tones, what)
+            self.assertEqual(s["low"], {"text": "B 10%", "tone": tones[1]}, what)
 
     def test_a_low_level_is_not_toned(self):
         s = self.fight(f={}, shield_level=0.1, shield_faces=[0.1])["shields"]
