@@ -409,6 +409,104 @@ class Check(Base):
             self.assertEqual(self.state(self.run_until_no_bridge(la2)), ("no bridge", sdk.REASON_NO_LAYOUT))
             self.assertEqual([c[0][1] for c in la2.calls], ["layout"])
 
+    def failing_once(self, la, first):
+        """popen= whose first `layout` call is `first(kw)`; every other call is `la`'s."""
+        calls = []
+
+        def popen(argv, **kw):
+            calls.append(argv[1])
+            if calls == ["layout"]:
+                return first(kw)
+            return la(argv, **kw)
+        return popen, calls
+
+    def test_one_failed_layout_call_costs_seconds_not_the_session(self):
+        """Review T1057 F2: a program in use for a moment, and a call that runs past its limit."""
+        def in_use(kw):
+            raise PermissionError(13, "in use")
+
+        def slow(kw):
+            return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], **kw)
+        for first in (in_use, slow):
+            with self.subTest(first=first.__name__), mock.patch.object(sdk, "LAYOUT_TIMEOUT_S", 0.3 if first is slow else 5.0):
+                popen, calls = self.failing_once(self.script([CONNECTED, {"wait_stdin": True}]), first)
+                waits = []
+                r = self.reader(popen, default_port=PORT, waiter=lambda ev, s: (waits.append(s), ev.wait(min(s, 0.05))))
+                r.start()
+                self.assertTrue(wait_for(lambda: self.state(r) == ("no bridge", sdk.REASON_NO_LAYOUT) or r.connected))
+                if first is slow:
+                    sdk.LAYOUT_TIMEOUT_S = 5.0       # the second call is a whole interpreter's start
+                self.assertTrue(wait_for(lambda: r.connected), self.state(r))
+                self.assertEqual(calls, ["layout", "layout", "run"])
+                self.assertEqual(waits.count(sdk.CHECK_S), 1, "one wait of CHECK_S between the two")
+                r.stop()
+                self.assertTrue(r.join(8))
+
+    def test_a_check_that_failed_is_made_again_though_the_program_stands(self):
+        """Review T1057 F2: build.json or the manifest put right with the same program file."""
+        def wrong_pin():
+            self.manifest.write_text(json.dumps({"sdk": {"commit": "0" * 40}}), encoding="utf-8")
+
+        def wrong_build():
+            self.write_build(sha="0" * 64)
+        for spoil, reason in ((wrong_pin, sdk.REASON_PIN), (wrong_build, sdk.REASON_HASH)):
+            with self.subTest(reason=reason):
+                spoil()
+                la = self.script([CONNECTED, {"wait_stdin": True}])
+                r = self.run_until_no_bridge(la)
+                self.assertEqual(self.state(r), ("no bridge", reason))
+                self.assertEqual(la.calls, [])
+                self.manifest.write_text(json.dumps({"sdk": {"commit": COMMIT}}), encoding="utf-8")
+                self.write_build()
+                self.assertTrue(wait_for(lambda: r.connected), self.state(r))
+                r.stop()
+                self.assertTrue(r.join(8))
+
+    def test_a_check_that_failed_for_a_moment_is_made_again_with_the_files_as_they_were(self):
+        answers = [sdk.REASON_NOT_BUILT]             # a scanner holds the program while it is read
+        real = sdk.check_program
+        la = self.script([CONNECTED, {"wait_stdin": True}])
+        with mock.patch.object(sdk, "check_program", side_effect=lambda *a: answers.pop() if answers else real(*a)) as check:
+            r = self.reader(la, default_port=PORT)
+            r.start()
+            self.assertTrue(wait_for(lambda: r.connected), self.state(r))
+        self.assertEqual(check.call_count, 2)
+
+    def test_a_good_check_is_not_repeated_while_the_three_files_stand(self):
+        la = self.script([CONNECTED, {"wait_stdin": True}])
+        with mock.patch.object(sdk, "check_program", wraps=sdk.check_program) as check:
+            r = self.reader(la, default_port=PORT)
+            r.start()
+            for n in (1, 2, 3):
+                self.assertTrue(wait_for(lambda: len(la.runs()) == n and r.connected), r.status())
+                self.running = False
+                self.assertTrue(wait_for(lambda: self.state(r) == ("idle", sdk.REASON_NOT_RUNNING)))
+                self.running = True
+        self.assertEqual(check.call_count, 1)
+        self.assertEqual([c[0][1] for c in la.calls[:4]], ["layout", "run", "run", "run"])
+
+    def test_a_pin_or_a_build_that_moves_under_a_running_service_stops_the_next_start(self):
+        """Review T1057 F2: the running bridge is left alone; its successor is not started."""
+        for spoil, reason in ((lambda: self.manifest.write_text(json.dumps({"sdk": {"commit": "0" * 40}}), encoding="utf-8"),
+                               sdk.REASON_PIN),
+                              (lambda: self.write_build(sha="0" * 64), sdk.REASON_HASH)):
+            with self.subTest(reason=reason):
+                self.manifest.write_text(json.dumps({"sdk": {"commit": COMMIT}}), encoding="utf-8")
+                self.write_build()
+                la = self.script([CONNECTED, {"wait_stdin": True}])
+                r = self.reader(la, default_port=PORT)
+                r.start()
+                self.assertTrue(wait_for(lambda: r.connected))
+                spoil()
+                time.sleep(0.3)
+                self.assertTrue(r.connected, "the one that runs goes on")
+                r.set_port(PORT + 1)
+                self.assertTrue(wait_for(lambda: self.state(r) == ("no bridge", reason)), self.state(r))
+                time.sleep(0.2)
+                self.assertEqual(len(la.runs()), 1)
+                r.stop()
+                self.assertTrue(r.join(8))
+
     def test_three_exits_in_sixty_seconds_then_one_try_every_300(self):
         clock = Clock()
 

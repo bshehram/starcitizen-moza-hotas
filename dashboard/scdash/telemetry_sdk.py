@@ -18,7 +18,8 @@ Python opens no connection here and never sees the passphrase: the bridge reads 
 own files under the LIVE folder it is handed (`--live`), and nothing else about it crosses.
 The program is started in one place (`_spawn`), with an argument list whose first word is one
 of `BRIDGE_COMMANDS`, no shell and no window, and only after its file passed the check against
-`scsdk/bin/build.json` and `scsdk/sdk_manifest.json` (R-S2). The stdout thread only parses a line
+`scsdk/bin/build.json` and `scsdk/sdk_manifest.json` (R-S2): a pass holds while the three files stand
+as they were (`files_key`), a failure is tried again every CHECK_S. The stdout thread only parses a line
 and swaps the newest frame in under the lock; the frame is put in the sparse form
 (`Layout.sparse`) and through `Readings.build()` in the caller's thread, once per new frame.
 Standard library only.
@@ -51,7 +52,7 @@ MAX_LAYOUT_BYTES = 4 << 20     # the layout command's output read at most
 LAYOUT_TIMEOUT_S = 5.0
 END_GRACE_S = 3.0              # after stdin is closed: the bridge ends within 2 s (R-S8), then kill()
 GATE_S = 1.0                   # the run loop looks at the gate and the process this often
-CHECK_S = 5.0                  # a program that failed its check is looked at again this often
+CHECK_S = 5.0                  # a check or a layout call that failed is made again this often
 RESTART_S = 5.0                # after an unexpected exit
 EXITS_WINDOW_S = 60.0          # three exits in this long: `no bridge` / `exits`
 EXITS_MAX = 3
@@ -206,6 +207,16 @@ def check_program(program, build, manifest):
     return None if isinstance(pin, str) and pin == commit else REASON_PIN
 
 
+def files_key(program, build, manifest):
+    """What a passed check stands on: the size and write time of the program, build.json and the
+    manifest, in that order. None when one of them cannot be looked at. Taken before the check, so
+    a file that changes while it runs gives another key at the next look."""
+    try:
+        return tuple((st.st_size, st.st_mtime_ns) for st in (os.stat(f) for f in (program, build, manifest)))
+    except (OSError, TypeError, ValueError):
+        return None
+
+
 class SdkReader:
     """The stream through the bridge (module docstring).
 
@@ -243,8 +254,7 @@ class SdkReader:
         self._proc = None
         self._layout = None
         self._readings = None
-        self._program_key = None       # (size, write time) the check and the layout were made for
-        self._check = None             # that check's reason, or None for passed
+        self._passed = None            # files_key() of the last check and layout that both passed, else None
         self._frame = None             # newest frame object, its receive time, its number
         self._frame_t = 0.0
         self._frame_no = 0
@@ -466,13 +476,13 @@ class SdkReader:
                     self._set(state="idle", reason=reason)
                     self._wait(wake, GATE_S)
                     continue
-                key = self._program_key
+                passed = self._passed
                 problem = self._ready()
                 if problem is not None:
                     self._set(state="no bridge", reason=problem)
                     self._wait(wake, CHECK_S)
                     continue
-                if self._program_key != key:
+                if self._passed != passed:
                     continue                       # a fresh check and layout call (up to LAYOUT_TIMEOUT_S): stop and the gate first (R-P3)
                 if next_try is not None and self.clock() < next_try:
                     self._wait(wake, min(EXITS_WINDOW_S, next_try - self.clock()))
@@ -499,29 +509,31 @@ class SdkReader:
             self._set(state="stopped", reason="")
 
     def _ready(self):
-        """None when the program passed its check and the layout is loaded, else the reason.
-        Both are made once per (size, write time) of the program file."""
-        try:
-            st = os.stat(self.program)
-            key = (st.st_size, st.st_mtime_ns)
-        except OSError:
-            self._program_key = None
-            return REASON_NOT_BUILT
-        if key == self._program_key:
-            return self._check
-        self._program_key = key
-        self._check = check_program(self.program, self.build_file, self.manifest_file)
-        if self._check is None:
-            layout = self._load_layout()
-            if layout is None:
-                self._check = REASON_NO_LAYOUT
-            else:
-                rdg = readings_mod.Readings(layout, layout.frame)
-                with self._lock:
-                    self._layout, self._readings = layout, rdg
-                    self._cache, self._failed_no = None, None
-                    self._st.update(layout=layout.hash, schema=layout.hash, missing_readings=list(rdg.missing))
-        return self._check
+        """None when the bridge may be started now, else the reason. Asked before every start. The
+        check and the layout call are made once for the three files as they stand (`files_key`): a pass
+        holds until one of them changes, so a pin or a build that moves under a running service is
+        looked at before the next start. A failure is never kept: both are made again at the next call
+        (CHECK_S later, in the run loop), since a slow or locked program or a file half written is
+        over in seconds (review T1057, F2)."""
+        key = files_key(self.program, self.build_file, self.manifest_file)
+        if key is not None and key == self._passed:
+            return None
+        self._passed = None
+        problem = check_program(self.program, self.build_file, self.manifest_file)
+        if problem is not None:
+            return problem
+        if key is None:
+            return REASON_NOT_BUILT                # a file that came between the look and the check: next time
+        layout = self._load_layout()
+        if layout is None:
+            return REASON_NO_LAYOUT
+        rdg = readings_mod.Readings(layout, layout.frame)
+        with self._lock:
+            self._layout, self._readings = layout, rdg
+            self._cache, self._failed_no = None, None
+            self._st.update(layout=layout.hash, schema=layout.hash, missing_readings=list(rdg.missing))
+        self._passed = key
+        return None
 
     def _spawn(self, command, *rest):
         """The one place the bridge is started: `[program, command, *rest]`, no shell, no window,

@@ -69,6 +69,13 @@ class Made(ts.Base):
         self.write_build(sha="0" * 64)
         self.assertIs(r.bridge_built(), False, "build.json changed: checked again")
 
+    def test_bridge_built_keeps_a_pass_and_never_a_failure(self):
+        """Review T1057 F2: the files stand as they were, and the first check met a locked program."""
+        r = self.make(program=self.program, build=self.build, manifest=self.manifest)
+        with mock.patch.object(sdk, "check_program", side_effect=[sdk.REASON_NOT_BUILT, None]) as check:
+            self.assertEqual([r.bridge_built() for _ in range(4)], [False, True, True, True])
+        self.assertEqual(check.call_count, 2)
+
 
 class SourceService(rs.RoCase):
     """The service over the bridge (in this process; nothing started unless a test says so)."""

@@ -5329,6 +5329,12 @@ false and with a `config.json` damaged at the start, no bridge is started.
 - **The old captures.** Two files of our own older format (`SCDTLM1`, `<data>/telemetry/capture-*.sctlm`, Nov
   27, 2026) are the user's data: nothing reads them any more, and nothing deletes them. The tag
   `own-telemetry-reader` has the code that reads them.
+- **The `SdkReader`'s check** (R-S2; review T1057 F2, T1060, 2026-12-19): asked before every start of the
+  bridge. A pass (`check_program` and the `layout` call) holds while the program, `build.json` and the
+  manifest keep their size and write time (`telemetry_sdk.files_key`), so a pin or a build that moves under
+  a running service stops the next start, not the bridge that runs. A failure is never kept: check and
+  layout are made again every `CHECK_S` (5 s) while the gate is open, so a program locked for a moment or a
+  slow `layout` call at the game's start costs seconds. `Readouts.bridge_built()` follows the same rule.
 - **The `SdkReader`'s lifetime** (R-P3, review T1022, built as T1028): after a fresh check and `layout` call
   (up to 5 s) the run loop goes round again, so a `stop()` or a gate shut during that call starts no
   `run`; a `start()` right after a `stop()` joins the old run thread before its first start, so two

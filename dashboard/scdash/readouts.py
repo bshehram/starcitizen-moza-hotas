@@ -36,7 +36,6 @@ neither, so the model is built for both a vehicle part that stops and one that l
 """
 import hashlib
 import math
-import os
 import re
 import time
 from collections import namedtuple
@@ -1084,8 +1083,7 @@ class Readouts:
         self._last_event = None       # the last kind's word; no time is kept
         self._ff_samples = 0          # samples whose snapshot held a force feedback part (R-E12)
         self._warnings = Warnings()   # the warnings' memory (stage EM)
-        self._built_key = None        # bridge_built(): the files' stats its answer was made for
-        self._built = None
+        self._built_key = None        # bridge_built(): telemetry_sdk.files_key() of the last check that passed
         self._live_dir = live_dir
         if reader is None:
             reader = telemetry_sdk.SdkReader(live_dir, game_running=self.allowed, default_port=None,
@@ -1279,22 +1277,25 @@ class Readouts:
 
     def bridge_built(self):
         """Whether the bridge's program passes its check (`telemetry_sdk.check_program`: built, its
-        hash, its pin), made again only when the program's, build.json's or the manifest's size or
-        write time moved."""
+        hash, its pin). A pass holds while the program, build.json and the manifest stand as they were
+        (`telemetry_sdk.files_key`, as the reader's own check does); a failure is not kept, so a file
+        that was locked for a moment does not shut the gate for the service's life (review T1057, F2)."""
         r = self._reader
         try:
-            key = tuple((st.st_size, st.st_mtime_ns) for st in
-                        (os.stat(f) for f in (r.program, r.build_file, r.manifest_file)))
-        except (OSError, AttributeError, TypeError, ValueError):
-            self._built_key, self._built = None, False
+            files = (r.program, r.build_file, r.manifest_file)
+        except AttributeError:            # a stand-in reader
+            return False
+        key = telemetry_sdk.files_key(*files)
+        if key is None:
+            self._built_key = None
             return False
         if key != self._built_key:
             try:
-                ok = telemetry_sdk.check_program(r.program, r.build_file, r.manifest_file) is None
+                ok = telemetry_sdk.check_program(*files) is None
             except Exception:             # noqa: BLE001 - not known to pass: not built
                 ok = False
-            self._built_key, self._built = key, ok
-        return self._built
+            self._built_key = key if ok else None
+        return self._built_key is not None
 
     # -- the bridge (plan T1009) ---------------------------------------------
 
