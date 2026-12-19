@@ -965,6 +965,15 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `reward_sizes`; 30 of 46 ladders, 208 of 377 rank slots, 37 of 39 organizations, 42 of 60 factions kept;
     the six ladders of `dashboard/reference/briefs.json` agree (`briefs_problems`). Tests
     `test_guide_kb_reputation.py` (25).
+  - `surface.py` (T1068, 2026-12-19): table `surface_sites`, a planet laid out site by site in its own container
+    (5.0's Nyx I, `nyx1.socpak`): 8 regions, 99 towns and lone sites, 635 named sites, each with its position, who
+    runs it, friend or foe, weapons off or not, pads, freight elevators, guild halls, medical beds, turrets, and what
+    missions can use there in the open and indoors; and the planet's own entry with its text. It reads the archive's
+    containers through `src.container(pak)` and `src.parse_xml(blob)` (guide_catalog's sources have both; a fixture
+    gives `containers`), and gives an empty table without them. Its `places` extend `locations` (sections.EXTENDS,
+    `orphans: node`): a site becomes a place of its own until `locations.json` names it, then the two merge. A site's
+    parent is its town, else its region, else the planet, and `locations`' own body link gives way. A new group
+    preset or pad size stops the run by name. `tools/test_guide_kb_surface.py` (8 tests, an invented planet).
   - `mission_extras.py` and `places_extra.py` (K9, T868): what `contracts.json` and `locations.json` lack.
     Givers (kind `giver`), events (kind `event`, named by the scenario record's own `name` field, the
     designers' text), the older mission system's entries (kind `contract`, system `broker`; 2,584 = 1,526 kept

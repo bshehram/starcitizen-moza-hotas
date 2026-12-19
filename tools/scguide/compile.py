@@ -245,11 +245,18 @@ def plain_node(n):
     n.words = [w for w in (plain(w) for w in n.words) if w]
 
 
+# the kinds of locations.json a site's own kind stands for
+ORPHAN_PLACE = {'town': 'settlement', 'site': 'outpost'}
+
+
 def orphan_data(ext, n, tables):
     """The data of a base record made from an extension entry alone (`orphans: node`; ruling T876, 1.2
     and 1.6): its name and vehicle kind, `no_base`, the entry under its table's name, and the name of
     the maker record its entry links (looked up in places_extra's records), when it links one."""
     data = {'name': n.name, 'kind': n.data.get('vehicle'), 'no_base': True, ext['table']: n.data}
+    if n.kind == 'place':                        # a planet's site locations.json does not name yet
+        data.update(kind=ORPHAN_PLACE.get(n.data.get('kind'), n.data.get('kind')), body=n.data.get('body'),
+                    system=n.data.get('system'), codes=[n.data['code']] if n.data.get('code') else None)
     makers = ((tables.get('places_extra') or {}).get('records') or {})
     for rel, tries, _q, _w in n.links:
         if rel == 'maker' and tries[0][0] == 'id' and (makers.get(tries[0][2]) or {}).get('name'):

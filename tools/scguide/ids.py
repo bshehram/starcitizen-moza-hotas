@@ -323,12 +323,30 @@ def contracts(table, doc, tables):
         yield Node('set', raw, ' / '.join(words) or raw, table, v, words=[v.get('giver'), v.get('kind')])
 
 
+def surface_sites(table, doc, tables):
+    """One node per `places` entry, kind `place`: sections.EXTENDS merges it into locations' node. It is part of its
+    town, else of its region, else of its planet; the system is written here only for a place locations lacks."""
+    known = {v.get('place') for v in ((tables.get('locations') or {}).get('locations') or {}).values()
+             if isinstance(v, dict)}
+    planets = {p.get('name'): k for k, p in (doc.get('planets') or {}).items()}
+    for key, v in sorted((doc.get('places') or {}).items()):
+        n = Node('place', key, v.get('name'), table, dict(v or {}), words=[v.get('code'), v.get('body')])
+        parent = v.get('town') or v.get('region') or planets.get(v.get('body'))
+        if parent and parent != key:
+            n.link('parent', 'place', parent)
+        if key not in known and v.get('system'):
+            n.link_name('system', ['place'], v['system'])
+        yield n
+
+
 def locations(table, doc, tables):
     by_place = {}
     for code, v in sorted((doc.get('locations') or {}).items()):
         if isinstance(v, dict) and v.get('place'):
             by_place.setdefault(v['place'], []).append((code, v))
     pe = tables.get('places_extra')
+    surface = {k: v for k, v in ((tables.get('surface_sites') or {}).get('places') or {}).items()
+               if v.get('kind') != 'planet'}
     for place, codes in sorted(by_place.items()):
         first = next((v for c, v in codes if c == v.get('name')), codes[0][1])
         data = {k: first.get(k) for k in ('kind', 'body', 'system', 'src') if first.get(k) is not None}
@@ -337,8 +355,9 @@ def locations(table, doc, tables):
         own = norm_name(first.get('name') or '').casefold()
         for rel, field in (('parent', 'body'), ('system', 'system')):
             v = first.get(field)
-            if rel == 'parent' and starmap_parent(pe, place):
-                continue                         # the star map's parent wins (places_extra writes it)
+            if rel == 'parent' and (place in surface or starmap_parent(pe, place)):
+                continue                         # the star map's parent wins (places_extra writes it), and a
+                                                 # planet's own sites name theirs (surface_sites)
             if isinstance(v, str) and norm_name(v).casefold() != own:
                 n.link_name(rel, ['place'], v)
         yield n
@@ -382,7 +401,7 @@ REUSED = {
     'shops': (shops, ['shops']), 'law': (law, ['law']), 'refineries': (refineries, ['refineries']),
 }
 GAME_ADAPTERS = {'blueprints': blueprints, 'reputation': reputation, 'mission_extras': mission_extras,
-                 'places_extra': places_extra}
+                 'places_extra': places_extra, 'surface_sites': surface_sites}
 
 
 def adapter_of(table):

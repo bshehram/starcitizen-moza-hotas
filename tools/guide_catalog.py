@@ -61,6 +61,7 @@ import re
 import struct
 import sys
 import time
+import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -244,6 +245,20 @@ class GameSource:
             return self.labels.get(key[1:].lower(), '')
         return key
 
+    def container(self, pak):
+        """{inner path: bytes} of the XML parts of one stored .socpak of the archive, {} when it has none."""
+        base, inner = self.game.arc.socpak_files(pak)
+        return {e[0].replace('\\', '/'): self.game.arc.socpak_read(base, e) for k, e in (inner or {}).items()
+                if k.endswith(('.xml', '.entxml'))}
+
+    @staticmethod
+    def parse_xml(blob):
+        """The root element of an XML part, plain or CryXmlB."""
+        import gamedata
+        if blob[:7] == b'CryXmlB':
+            return gamedata.cryxml_to_tree(blob)
+        return ET.fromstring(blob)
+
     def close(self):
         self.game.close()
 
@@ -258,12 +273,16 @@ class FixtureSource:
         self.build = doc.get('build') or {'version': 'fixture', 'change': '0'}
         self.labels = {k.lower(): v for k, v in (doc.get('labels') or {}).items()}
         self.enums = doc.get('enums') or {}
+        self.containers = doc.get('containers') or {}      # {socpak: {inner path: XML text}}
         self.records, self._data = [], {}
         for r in doc.get('records') or []:
             rec = {'name': r['name'], 'struct': r['struct'], 'file': r.get('file', ''), 'guid': r.get('guid', '')}
             self.records.append(rec)
             self._data[r['name']] = r.get('data') or {'_type': r['struct']}
         self.by_name = {r['name']: r for r in self.records}
+
+    def container(self, pak):
+        return {k: v.encode('utf-8') for k, v in (self.containers.get(pak) or {}).items()}
 
     def record(self, rec, depth=12):
         name = rec['name'] if isinstance(rec, dict) else rec
