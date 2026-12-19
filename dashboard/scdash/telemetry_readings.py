@@ -5,9 +5,9 @@ used under the MIT License (see dashboard/THIRD_PARTY_NOTICES). Everything else 
 this project's own.
 
 TABLE below is the one place that maps the stream's field names to reading names. It is
-compiled against the schema read from the installed program file, so:
+compiled against the bridge's layout (`telemetry_layout.Layout`: CIG's protos at the pinned SDK), so:
 
-- a field this build does not declare (a 5.0 field on 4.10, or a field a patch renamed) simply
+- a field that layout does not declare (one a later SDK renamed or took out) simply
   gives no reading, and `Readings.missing` lists it for `status`;
 - every field the table does not use is kept in `other`, a tree with the stream's own names, so
   that a new patch's fields can be shown without touching the decoder (and so is one a table entry

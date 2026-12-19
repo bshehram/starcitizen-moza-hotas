@@ -22,7 +22,7 @@ from unittest import mock
 import scdash_testlib as lib
 import test_telemetry_layout as tl
 
-from scdash import telemetry_sdk as sdk
+from scdash import telemetry_sdk as sdk, winutil
 
 FAKE = str(Path(__file__).resolve().parent / "fake_bridge.py")
 PORT = 47911                      # invented; never the game's
@@ -409,14 +409,125 @@ class Check(Base):
             self.assertEqual(self.state(self.run_until_no_bridge(la2)), ("no bridge", sdk.REASON_NO_LAYOUT))
             self.assertEqual([c[0][1] for c in la2.calls], ["layout"])
 
-    def test_three_exits_in_sixty_seconds_then_one_try_every_300(self):
+    def failing_once(self, la, first):
+        """popen= whose first `layout` call is `first(kw)`; every other call is `la`'s."""
+        calls = []
+
+        def popen(argv, **kw):
+            calls.append(argv[1])
+            if calls == ["layout"]:
+                return first(kw)
+            return la(argv, **kw)
+        return popen, calls
+
+    def test_one_failed_layout_call_costs_seconds_not_the_session(self):
+        """Review T1057 F2: a program in use for a moment, and a call that runs past its limit."""
+        def in_use(kw):
+            raise PermissionError(13, "in use")
+
+        def slow(kw):
+            return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], **kw)
+        for first in (in_use, slow):
+            with self.subTest(first=first.__name__), mock.patch.object(sdk, "LAYOUT_TIMEOUT_S", 0.3 if first is slow else 5.0):
+                popen, calls = self.failing_once(self.script([CONNECTED, {"wait_stdin": True}]), first)
+                waits = []
+                r = self.reader(popen, default_port=PORT, waiter=lambda ev, s: (waits.append(s), ev.wait(min(s, 0.05))))
+                r.start()
+                self.assertTrue(wait_for(lambda: self.state(r) == ("no bridge", sdk.REASON_NO_LAYOUT) or r.connected))
+                if first is slow:
+                    sdk.LAYOUT_TIMEOUT_S = 5.0       # the second call is a whole interpreter's start
+                self.assertTrue(wait_for(lambda: r.connected), self.state(r))
+                self.assertEqual(calls, ["layout", "layout", "run"])
+                self.assertEqual(waits.count(sdk.CHECK_S), 1, "one wait of CHECK_S between the two")
+                r.stop()
+                self.assertTrue(r.join(8))
+
+    def test_a_check_that_failed_is_made_again_though_the_program_stands(self):
+        """Review T1057 F2: build.json or the manifest put right with the same program file."""
+        def wrong_pin():
+            self.manifest.write_text(json.dumps({"sdk": {"commit": "0" * 40}}), encoding="utf-8")
+
+        def wrong_build():
+            self.write_build(sha="0" * 64)
+        for spoil, reason in ((wrong_pin, sdk.REASON_PIN), (wrong_build, sdk.REASON_HASH)):
+            with self.subTest(reason=reason):
+                spoil()
+                la = self.script([CONNECTED, {"wait_stdin": True}])
+                r = self.run_until_no_bridge(la)
+                self.assertEqual(self.state(r), ("no bridge", reason))
+                self.assertEqual(la.calls, [])
+                self.manifest.write_text(json.dumps({"sdk": {"commit": COMMIT}}), encoding="utf-8")
+                self.write_build()
+                self.assertTrue(wait_for(lambda: r.connected), self.state(r))
+                r.stop()
+                self.assertTrue(r.join(8))
+
+    def test_a_check_that_failed_for_a_moment_is_made_again_with_the_files_as_they_were(self):
+        answers = [sdk.REASON_NOT_BUILT]             # a scanner holds the program while it is read
+        real = sdk.check_program
+        la = self.script([CONNECTED, {"wait_stdin": True}])
+        with mock.patch.object(sdk, "check_program", side_effect=lambda *a: answers.pop() if answers else real(*a)) as check:
+            r = self.reader(la, default_port=PORT)
+            r.start()
+            self.assertTrue(wait_for(lambda: r.connected), self.state(r))
+        self.assertEqual(check.call_count, 2)
+
+    def test_a_good_check_is_not_repeated_while_the_three_files_stand(self):
+        la = self.script([CONNECTED, {"wait_stdin": True}])
+        with mock.patch.object(sdk, "check_program", wraps=sdk.check_program) as check:
+            r = self.reader(la, default_port=PORT)
+            r.start()
+            for n in (1, 2, 3):
+                self.assertTrue(wait_for(lambda: len(la.runs()) == n and r.connected), r.status())
+                self.running = False
+                self.assertTrue(wait_for(lambda: self.state(r) == ("idle", sdk.REASON_NOT_RUNNING)))
+                self.running = True
+        self.assertEqual(check.call_count, 1)
+        self.assertEqual([c[0][1] for c in la.calls[:4]], ["layout", "run", "run", "run"])
+
+    def test_a_pin_or_a_build_that_moves_under_a_running_service_stops_the_next_start(self):
+        """Review T1057 F2: the running bridge is left alone; its successor is not started."""
+        for spoil, reason in ((lambda: self.manifest.write_text(json.dumps({"sdk": {"commit": "0" * 40}}), encoding="utf-8"),
+                               sdk.REASON_PIN),
+                              (lambda: self.write_build(sha="0" * 64), sdk.REASON_HASH)):
+            with self.subTest(reason=reason):
+                self.manifest.write_text(json.dumps({"sdk": {"commit": COMMIT}}), encoding="utf-8")
+                self.write_build()
+                la = self.script([CONNECTED, {"wait_stdin": True}])
+                r = self.reader(la, default_port=PORT)
+                r.start()
+                self.assertTrue(wait_for(lambda: r.connected))
+                spoil()
+                time.sleep(0.3)
+                self.assertTrue(r.connected, "the one that runs goes on")
+                r.set_port(PORT + 1)
+                self.assertTrue(wait_for(lambda: self.state(r) == ("no bridge", reason)), self.state(r))
+                time.sleep(0.2)
+                self.assertEqual(len(la.runs()), 1)
+                r.stop()
+                self.assertTrue(r.join(8))
+
+    def stepping(self):
+        """A clock that only the run loop's long waits move, and the waiter that moves it."""
         clock = Clock()
 
         def waiter(ev, s):
             if s >= sdk.RESTART_S:
                 clock.t += s
             ev.wait(0.01)
-        la = self.script([{"exit": 3}])
+        return clock, waiter
+
+    def test_three_exits_in_sixty_seconds_then_one_try_every_300(self):
+        self.three_exits([{"exit": 3}])
+
+    def test_a_bridge_that_connects_and_then_dies_each_time_is_no_bridge_too(self):
+        """Review T1057 F3: `connected` is no sign of health; it cleared the count, so a bridge like
+        this one was started every 5 s for ever."""
+        self.three_exits([HELLO, CONNECTING, CONNECTED, frame(1, SHIP), {"exit": 101}])
+
+    def three_exits(self, steps):
+        clock, waiter = self.stepping()
+        la = self.script(steps)
         at = []
 
         def timed(argv, **kw):
@@ -434,7 +545,65 @@ class Check(Base):
         self.assertTrue(wait_for(lambda: self.state(r) == ("no bridge", sdk.REASON_EXITS)))
         r.stop()
         self.assertTrue(r.join(8))
-        self.assertEqual(r.status()["exits"], 4)
+        self.assertEqual(r.status()["exits"], len(la.runs()))
+
+    def crashed_out(self, then):
+        """A reader in `no bridge` / `exits` after three runs that connected and died, whose later
+        runs follow the script `then`; its launchers and its clock."""
+        clock, waiter = self.stepping()
+        bad, good = self.script([CONNECTED, {"exit": 101}]), self.script(then)
+
+        def popen(argv, **kw):
+            return (good if len(bad.runs()) == 3 else bad)(argv, **kw)
+        r = self.reader(popen, default_port=PORT, clock=clock, waiter=waiter)
+        r.start()
+        self.assertTrue(wait_for(lambda: self.state(r) == ("no bridge", sdk.REASON_EXITS) or good.runs(), 30))
+        return r, bad, good, clock
+
+    def test_a_run_that_lasted_a_minute_clears_the_exits_and_a_shorter_one_does_not(self):
+        for lasts, after in ((sdk.RUN_GOOD_S - 1, ("no bridge", sdk.REASON_EXITS)), (sdk.RUN_GOOD_S, ("waiting", "restarting"))):
+            with self.subTest(lasts=lasts):
+                r, _bad, good, clock = self.crashed_out([CONNECTED, {"sleep": 1.0}, {"exit": 101}])
+                self.assertTrue(wait_for(lambda: r.connected))
+                clock.t += lasts                   # the run goes on for this long
+                seen = []
+                self.assertTrue(wait_for(lambda: seen.append(self.state(r)) or not r.connected))
+                self.assertTrue(wait_for(lambda: seen.append(self.state(r)) or after in seen, 3), (after, set(seen)))
+                r.stop()
+                self.assertTrue(r.join(8))
+
+    def test_a_stream_the_game_cuts_and_opens_again_is_no_exit(self):
+        """A server that restarts, or a loading screen that cuts the stream: the bridge says
+        `disconnected` and lives on, so nothing counts, however often."""
+        cut = [{"line": {"t": "status", "state": "disconnected", "why": why, "retry_ms": 500}}
+               for why in ("ended", "connect", "unavailable", "unimplemented", "rpc")]
+        steps = [HELLO, CONNECTED]
+        for line in cut * 2:
+            steps += [line, CONNECTING, CONNECTED]
+        la = self.script(steps + [frame(9, SHIP), {"sleep": 0.5}, {"exit": 101}])
+        clock, _ = self.stepping()
+        r = self.reader(la, default_port=PORT, clock=clock)      # the clock stands still: no second start
+        r.start()
+        self.assertTrue(wait_for(lambda: r.status()["frames"] == 1))
+        st = r.status()
+        self.assertEqual((st["state"], st["starts"], st["exits"], r._exit_times), ("streaming", 1, 0, []))
+        self.assertTrue(wait_for(lambda: self.state(r) == ("waiting", "restarting")), "then it does exit, once")
+        self.assertEqual(len(r._exit_times), 1)
+
+    def test_the_next_run_of_the_game_gets_a_try_at_once_after_exits(self):
+        r, _bad, good, clock = self.crashed_out([CONNECTED, {"wait_stdin": True}])
+        r.waiter = lambda ev, s: ev.wait(0.02)     # from here the clock stands: no 300 s go by
+        self.running = False
+        self.assertTrue(wait_for(lambda: self.state(r) == ("idle", sdk.REASON_NOT_RUNNING)))
+        self.running = True
+        self.assertTrue(wait_for(lambda: r.connected), self.state(r))
+
+    def test_a_bridge_built_anew_gets_a_try_at_once_after_exits(self):
+        r, _bad, good, clock = self.crashed_out([CONNECTED, {"wait_stdin": True}])
+        r.waiter = lambda ev, s: ev.wait(0.02)
+        self.program.write_bytes(b"invented program bytes, built again")
+        self.write_build()
+        self.assertTrue(wait_for(lambda: r.connected), self.state(r))
 
 
 class Privacy(Base):
@@ -491,6 +660,94 @@ class SlowProc:
 
     def kill(self):
         self.returncode = -9
+
+
+HOLDER = """
+import json, os, sys, time
+sys.path[:0] = json.loads(sys.argv[1])
+import scdash_testlib
+import test_telemetry_sdk as ts
+from scdash import telemetry_sdk as sdk
+live, program, build, manifest, script, how = sys.argv[2:]
+la = ts.Launcher(script)
+r = sdk.SdkReader(live, program=program, build=build, manifest=manifest, popen=la, default_port=ts.PORT)
+r.start()
+ts.wait_for(lambda: r.connected)
+print(la.procs[-1].pid, r.status()["state"], flush=True)
+sys.stdin.readline()                               # the test has looked at the bridge (or kills this one)
+if how == "crashed":
+    os._exit(3)
+r.stop()                                           # and no join(): as the force feedback service stops
+"""
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "a job object is Windows' own")
+class Held(Base):
+    """Review T1057 F4: a bridge that does not notice its closed stdin ends with its service, in a job
+    object. The service here is a process of its own that holds a reader, and the bridge the stand-in
+    that ignores stdin (it ends by itself after 40 s, should a test fail)."""
+
+    def born(self, pid):
+        return next((created for p, _name, created in winutil.process_table() if p == pid), None)
+
+    def test_a_hung_bridge_ends_with_its_service_however_that_ends(self):
+        for how in ("stopped", "crashed", "killed"):
+            with self.subTest(how=how):
+                la = self.script([CONNECTED, {"sleep": 40}, {"exit": 0}], ignore_stdin=True)
+                folders = [str(Path(__file__).resolve().parent), str(lib.DASHBOARD)]
+                p = subprocess.Popen([sys.executable, "-c", HOLDER, json.dumps(folders), str(self.live), str(self.program),
+                                      str(self.build), str(self.manifest), la.script, how],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                try:
+                    pid, state = p.stdout.readline().split()
+                    born = self.born(int(pid))
+                    self.assertEqual((state, born is not None), ("streaming", True))
+                    if how == "killed":
+                        p.kill()
+                    else:
+                        p.stdin.write("\n")
+                        p.stdin.flush()
+                    p.wait(15)
+                finally:
+                    if p.poll() is None:
+                        p.kill()
+                    p.wait(5)
+                    p.stdin.close()
+                    p.stdout.close()
+                self.assertTrue(wait_for(lambda: self.born(int(pid)) != born, 3), "the bridge outlived its service")
+
+    def test_one_job_for_a_run_of_the_reader_closed_at_its_end(self):
+        la = self.script([CONNECTED, {"wait_stdin": True}])
+        r = self.reader(la, default_port=PORT)
+        with mock.patch.object(winutil, "kill_on_close_job", wraps=winutil.kill_on_close_job) as made, \
+                mock.patch.object(winutil, "hold_in_job", wraps=winutil.hold_in_job) as held, \
+                mock.patch.object(winutil, "close_handle", wraps=winutil.close_handle) as closed:
+            r.start()
+            self.assertTrue(wait_for(lambda: r.connected))
+            r.set_port(PORT + 1)
+            self.assertTrue(wait_for(lambda: len(la.runs()) == 2 and r.connected))
+            self.assertEqual((made.call_count, held.call_count, closed.call_count), (1, 3, 0), "layout and two runs, one job")
+            self.assertGreaterEqual(winutil.job_accounting(r._job)["processes"], 1, "the one that runs now")
+            r.stop()
+            self.assertTrue(r.join(8))
+            self.assertEqual((closed.call_count, r._job), (1, None))
+
+    def test_a_job_that_cannot_be_made_is_said_once_and_changes_nothing(self):
+        for part in ("kill_on_close_job", "hold_in_job"):
+            with self.subTest(part=part):
+                la, said = self.script([CONNECTED, {"wait_stdin": True}]), []
+                error = OSError(22, "invented", None, 5)
+                with mock.patch.object(winutil, part, side_effect=error):
+                    r = self.reader(la, default_port=PORT, say=lambda text: said.append(text) or 1 / 0)
+                    r.start()
+                    self.assertTrue(wait_for(lambda: r.connected))
+                    r.set_port(PORT + 1)
+                    self.assertTrue(wait_for(lambda: len(la.runs()) == 2 and r.connected))
+                    r.stop()
+                    self.assertTrue(r.join(8))
+                self.assertEqual(len(said), 1, said)
+                self.assertIn("not held in a job object (PermissionError 5)", said[0])
+                self.assertTrue(all(p.poll() is not None for p in la.procs))
 
 
 class Lifetime(Base):

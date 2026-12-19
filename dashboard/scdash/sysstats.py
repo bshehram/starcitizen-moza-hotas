@@ -25,10 +25,11 @@ raises `SourceGone(words)`, and off Windows every `open()` does:
 
 None of them opens a handle to any process or starts a program: they ask the system and the GPU
 driver for system-wide figures (DECISIONS SV-6). Standard library and `ctypes` only, with `frames`
-(`figures`, `row_ok`, `ATTRIBUTES`) and `winutil` (`open_shared`).
+(`figures`, `row_ok`) and `telemetry_auth` (`read_profile`).
 
-**The settings line**: `read_settings(live)` reads the game's `attributes.xml` through
-`winutil.open_shared`, whole, closed before it is parsed; `settings_parts` words it in the plan's order
+**The settings line**: `read_settings(live)` takes the attributes the line words (SETTINGS_NAMES and the
+`SysSpec_*` ones) from the game's `attributes.xml` through `telemetry_auth.read_profile`, and nothing else
+of the file, which also holds the telemetry passphrase; `settings_parts` words it in the plan's order
 (renderer, size, upscaler, preset, VSync, refresh rate), the renderer and the refresh rate only from a
 capture's run head. A number the word tables do not know is shown as its name and number.
 
@@ -69,10 +70,9 @@ import math
 import os
 import threading
 import time
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from . import frames, winutil
+from . import frames, telemetry_auth
 
 EVERY_S = 1.0               # one sample a second while a page is open
 RETRY_S = 60.0              # a source that failed is tried again no sooner than this
@@ -126,6 +126,7 @@ UPSCALING = {0: "Native", 1: "Auto", 2: "Quality", 3: "Balanced", 4: "Performanc
 PRESETS = {1: "Low", 2: "Medium", 3: "High", 4: "Very High"}
 VSYNC = {0: "VSync off", 1: "VSync on"}
 GAME_DEFAULTS = {"UpscalingTechnique": "0", "VSync": "1"}     # an attribute not in the file is at its default
+SETTINGS_NAMES = ("Width", "Height", "UpscalingTechnique", "Upscaling", "SysSpec", "VSync")   # what settings_parts words
 SEPARATOR = " \u00b7 "
 
 
@@ -479,23 +480,11 @@ def real_sources():
 # ================================================================================ the settings line
 
 def read_settings(live):
-    """The `Attr` name-to-value dict of the game's attributes.xml under the LIVE folder `live`, or None
-    when it cannot be read or parsed. Opened only through `winutil.open_shared`, read whole and closed
-    before it is parsed."""
-    if live is None:
-        return None
-    try:
-        with winutil.open_shared(Path(live).joinpath(*frames.ATTRIBUTES)) as f:
-            data = f.read()
-        root = ET.fromstring(data)
-    except (OSError, ET.ParseError, ValueError):
-        return None
-    attrs = {}
-    for attr in root.iter("Attr"):
-        name, value = attr.get("name"), attr.get("value")
-        if name is not None and value is not None:
-            attrs[name] = value
-    return attrs
+    """The name-to-value dict of the attributes `settings_parts` words (SETTINGS_NAMES, and every one that
+    starts with `frames.SETTINGS_PREFIX`) from the game's attributes.xml under the LIVE folder `live`, or
+    None when it cannot be read or parsed. Nothing else of the file is read into the sampler
+    (`telemetry_auth.read_profile`: the same file holds the telemetry passphrase)."""
+    return telemetry_auth.read_profile(live, SETTINGS_NAMES, (frames.SETTINGS_PREFIX,))
 
 
 def _whole(text):

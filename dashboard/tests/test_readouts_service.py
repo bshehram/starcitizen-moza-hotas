@@ -12,7 +12,7 @@ log line that announces the stream.
 **Nothing here opens a connection.** The reader has none to open (its bridge does, and here that is the
 stand-in, which prints lines); no log written here names the game's port; and an instance takes its
 program file from beside its own log, where a test's temporary folder holds none unless a test writes
-it, and its gate stays shut without that file (`TheGate`, `NoLayoutOrOff`: the review T077's D). The
+it, and its gate stays shut without that file (`TheGate`, `NoProgramFileOrOff`: the review T077's D). The
 in-process cases put an empty file there (`RoCase.make`), which their stand-in readers never read, so
 that the gate can open.
 Values looked for in files and logs are ones chance cannot produce (`h.STREAM_BALANCE`,
@@ -22,6 +22,7 @@ import os
 import random
 import re
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -32,7 +33,8 @@ import scdash_testlib as lib
 import test_service_helpers as h
 import stream_lib as fake
 import test_readouts as rd
-from scdash import board as boardlib, config, readouts as ro, service
+from scdash import alerts as alertlib, board as boardlib, config, readouts as ro, service
+from scdash import telemetry_readings as tr
 from scdash.service import Service
 from test_service import Case, Clock, Mono, Probe, answers, make_junction, run_in_thread, settings
 
@@ -600,11 +602,11 @@ class TheGate(RoCase):
         self.turn(svc, 3)
         self.assertIs(svc.readouts.status()["allowed"], False, "never allowed")
         t = svc.status()["telemetry"]
-        self.assertEqual((t["condition"], t["announced"], t["port"]), ("no layout", True, PORT_A))
-        self.assertEqual(t["detail"], "no program file beside the game's log")
+        self.assertEqual((t["condition"], t["announced"], t["port"]), ("no program file", True, PORT_A))
+        self.assertEqual(t["detail"], "the game's program is not in Bin64 beside its log")
         lines = self.log_lines(svc)
         self.assertEqual(len(lines), 1, lines)
-        self.assertIn("telemetry: no layout (port %d; no program file beside the game's log)" % PORT_A, lines[0])
+        self.assertIn("telemetry: no program file (port %d; the game's program is not in Bin64 beside its log)" % PORT_A, lines[0])
         exe.parent.mkdir(parents=True, exist_ok=True)
         exe.write_bytes(b"")                                  # the file there: the gate opens (one stat a turn)
         self.turn(svc)
@@ -682,7 +684,7 @@ class StatusAndLog(RoCase):
         st.model = rd.model("pilot", stale=True)
         self.turn(svc)
         seen.append(svc.status()["telemetry"]["condition"])
-        self.assertEqual(seen, ["idle", "not announced", "no bridge", "no layout", "waiting", "streaming"])
+        self.assertEqual(seen, ["idle", "not announced", "no bridge", "no program file", "waiting", "streaming"])
         self.assertEqual(svc.status()["telemetry"]["stale_turns"], 1)
         st.model = None
         self.turn(svc)
@@ -691,11 +693,11 @@ class StatusAndLog(RoCase):
         words = [re.search(r"telemetry: ([a-z ]+?)(?: \(|$)", x).group(1) for x in lines]
         # No "idle" line first: the condition starts as "idle", so a first turn without the game
         # logs nothing (it came after the first message, and raced test_replay: the review T077, A).
-        self.assertEqual(words, ["not announced", "no bridge", "no layout", "waiting", "streaming", "waiting"])
+        self.assertEqual(words, ["not announced", "no bridge", "no program file", "waiting", "streaming", "waiting"])
         self.assertIn("the log's announcement is from before this run of the game", lines[0])
         self.assertIn("port %d" % PORT_B, lines[1])
         self.assertIn("not built", lines[1])
-        self.assertIn("no program file beside the game's log", lines[2])
+        self.assertIn("the game's program is not in Bin64 beside its log", lines[2])
         self.assertIn("no answer on port %d" % PORT_B, lines[3])
 
     def test_a_first_turn_without_the_game_logs_nothing(self):
@@ -802,9 +804,9 @@ class StatusLine(unittest.TestCase):
                             "detail": "the log's announcement is from before this run of the game"}),
                          "not announced by the game this session: the log's announcement is from before this run "
                          "of the game", "an early announcement is told from none (F2)")
-        self.assertEqual(w({"condition": "no layout", "detail": "no program file beside the game's log",
+        self.assertEqual(w({"condition": "no program file", "detail": "the game's program is not in Bin64 beside its log",
                             "reader": {"state": "idle", "reason": "game not running"}}),
-                         "no layout to read the stream with: no program file beside the game's log")
+                         "no program file: the game's program is not in Bin64 beside its log")
         self.assertEqual(w({"condition": "off", "why_off": "config", "reader": None,
                             "detail": "telemetry.enabled in config.json is not true or false; a wrong value means off"}),
                          "off: telemetry.enabled in config.json is not true or false; a wrong value means off")
@@ -1082,6 +1084,65 @@ def status_of(port):
         return None
 
 
+class TheOrdinarySeat(unittest.TestCase):
+    """What `PlayedStream` plays for a scene that asks for no warning lights none (T1061). A lit one is an
+    alert box of 130 px above the view, so on Dec 19, 2026 a seat that sent hydrogen 0 with the engines on
+    failed 18 layout tests whose scenes only wanted the band. Beside it `stream_lib.snapshot`'s frame."""
+
+    SEATS = {"the defaults": {}, "all power": {"power": rd.POWER_ALL},
+             "engines, no shields": {"power": ("powerplants", "engines", "weapons"), "limiter": True, "esp": False},
+             "main power alone": {"power": ("powerplants",)}, "power off": {"power": (), "fuel": None},
+             "a tank of quantum fuel": {"power": rd.POWER_ALL, "qt": 0.5},
+             "every light": {"power": rd.POWER_ALL, "annun": rd.lights(), "lights": True, "lamp": True, "cm": (0, 0)},
+             "a gunner's": {"power": rd.POWER_ALL, "role": "GUNNER"}}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.stream = h.PlayedStream(folder.name, "game.exe")
+
+    def lit(self, frame=None):
+        """(the model, the warnings' ids, the alerts' ids) after ten samples of what the stream plays now."""
+        if frame is None:
+            (frame,) = json.loads(self.stream.bridge.control.read_text(encoding="utf-8"))["frames"]
+        snap = tr.Readings(self.stream.schema, fake.RESPONSE).build(self.stream.schema.sparse(frame))
+        # as the service's own model is made (Readouts._sdk_inputs), or it has no lamps, no vitals and no radiation
+        model = ro.clean(dict(snap, stale=False), sdk={"texts": True, "contract": None, "fields": None})
+        warnings = ro.Warnings()
+        for _ in range(10):
+            lit = warnings.step(model)
+        return model, [w["id"] for w in lit], [a["id"] for a in alertlib.stream_alerts(dict(model, warnings=lit), "ok")]
+
+    def test_a_seat_that_names_no_warning_lights_none(self):
+        for what, kw in self.SEATS.items():
+            with self.subTest(what):
+                self.stream.seat(speed=186.0, **kw)
+                model, warnings, boxes = self.lit()
+                self.assertIsNotNone(model["ship"], "seated")
+                self.assertEqual((warnings, boxes), ([], []))
+        self.stream.foot()
+        model, *lit = self.lit()
+        self.assertIsNone(model["ship"], "on foot")
+        self.assertEqual(lit, [[], []])
+        model, *lit = self.lit(json.loads(fake.snapshot(self.stream.schema)))
+        self.assertIsNotNone(model["ship"], "stream_lib.snapshot")
+        self.assertEqual(lit, [[], []])
+
+    def test_the_check_sees_a_lit_one_and_a_named_fuel_is_sent_as_named(self):
+        for kw, want in (({"fuel": 0.0}, "fuel_h2"), ({"fuel": 0.15}, "fuel_h2"), ({"qt": 0.15}, "fuel_qt"),
+                         ({"annun": rd.lights(misl="MAJOR_FLASHING")}, "missile")):
+            with self.subTest(kw):
+                self.stream.seat(speed=186.0, power=rd.POWER_ALL, **kw)
+                _, warnings, boxes = self.lit()
+                self.assertEqual((warnings, boxes), ([want], ["w:" + want]))
+
+    def test_hydrogen_as_the_game_sends_it(self):
+        """0 with the engines off, which is no reading, and a value with them on [seen 2026-12-19]."""
+        for power, want in ((rd.POWER_ALL, rd.FUEL_RUNNING), (("powerplants",), None), ((), None)):
+            self.stream.seat(speed=186.0, power=power)
+            self.assertEqual(self.lit()[0]["ship"]["fuel"], want, power)
+
+
 class Instance(unittest.TestCase):
     """One background instance (`run --background`), spawned after its stand-in game so it starts
     with the game running, following a log that announces the played stream's port."""
@@ -1173,23 +1234,23 @@ class EndToEnd(Instance):
             self.assertNotIn(v, r.stdout)
 
 
-class NoLayoutOrOff(Instance):
+class NoProgramFileOrOff(Instance):
     def test_no_program_file_no_bridge(self):
         s = self.stream(program=False)
         s.seat()
         self.spawn(s)
         port = self.inst.port
-        ok, took = self.wait(lambda: ((status_of(port) or {}).get("telemetry") or {}).get("condition") == "no layout", 8)
+        ok, took = self.wait(lambda: ((status_of(port) or {}).get("telemetry") or {}).get("condition") == "no program file", 8)
         self.assertTrue(ok, (status_of(port) or {}).get("telemetry"))
-        self.note("no layout seen", took)
+        self.note("no program file seen", took)
         time.sleep(max(0.0, 8 - took))
         self.assertEqual(s.starts, [])
         t = status_of(port)["telemetry"]
-        self.assertEqual((t["condition"], t["announced"], t["port"]), ("no layout", True, s.port))
-        self.assertEqual(t["detail"], "no program file beside the game's log", "the gate's own look (T077, D)")
+        self.assertEqual((t["condition"], t["announced"], t["port"]), ("no program file", True, s.port))
+        self.assertEqual(t["detail"], "the game's program is not in Bin64 beside its log", "the gate's own look (T077, D)")
         self.assertEqual((t["reader"]["starts"], t["reader"]["allowed"]), (0, False))
         r = h.cli("status", "--data", self.inst.data)
-        self.assertRegex(r.stdout, r"Telemetry +no layout to read the stream with: no program file beside the game's log")
+        self.assertRegex(r.stdout, r"Telemetry +no program file: the game's program is not in Bin64 beside its log")
 
     def test_a_damaged_config_json_at_the_start_no_bridge(self):
         """The user's decision (2026-11-29): a config.json the service cannot read at its start
@@ -1303,7 +1364,7 @@ class GameSideGate(RoCase):
         svc, st = self.sided(side(), program=False)
         t = svc.status()["telemetry"]
         self.assertEqual((st.opened(), t["condition"], t["detail"]),
-                         ([], "no layout", "no program file beside the game's log"))
+                         ([], "no program file", "the game's program is not in Bin64 beside its log"))
         svc, st = self.sided(side(enabled=False))
         t = svc.status()["telemetry"]
         self.assertEqual((st.opened(), t["condition"]), ([], "off in game"))

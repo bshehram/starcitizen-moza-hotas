@@ -6,6 +6,13 @@ On 5.0 a telemetry client must send a passphrase, which the game keeps in its pr
 hands on or prints it (R-P7). What the service needs before any bridge runs is beside it in the same
 file: whether Game Telemetry is on, the port, and the options its cautions name.
 
+The same profile holds the game's graphics settings, which the frame reports (`frames.py`) and the
+stats panel (`sysstats.py`) word. So this module is the one that opens the profile for both services:
+`read_profile(live_dir, names, prefixes=())` gives the attributes asked for by name, or by how a name
+starts, and nothing else of the file (T1060, review T1057 F1: before it those two parsed the whole file
+themselves, and the sampler kept all of it). `tests/test_telemetry_static.py` refuses any other module
+that names the file.
+
 `read_switches(live_dir, environ=None)` returns a `GameSide`:
 
 - `enabled`, `external`, `triggers`, `debug`: True, False or None, from the first source that says
@@ -27,7 +34,9 @@ form (`SERVER_GAME_TELEMETRY_ENABLED`), not seen themselves [verify, LIVE].
 Rules this file keeps, and why:
 
 - **Nothing of the passphrase is kept.** The game keeps it in the same profile as the switches, so the
-  file's bytes pass through the read. What is kept of a file past the call is its stamp and the values
+  file's bytes pass through the read. The parse (`_profile_values`) keeps the attributes asked for as it
+  meets them and builds no tree, and an attribute whose name has `passphrase` in it is never given,
+  whatever a caller asks for. What is kept of a file past the call is its stamp and the values
   of the names `SWITCHES` and `PORT` list, and nothing here prints, logs or raises with a file's
   content (R3).
 - **The game's files are only read** (R5), and opened only when they may have changed (R16): through
@@ -68,9 +77,9 @@ Tests: `python -m unittest discover -s dashboard/tests -p "test_telemetry_auth.p
 import os
 import threading
 import time
-import xml.etree.ElementTree as ET
 from collections import OrderedDict, namedtuple
 from pathlib import Path
+from xml.parsers import expat
 
 from . import winutil
 
@@ -82,6 +91,7 @@ USER_CFG_CAP = 64 * 1024
 
 SOURCES = ("profile", "user.cfg")           # the files a stamp names
 PROFILE_WORDS = ("read", "missing", "unreadable")
+NEVER_GIVEN = "passphrase"                  # an attribute with this in its name (case ignored) is never given
 
 # field: (user.cfg name, environment name, profile attribute)
 SWITCHES = {
@@ -120,6 +130,21 @@ def read_switches(live_dir, environ=None):
         return _read_switches(live_dir, os.environ if environ is None else environ)
     except Exception:                       # a last resort: each part below already holds its own
         return GameSide(None, None, None, None, None, "unreadable", {"profile": None, "user.cfg": None})
+
+
+def read_profile(live_dir, names=(), prefixes=()):
+    """{name: value} of the attributes of the game's profile under the LIVE folder `live_dir` that are
+    named in `names` or start with one of `prefixes`, each as the file writes it (a string); one that is
+    not there is not in it. None when the file is missing or is not one this reads (the module's text).
+    The file is opened once, at each call, as `_read` opens it. Nothing else of the file is in the answer
+    or kept past the call, and an attribute with NEVER_GIVEN in its name is not given even when asked
+    for. Reads only, and never raises."""
+    try:
+        live = _folder(live_dir)
+        data = None if live is None else _read(live.joinpath(*PROFILE), PROFILE_CAP)[0]
+        return None if data is None else _profile_values(data, names, prefixes)
+    except Exception:                       # a last resort, as read_switches has
+        return None
 
 
 # ---------------------------------------------------------------------------- the parts
@@ -216,11 +241,7 @@ def _forget():
 
 def _profile_switches(data):
     """{attribute: value} of the profile's switches, nothing else of the file; None when it does not parse."""
-    attrs = _profile_attrs(data)
-    if attrs is None:
-        return None
-    names = [attr for _cfg, _env, attr in SWITCHES.values()]
-    return {n: attrs[n] for n in names if n in attrs}
+    return _profile_values(data, [attr for _cfg, _env, attr in SWITCHES.values()])
 
 
 def _cfg_switches(data):
@@ -261,11 +282,13 @@ def _read(where, cap):
             pass
 
 
-def _profile_attrs(data):
-    """{name: value} of the profile's `Attr` elements, the last of a name winning; None when the bytes
-    are not a profile this reads (see the module's text). The checks run on the bytes, then on the
-    text, before any XML parsing; the text, not the bytes, goes to the parser, so a declared encoding
-    cannot change what was checked."""
+def _profile_values(data, names, prefixes=()):
+    """{name: value} of the profile's `Attr` elements named in `names` or starting with one of
+    `prefixes`, the last of a name winning; None when the bytes are not a profile this reads (see the
+    module's text). The checks run on the bytes, then on the text, before any XML parsing; the text, not
+    the bytes, goes to the parser, so a declared encoding cannot change what was checked. The one parse
+    of the profile in both services: the parser hands over one element at a time and only a wanted one
+    is kept, so no tree and no table of the whole file exists, in the call or after it."""
     try:
         upper = data.upper()
         if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper or b"\x00" in data:
@@ -276,15 +299,21 @@ def _profile_attrs(data):
         upper = text.upper()
         if "<!DOCTYPE" in upper or "<!ENTITY" in upper or "\x00" in text:
             return None
-        root = ET.fromstring(text)
-        if root.tag != "Attributes":
-            return None
-        attrs = {}
-        for el in root.iter("Attr"):
-            name, value = el.get("name"), el.get("value")
-            if isinstance(name, str) and isinstance(value, str):
-                attrs[name] = value
-        return attrs
+        names, prefixes = frozenset(names), tuple(prefixes)
+        roots, kept = [], {}
+
+        def element(tag, attrs):
+            if not roots:
+                roots.append(tag)
+            if tag == "Attr":
+                name, value = attrs.get("name"), attrs.get("value")
+                if name is not None and value is not None and (name in names or name.startswith(prefixes)) \
+                        and NEVER_GIVEN not in name.lower():
+                    kept[name] = value
+        parser = expat.ParserCreate()
+        parser.StartElementHandler = element
+        parser.Parse(text, True)
+        return kept if roots == ["Attributes"] else None
     except Exception:
         return None
 

@@ -18,7 +18,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scdash import frames, winutil  # noqa: E402
+import canaries  # noqa: E402
+from scdash import frames, telemetry_auth, winutil  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scdash.py"
 T0 = 1765510205                      # an invented start, whole seconds, UTC
@@ -493,7 +494,7 @@ class Settings(Folder):
     def live(self, attrs=ATTRS, log=LOG):
         live = self.folder()
         if attrs is not None:
-            p = live.joinpath(*frames.ATTRIBUTES)
+            p = live.joinpath(*telemetry_auth.PROFILE)
             p.parent.mkdir(parents=True)
             p.write_text(attrs, encoding="utf-8")
         if log is not None:
@@ -516,6 +517,18 @@ class Settings(Folder):
         for word in ("1234", "567", "Width", "Height", "Resolution", "59.9", "Invented GPU", "Audio"):
             self.assertNotIn(word, text)
 
+    def test_nothing_of_the_telemetry_passphrase_is_held_past_the_call(self):
+        """Review T1057 F1: the settings file is the one the passphrase is in."""
+        canary = "".join(("invented-", "canary-", "frames-4c"))
+        for end in ("</Attributes>", "<Attr name="):          # whole, and cut while the game writes it
+            with self.subTest(end=end):
+                live = self.live(attrs=ATTRS.split("</Attributes>")[0] + '<Attr name="GameTelemetryPassphrase" value="%s"/>%s'
+                                 % (canary, end))
+                got = frames.graphics_settings(live)
+                self.assertEqual(got["settings"]["SysSpec"], "3" if end == "</Attributes>" else None)
+                self.assertNotIn(canary, repr(got))
+                self.assertEqual(canaries.holders(canary), [])
+
     def test_missing_files_give_nulls(self):
         got = frames.graphics_settings(self.live(attrs=None, log=None))
         self.assertTrue(all(v is None for v in got["settings"].values()))
@@ -531,8 +544,8 @@ class Settings(Folder):
     def test_the_game_can_rename_either_file_while_it_is_read(self):
         """SV-6 (review T625, finding 1): a read of ours never stops the game renaming or replacing
         `Game.log` or `attributes.xml`. The hook is the opening: every opening of a file in the test's
-        LIVE folder, through `frames.open_shared` or through Python's own `open` (which `ET.parse`
-        uses too), is followed at once, with its handle still held, by a rename of the file and a
+        LIVE folder, through `frames.open_shared`, `winutil.open_shared` or Python's own `open` (which
+        `ET.parse` uses too), is followed at once, with its handle still held, by a rename of the file and a
         rename back. On Windows a handle that does not share delete makes the rename fail with
         PermissionError (winerror 32), and Windows judges that per handle, whichever process
         renames [seen 2026-12-11: this test failed so on the code before the fix]. Off Windows a
@@ -544,7 +557,7 @@ class Settings(Folder):
 
         def rename_while_held(path):
             path = Path(path)
-            if Path(os.path.abspath(path)).parent not in (live, live.joinpath(*frames.ATTRIBUTES[:-1])):
+            if Path(os.path.abspath(path)).parent not in (live, live.joinpath(*telemetry_auth.PROFILE[:-1])):
                 return
             moved = path.with_name(path.name + ".moved")
             try:
@@ -566,13 +579,14 @@ class Settings(Folder):
             return f
 
         with mock.patch.object(frames, "open_shared", shared, create=True), \
+                mock.patch.object(winutil, "open_shared", shared), \
                 mock.patch.object(builtins, "open", own_open):
             got = frames.graphics_settings(live)
         self.assertEqual(sorted({name for name, _ in tried}), ["Game.log", "attributes.xml"], tried)
         self.assertEqual([t for t in tried if t[1] != "renamed"], [], "a held read stopped a rename")
         self.assertEqual(got["settings"]["SysSpec"], "3")
         self.assertEqual(got["picture"], {"renderer": "Vulkan", "mode": "Borderless", "hz": 143.9, "scale": 0.67})
-        self.assertTrue((live / "Game.log").is_file() and live.joinpath(*frames.ATTRIBUTES).is_file())
+        self.assertTrue((live / "Game.log").is_file() and live.joinpath(*telemetry_auth.PROFILE).is_file())
 
 
 # ---------------------------------------------------------------------------- the gain rule

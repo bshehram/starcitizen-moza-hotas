@@ -15,7 +15,7 @@ from unittest import mock
 
 import scdash_testlib as lib
 
-from scdash import telemetry_facts as tf
+from scdash import telemetry_facts as tf, telemetry_sdk as sdk
 
 CANARY = "canary-walnut-harbor"
 TYPED = "My Typed Pass 42!"
@@ -43,12 +43,10 @@ LOG_50 = """<2026-12-18T01:54:04.720Z> BackupNameAttachment=" Build(13461600) 18
 <2026-12-18T02:30:00.000Z> [Notice] Local services server stopped
 <2026-12-18T02:30:01.000Z> [Notice] quit
 """
-# The lines of LOG_50 the output must hold (the canary's are checked masked, below).
+# The lines of LOG_50 the output must hold (the ones that name a passphrase are checked below).
 SHOWN_50 = ("GRPC_CLIENT_SERVER_ENABLED=true", "server.game.telemetry.enabled = 1",
             "grpc.client.server.port = 2942", "Local services server is running on 127.0.0.1:2942",
-            "GameTelemetryService' registered", "New telemetry passphrase made",
-            "Local services server stopped",
-            "Missing or wrong telemetry passphrase. Send 'authorization:")
+            "GameTelemetryService' registered", "Local services server stopped")
 
 LOG_410 = """<2026-12-18T01:54:04.720Z> BackupNameAttachment=" Build(13220821) 17 Dec 26 (17 53 57)"  -- used by backup system
 <2026-12-18T01:54:04.720Z> FileVersion: 4.10.201.48085
@@ -107,17 +105,29 @@ class Folder:
 
 
 class Masking(unittest.TestCase):
-    def test_a_value_after_passphrase_is_masked(self):
-        self.assertEqual(tf.mask("[Env Var  ] SERVER_GAME_TELEMETRY_PASSPHRASE=" + CANARY),
-                         "[Env Var  ] SERVER_GAME_TELEMETRY_PASSPHRASE=<masked>")
-        self.assertEqual(tf.mask("server.game.telemetry.passphrase = " + CANARY),
-                         "server.game.telemetry.passphrase =<masked>")
-        self.assertEqual(tf.mask("<2026-12-18T01:54:04.722Z> Passphrase: " + CANARY),
-                         "<2026-12-18T01:54:04.722Z> Passphrase:<masked>")
+    def test_a_line_that_names_a_passphrase_is_not_shown_whatever_follows(self):
+        """Review T1057's suggestion: a value with no `=` or `:` before it was printed."""
+        for text in ("passphrase " + CANARY, "the passphrase is now " + CANARY, CANARY + " is the new PassPhrase",
+                     "PASSPHRASE=" + CANARY, "pass phrase '" + CANARY + "'", "New passphrase: " + CANARY,
+                     "passphrase", "no new pass-phrase made"):
+            self.assertEqual(tf.mask(text), "<a line that names a passphrase: not shown>", text)
+        self.assertEqual(tf.mask("no word here = x"), "no word here = x")
 
-    def test_no_mark_or_nothing_after_it_is_left_alone(self):
-        for text in ("New telemetry passphrase made", "passphrase =", "passphrase:   ", "no word here = x"):
-            self.assertEqual(tf.mask(text), text)
+    def test_its_time_and_the_phrases_it_holds_are_what_is_left(self):
+        self.assertEqual(tf.mask("<2026-12-18T01:54:10.000Z> [Notice] New telemetry passphrase " + CANARY),
+                         "<2026-12-18T01:54:10.000Z> <a line that names a passphrase: not shown; it holds: telemetry "
+                         "passphrase, New telemetry passphrase>")
+        self.assertEqual(tf.mask("2026-12-18 01:54:10,123 WARNING telemetry: passphrase " + CANARY),
+                         "2026-12-18 01:54:10,123 <a line that names a passphrase: not shown>")
+        self.assertEqual(tf.mask("<%s> passphrase" % CANARY), "<a line that names a passphrase: not shown>", "only a time")
+
+    def test_our_own_fixed_words_are_shown_in_our_own_lines_alone(self):
+        for words in (sdk.REASON_NOT_READY, sdk.REASON_NONE_FOUND, sdk.REASON_REFUSED % "profile", sdk.REASON_REFUSED % "user.cfg"):
+            line = "telemetry: refused (port 2942; %s)" % words
+            self.assertEqual(tf.mask(line, ours=True), line)
+            self.assertNotEqual(tf.mask(line), line, "the game's log has no such words")
+            self.assertNotIn(CANARY, tf.mask(line + " passphrase " + CANARY, ours=True))
+        self.assertNotIn(CANARY, tf.mask("the game refused the passphrase from " + CANARY, ours=True))
 
     def test_bearer_cuts_the_line(self):
         self.assertEqual(tf.mask("authorization: Bearer " + CANARY), "authorization: Bearer <masked>")
@@ -126,9 +136,9 @@ class Masking(unittest.TestCase):
     def test_the_mask_comes_before_the_cut_and_control_characters_go(self):
         line = "x" * 300 + " passphrase=" + CANARY
         self.assertNotIn(CANARY, tf.shown(line))
-        self.assertEqual(len(tf.shown(line)), tf.CUT)
+        self.assertEqual(len(tf.shown("x" * 300 + " bearer " + CANARY)), tf.CUT)
         long_value = "pass\x00phrase=" + "y" * 50 + CANARY
-        self.assertEqual(tf.shown(long_value), "passphrase=<masked>")
+        self.assertEqual(tf.shown(long_value), "<a line that names a passphrase: not shown>")
         self.assertEqual(tf.shown("a\tb"), "a b")
 
 
@@ -156,8 +166,11 @@ class TheFacts(unittest.TestCase):
         self.assertNotIn("canary", out.lower())
         for text in SHOWN_50:
             self.assertIn(text, out)
-        self.assertIn("SERVER_GAME_TELEMETRY_PASSPHRASE=<masked>", out)
-        self.assertIn("server.game.telemetry.passphrase =<masked>", out)
+        for n, held in ((5, "SERVER_GAME_TELEMETRY"), (8, "server.game.telemetry"),
+                        (13, "telemetry passphrase, New telemetry passphrase"), (15, "telemetry passphrase"),
+                        (16, "Client disconnected")):
+            self.assertRegex(out, r"(?m)^  line %d: <2026-12-18T01:5\d:\d\d\.\d{3}Z> <a line that names a passphrase: "
+                                  r"not shown; it holds: %s>$" % (n, held))
         self.assertIn("authorization: Bearer <masked>", out)
         self.assertNotIn("an ordinary line", out)
         self.assertIn("Client disconnected", out)         # plan F3's line, after a Regenerate
@@ -229,6 +242,7 @@ class TheFacts(unittest.TestCase):
         lines = ["%s INFO telemetry: before the session\n" % local_stamp(FIRST - 120),
                  "%s INFO something else: since\n" % local_stamp(FIRST + 5),
                  "%s INFO telemetry: streaming on port 2942 (auth sent)\n" % local_stamp(FIRST + 10),
+                 "%s INFO telemetry: refused (port 2942; %s)\n" % (local_stamp(FIRST + 15), sdk.REASON_NONE_FOUND),
                  "%s WARNING telemetry: refused: passphrase=%s\n" % (local_stamp(FIRST + 20), CANARY)]
         with lib.TempDir() as root:
             f = Folder(root, service_log="".join(lines))
@@ -238,7 +252,8 @@ class TheFacts(unittest.TestCase):
         self.assertNotIn("before the session", out)
         self.assertNotIn("something else", out)
         self.assertIn("telemetry: streaming on port 2942 (auth sent)", out)
-        self.assertIn("telemetry: refused: passphrase=<masked>", out)
+        self.assertIn("telemetry: refused (port 2942; the game wants a passphrase and none was found)", out, "our own words")
+        self.assertIn("%s <a line that names a passphrase: not shown>" % local_stamp(FIRST + 20), out)
         self.assertNotIn(CANARY, out)
         self.assertLess(out.index("rotated, in the session"), out.index("streaming on port 2942 (auth"))
         self.assertTrue(out.rstrip().endswith("Status: Telemetry streaming on port 2942"))

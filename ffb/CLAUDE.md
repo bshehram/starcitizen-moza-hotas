@@ -288,7 +288,9 @@ flown on the bridge alone.
 - **The reader:** `sources.Stream` holds one `SdkReader` of the dashboard's
   (`dashboard/scdash/telemetry_sdk.py`: CIG's client, run as `scsdk/bin/scbridge.exe`, which reads the
   passphrase itself), made with the LIVE folder `config.live_folder()` gives, `game_running` from `Game`,
-  `fields=False` and the port rule's port; `latest()` passes through. With no LIVE folder known no reader is
+  `fields=False` and the port rule's port; `latest()` passes through. The bridge is held in a job object, so
+  it ends with the service however that ends (`../dashboard/CLAUDE.md`, "A bridge never outlives its
+  service"); a job that fails is one `stream: ...` line in the log. With no LIVE folder known no reader is
   made: a `sources.NoBridge` stands in (no process, no thread, no reading, state `no bridge`).
 - **The port:** the settings' `stream_port` when set, else the game side's `port` (1024 to 65535,
   from `user.cfg` or the environment `[PTU build 13461600, provisional]`), else 2942. The game's side is

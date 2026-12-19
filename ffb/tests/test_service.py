@@ -1638,13 +1638,19 @@ class StreamSource(Base):
                 h = self.make(obj)
                 steps(h, 3.0)
                 made, = FakeStream.made
-                self.assertEqual((made.args, made.kw), ((None, h.svc.game.is_running), {}))
+                self.assertEqual((made.args, list(made.kw)), ((None, h.svc.game.is_running), ["say"]))
                 st = status(h)
                 self.assertEqual(list(st["sources"]), MAIN_SOURCES)
                 self.assertEqual((st["state"], st["sources"]["stream_source"]), ("active", "sdk"))
                 h.table[0] = []                                  # the game exits
                 steps(h, 3.0)
                 self.assertEqual(made.closed, 1)
+
+    def test_what_the_reader_says_is_a_line_of_the_log(self):
+        h = self.make()
+        steps(h, 1.0)
+        FakeStream.made[0].kw["say"]("the stream's bridge is not held in a job object (invented)")
+        self.assertIn(" stream: the stream's bridge is not held in a job object (invented)\n", log_text(h.tmp))
 
     def test_no_bridge_waits_on_the_stream_and_plays_nothing(self):
         h = self.make(word="no bridge", snap=False)

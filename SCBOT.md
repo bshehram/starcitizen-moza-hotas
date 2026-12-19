@@ -143,6 +143,10 @@ at `LIVE\user\client\0\controls\mappings`.
   pull share overloaded bumpers. Since 2026-12-15 it is push on RB, pull on LB, rotation off the pad,
   and Interaction Mode moved from RB to Y so that RB carries the push alone. The rest of the
   controller stays stock.
+- **The MOZA rig is primary, the Stream Deck is secondary** (my word of 2026-12-19). My Stream Deck XL
+  runs CIG's StarDeck on its stock layout, with Game Telemetry Actions on, and takes the keyboard's
+  place for what the rig doesn't carry. Something the rig has no room for goes to the deck before the
+  keyboard; nothing moves off the rig because the deck has it too.
 - **One-shot rig buttons fire on the press** (my word of 2026-12-18): a toggle or a cycle step on the rig gets
   `activationMode="press"`, not a stock `tap` (which fires only on a release within 0.25 s) or `smart_toggle`. Holds
   I chose stay holds, such as the jettison on MTQ A1, and so do actions that need the hold (boost, the zoom dial).

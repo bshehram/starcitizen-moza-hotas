@@ -20,7 +20,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scdash import config, frames, sysstats  # noqa: E402
+import canaries  # noqa: E402
+from scdash import config, frames, sysstats, telemetry_auth  # noqa: E402
 
 NOW = 1797103445.4
 
@@ -115,7 +116,7 @@ class R1NoProcessNoChild(unittest.TestCase):
                 if node.level == 0:
                     self.assertIn(node.module.split(".")[0], sys.stdlib_module_names, node.module)
                 else:
-                    self.assertTrue({a.name for a in node.names} <= {"frames", "winutil", "config"}, node.module)
+                    self.assertTrue({a.name for a in node.names} <= {"frames", "telemetry_auth", "config"}, node.module)
 
 
 # ================================================================================ R2
@@ -477,7 +478,7 @@ class R12NothingWrittenNothingLogged(unittest.TestCase):
     def test_r12_a_hundred_samples_write_no_file_and_no_log_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             live = Path(tmp) / "LIVE"
-            attrs = live.joinpath(*frames.ATTRIBUTES)
+            attrs = live.joinpath(*telemetry_auth.PROFILE)
             attrs.parent.mkdir(parents=True)
             attrs.write_text('<Attributes><Attr name="SysSpec" value="3"/><Attr name="VSync" value="0"/></Attributes>',
                              encoding="utf-8")
@@ -523,14 +524,53 @@ class TheSettingsLine(unittest.TestCase):
     def test_read_settings_reads_the_file_and_gives_none_for_none(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertIsNone(sysstats.read_settings(tmp))
-            path = Path(tmp).joinpath(*frames.ATTRIBUTES)
+            path = Path(tmp).joinpath(*telemetry_auth.PROFILE)
             path.parent.mkdir(parents=True)
             path.write_text('<Attributes><Attr name="Width" value="1920"/><Attr value="x"/></Attributes>',
                             encoding="utf-8")
             self.assertEqual(sysstats.read_settings(tmp), {"Width": "1920"})
+            path.write_text('<Attributes><Attr name="SysSpec_Water" value="2"/><Attr name="FOV" value="49"/></Attributes>',
+                            encoding="utf-8")
+            self.assertEqual(sysstats.read_settings(tmp), {"SysSpec_Water": "2"}, "only what the line words")
             path.write_text("<Attributes", encoding="utf-8")
             self.assertIsNone(sysstats.read_settings(tmp))
         self.assertIsNone(sysstats.read_settings(None))
+
+    def test_the_names_read_are_the_names_the_line_words(self):
+        """`read_settings` drops what `settings_parts` does not ask for, so a part that asks for a new
+        attribute without naming it here would be silently empty."""
+        asked = set()
+
+        class Attrs(dict):
+            def get(self, key, default=None):
+                asked.add(key)
+                return dict.get(self, key, default)
+
+            def __getitem__(self, key):
+                asked.add(key)
+                return dict.__getitem__(self, key)
+        sysstats.settings_parts(Attrs({n: "1" for n in sysstats.SETTINGS_NAMES}), None)
+        self.assertEqual(asked, set(sysstats.SETTINGS_NAMES))
+
+    def test_the_sampler_holds_nothing_of_the_telemetry_passphrase(self):
+        """Review T1057 F1: the settings file is the one the passphrase is in, and the sampler kept
+        the whole of it for as long as the stats panel ran."""
+        canary = "".join(("invented-", "canary-", "sysstats-9d"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp).joinpath(*telemetry_auth.PROFILE)
+            path.parent.mkdir(parents=True)
+            for end, parts in (("</Attributes>", ["TSR", "High", "VSync on"]), ("<Attr name=", None)):
+                with self.subTest(end=end):
+                    path.write_text('<Attributes><Attr name="SysSpec" value="3"/><Attr name="GameTelemetryPassphrase" '
+                                    'value="%s"/>%s' % (canary, end), encoding="utf-8")
+                    out = []
+                    log, logs = logger()
+                    s = sysstats.Sampler(fakes(), out.append, lambda: 1, lambda: {"state": "off"}, lambda: None,
+                                         Path(tmp), log=log, mono=Clock())
+                    s.sample()
+                    self.assertEqual((json.loads(out[-1])["settings"] or {}).get("parts") or None, parts)
+                    self.assertNotIn(canary, repr((vars(s), out, logs.lines)))
+                    self.assertEqual(canaries.holders(canary), [])
 
     def test_the_settings_are_read_at_the_start_on_a_move_to_or_from_off_and_each_minute(self):
         reads = []

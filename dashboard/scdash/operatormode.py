@@ -63,14 +63,14 @@ this only takes them.
 Stage B2 (plan T1009 5.5 and R-B4; the user's answer to plan Q4, Dec 18: "the game's word first"): 5.0's
 stream sends the seat's operator mode (`actor.state.operator_mode`, "only set when seated" [CIG src]).
 When it gives a word of STREAM_WORDS, that word is the cell's at once (`Tracker.stream`, `Tracker.source`
-"stream"): no blending, no hold. With none (4.10, the own reader, UNSPECIFIED, a word the table lacks)
+"stream"): no blending, no hold. With none (no seat, UNSPECIFIED, a word the table lacks)
 the rule above decides, as before; it runs underneath all along, so it is right the moment the word goes.
 """
 
 # The stream's operator modes in the dashboard's words (stage B2, plan T1009 5.5; the readouts model's
 # `ship.operator.word`): the knob's and NAV's words above, and three the rule never gives: TUR, as
-# reference/ships.json names Turret (the cell says TURRET), REFUEL and INACTIVE (`views.OPERATOR_WORDS`). Two are open until B0's recording (plan 5.6 item 3) [verify]: which word Guns mode sends
-# (FLIGHT, COMBAT or either: both read GUN here) and what the Golem OX's tractor view sends.
+# reference/ships.json names Turret (the cell says TURRET), REFUEL and INACTIVE (`views.OPERATOR_WORDS`). Guns mode sends
+# COMBAT; FLIGHT has not been seen [seen, the capture of Dec 19, T1044]. Open: what the Golem OX's tractor view sends [verify].
 STREAM_WORDS = {"FLIGHT": "GUN", "COMBAT": "GUN", "MISSILE": "MSL", "SCANNING": "SCN", "MINING": "MINE",
                 "SALVAGE": "SALV", "QUANTUM_NAVIGATION": "QTM", "TURRET": "TUR", "REFUEL": "REFUEL",
                 "INACTIVE": "INACTIVE"}

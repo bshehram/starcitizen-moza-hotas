@@ -18,10 +18,13 @@ Python opens no connection here and never sees the passphrase: the bridge reads 
 own files under the LIVE folder it is handed (`--live`), and nothing else about it crosses.
 The program is started in one place (`_spawn`), with an argument list whose first word is one
 of `BRIDGE_COMMANDS`, no shell and no window, and only after its file passed the check against
-`scsdk/bin/build.json` and `scsdk/sdk_manifest.json` (R-S2). The stdout thread only parses a line
+`scsdk/bin/build.json` and `scsdk/sdk_manifest.json` (R-S2): a pass holds while the three files stand
+as they were (`files_key`), a failure is tried again every CHECK_S. The stdout thread only parses a line
 and swaps the newest frame in under the lock; the frame is put in the sparse form
 (`Layout.sparse`) and through `Readings.build()` in the caller's thread, once per new frame.
-Standard library only.
+On Windows the child is held in a job object that ends it with this process (`SdkReader._hold`), so a
+bridge that hangs does not outlive its service, whatever ended that.
+Standard library only, with `winutil` for the job.
 """
 import collections
 import hashlib
@@ -35,6 +38,7 @@ import time
 from pathlib import Path
 
 from . import telemetry_readings as readings_mod
+from . import winutil
 from .telemetry_layout import SCHEMA, Layout
 
 SOURCE = readings_mod.SOURCE
@@ -51,11 +55,12 @@ MAX_LAYOUT_BYTES = 4 << 20     # the layout command's output read at most
 LAYOUT_TIMEOUT_S = 5.0
 END_GRACE_S = 3.0              # after stdin is closed: the bridge ends within 2 s (R-S8), then kill()
 GATE_S = 1.0                   # the run loop looks at the gate and the process this often
-CHECK_S = 5.0                  # a program that failed its check is looked at again this often
+CHECK_S = 5.0                  # a check or a layout call that failed is made again this often
 RESTART_S = 5.0                # after an unexpected exit
 EXITS_WINDOW_S = 60.0          # three exits in this long: `no bridge` / `exits`
 EXITS_MAX = 3
-EXITS_RETRY_S = 300.0          # ... and then one try this often, until a run connects
+EXITS_RETRY_S = 300.0          # ... and then one try this often, until a run has lasted RUN_GOOD_S
+RUN_GOOD_S = 60.0              # a run that lasted this long clears the exits before it; connecting alone does not
 STALE_S = 3.0                  # a frame older than this is not handed out as current (R-P6)
 EVENT_KEEP = 64                # frames with events kept between take_events() calls
 MAX_EVENTS_PER_CALL = 64
@@ -206,6 +211,16 @@ def check_program(program, build, manifest):
     return None if isinstance(pin, str) and pin == commit else REASON_PIN
 
 
+def files_key(program, build, manifest):
+    """What a passed check stands on: the size and write time of the program, build.json and the
+    manifest, in that order. None when one of them cannot be looked at. Taken before the check, so
+    a file that changes while it runs gives another key at the next look."""
+    try:
+        return tuple((st.st_size, st.st_mtime_ns) for st in (os.stat(f) for f in (program, build, manifest)))
+    except (OSError, TypeError, ValueError):
+        return None
+
+
 class SdkReader:
     """The stream through the bridge (module docstring).
 
@@ -217,11 +232,13 @@ class SdkReader:
     CIG's capture to, at most `capture_max` bytes (None from it, or an exception: no capture that run).
     Each start needs a name of its own: the bridge creates the file anew, over one that is there.
     `popen`: how the program is started (tests count the starts). `waiter(event, seconds)`: the
-    run loop's wait, ended by the event; None is `event.wait(seconds)`."""
+    run loop's wait, ended by the event; None is `event.wait(seconds)`. `say(text)`: called at most once,
+    from the run thread, with a line for the service's log: the bridge could not be held in a job
+    object (`_hold`)."""
 
     def __init__(self, live_dir, game_running=None, default_port=None, fields=True, program=None,
                  capture_file=None, capture_max=CAPTURE_MAX, stale_s=STALE_S, clock=time.monotonic,
-                 wall=time.time, popen=subprocess.Popen, build=None, manifest=None, waiter=None):
+                 wall=time.time, popen=subprocess.Popen, build=None, manifest=None, waiter=None, say=None):
         self.live_dir = str(live_dir)
         self.game_running = game_running
         self.default_port = default_port
@@ -235,6 +252,9 @@ class SdkReader:
         self.clock, self.wall = clock, wall
         self._popen = popen
         self.waiter = waiter
+        self.say = say
+        self._job = None               # the job object the bridge is held in, from a run's first start to its end
+        self._job_said = False
         self._lock = threading.Lock()
         self._life = threading.Lock()
         self._thread = None
@@ -243,8 +263,7 @@ class SdkReader:
         self._proc = None
         self._layout = None
         self._readings = None
-        self._program_key = None       # (size, write time) the check and the layout were made for
-        self._check = None             # that check's reason, or None for passed
+        self._passed = None            # files_key() of the last check and layout that both passed, else None
         self._frame = None             # newest frame object, its receive time, its number
         self._frame_t = 0.0
         self._frame_no = 0
@@ -463,26 +482,31 @@ class SdkReader:
                 wake.clear()
                 is_open, reason, port = self._gate()
                 if not is_open:
+                    next_try = None                # the next run of the game gets its own try at once
                     self._set(state="idle", reason=reason)
                     self._wait(wake, GATE_S)
                     continue
-                key = self._program_key
+                passed = self._passed
                 problem = self._ready()
                 if problem is not None:
                     self._set(state="no bridge", reason=problem)
                     self._wait(wake, CHECK_S)
                     continue
-                if self._program_key != key:
-                    continue                       # a fresh check and layout call (up to LAYOUT_TIMEOUT_S): stop and the gate first (R-P3)
+                if self._passed != passed:         # a fresh check and layout call (up to LAYOUT_TIMEOUT_S)
+                    next_try = None                # a bridge built anew does not wait out the old one's exits
+                    continue                       # stop and the gate first (R-P3)
                 if next_try is not None and self.clock() < next_try:
                     self._wait(wake, min(EXITS_WINDOW_S, next_try - self.clock()))
                     continue
                 next_try = None
+                started = self.clock()
                 unexpected = self._run_once(stop, wake, port)
-                if not unexpected:
-                    continue
                 now = self.clock()
                 with self._lock:
+                    if now - started >= RUN_GOOD_S:    # not on `connected`: a bridge may connect and die each time
+                        self._exit_times, self._exits_mode = [], False
+                    if not unexpected:
+                        continue
                     self._exit_times = [t for t in self._exit_times if now - t <= EXITS_WINDOW_S] + [now]
                     if len(self._exit_times) >= EXITS_MAX:
                         self._exits_mode = True
@@ -494,34 +518,39 @@ class SdkReader:
                     self._set(state="waiting", reason="restarting")
                     next_try = now + RESTART_S
         finally:
+            job, self._job = self._job, None
+            if job is not None:
+                winutil.close_handle(job)          # ends a bridge that not even _kill() ended
             with self._lock:
                 self._streaming = False
             self._set(state="stopped", reason="")
 
     def _ready(self):
-        """None when the program passed its check and the layout is loaded, else the reason.
-        Both are made once per (size, write time) of the program file."""
-        try:
-            st = os.stat(self.program)
-            key = (st.st_size, st.st_mtime_ns)
-        except OSError:
-            self._program_key = None
-            return REASON_NOT_BUILT
-        if key == self._program_key:
-            return self._check
-        self._program_key = key
-        self._check = check_program(self.program, self.build_file, self.manifest_file)
-        if self._check is None:
-            layout = self._load_layout()
-            if layout is None:
-                self._check = REASON_NO_LAYOUT
-            else:
-                rdg = readings_mod.Readings(layout, layout.frame)
-                with self._lock:
-                    self._layout, self._readings = layout, rdg
-                    self._cache, self._failed_no = None, None
-                    self._st.update(layout=layout.hash, schema=layout.hash, missing_readings=list(rdg.missing))
-        return self._check
+        """None when the bridge may be started now, else the reason. Asked before every start. The
+        check and the layout call are made once for the three files as they stand (`files_key`): a pass
+        holds until one of them changes, so a pin or a build that moves under a running service is
+        looked at before the next start. A failure is never kept: both are made again at the next call
+        (CHECK_S later, in the run loop), since a slow or locked program or a file half written is
+        over in seconds (review T1057, F2)."""
+        key = files_key(self.program, self.build_file, self.manifest_file)
+        if key is not None and key == self._passed:
+            return None
+        self._passed = None
+        problem = check_program(self.program, self.build_file, self.manifest_file)
+        if problem is not None:
+            return problem
+        if key is None:
+            return REASON_NOT_BUILT                # a file that came between the look and the check: next time
+        layout = self._load_layout()
+        if layout is None:
+            return REASON_NO_LAYOUT
+        rdg = readings_mod.Readings(layout, layout.frame)
+        with self._lock:
+            self._layout, self._readings = layout, rdg
+            self._cache, self._failed_no = None, None
+            self._st.update(layout=layout.hash, schema=layout.hash, missing_readings=list(rdg.missing))
+        self._passed = key
+        return None
 
     def _spawn(self, command, *rest):
         """The one place the bridge is started: `[program, command, *rest]`, no shell, no window,
@@ -529,8 +558,33 @@ class SdkReader:
         if command not in BRIDGE_COMMANDS:
             raise ValueError("not a bridge command")
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        return self._popen([self.program, command, *rest], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        proc = self._popen([self.program, command, *rest], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, creationflags=flags)
+        self._hold(proc)
+        return proc
+
+    def _hold(self, proc):
+        """The bridge in a job object whose one handle is ours, so that Windows ends it when this
+        process ends, however it ends (review T1057 F4). Its closed stdin is what ends it in every
+        ordinary case; this is for a bridge that hangs while its service stops (which waits for it for
+        a bounded time, or not at all), crashes or is killed. One job for a run of this thread, made at
+        its first start. A job that cannot be made or joined is said once and changes nothing else."""
+        if sys.platform != "win32":
+            return
+        try:
+            if self._job is None:
+                self._job = winutil.kill_on_close_job()
+            winutil.hold_in_job(self._job, proc._handle)
+        except Exception as exc:                   # noqa: BLE001 - the stream goes on without the job
+            if self._job_said or proc.poll() is not None:
+                return                             # said already, or it ended by itself before the call
+            self._job_said = True
+            try:
+                if self.say is not None:
+                    self.say("the stream's bridge is not held in a job object (%s%s): one that hangs could outlive this "
+                             "service" % (type(exc).__name__, " %d" % exc.winerror if getattr(exc, "winerror", None) else ""))
+            except Exception:                      # noqa: BLE001 - a log that fails is the caller's
+                pass
 
     def _load_layout(self):
         try:
@@ -754,7 +808,6 @@ class SdkReader:
                 self._st.update(state="waiting", reason=REASON_CONNECTING)
             elif state == "connected":
                 self._streaming = True
-                self._exit_times, self._exits_mode = [], False
                 self._st.update(state="streaming", reason="", actions=_count(obj.get("actions")))
             elif state == "disconnected":
                 self._streaming = False

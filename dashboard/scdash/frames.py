@@ -2,10 +2,11 @@
 
 The plan is `reference/PERFORMANCE.md` (*Reading a capture*, *What counts as a real gain*); the
 data shapes (the run file, the readings file) are the crew's design for T619. Standard library only,
-pure functions and file reads: no thread, no service, no PresentMon. The game's own files (`Game.log`,
-`attributes.xml`) are read only through `winutil.open_shared`, which shares delete too, so a read of
-ours never stops the game renaming or replacing one (SV-6, review T625; off Windows it is a plain
-open). The command line
+pure functions and file reads: no thread, no service, no PresentMon. The game's own files are read
+only through `winutil.open_shared`, which shares delete too, so a read of ours never stops the game
+renaming or replacing one (SV-6, review T625; off Windows it is a plain open): `Game.log` here, and the
+settings file through `telemetry_auth.read_profile`, which gives the attributes named and nothing else of
+it (it holds the telemetry passphrase too; T1060). The command line
 (`python dashboard/scdash.py frames read|last|compare`), the capture (`framecap.py`) and the
 service call it. Tests: `python -m unittest discover -s dashboard/tests -p "test_frames.py"`.
 
@@ -120,11 +121,11 @@ import io
 import json
 import math
 import re
-import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+from . import telemetry_auth
 from .winutil import open_shared
 
 # The numbers (the design's; do not change them without the plan).
@@ -159,7 +160,6 @@ SETTINGS = ("SysSpec", "Upscaling", "UpscalingTechnique", "UpscalingModel", "VSy
             "MotionBlur", "FilmGrain", "ChromaticAberration", "Sharpening",
             "FOV")    # the vertical angle (T675): runs recorded by a service from before T675 do not carry it
 SETTINGS_PREFIX = "SysSpec_"                 # and every attribute named so
-ATTRIBUTES = ("user", "client", "0", "Profiles", "default", "attributes.xml")   # under the LIVE folder
 
 # Game.log's start lines [seen 2026-12-11]: "[VK] Chosen Vulkan GPU Device (...)", "Change resolution:
 # <w>x<h> HDR (Borderless at <hz>Hz)", "Reallocating render resources with scale factor 0.50 (<w>x<h>)".
@@ -672,21 +672,12 @@ def graphics_settings(live):
     `scale` from the last matching start lines of Game.log, null when not found. Reads only; a missing
     or unreadable file gives nulls. No width, height or device name goes into the result (the refresh
     rate does, by the ruling of 2026-12-11: the run file is private). Both files are opened through
-    `open_shared` (SV-6): the settings file read whole and closed before it is parsed, the log read a
+    `winutil.open_shared` (SV-6): the settings file by `telemetry_auth.read_profile`, which closes it
+    before it is parsed and gives only the attributes named here, the log read a
     line at a time through the shared handle; never Python's own open, whose handle does not share
     delete and so stops the game renaming or replacing the file while it is held."""
     live = Path(live)
-    attrs = {}
-    try:
-        with open_shared(live.joinpath(*ATTRIBUTES)) as f:
-            data = f.read()
-        root = ET.fromstring(data)
-        for attr in root.iter("Attr"):
-            name, value = attr.get("name"), attr.get("value")
-            if name is not None:
-                attrs[name] = value
-    except (OSError, ET.ParseError):
-        attrs = {}
+    attrs = telemetry_auth.read_profile(live, SETTINGS, (SETTINGS_PREFIX,)) or {}
     names = [SETTINGS[0]] + sorted(n for n in attrs if n.startswith(SETTINGS_PREFIX)) + list(SETTINGS[1:])
     settings = {name: attrs.get(name) for name in names}
     picture = {"renderer": None, "mode": None, "hz": None, "scale": None}

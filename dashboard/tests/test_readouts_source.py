@@ -69,6 +69,13 @@ class Made(ts.Base):
         self.write_build(sha="0" * 64)
         self.assertIs(r.bridge_built(), False, "build.json changed: checked again")
 
+    def test_bridge_built_keeps_a_pass_and_never_a_failure(self):
+        """Review T1057 F2: the files stand as they were, and the first check met a locked program."""
+        r = self.make(program=self.program, build=self.build, manifest=self.manifest)
+        with mock.patch.object(sdk, "check_program", side_effect=[sdk.REASON_NOT_BUILT, None]) as check:
+            self.assertEqual([r.bridge_built() for _ in range(4)], [False, True, True, True])
+        self.assertEqual(check.call_count, 2)
+
 
 class SourceService(rs.RoCase):
     """The service over the bridge (in this process; nothing started unless a test says so)."""
@@ -119,6 +126,8 @@ class SourceService(rs.RoCase):
                             for x in lines), lines)
         self.assertTrue(any("INFO telemetry: source sdk" in x for x in lines), lines)
         self.assertEqual(rs.cli_words()(t).split("\n")[0], "no bridge: CIG's bridge cannot run: not built")
+        svc.readouts._reader.say("not held (invented)")        # what the reader says goes to the service's log (T1060)
+        self.assertEqual(len(self.log_lines(svc, r"WARNING telemetry: not held \(invented\)")), 1)
 
     def test_the_fence_starts_nothing_even_with_a_built_default_bridge(self):
         # A bridge that would pass its check where the code looks by default (the repo's scsdk/bin/, as on

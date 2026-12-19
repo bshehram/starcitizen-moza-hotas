@@ -37,12 +37,13 @@ One kind of handle is opened to another program's process, never to the game's (
 TL-13): `open_to_wait(pid)`, SYNCHRONIZE and nothing else, to the RSI Launcher's processes, so the
 service learns of the launcher's end as it ends; it can only wait, and reads and changes nothing
 (the block "T452: the launcher's end" below). Every other call that takes a process handle uses
-`GetCurrentProcess()`, a pseudo-handle for this process, or the handle `CreateProcessW` returned for
-the terminal's own program. Nothing here, or anywhere in scdash, ends
-or signals another program's process; the one thing scdash ends is the terminal's job, the program
-it started itself and everything that program started (the block "the terminal (stage 4b)" at the
-end: `pseudo_console()`, `start_in_pseudo_console()`, `kill_on_close_job()`, `end_job()`, called from
-`terminal.py` only).
+`GetCurrentProcess()`, a pseudo-handle for this process, or the handle of a program this process
+started itself: the one `CreateProcessW` returned for the terminal's, and the one `subprocess.Popen`
+holds for the stream's bridge (`hold_in_job()`). Nothing here, or anywhere in scdash, ends
+or signals another program's process; what scdash ends is what it started itself: the terminal's job,
+its program and everything that program started (the block "the terminal (stage 4b)" at the
+end: `pseudo_console()`, `start_in_pseudo_console()`, `end_job()`, called from `terminal.py` only), and
+the bridge, which `telemetry_sdk.py` holds in a job of its own (`kill_on_close_job()`, `hold_in_job()`).
 One message reaches another program: `close_windows(pid)` posts `WM_CLOSE`, the request
 Alt+F4 makes, to the visible top-level windows of one process. Only the service calls it, for
 the browser it started itself for the window, a few minutes after the game has exited, and only
@@ -1451,6 +1452,9 @@ if IS_WINDOWS:
     _QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
                                            ctypes.c_void_p]
     _QueryInformationJobObject.restype = wintypes.BOOL
+    _AssignProcessToJobObject = _kernel32.AssignProcessToJobObject
+    _AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    _AssignProcessToJobObject.restype = wintypes.BOOL
     _TerminateJobObject = _kernel32.TerminateJobObject
     _TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
     _TerminateJobObject.restype = wintypes.BOOL
@@ -1578,6 +1582,16 @@ def kill_on_close_job():
         _CloseHandle(job)
         raise err
     return job
+
+
+def hold_in_job(job, process):
+    """Put a program this process started itself into `job`, by the handle it already holds for it
+    (`subprocess.Popen`'s own): from then on it ends with the job, so with this process. Raises OSError.
+    It runs for a moment before the call, unlike `start_in_pseudo_console`'s, which is in its job from
+    its first instruction."""
+    _need_pseudo_console()
+    if not _AssignProcessToJobObject(job, int(process)):
+        raise _windows_error("AssignProcessToJobObject")
 
 
 def end_job(job, code=1):

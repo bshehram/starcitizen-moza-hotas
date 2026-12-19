@@ -766,7 +766,7 @@ Open or waiting on the user (the item has the detail):
   changes). On `main` since 5.0's LIVE day, 2026-12-18: `gamedata.py check` against LIVE's own files
   gives 144 OK and 0 `WRONG-MAP`. Loaded and accepted on 5.0 the same day: the six are `OK` in
   `seat_general`, and the old `spaceship_general` lines are gone from the saved profile (0 `LEFTOVER`)
-  **[seen]**. Open: a flight with toggle A both ways.
+  **[seen]**. Open: a flight with toggle A both ways; the dashboard's check now reads 5.0's door state.
 
 ---
 

@@ -6,7 +6,8 @@ protobuf has, `optional`, a oneof, repeated scalars, enums and messages, an enum
 not all carry its prefix, NaN, unknown ordinals, empty sub-messages), printed as the bridge prints
 them (`stream_lib.printed`) and put through `Layout.sparse` and `Readings.build()`. What each must
 give was written down by the old decoder before stage S7 took it out (git tag `own-telemetry-reader`),
-as hashes in `telemetry_sparse_golden.json`. The rows of 4.2's table follow one by one, their trees by
+as hashes in `telemetry_sparse_golden.json`; the half of each that holds the readings was pinned again when
+stage EM added readings (T1061; the file says which). The rows of 4.2's table follow one by one, their trees by
 hand. Every value here is invented.
 """
 import base64
@@ -375,7 +376,9 @@ class RealLayout(unittest.TestCase):
         for i in range(60):
             got, built = through(lay, gen(rng, lay, lay.frame), 1000 + i)
             self.assertEqual(got["header"]["sequence"], 1000 + i)
-            self.assertEqual(built["other"].get("header"), got["header"], "frame %d built" % i)
+            # of the header's two fields the sequence is a reading (stage EM), the time is not
+            self.assertEqual(built["readings"]["frame_sequence"], 1000 + i, "frame %d built" % i)
+            self.assertEqual(built["other"]["header"], {"game_time_unix_ms": 1797612345678}, "frame %d built" % i)
         self.assertEqual(lay.schema, "sc.game.telemetry.v1")
 
 
