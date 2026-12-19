@@ -1196,8 +1196,8 @@ class ToolsInService(Base):
         self.assertEqual([(x["tools"]["laser"], x["tools"]["why"]) for x in snaps],
                          [(False, None), (True, "press"), (False, "type")])
         self.assertEqual([x["tools"]["beams"] for x in snaps], [[], [], []])
-        if getattr(service.effects, "FLAPS_FULL_AT_ONE", None) is True:
-            self.assertEqual(snaps[1]["tools"]["power"], 0.21)    # SL0, the harness's lever
+        self.assertIs(service.effects.FLAPS_FULL_AT_ONE, False)
+        self.assertAlmostEqual(snaps[1]["tools"]["power"], 0.79, places=3)    # SL0 reads 0.21: raw 0 is FULL
 
     def test_R69_a_trace_with_knob_and_tools_replays_as_one_without_them(self):
         reader = model.Model()

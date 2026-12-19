@@ -28,7 +28,7 @@ class Tool:
             self.tick()
 
     def tick(self, held=(), pressed=(), mtq_held=(), mtq_pressed=(), knob="same", live=True,
-             now=True, ab6=True, mtq=True, flaps=0.0, settings=None, ab6_changes=None,
+             now=True, ab6=True, mtq=True, flaps=1.0, settings=None, ab6_changes=None,
              mtq_changes=None, **values):
         self.seq += 1
         values.setdefault("speed_mps", 0.0)
@@ -105,7 +105,7 @@ class Shapes(unittest.TestCase):
                           effects.JETTISON_HOLD_S), (0.30, 30.0, 2.0, 0.25))
         self.assertEqual((effects.LASER_PERIOD_MS, effects.LASER_PERIOD_UNKNOWN_MS,
                           effects.BEAM_PERIOD_MS), ((60, 25), 40, {"scrape": 35, "field": 90}))
-        self.assertIs(effects.FLAPS_FULL_AT_ONE, True)
+        self.assertIs(effects.FLAPS_FULL_AT_ONE, False)     # raw 1.0 is the lever at rest (Dec 19)
         self.assertEqual((effects.LASER_TYPE, effects.MODULES, effects.SALVAGE_MODIFIER,
                           effects.JETTISON, effects.TRACTOR_THROW, effects.PING),
                          (24, (12, 13, 14), 11, 1, 2, 20))
@@ -498,7 +498,7 @@ class Hums(unittest.TestCase):
         t.tap()
         for period in range(60, 24, -5):
             power = (60 - period) / 35.0
-            c, = [c for c in t.tick(flaps=power) if c.why == "laser"]
+            c, = [c for c in t.tick(flaps=1.0 - power) if c.why == "laser"]
             self.assertEqual((c.axis, c.wave, c.magnitude, c.rank, c.continuous, c.period_ms),
                              ("x", "sine", SIZE, effects.BED, True, period), power)
             self.assertAlmostEqual(t.state.tools["power"], power)
@@ -508,14 +508,15 @@ class Hums(unittest.TestCase):
         # R92 (V3): the tie is rounded half up, so the lever's middle gives 45 (Python's round, 40).
         self.assertEqual(effects.laser_period_ms(0.5), 45)
 
-    def test_R66_flaps_full_at_one_false_turns_the_scale_over(self):
+    def test_R66_the_lever_at_rest_reads_one_and_hums_slowest(self):
         t = Tool()
         t.tap()
-        with mock.patch.object(effects, "FLAPS_FULL_AT_ONE", False):
-            self.assertEqual([c.period_ms for c in t.tick(flaps=1.0)], [60])
-            self.assertEqual([c.period_ms for c in t.tick(flaps=0.0)], [25])
-            self.assertAlmostEqual(t.state.tools["power"], 1.0)
-        self.assertEqual([c.period_ms for c in t.tick(flaps=1.0)], [25])
+        self.assertEqual([c.period_ms for c in t.tick(flaps=1.0)], [60])
+        self.assertAlmostEqual(t.state.tools["power"], 0.0)
+        self.assertEqual([c.period_ms for c in t.tick(flaps=0.0)], [25])
+        self.assertAlmostEqual(t.state.tools["power"], 1.0)
+        with mock.patch.object(effects, "FLAPS_FULL_AT_ONE", True):      # the scale turned over
+            self.assertEqual([c.period_ms for c in t.tick(flaps=1.0)], [25])
 
     def test_R66_beam_35_while_scraping_90_while_a_structural_tool(self):
         for device, button in (("ab6", 1), ("mtq", 2), ("mtq", 3)):
@@ -695,7 +696,7 @@ class ThroughTheGovernor(unittest.TestCase):
 
     def test_R65_the_laser_hums_through_the_governor_on_x_at_its_size(self):
         run = fx.drive(self.stream(3.0), rig_at=fx.presses([("ab6", 1, 1.0, 1.1)],
-                                                            at=lambda t: {"flaps": 0.6}),
+                                                            at=lambda t: {"flaps": 0.4}),
                        knob_at=lambda t: 20)
         hum = fx.slot_sends(run, 18)
         self.assertTrue(hum)

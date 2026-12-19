@@ -197,11 +197,12 @@ LASER_PERIOD_MS = (60, 25)     # the hum's period at the lever's rest and at FUL
 LASER_PERIOD_STEP_MS = 5       # ... in steps of this
 LASER_PERIOD_UNKNOWN_MS = 40   # the lever not readable
 BEAM_PERIOD_MS = {"scrape": 35, "field": 90}      # only scraper heads believed on; a structural tool
-# The power lever's place with FULL as 1 (M9: the recorder's SL0 stood at 1.0 before an extraction).
-# RigNow.flaps is the rig reader's axis_value for SL0 passed on unchanged (sources.Rig._axis), the
-# same function and scale as the dashboard recorder's `pos` (riginput.py): so True. False turns the
-# scale over.
-FLAPS_FULL_AT_ONE = True
+# Which end of the power lever's raw reading (RigNow.flaps, the rig reader's axis_value for SL0 passed
+# on unchanged) is FULL. 1.0 is the lever at REST, the laser's 20 % floor, and 0.0 is FULL: the user's
+# word (Dec 19, 2026: "i made sure it was just 20%", of a trip whose trace read 1.0 throughout), and the
+# lever reads 1.0 in every session where it is not touched. It was True until that day, on plan 693's
+# M9 ("1.0 is full power"), an inference: the hum ran quicker the LOWER the power was.
+FLAPS_FULL_AT_ONE = False
 LASER_PCT = BEAM_PCT = SIZE_PCT
 MODULE_PCT, MODULE_PERIOD_MS, MODULE_MS, MODULE_GAP_MS = SIZE_PCT, 30, 90, 300
 TOOL_MODE_PCT, TOOL_MODE_PERIOD_MS, TOOL_MODE_MS, TOOL_MODE_GAP_MS = SIZE_PCT, 40, 40, 150

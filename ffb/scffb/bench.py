@@ -5636,7 +5636,7 @@ EFFECT_SPEC = {
     "engines on": ("engines", 16, "y", "sine", 40, 400, "fixed"),
     "engines off": ("engines", 16, "y", "square", 70, 70, "fixed"),       # plan 13.19.11 V4
     # plan 13.10.4 (stage E6): mining (knob 4) and salvage (knob 5); the laser's hum at the lever's
-    # FULL (`flaps` 1.0: 5 x round((60 - 35 x 1) / 5) = 25 ms)
+    # FULL (`flaps` 0.0, the raw reading there: 5 x round((60 - 35 x 1) / 5) = 25 ms)
     "laser": ("laser", 18, "x", "sine", 25, None, "fixed"),
     "module": ("module", 20, "x", "square", 30, 90, "fixed"),
     "tool mode": ("tool_mode", 21, "y", "square", 40, 40, "fixed"),
@@ -5676,7 +5676,7 @@ EFFECT_SPEC = {
 CUE_SLOT = 24           # the one cue slot (13.16.5): never two of its sends live at once
 # One scene: `on` the settings' effects switched on; `length` s; `values(t)` the Inputs that differ
 # from EFFECTS_FLYING at scene time t; `presses` ((device, button, down s, up s), ...); `knob` the
-# held detent (17 guns ... 21 salvage); `flaps` the FLAPS lever (0 to 1); `expect` the `why` words
+# held detent (17 guns ... 21 salvage); `flaps` the FLAPS lever's raw reading (1 at rest, 0 at FULL); `expect` the `why` words
 # that must play (an alone scene plays nothing else); `rule` a stack's own check (EFFECTS_RULES).
 EffectsScene = namedtuple("EffectsScene", "name on length values presses knob flaps expect rule",
                           defaults=((), 17, 0.0, (), None))
@@ -5756,7 +5756,7 @@ def effects_scenes():
                      expect=("engines off", "engines on")),
         EffectsScene("laser", ("laser",), 1.8, rest, presses=(("ab6", 1, s0, 0.7),
                                                               ("ab6", 1, 1.5, 1.6)),
-                     knob=20, flaps=1.0, expect=("laser",)),
+                     knob=20, flaps=0.0, expect=("laser",)),
         EffectsScene("module", ("module",), 1.2, rest, presses=(("ab6", 12, 0.7, 0.8),), knob=20,
                      expect=("module",)),
         EffectsScene("tool_mode", ("tool_mode",), 1.2, rest, presses=(("ab6", 24, 0.7, 0.8),),
@@ -5832,7 +5832,7 @@ def effects_scenes():
                      rule="bed under spring"),
         EffectsScene("stack laser thrust module", ("laser", "thrust", "module"), 2.6,
                      lambda t: {"g_force": 14.0, "speed_mps": 0.0},
-                     presses=(("ab6", 1, s0, 0.7), ("ab6", 12, 2.0, 2.1)), knob=20, flaps=1.0,
+                     presses=(("ab6", 1, s0, 0.7), ("ab6", 12, 2.0, 2.1)), knob=20, flaps=0.0,
                      rule="zap over hums"),
         # plan 13.16's three (E7c): 13.16.5's example at bench size (the cue to SCM over boost's
         # bed and the y spring); the ground rush taking slot 12 from a live gunfire and giving it
