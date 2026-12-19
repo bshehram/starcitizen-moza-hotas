@@ -1,19 +1,26 @@
 """Alerts and timers, as pure functions of the state, the plan, the
 user block and "now" (seconds since the epoch, passed in: nothing here reads the clock).
 
-Alerts are of two sorts:
+Alerts are of three sorts:
 
 - **What is true now** (a missing stick base, downed, dead, a stuck hangar queue, monitored
   space down): shown while it holds and the game runs.
 - **What just happened** (a refinery order done, a crime against the user, a failed contract):
   each has a lifetime counted from its *event's* time, so rereading a session after a restart
   raises nothing old.
+- **What the game's stream warns of** (stage EA, plan T1049 5.4, R-E21): the stream's model says
+  which warnings are lit (`readouts.Warnings`, which holds the limits and the delays), and
+  `stream_alerts` gives each its box in STREAM_ALERTS' words: shown while it is lit and the game
+  runs, after the log's alerts of its level. None on a stale model, on no model, or with the
+  config's `alerts.stream` off (`stream=False`). Its id names no occurrence, so a dismissed one
+  would stay hidden for good: `stream_over` names the keys the service forgets once it is over.
 
 Every alert has a `key` (plan DX §5.1, `dismiss.key`): a digest of its `id`, `level`, `kind` and
 `title` (and for the preflight alert the missing devices), never of its `text` or `do`, which are
-worded with the clock. An alert the user dismissed on the page (its key in `dismissed`) is left out
-before the sort and the cut to MAX_ALERTS; `alert_keys` and `dismissed_now` read the same full list
-(`_all_alerts`), so the dismiss route's "is this a box now" never disagrees with the board.
+worded with the clock or hold a reading that moves each second. An alert the user dismissed on the
+page (its key in `dismissed`) is left out before the sort and the cut to MAX_ALERTS; `alert_keys`
+and `dismissed_now` read the same full list (`_all_alerts`), so the dismiss route's "is this a box
+now" never disagrees with the board.
 
 Preflight: only a missing stick base or throttle is the red alert. Both present in another
 order than usual is a pass with a note on the Preflight view, not an alert (corrected
@@ -24,7 +31,10 @@ clears a refinery timer only when the timer's `ready_at` is at or before the not
 or take a few minutes, and with two orders at one station it clears the earliest that fits:
 an old notice read again after a restart cannot clear a newer timer.
 """
+import math
+
 from . import dismiss
+from . import readouts as readoutslib
 from .config import is_default_joysticks
 from .names import norm
 from .state import clock_facts, expected_of, match_joysticks
@@ -76,6 +86,132 @@ def _alert(aid, level, kind, title, text=None, do=None, t=None, until=None, sinc
         key = dismiss.key("a", aid, level, kind, title)
     return {"id": aid, "key": key, "level": level, "kind": kind, "title": title, "text": text, "do": do,
             "t": iso(t), "t_ms": _ms(t), "until_ms": _ms(until), "since_ms": _ms(since)}
+
+
+# ---------------------------------------------------------------------------- the stream's warnings
+# Stage EA (plan T1049 5.4, R-E21). The limits are `readouts.LIMITS`' alone, and the model's
+# `warnings` is the lit list. A text has this table's words and CIG's own formatted value from the
+# model's `cig` (a fuel's percent is made here: `cig` does not carry it), never a text of the game's. A
+# value that is missing gives no text, and the title stands alone.
+
+_BODY = next(lim for lim in readoutslib.LIMITS if lim.id == "body_temp")
+BODY_TEMP_MIDDLE_C = (_BODY.low[0] + _BODY.high[0]) / 2       # 36.75: under it too cold, else too hot
+
+
+def _at(model, block, name):
+    """The model's `block[name]`, or None for a block that is not an object."""
+    b = model.get(block)
+    return b.get(name) if isinstance(b, dict) else None
+
+
+def _real(v):
+    """A number a text can be made from: not a flag, a NaN or an infinity."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e9
+
+
+def _cig(name, words="%s"):
+    """The text function of one of CIG's formatted values: `words` with it, or None without it."""
+    def text(model):
+        v = _at(model, "cig", name)
+        return words % v if isinstance(v, str) and v else None
+    return text
+
+
+def _fuel(name, words):
+    """The text function of a fuel, the ship part's fraction as whole percent: half up, "0%" only for 0
+    (as `views._pct` words the band's). None for anything but a number from 0 to 1."""
+    def text(model):
+        v = _at(model, "ship", name)
+        if not _real(v) or not 0.0 <= v <= 1.0:
+            return None
+        pct = (int(round(v * 10000)) + 50) // 100
+        return words % ("%d%%" % (1 if pct == 0 and v > 0 else pct))
+    return text
+
+
+def _body_temp(model):
+    """"34.8\u00b0, too cold": CIG's text and the side the reading is on; None when either is missing."""
+    t, v = _cig("body_temp")(model), _at(model, "vitals", "body_temp_c")
+    if t is None or not _real(v):
+        return None
+    return "%s, too %s" % (t, "cold" if v < BODY_TEMP_MIDDLE_C else "hot")
+
+
+# A warning's id -> (kind, title, the text from the model). A title that differs by level is {level: title}.
+STREAM_ALERTS = {
+    "oxygen": ("Vitals", "Oxygen", _cig("oxygen", "Blood oxygen %s")),
+    "health": ("Vitals", "Health", _cig("health", "Health %s")),
+    "body_temp": ("Vitals", "Body temperature", _body_temp),
+    "hunger": ("Vitals", "Hunger", _cig("hunger", "Hunger %s: eat")),
+    "thirst": ("Vitals", "Thirst", _cig("thirst", "Thirst %s: drink")),
+    "radiation": ("Vitals", "Radiation", _cig("ambient_radiation", "Radiation %s")),
+    "intoxication": ("Vitals", {WARN: "Intoxicated", BAD: "Overdosed"}, lambda model: None),
+    "fuel_h2": ("Fuel", "Hydrogen fuel", _fuel("fuel", "Hydrogen %s")),
+    "fuel_qt": ("Fuel", "Quantum fuel", _fuel("qt_fuel", "Quantum fuel %s")),
+    "missile": ("Missile", "Missile", lambda model: "Incoming missile"),
+}
+
+
+def _stream_alert(wid, level, model=None):
+    """The alert of the warning `wid` at `level`, its text from `model`."""
+    kind, title, text = STREAM_ALERTS[wid]
+    return _alert("w:" + wid, level, kind, title[level] if isinstance(title, dict) else title,
+                  text(model) if model is not None else None, None, t=None)
+
+
+# A warning's id -> its boxes' keys, one a level: what a dismissal of it can have stored.
+STREAM_KEYS = {wid: tuple(_stream_alert(wid, level)["key"] for level in (WARN, BAD)) for wid in STREAM_ALERTS}
+
+
+def stream_alerts(model, health_status):
+    """The alerts of the model's lit `warnings`, in their order (`readouts.LIMITS`'), each with the id
+    "w:<warning>", no time, and the key `_alert` makes of id, level, kind and title: the level is in it,
+    so one dismissed at amber comes back at red, and the reading in the text is not. `health_status`:
+    the log's word; downed and dead have an alert of their own, so `health` gives none then. [] for no
+    model, a stale one, or `warnings` that is not a list; an entry that is not {"id": one of
+    STREAM_ALERTS', "level": "warn" or "bad"} is skipped. Pure; never raises for a model of JSON
+    values, whatever is in it."""
+    if not isinstance(model, dict) or model.get("stale") is True or not isinstance(model.get("warnings"), list):
+        return []
+    out = []
+    for w in model["warnings"]:
+        wid, level = (w.get("id"), w.get("level")) if isinstance(w, dict) else (None, None)
+        if not isinstance(wid, str) or wid not in STREAM_ALERTS or level not in (WARN, BAD):
+            continue
+        if wid == "health" and health_status in ("downed", "dead"):
+            continue
+        out.append(_stream_alert(wid, level, model))
+    return out
+
+
+def _is_good(model, limit):
+    """True when the reading of `limit` (a row of readouts.LIMITS) is there and past none of its levels.
+    `readouts.level` gives None for both a good reading and none, so a number is told from none by the same
+    function with a limit every number is under."""
+    if readoutslib.level(model, limit) is not None:
+        return False
+    if limit.kind == "lamp":
+        word = model
+        for step in limit.of:
+            word = word.get(step) if isinstance(word, dict) else None
+        return isinstance(word, str)
+    return readoutslib.level(model, limit._replace(low=(math.inf, math.inf))) is not None
+
+
+def stream_over(model, keys):
+    """Of the dismissed `keys`, those the service is to forget (the lead's ruling of Dec 19, 2026, an
+    amendment to plan T1049 5.4): both levels' of each stream warning that is over, so that its next lighting
+    is a box again. Over: the model is there and not stale, the warning is not in its `warnings`, and its
+    reading is back on the good side of its limit. A stale model, none, or a reading that was not sent
+    forgets nothing, so a gap in the stream brings no box back; nor does a reading that flickers at its
+    limit, since the warning stays lit until it has been good for the model's own clearing time. Pure."""
+    if not keys or not isinstance(model, dict) or model.get("stale") is True \
+            or not isinstance(model.get("warnings"), list):
+        return []
+    held = frozenset(keys)
+    lit = [w.get("id") for w in model["warnings"] if isinstance(w, dict)]
+    return [k for lim in readoutslib.LIMITS if lim.id in STREAM_KEYS and lim.id not in lit
+            for k in STREAM_KEYS[lim.id] if k in held and _is_good(model, lim)]
 
 
 def when(t, now, tz=None):
@@ -148,34 +284,38 @@ def preflight_alert(pf, state=None):
             "Quit the game. Switch on the AB6 base, wait until MOZA Cockpit shows it, then start the game again")
 
 
-def build_alerts(state, now, game_running, tz=None, dismissed=()):
+def build_alerts(state, now, game_running, tz=None, dismissed=(), readouts=None, stream=True):
     """(alerts, next change in seconds or None). Alerts sorted red, amber, green, newest first.
     An alert whose key is in `dismissed` is left out before the cut to MAX_ALERTS, so up to six
     alerts that were not dismissed are sent (plan DX §5.3). The next change is worked out from every
-    alert, dismissed or not."""
-    full, nxt = _all_alerts(state, now, game_running, tz)
+    alert, dismissed or not. `readouts` (the stream's model or None) and `stream` (the config's
+    `alerts.stream`): the stream's warnings, as `_all_alerts` takes them."""
+    full, nxt = _all_alerts(state, now, game_running, tz, readouts, stream)
     gone = frozenset(dismissed or ())
     return [a for a in full if a["key"] not in gone][:MAX_ALERTS], nxt
 
 
-def alert_keys(state, now, game_running, tz=None):
+def alert_keys(state, now, game_running, tz=None, readouts=None, stream=True):
     """The keys of every alert that holds now, before the cut and whatever is dismissed: the dismiss
     route's "is this a box now" (plan DX §5.4)."""
-    return [a["key"] for a in _all_alerts(state, now, game_running, tz)[0]]
+    return [a["key"] for a in _all_alerts(state, now, game_running, tz, readouts, stream)[0]]
 
 
-def dismissed_now(state, now, game_running, tz=None, dismissed=()):
+def dismissed_now(state, now, game_running, tz=None, dismissed=(), readouts=None, stream=True):
     """The dismissed alerts that hold now, as {"kind", "level"} and nothing else, in the built
     order, at most MAX_ALERTS: the board's `alerts_dismissed`, which the session recording's page
     line keeps (plan DX §5.3, §5.4)."""
     gone = frozenset(dismissed or ())
     return [{"kind": a["kind"], "level": a["level"]}
-            for a in _all_alerts(state, now, game_running, tz)[0] if a["key"] in gone][:MAX_ALERTS]
+            for a in _all_alerts(state, now, game_running, tz, readouts, stream)[0]
+            if a["key"] in gone][:MAX_ALERTS]
 
 
-def _all_alerts(state, now, game_running, tz=None):
+def _all_alerts(state, now, game_running, tz=None, readouts=None, stream=True):
     """(every alert that holds now, sorted; the next change in seconds or None): the one list
-    `build_alerts`, `alert_keys` and `dismissed_now` read."""
+    `build_alerts`, `alert_keys` and `dismissed_now` read. With `stream` True, `readouts`' lit warnings
+    (`stream_alerts`) are in it while the game runs: they have no time, so they sort after the log's
+    alerts of their level, and they add nothing to the next change (the model says when they go)."""
     out = []
     nxt = []
     s = state.session
@@ -264,6 +404,8 @@ def _all_alerts(state, now, game_running, tz=None):
         out.append(_alert("lost:%s:%d" % (x["vehicle_id"], _ms(x["t"])), WARN, "Ship lost",
                           "Your %s was %s" % (name, how), None, None, t=x["t"], until=until))
         nxt.append(until)
+    if live and stream is True:                       # stage EA: what the game's stream warns of
+        out.extend(stream_alerts(readouts, h["status"]))
 
     out.sort(key=lambda a: (LEVEL_ORDER[a["level"]], -(a["t_ms"] or 0)))
     nxt = [t for t in nxt if t > now]
