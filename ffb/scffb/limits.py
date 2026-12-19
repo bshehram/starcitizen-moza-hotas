@@ -27,9 +27,20 @@ that patches one sees every user follow it.
 # Lowered to 20.0 on the user's word (Dec 19, about 6:39 AM, task T1046): "lets go ahead and cut that hard
 # cap into 20% and trhe soft cap to 10%": moza.RAW_CEILING 6,553, every effect at 10 % (effects.SIZE_PCT,
 # raw 3,277), and SPRING_CAP_PCT a third of what it was, as the sizes (below).
-# Back to 40.0 (the user's word, Dec 19, ~10:35 AM, flying at 20 / 10: "too weak now. lets revert the max cap percent to be 40% and the soft cap to now be 30%"), with everything that moved with it.
-# 30.0 (the user's word, Dec 19, 11:37 AM: "lets adjust the force feel to 30 / 20 instead of 40 / 30 percents").
+# Back to 40.0 the same morning, their word in flight at 20 / 10 (about 10:35 AM): "the ffb is too weak now.
+# lets revert the max cap percent to be 40% and the soft cap to now be 30%".
+# 30.0 after that flight (Dec 19, 11:37 AM): "lets adjust the force feel to 30 / 20 instead of 40 / 30
+# percents": moza.RAW_CEILING 9,830, SIZE_PCT 20 (below).
+# How to change this one and SIZE_PCT, and what to run: ffb/CLAUDE.md, "Changing the two caps".
 HARD_CAP_PCT = 30.0
+
+# THE SIZE (plan section 13.4), the user's "soft" cap: what every effect asks for at strength and master
+# 100, in percent of full torque, one size for all (effects.py and flight.py read it here, at their
+# import). 20.0 (raw 6,553) since Dec 19, 11:37 AM (the words above), under the cap of 30. Before: 30 under
+# 40 for an hour that morning and from Dec 14, about 5:45 PM ("30% across the board", task T828); 10 under
+# 20 for the minutes between them ("the soft cap to 10%", task T1046); 46.67, two thirds of 70, for an
+# hour on Dec 14 ("Scale all by 2/3", task T823); 70 under 75 from Dec 13 ("set the cap to be 70%").
+SIZE_PCT = 20.0
 
 # The dead-man: every effect command carries a duration of 1 to this many ms, so no force can
 # outlive the service by more than this (R3). SC FFB uses 600 [ref: SC FFB].
@@ -84,14 +95,14 @@ MAX_CMDS_PER_S = 60
 # It is under the 40 % cap, but now takes 16.67 of the 40 (no longer a third): on an axis where it is
 # live at full, the periodic effects share the 23.33 % left, so a size of 30 % plays there at 23.33 %
 # (governor rule 3: the room left, when that is at least half its size).
-# A third of that since Dec 19 (task T1046), with the sizes (30 to 10 %): 5.56 % of full torque, raw 1,820.
-# Kept at 16.67 under a cap of 20 it would leave 3.33 on its axis while it plays at full: under half a
-# size of 10, so every cadence there would stop, and the beds would share the 3.33 (governor rules 3 and
-# 4; an event takes the spring's room). At 5.56 it leaves 14.44: a full size fits.
-# The lead's reading, the same balance as before; the base's own Spring, the centering, is not touched.
-# Back to two thirds of 25 with the caps (Dec 19, ~10:35 AM).
-# Two thirds of that with the sizes (30 to 20), the same balance: 11.11 %, raw 3,641.
-SPRING_CAP_PCT = 25.0 * 4 / 9
+# Since Dec 19 it follows the size, five ninths of SIZE_PCT, the share it has had since T828 (16.67 of
+# 30): 5.56 at the 10 of that morning (raw 1,820), 11.11 at 20 (raw 3,641). Kept at 16.67 under the cap
+# of 20 it would have left 3.33 on its axis while it played at full: under half a size of 10, so every
+# cadence there would have stopped (governor rules 3 and 4; an event takes the spring's room). At five
+# ninths a full size still fits beside it at 20 / 10 (14.44 left), and nearly does at 30 / 20 (18.89). The
+# lead's reading, the same balance at every size; the base's own Spring, the centering, is not touched.
+# Never over 25 %, the most the bench's `grip` has sent (SPRING_CONFIRMED's ceiling, raw 8,192).
+SPRING_CAP_PCT = min(25.0, SIZE_PCT * 5 / 9)
 
 # The effect slots, one per effect (plan section 5.5), all inside the range F8 reports working: 1 to 8
 # until plan section 13.4 added thrust (9), hit (10), missile_warning (11), gunfire (12),

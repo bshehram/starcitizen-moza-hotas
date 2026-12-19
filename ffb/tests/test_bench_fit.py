@@ -9,9 +9,16 @@ import random
 import unittest
 from unittest import mock
 
-import scffb_testlib  # noqa: F401  (the fence, R19; puts ffb/ on sys.path)
+import scffb_testlib as tl          # the fence, R19; puts ffb/ on sys.path
 from scffb import bench, moza
-from test_bench import Tmp, at_40
+from test_bench import Tmp
+
+
+def setUpModule():
+    """The bench's tests run at a ceiling of 40 %, whatever the shipped one is: their figures were worked
+    out by hand there. The bench at the shipped ceiling is test_bench_caps.py."""
+    tl.module_at(40)
+
 
 # x, 140 ms asked, Dec 14, 7:13 PM, the base at Adaptive Centering 40 / 20 (bench-20261214-191335,
 # the period play's stored trace: [t ms, reading minus rest]; command 0.0295, dead band 0.0059)
@@ -136,12 +143,7 @@ class FitPeriod(unittest.TestCase):
 
 
 class FastLine(Tmp):
-    """T836-R1 to R4: R44 on the fast squares' line, the 40 Hz line recorded and noted. At the cap of
-    40, the ruling's own ladder (Dec 15): see R44Parts."""
-
-    def setUp(self):
-        super().setUp()
-        at_40(self)
+    """T836-R1 to R4: R44 on the fast squares' line, the 40 Hz line recorded and noted."""
 
     def scale(self, gain):
         b = self.bench(attrs={"gain": gain})
@@ -261,7 +263,8 @@ class PeriodByFit(Tmp):
         self.assertEqual([(p["flips_ms"], p["flips"]) for p in plays], [(55.5, 2), (55.5, 2)])
 
 
-ROWS = [round(s * 40.0, 6) for s in bench.SCALE_SHARES]         # the ladder's percents at the cap of 40
+with tl.at_caps(40):                # setUpModule's
+    ROWS = [round(bench.at(s), 6) for s in bench.SCALE_SHARES]     # the ladder's percents at the cap
 U_WORDS = ("scale: unit: E %d on %s over the three lowest values, under 26000: more torque per raw "
            "unit than the scale says")
 # the fake's own numbers for the ruling's cases A.4, A.5 and A.7 (its reads carry a small noise)
@@ -315,14 +318,7 @@ def checked(y=None, x=None, noise=0.0005):
 class R44Parts(Tmp):
     """Ruling T846 (task T847): R44 in four parts, U the unit values, T the line, V one value, B not
     read; `found` "not known" on any of them; the record's new keys; the closing line. The cases
-    are the ruling's 2.2, A.1 to A.8 and B.1 to B.5, worked out on the ladder at the cap of 40 (Dec 14
-    to 19), which is patched in: the rules do not change with the cap, but at the shipped 20 no value
-    is over 25 % of torque and the cases on the top values would test nothing. The step at 20 is
-    test_bench's test_1_the_ladder_at_20."""
-
-    def setUp(self):
-        super().setUp()
-        at_40(self)
+    are the ruling's 2.2, A.1 to A.8 and B.1 to B.5."""
 
     def scale(self, **kw):
         b = self.bench(**kw)
@@ -549,11 +545,7 @@ class R44Parts(Tmp):
 
 
 class SendsTheSame(Tmp):
-    """T836-R8: nothing the step sends changed, at the cap of 40 the log was pinned at."""
-
-    def setUp(self):
-        super().setUp()
-        at_40(self)
+    """T836-R8: nothing the step sends changed."""
 
     def test_R8_the_scale_steps_command_log(self):
         b = self.bench()

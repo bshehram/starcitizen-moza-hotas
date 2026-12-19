@@ -1,8 +1,8 @@
 # `dashboard/` — working notes for Claude
 
 **Where it stands (2026-12-19).** Every stage of the dashboard's plans is built and on `main`, but
-the base color's stage B, which the settings pop-up overtook, and plan T1049's last two page stages, EP1
-and EP3 (*The build's stage names* below). The whole suite (`python dashboard/tests/run_parallel.py`,
+the base color's stage B, which the settings pop-up overtook, and plan T1049's last page stage, EP3
+(*The build's stage names* below). The whole suite (`python dashboard/tests/run_parallel.py`,
 *Running*) passed on 2026-12-19, 6,248 tests, on the merge of plan T1009's stage S7. Built and tested, not
 yet seen in a session: the first wave of plan T1049 (next list), the Crafting view, the blueprint table,
 Now's two lines, Idle's fleet block, and four page parts of Dec 9 (*Only the user can check*). Open
@@ -18,10 +18,10 @@ correcting the part a new fact touches; `git log` has the order things happened 
   everything the 5.0 telemetry now offers"; plan T1049, `.claude/scbot/notes/T1049/PLAN.md`, git-ignored,
   after plan T1009's "5.0's fields on the page"). Its first wave is live since 9:16 AM that day: every
   field the game fills is in the model but the four private ones ("The whole frame in the model"), the
-  band has the DOORS and G-SAFE rows, and ten readings raise alerts. The Ship, Me and Game pages and the
-  readings in the free lower part of seven views are models so far; their page stages are EP1 and EP3.
-  The game has not run since the wave went live: none of it has been seen in play, and none of its
-  readings compared with the cockpit.
+  band has the DOORS and G-SAFE rows, and ten readings raise alerts. The Ship, Me and Game pages are live since 11:40 AM ("The status pages"); the readings in the free lower part
+  of seven views are a model so far, their page stage is EP3. The wave ran through one session, 10:24 to 11:28 AM
+  that day, with no fault: one alert came, thirst at 11:12, and it was right [seen, the recording]. No reading
+  has been compared with the cockpit.
 - **The game's telemetry stream comes through CIG's own SDK alone** since 2026-12-19 (plan T1009 stage
   S7): the bridge `../scsdk/bin/scbridge.exe` reads it, and nothing in Python speaks its protocol or reads
   the game's passphrase. The way from the game to the page, step by step, is in one place: "How the stream
@@ -3092,6 +3092,25 @@ beside the VTOL and FFB rows (1,880.4 px of the line's 1,880). Stale with an amb
   last (`trackedNew`, one memory for the page, so it outlives a change of view); `wait` and nothing tracked forget it.
   Missing or null: the three views are the page before the stage. While it is drawn, Now's "No plan loaded" block is
   not (as with a contract of the log's). Tests: `tests/test_page_tracked.py`; `B5_CAPTURES` names a folder for captures.
+
+**The status pages** (plan T1049 stage EP1, Dec 19; DECISIONS PG-34). `vShip`, `vMe`, `vGame` in `web/app.js` ("the status
+pages", prefix `sx`; CSS: the last block of `style.css`) draw `board.model.status` (`STATE.md`, "The status pages"): the head
+(title, sub, "No new readings"), a note, and one block of sections. Picked by hand only: no rule chooses one.
+
+- **Nodes once, values live:** the block's data is `sxShape` (keys, titles, tiers, the cells' `k`, kind and label), so a message
+  that changes values writes texts (each through its one text node), classes and a meter's fill. No value moves a height: a
+  figure's line keeps its step's height (`--sx-f`) when `sxFigures()` steps its type down, a meter with nothing to show keeps
+  its place, Events keeps two lines. So the fit, which runs at every message, lands on the same step and cuts.
+- **The fit:** `data-shrink` (the controls' level) with the steps `m s` under the block's own size (l); then the sections by
+  tier, the last of the page first: `data-cut` is the tier plus the place in the page as its fraction (2.06 = Weapons), since in
+  landscape the two columns part the page's order in the document. Settings (tier 3) is `fresh()`: it does not come back while
+  a tier 2 section stays dropped. `sxFoot()` (from `writeMore()`) says "+26 more: Assists, Settings". `sxFigures()` runs at the
+  **end** of `fit()`, not in its head: the step is chosen by the pass.
+- Landscape with the terminal off (the view 1500 px or wider): two columns (each renderer names its right column's keys). A
+  short region (three alerts in landscape): Doors and Ship share a line, and Me's four vitals stand on one.
+- Tests: `tests/test_page_status.py` (21, about 2 minutes, Edge). `EP1_CAPTURES=<folder>` writes the captures and
+  `measured.jsonl`, `EP1_ONLY="ship P-off"` picks some (a start or an end of the name). Built and tested in headless Edge: not
+  yet seen on the side monitor, and the light look was neither designed nor captured.
 
 **Now's place and law (stage B7).** Since stage B7 of plan T1009 (Dec 18; design T1012 D5) Now's place cell draws the game's own place while the model has
 the key `where` (the SDK path, a fresh stream that names a place): "You are at", the name (a lead of two lines, as the

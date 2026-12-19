@@ -111,10 +111,11 @@ EDGE_S = 2.0                   # ... of its first and its last 2 s
 WALL_MARGIN_S = 3600.0         # the effect log's lines an hour either side of the trace's span
 
 # Section 13.4's rules, written out again here so that a changed effect shows up as false or
-# missing plays instead of moving the judge with it. As effects.py and limits.py name them.
+# missing plays instead of moving the judge with it. As effects.py and limits.py name them. The size is
+# read: it is the user's to change, and the log of a flight made with another says so (`flight_size`).
 SETTLE_S = 0.5                 # limits.SETTLE_S
 FRESH_S = 0.3                  # limits.FRESH_S: the gate closes on a snapshot older than this (T842)
-SIZE_PCT = 20.0                # every size (13.4): effects.SIZE_PCT, 20 since Dec 19, 11:37 AM (30 before)
+SIZE_PCT = limits.SIZE_PCT     # every size (13.4), the user's "soft" cap: read, not restated, since T1063
 FLOOR_PCT = 1.0                # a live bed or cadence under 1 % of torque is stopped (13.5 rule 4)
 LOAD_ZERO = 0.25               # thrust and stiffness are 0 at this load, full at 1.0
 THRUST_LOAD = LOAD_ZERO + (1.0 - LOAD_ZERO) * FLOOR_PCT / SIZE_PCT     # thrust at 1 %

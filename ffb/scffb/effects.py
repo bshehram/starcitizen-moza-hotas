@@ -19,10 +19,10 @@ are each effect's own maximum: the governor scales them by strength and master, 
 rank (section 13.5), caps them and sends them; this module sends nothing, keeps no clock and reads
 no file.
 
-Every size is SIZE_PCT, 10 % of the base's full torque (raw 3,277) under the 20 % ceiling: the user's
-"soft cap to 10%" (Dec 19, task T1046; the sizes before it are beside SIZE_PCT below). One size for
-all; where two things could no longer be told apart by size they differ by wave or rate (section
-13.4). A magnitude's percent is of the base's full torque (raw 32767, plan section 4.7 W2).
+Every size is SIZE_PCT, the user's "soft" cap, a percent of the base's full torque under the ceiling
+(limits.py has the number, the ceiling and the trail of both). One size for all; where two things could
+no longer be told apart by size they differ by wave or rate (section 13.4). A magnitude's percent is
+of the base's full torque (raw 32767, plan section 4.7 W2).
 
 Each Command carries a rank (section 13.5, P1): 0 an event (a short one-shot, served first at its
 full size), 1 a cadence (gunfire, the missile warning), 2 a bed (boost, thrust, buffet, the quantum
@@ -99,13 +99,9 @@ G_SCALE = 10.0                 # ... and this is used instead
 LOAD_MIN = 0.25                # thrust's size and stiffness's coefficient are 0 at this load
 
 # --- the size (13.4): every effect's own maximum, one size for all ---------------------------
-# 10 % of full torque (raw 3,277 at the measured 32767) since Dec 19 (task T1046), the user's "soft cap
-# to 10%", with limits.HARD_CAP_PCT at 20. 30 under 40 from Dec 14, about 5:45 PM ("30% across the
-# board", task T828); 46.67, two thirds of 70, from about 4:25 PM that day ("Scale all by 2/3", task
-# T823); 70 from Dec 13 ("set the cap to be 70%").
-# Back to 30 (raw 9,830) under the 40 % ceiling: the user's word, Dec 19, ~10:35 AM, flying at 20 / 10: "too weak now. lets revert the max cap percent to be 40% and the soft cap to now be 30%".
-# 20 (raw 6,553) under the 30 % ceiling: the user's word, Dec 19, 11:37 AM: "lets adjust the force feel to 30 / 20 instead of 40 / 30 percents".
-SIZE_PCT = 20.0
+# limits.SIZE_PCT, the user's "soft" cap (its values so far are there): read once, here, and every
+# effect's constant below is made of it.
+SIZE_PCT = limits.SIZE_PCT
 
 # --- thrust (13.4 #1): x, sine, a bed refreshed while load is over LOAD_MIN -------------------
 THRUST_PCT, THRUST_PERIOD_MS = SIZE_PCT, 28      # SIZE_PCT at load 1.0, linear from 0 at LOAD_MIN
@@ -201,11 +197,12 @@ LASER_PERIOD_MS = (60, 25)     # the hum's period at the lever's rest and at FUL
 LASER_PERIOD_STEP_MS = 5       # ... in steps of this
 LASER_PERIOD_UNKNOWN_MS = 40   # the lever not readable
 BEAM_PERIOD_MS = {"scrape": 35, "field": 90}      # only scraper heads believed on; a structural tool
-# The power lever's place with FULL as 1 (M9: the recorder's SL0 stood at 1.0 before an extraction).
-# RigNow.flaps is the rig reader's axis_value for SL0 passed on unchanged (sources.Rig._axis), the
-# same function and scale as the dashboard recorder's `pos` (riginput.py): so True. False turns the
-# scale over.
-FLAPS_FULL_AT_ONE = True
+# Which end of the power lever's raw reading (RigNow.flaps, the rig reader's axis_value for SL0 passed
+# on unchanged) is FULL. 1.0 is the lever at REST, the laser's 20 % floor, and 0.0 is FULL: the user's
+# word (Dec 19, 2026: "i made sure it was just 20%", of a trip whose trace read 1.0 throughout), and the
+# lever reads 1.0 in every session where it is not touched. It was True until that day, on plan 693's
+# M9 ("1.0 is full power"), an inference: the hum ran quicker the LOWER the power was.
+FLAPS_FULL_AT_ONE = False
 LASER_PCT = BEAM_PCT = SIZE_PCT
 MODULE_PCT, MODULE_PERIOD_MS, MODULE_MS, MODULE_GAP_MS = SIZE_PCT, 30, 90, 300
 TOOL_MODE_PCT, TOOL_MODE_PERIOD_MS, TOOL_MODE_MS, TOOL_MODE_GAP_MS = SIZE_PCT, 40, 40, 150
