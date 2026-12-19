@@ -295,7 +295,7 @@ END_SPAN_S = 0.05               # a push's end displacement: the mean of its las
 MOVED = 0.005                   # a push "moved" the stick: 0.5 % of travel
 
 # The scale step (plan 4.5 U4; 4.6 B; 4.7 O; brief M2 B, "What 4.6 adds" B, "What 4.7 adds" O).
-SCALE_SHARES = (0.04, 0.06, 0.09, 0.136, 0.2, 0.3, 0.44, 0.66, 1.0)   # at 40: raw 524 to 13,107 (at 50: 655 to 16,384)
+SCALE_SHARES = (0.04, 0.06, 0.09, 0.136, 0.2, 0.3, 0.44, 0.66, 1.0)   # at 20: raw 262 to 6,553 (at 40: 524 to 13,107)
 # Plan 4.11 C1 to C4 (the gate at the 75 % ceiling): every value is read with the fast square and, up
 # to SLOW_SQUARE_PCT, with the 40 Hz square too; no push above SCALE_PUSH_PCT. Both limits are
 # PERCENTS OF FULL TORQUE, not shares (the stick answers the torque): the largest 40 Hz square and the
@@ -399,12 +399,13 @@ def _guard_away(d, base_d, times=None, floor=None):
     return d > times * base_d and d - base_d > _pct(floor)
 
 
-# The damper step (Z8): a push of 11 % with and without a damper of coefficient 100 % and saturation
-# 10 % in the counted unit of 10000. The raws the step sends (the lead's ruling A2 on stage G-B, Dec
+# The damper step (Z8): a push of 10 % with and without a damper of coefficient 100 % and saturation
+# 10 % in the counted unit of 10000 (the push 11 % until task T1046, Dec 19: 11 + 10 is over the hard
+# ceiling of 20 %, and the per-axis sum stopped the step). The raws the step sends (the lead's ruling A2 on stage G-B, Dec
 # 14), through the bench's raw damper (`damper_raw`), as the spring step's SPRING_SATURATION_RAWS:
 # raw 10,000 and 1,000 whatever FULL_SCALE["saturation"] holds (at the measured 32767 raw 1,000 is
 # 3.1 % of full torque), the raws that were benched and reviewed (R52, R62).
-DAMPER_PUSH, DAMPER_COEFFICIENT, DAMPER_SATURATION = 11.0, 100, 10.0
+DAMPER_PUSH, DAMPER_COEFFICIENT, DAMPER_SATURATION = 10.0, 100, 10.0
 DAMPER_COEFFICIENT_RAW, DAMPER_SATURATION_RAW = 10000, 1000
 
 # The `grip` step (plan 13.22, R113 to R120, R123 to R125): HANDS ON, run only by name. The user holds
@@ -442,9 +443,11 @@ GRIP_BLIND_COEF = 10.0          # a level after an unresolved one is sent only u
 # The quarter of full torque `grip` was built for and passed at (K7, Dec 14, 2:13 PM): its own, not the
 # service's spring cap. It was limits.SPRING_CAP_PCT (25.0) until that cap went to two thirds of 25
 # with the 50 % ceiling (task T823, Dec 14): `grip` measures the spring's unit, and its two limits
-# below stay where the passed run had them.
-GRIP_CAP_PCT = 25.0
-GRIP_PRED_MAX = GRIP_CAP_PCT * 1.02         # 25.5: no level predicted over it is sent
+# below stayed where the passed run had them. 20.0 since task T1046 (Dec 19, the lead's ruling), with
+# moza.BENCH_SATURATION_CEILING: no more than the hard ceiling, limits.HARD_CAP_PCT. At the measured
+# unit 32767 `grip`'s largest level is now raw 6,144, 18.75 % (phase C ends "cap" before 8,192).
+GRIP_CAP_PCT = 20.0
+GRIP_PRED_MAX = GRIP_CAP_PCT * 1.02         # 20.4: no level predicted over it is sent
 GRIP_PLATEAU = 1.15             # a level that did not grow: T at most this times the level before
 GRIP_LAPSE_S = 0.8              # the lapse: the last level of A or C not sent again
 GRIP_LIFE_FLOOR_PCT, GRIP_LIFE_NOISE = 1.0, 5      # life judged when T >= max(1.0, 5 x noise)
@@ -453,7 +456,7 @@ GRIP_STOP_GAP_S = 0.2           # after stop_all, before the second off
 GRIP_BACK_S = 20.0              # the way back: read until the stick is home, at most this long
 GRIP_LEFT = 0.01                # a sample this far from d_hold: "released"
 GRIP_STALL_S = 0.15             # a pass that began this long after the one before: "stalled"
-GRIP_TRIP_PCT = GRIP_CAP_PCT * 1.1        # 27.5: three reads in a row over it: "tripped"
+GRIP_TRIP_PCT = GRIP_CAP_PCT * 1.1        # 22: three reads in a row over it: "tripped"
 GRIP_AWAY_FLOOR_PCT, GRIP_AWAY_NOISE = 1.0, 5      # three reads under -max(1.0, 5 x noise): "away"
 GRIP_IN_A_ROW = 3
 GRIP_HOLD_S = 22                # the count's start (the `hold` line says 22 seconds)
@@ -571,7 +574,11 @@ OFFSET_ENV_ASK_PER_RAW = 0.041  # LG1: % of torque a raw coefficient unit asks a
 OFFSET_ENV_UNIT_MIN = 2000      # LG1: the smallest saturation unit a base may have
 OFFSET_PRED_MAX = HANDS_OFF_PUSH_PCT * 1.02     # 11.22: no level bound or predicted over it is played
 OFFSET_PLATEAU = 1.15
-OFFSET_SAT_UP_RAW = (300, 450, 650, 1000, 1500, 2000, 2500, 3277, 4096, 5000, 6144, 7209)
+# The top level, raw 7,209 (11 % at a saturation's unit of 65535), came out with task T1046 (Dec 19): it
+# is over the bench's ceiling for a raw spring, 6,553 (moza.BENCH_SATURATION_CEILING), and `offset` checks
+# every raw of its ladders against it before anything is sent, so the whole step was refused. At the
+# measured unit 32767 the raise stops at 3,277 (10 %) anyway (OFFSET_PRED_MAX).
+OFFSET_SAT_UP_RAW = (300, 450, 650, 1000, 1500, 2000, 2500, 3277, 4096, 5000, 6144)
 OFFSET_SAT_LOW_RAW = (50, 100, 140)
 OFFSET_VISIBLE_PCT = 0.4        # R147: phase B plays a level only when predicted at this or more
 OFFSET_OVER = (0.3, 0.15)       # LG7 (R149): a phase C play over pred x (1 + 0.15) + 0.3, "over"
@@ -4383,7 +4390,7 @@ def grip_largest_raw():
     """The largest raw saturation `grip` may send: phase A's GRIP_A_SAT_RAW, phase B's
     GRIP_SAT_LOW_RAW, and phase C's GRIP_SAT_UP_RAW up to its first level above
     moza.BENCH_SATURATION_CEILING (read at use), where `grip_rule` ends phase C "ceiling" (BL2) and
-    nothing after it is asked for. 8,192 at the ceiling of 8,192."""
+    nothing after it is asked for. 6,144 at the ceiling of 6,553 (8,192 at 8,192, until T1046)."""
     from .moza import BENCH_SATURATION_CEILING
     up = []
     for raw in GRIP_SAT_UP_RAW:
@@ -4399,8 +4406,9 @@ def grip_refusal():
     per-axis sum counts it (`raw_spring_share`), is over limits.HARD_CAP_PCT by the sum's own test
     (more than the ceiling + 1e-9), or cannot be counted. `grip` sends only its one spring slot on
     the held axis, so that share is the most the sum ever holds there. Everything is read at the
-    call. At the 40 % of Dec 14 it never fires (8,192 counts 25.0008); at a ceiling of exactly 25.0
-    it does, where comparing GRIP_CAP_PCT (25.0) let `grip` start and stop in the middle of a hold
+    call. As shipped (Dec 19) it never fires: the largest is raw 6,144, 18.75 % under the 20 %
+    ceiling. With the bench's ceiling at 8,192 (25.0008 %) and the hard ceiling at exactly 25.0 it
+    does, where comparing GRIP_CAP_PCT (25.0 then) let `grip` start and stop in the middle of a hold
     (T838 F-a). Under such a ceiling `grip` would otherwise learn it there, from the per-axis sum."""
     raw = grip_largest_raw()
     try:
@@ -4434,7 +4442,7 @@ def grip_rule(phase, value, before, noise_pct, base_pct):
     - "ceiling" (phase C, ruling T831 BL2; the last check, after all the above): the level's raw
       saturation is above moza.BENCH_SATURATION_CEILING (read at use), which BenchBase.spring_raw
       would refuse in the middle of the hold. Nothing above the bench's ceiling is asked for: at the
-      measured unit 32767 the ceiling (8,192) is GRIP_CAP_PCT's raw, so GRIP_SAT_UP_RAW's two upper
+      measured unit 32767 the ceiling (6,553) is GRIP_CAP_PCT's raw, so GRIP_SAT_UP_RAW's three upper
       levels are there only for a ceiling raised on an Architect's word."""
     if before is not None and base_pct + before["T"] >= GRIP_HEADROOM_PCT:
         return None, "full"
@@ -5525,7 +5533,7 @@ def _end(p):
 
 # -- the `effects` step (plan 13.7's last paragraph, R63, K5) -------------------------------------
 # The real governor (governor.Governor with the real effects) on the bench's base, its own cap at
-# EFFECTS_CAP and `master` EFFECTS_MASTER, so every size (30 %, effects.SIZE_PCT) plays
+# EFFECTS_CAP and `master` EFFECTS_MASTER, so every size (10 %, effects.SIZE_PCT) plays
 # at EFFECTS_SIZE and no send passes HANDS_OFF_PCT; driven by a fixed script of invented Inputs and
 # presses, one scene at a
 # time (each effect alone, then the stacks), a fresh Governor and a fresh effects.State a scene,
@@ -5556,11 +5564,15 @@ EFFECTS_CAP = 5.0               # Governor(cap=5.0)
 # coefficient still 15, and no new raw; the step's cap went to 5.0 with it (EFFECTS_CAP above), so
 # every stack stops what it stopped before.
 # Master 45 since task T1046 (Dec 19): the sizes and the spring's cap both went to a third, so master 45
-# sends what master 15 sent (4.5 and 2.5) under the same EFFECTS_CAP; the coefficient, which the third did
-# not touch, goes from 15 to 45 % (raw 4,500, under the raw 10,000 to 32,767 `coef` sent hands off).
+# sends what master 15 sent (4.5 and 2.5) under the same EFFECTS_CAP. The coefficient, which the third did
+# not touch, would go from 15 to 45 % at full load, over 1.1 s of the governor's slew (40 points a second),
+# longer than the spring's scenes leave it. It is held at the 15 every run since T823 sent: the spring's
+# scenes play at EFFECTS_SPRING_G, half the ship's G gauge, where a third of the coefficient is asked for.
 EFFECTS_MASTER = 45.0           # master 45: a size of 10 % plays at 4.5
 EFFECTS_SIZE = 10.0 * EFFECTS_MASTER / 100.0    # 4.5: the bench's own copy of the size
-EFFECTS_COEF = 45.0             # its coefficient at full load: 100 x master 45 %
+EFFECTS_COEF = 15.0             # the spring's coefficient at EFFECTS_SPRING_G: 100 / 3 x master 45 %
+EFFECTS_SPRING_G = 4.5          # the spring's scenes: 4.5 G of the 9 G gauge (EFFECTS_FLYING), load 0.5,
+                                # a third of the way from effects.LOAD_MIN (0.25) to full load
 EFFECTS_TRAVEL = 0.03           # the stick stays within 3 % of travel of its center
 EFFECTS_BACK_MS = 100           # in a stack, what an event stopped is back within this of its end
 EFFECTS_TOL = 0.005             # a size, in percent of torque
@@ -5671,9 +5683,9 @@ CUE_STACK_AT = 1.2              # the stack's master_mode cue (to SCM) over boos
 
 
 def effects_spring():
-    """The stiffness spring's saturation in the step (plan 13.4 #13): limits.SPRING_CAP_PCT (16.67
-    since task T823, 25.0 before), read at use, x master EFFECTS_MASTER % (15 since T823, 10 before:
-    2.5 % either way, raw 819 at moza.FULL_SCALE["saturation"]'s measured 32767 since stage G-B, raw
+    """The stiffness spring's saturation in the step (plan 13.4 #13): limits.SPRING_CAP_PCT (5.56
+    since task T1046, 16.67 from T823, 25.0 before), read at use, x master EFFECTS_MASTER % (45 since
+    T1046, 15 from T823, 10 before: 2.5 % each time, raw 819 at moza.FULL_SCALE["saturation"]'s measured 32767 since stage G-B, raw
     250 at the counted unit of 10000 before; left as it is on the lead's ruling, BENCH.md K5)."""
     return limits.SPRING_CAP_PCT * EFFECTS_MASTER / 100.0
 
@@ -5726,7 +5738,9 @@ def effects_scenes():
                      lambda t: {"jump": s0 <= t < 6.0, "esp": not s0 <= t < 6.0,
                                 "g_safe": not s0 <= t < 6.0},
                      expect=("quantum spool", "quantum exit")),
-        EffectsScene("stiffness", ("stiffness",), 1.5, lambda t: {"g_force": _after(t, 14.0, 1.0)},
+        # held from the start, and 2.0 s long (1.5 until T1046): the effects' low-passed G nears it
+        # slowly, and the last send, up to REFRESH_S before the end, is within EFFECTS_FOLLOW_TOL
+        EffectsScene("stiffness", ("stiffness",), 2.0, lambda t: {"g_force": EFFECTS_SPRING_G},
                      expect=("g_force",)),
         EffectsScene("engines", ("engines",), 2.2,
                      lambda t: {"power_engines": not s0 <= t < 1.8},
@@ -5796,7 +5810,7 @@ def effects_scenes():
                      lambda t: {"boost_engaged": True}, presses=(("ab6", 1, s0, 1.3),),
                      rule="cadence over bed"),
         EffectsScene("stack kick spring", ("boost", "gunfire", "countermeasure", "stiffness"), 2.2,
-                     lambda t: {"boost_engaged": True, "g_force": 14.0,
+                     lambda t: {"boost_engaged": True, "g_force": EFFECTS_SPRING_G,
                                 "decoys": 23 if t >= 1.2 else 24},
                      presses=(("ab6", 1, 0.4, 2.0),), rule="kick over spring and cadence"),
         EffectsScene("stack thrust buffet hit", ("thrust", "buffet", "hit"), 3.6,
@@ -5805,7 +5819,8 @@ def effects_scenes():
                                 "warn_hit": "MINOR_ON" if 3.0 <= t < 3.3 else "NOMINAL"},
                      rule="hit over beds"),
         EffectsScene("stack spring boost", ("stiffness", "boost"), 1.5,
-                     lambda t: {"boost_engaged": True, "g_force": 14.0}, rule="bed under spring"),
+                     lambda t: {"boost_engaged": True, "g_force": EFFECTS_SPRING_G},
+                     rule="bed under spring"),
         EffectsScene("stack laser thrust module", ("laser", "thrust", "module"), 2.6,
                      lambda t: {"g_force": 14.0, "speed_mps": 0.0},
                      presses=(("ab6", 1, s0, 0.7), ("ab6", 12, 2.0, 2.1)), knob=20, flaps=1.0,
@@ -5814,7 +5829,7 @@ def effects_scenes():
         # bed and the y spring); the ground rush taking slot 12 from a live gunfire and giving it
         # back; a tunnel opening over a live thrust and closing (silently: under 20 s)
         EffectsScene("stack cue boost spring", ("stiffness", "boost", "master_mode"), 1.8,
-                     lambda t: {"boost_engaged": True, "g_force": 14.0,
+                     lambda t: {"boost_engaged": True, "g_force": EFFECTS_SPRING_G,
                                 "master": "NAV" if t < CUE_STACK_AT - 1e-9 else "SCM"},
                      rule="cue over spring and bed"),
         EffectsScene("stack rush gunfire", ("gunfire", "ground_rush"), _rush_times()[3] + 0.5,

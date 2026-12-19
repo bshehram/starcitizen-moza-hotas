@@ -11,10 +11,13 @@ from scffb import base as B
 from scffb import effects, governor as G, limits
 from scffb.model import Inputs
 
-CAP = limits.HARD_CAP_PCT      # the user's ceiling (40 since Dec 14, T828; 50 from T823, 75 from Dec 13), pinned in test_fence
-# The plan's one size (13.4), restated: 30 since T828 (the user's "soft" ceiling, "30% across the
-# board"); two thirds of 70 from T823 (their "Scale all by 2/3"), 70 before.
-SIZE = 30.0
+CAP = limits.HARD_CAP_PCT      # the user's ceiling (20 since Dec 19, T1046; 40 from T828, 75 from Dec 13), pinned in test_fence
+# An invented size for the stacking rules, three quarters of the cap, as the plan's one size was until
+# T1046 (30 of 40). The shipped size is 10 of 20 since then (PLAN_SIZE, the user's "soft cap to 10%"):
+# two of them fit side by side, so at that size an event would leave a bed its whole size and the rules
+# here would have nothing to lower (test_T1046_two_of_the_plans_size_fit_side_by_side).
+PLAN_SIZE = 10.0
+SIZE = 15.0
 TICK = limits.TICK_S
 SEATED = dict(locomotion="SEATED", crew_role="PILOT", in_vehicle=True, vehicle_type="SPACESHIP")
 
@@ -152,8 +155,26 @@ class Refusals(unittest.TestCase):
 
 
 class AxisSum(unittest.TestCase):
+    def test_T1046_two_of_the_plans_size_fit_side_by_side(self):
+        """At the shipped cap (20) and size (10) an event of full size beside a bed of full size lowers
+        nothing (at 40 and 30 it left the bed 10); a second bed then shares what is left, 5 each."""
+        self.assertEqual((PLAN_SIZE, 2 * PLAN_SIZE), (effects.SIZE_PCT, limits.HARD_CAP_PCT))
+        for beds, want in ((1, [PLAN_SIZE]), (2, [PLAN_SIZE / 2] * 2)):
+            def wanted(i, beds=beds):
+                out = [tl.command(n, s, "y", PLAN_SIZE, continuous=True)
+                       for n, s in (("boost", 1), ("thrust", 9))[:beds]]
+                return out + ([tl.command("gear", 2, "y", PLAN_SIZE, duration=200)]
+                              if i.seq == 5 else [])
+            d = Driver(wanted)
+            for _ in range(7):
+                d.tick()
+            gear = slot_calls(d.base, 2, "periodic")
+            self.assertEqual([round(c.args[3], 6) for c in gear], [PLAN_SIZE])
+            live = [round(e.magnitude, 6) for s, e in d.base.live().items() if s in (1, 9)]
+            self.assertEqual(live, want, beds)
+
     def test_R5_two_beds_share_one_factor_an_event_comes_first_whole(self):
-        """Two beds of SIZE on y share the cap by one factor (25 each under 50); an event of SIZE
+        """Two beds of SIZE on y share the cap by one factor (10 each under 20); an event of SIZE
         then plays whole and the two share what it leaves; at its end they are back."""
         def wanted(i):
             out = [tl.command("boost", 1, "y", SIZE, continuous=True),
@@ -220,8 +241,8 @@ class AxisSum(unittest.TestCase):
         self.assertGreater(springs_sent, 100)
 
     def test_R5_R59_a_spring_first_wanted_while_an_event_plays_starts_at_what_it_leaves(self):
-        """An event of SIZE plays on y when the spring is first wanted (30 + 16.67 > 40): the
-        spring starts at the 10 the event leaves (3.33 at 46.67 under 50), its coefficient at most one tick's step above 0, and is
+        """An event of SIZE plays on y when the spring is first wanted (15 + 5.56 > 20): the
+        spring starts at the 5 the event leaves, its coefficient at most one tick's step above 0, and is
         at its own saturation from the tick the event's record ends. On x it starts whole.
         (Until section 13.5 it waited unsent for the one-shot to end; its test "a one-shot leaves
         every send of the spring at one saturation" is replaced by 13.5's rule 1, in
@@ -260,7 +281,7 @@ class AxisSum(unittest.TestCase):
                 self.assertLessEqual(c.sums["y"], CAP + 1e-9, c)
 
     def test_R5_G3_a_settings_change_moves_the_saturation_at_the_next_send_only(self):
-        d = Driver(lambda i: [spring("y"), tl.command("boost", 1, "y", 12.0, continuous=True)])
+        d = Driver(lambda i: [spring("y", 5.0), tl.command("boost", 1, "y", 12.0, continuous=True)])
         for _ in range(6):
             d.tick()
         for _ in range(6):
@@ -268,9 +289,9 @@ class AxisSum(unittest.TestCase):
         for _ in range(6):
             d.tick()
         sats = [round(c.args[3], 6) for c in slot_calls(d.base, 8, "spring")]
-        self.assertEqual(sorted(set(sats)), [5.0, 10.0])         # spring()'s 10, at master 50
-        self.assertEqual(sats[0], 10.0)
-        self.assertEqual(sats[-1], 10.0)
+        self.assertEqual(sorted(set(sats)), [2.5, 5.0])          # 5 (under the spring's cap), at master 50
+        self.assertEqual(sats[0], 5.0)
+        self.assertEqual(sats[-1], 5.0)
         r = d.tick(cfg=tl.cfg(stiffness=(True, 0)))          # a saturation of 0: not sent
         self.assertIn(8, r.stops)
         self.assertNotIn(8, d.base.live())
@@ -658,7 +679,7 @@ class RecordsAtTheEdges(unittest.TestCase):
     def test_F_0_a_stop_all_that_faults_keeps_the_records_so_the_next_tick_plans_with_them(self):
         """A send faults and the stop_all after it faults too, on the tick after a 400 ms event of
         SIZE on y started (T735's probe_fault): the base may still play the event, so the next good
-        tick gives the boost bed only the 3.33 left, and the sum on y never passes the cap."""
+        tick gives the boost bed only the 5 left, and the sum on y never passes the cap."""
         d = Driver(self.engines_then_boost)
         d.tick()
         d.base.fail_on("periodic", exc=B.BaseFault, after=0, times=1)
@@ -688,7 +709,7 @@ class RecordsAtTheEdges(unittest.TestCase):
 
     def test_S_1_a_one_shot_holds_its_room_until_one_tick_after_its_end(self):
         """An event of SIZE for exactly two ticks (100 ms) on y beside the boost bed: on the tick
-        that lands on its dated end the bed still has only the 3.33 left; one tick later it is
+        that lands on its dated end the bed still has only the 5 left; one tick later it is
         back at SIZE."""
         def wanted(i):
             out = [tl.command("boost", 1, "y", SIZE, continuous=True)]
