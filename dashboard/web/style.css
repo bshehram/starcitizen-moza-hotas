@@ -3797,7 +3797,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .qt-state__w { font: 600 var(--t-m)/1 var(--f-ui); letter-spacing: .04em; text-transform: uppercase; color: var(--c-text-2); }
 .qt-state--busy .qt-state__w { color: var(--c-accent); }
 .qt-state__t { color: var(--c-text-3); font-size: var(--t-s); }
-/* the clock's place while aligning: two rows, each its key, a meter and the percent */
+/* the clock's place while the drive spools or calibrates: two rows, each its key, a meter and the percent */
 .qtc { flex: none; display: grid; grid-template-columns: auto 200px auto; align-items: center; justify-content: start; gap: var(--s-3); }
 .qtc > .cap { grid-column: 1 / -1; }
 .qtc .meter { height: 12px; }

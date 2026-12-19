@@ -125,17 +125,22 @@ class TheServer(unittest.TestCase):
         self.assertEqual([levels[k] for k in ("server_fps", "ping", "loss")], ["ok"] * 3)
 
     def test_busy(self):
-        got, levels = self.server(model(server_fps=6.0, ping_ms=1240.0, loss_pct=100.0))
-        self.assertEqual(got, {"state": "ok", "fps": {"text": "6", "level": "bad", "word": "VERY LOW"},
+        got, levels = self.server(model(server_fps=4.0, ping_ms=1240.0, loss_pct=100.0))
+        self.assertEqual(got, {"state": "ok", "fps": {"text": "4", "level": "bad", "word": "VERY LOW"},
                                "ping": {"text": "1,240", "level": "bad", "word": "VERY HIGH"},
                                "loss": {"text": "100", "level": "bad", "word": "VERY HIGH"}})
         self.assertEqual([levels[k] for k in ("server_fps", "ping", "loss")], ["bad"] * 3)
 
     def test_amber(self):
-        got, _ = self.server(model(server_fps=19.0, ping_ms=150.0, loss_pct=2.0))
-        self.assertEqual(got, {"state": "ok", "fps": {"text": "19", "level": "warn", "word": "LOW"},
+        got, _ = self.server(model(server_fps=9.0, ping_ms=150.0, loss_pct=2.0))
+        self.assertEqual(got, {"state": "ok", "fps": {"text": "9", "level": "warn", "word": "LOW"},
                                "ping": {"text": "150", "level": "warn", "word": "HIGH"},
                                "loss": {"text": "2.0", "level": "warn", "word": "HIGH"}})
+
+    def test_an_ordinary_server_is_not_marked(self):
+        """T1048: 5.0's servers ran at about 13 [seen, Dec 19], so the recommended pair is 10 / 5: amber is a slow one."""
+        for fps, level in ((30.0, "ok"), (13.0, "ok"), (11.0, "ok"), (10.0, "ok"), (9.0, "warn"), (5.0, "warn"), (4.0, "bad")):
+            self.assertEqual(self.server(model(server_fps=fps))[0]["fps"]["level"], level, fps)
 
     def test_one_not_sent(self):
         got, levels = self.server(model(server_fps=None, ping_ms=200.0))
@@ -176,9 +181,9 @@ class TheServer(unittest.TestCase):
                 self.assertEqual(self.server(model(**{name: value}))[0][key]["text"], text, (name, value))
 
     def test_each_is_judged_on_the_number_shown(self):
-        got, _ = self.server(model(server_fps=19.6, ping_ms=149.5, loss_pct=9.96))
+        got, _ = self.server(model(server_fps=10.5, ping_ms=149.5, loss_pct=9.96))
         self.assertEqual([(got[k]["text"], got[k]["level"]) for k in ("fps", "ping", "loss")],
-                         [("20", "ok"), ("150", "warn"), ("10", "bad")])
+                         [("11", "ok"), ("150", "warn"), ("10", "bad")])
 
     def test_numbers_that_are_not_finite_are_not_sent(self):
         got, _ = self.server(model(server_fps=float("nan"), ping_ms=True, loss_pct="0.4"))
@@ -192,7 +197,7 @@ class TheServer(unittest.TestCase):
                 out.append(ev["server"][key]["level"])
             return out
         self.assertEqual(run("ping_ms", "ping", (150.0, 149.0, 148.0)), ["warn", "warn", "ok"])
-        self.assertEqual(run("server_fps", "fps", (9.0, 11.0, 12.0, 21.0, 22.0)), ["bad", "bad", "warn", "warn", "ok"])
+        self.assertEqual(run("server_fps", "fps", (4.0, 6.0, 7.0, 11.0, 12.0)), ["bad", "bad", "warn", "warn", "ok"])
         # packet loss has small numbers and a margin of its own, 0.5 (the lead's ruling, Dec 18); 0 always clears
         self.assertEqual(run("loss_pct", "loss", (10.0, 9.6, 9.5, 2.0, 1.6, 1.5)),
                          ["bad", "bad", "warn", "warn", "warn", "ok"])
@@ -262,7 +267,7 @@ class TheSetting(unittest.TestCase):
     def test_the_recommended_pairs_and_the_rows(self):
         lim = config.DEFAULTS["stats"]["limits"]
         self.assertEqual({k: lim[k] for k in ("server_fps", "ping", "loss")},
-                         {"server_fps": {"warn": 20, "bad": 10}, "ping": {"warn": 150, "bad": 300},
+                         {"server_fps": {"warn": 10, "bad": 5}, "ping": {"warn": 150, "bad": 300},
                           "loss": {"warn": 2, "bad": 10}})
         self.assertEqual(list(lim)[-3:], ["server_fps", "ping", "loss"])
         self.assertEqual(config.STATS_SERVER_ROWS, (("server_fps", "Server frame rate", "fps", 1, 1000),
@@ -295,9 +300,14 @@ class TheSetting(unittest.TestCase):
         limits, problems = config.stats_limits({"ping": {"warn": 100}, "server_fps": {"warn": 10, "bad": 20},
                                                 "loss": {"warn": 5, "bad": 101}})
         self.assertEqual(limits["ping"], {"warn": 100, "bad": 300})
-        self.assertEqual(limits["server_fps"], {"warn": 20, "bad": 10}, "the wrong way round: the recommended pair")
+        self.assertEqual(limits["server_fps"], {"warn": 10, "bad": 5}, "the wrong way round: the recommended pair")
         self.assertEqual(limits["loss"], {"warn": 2, "bad": 10})
         self.assertEqual(len(problems), 2)
+
+    def test_a_pair_the_user_set_stays(self):
+        """T1048 moved the recommended pair from 20 / 10: a file that holds 20 / 10 keeps it."""
+        for mine in ({"warn": 20, "bad": 10}, {"warn": 25, "bad": 12}):
+            self.assertEqual(config.stats_limits({"server_fps": mine}), (dict(config.DEFAULTS["stats"]["limits"], server_fps=mine), []))
 
 
 # ---------------------------------------------------------------------------- the sampler's argument
@@ -423,8 +433,8 @@ class TheLimitRows(ServerCase):
     PINNED = {"plain": "7f2e242a363da0c0f765b66e65dad4a61831c002fca1567963c25f0d538f15b4",
               "custom": "943634099df4aff4bff6001e69e82e893efd9c6a7aa58c87bf04fe2ae865e605"}
     SIX = ["fps", "gpu_temp", "gpu_power_pct", "vram_pct", "cpu_load", "mem_pct"]
-    THREE = [{"key": "server_fps", "label": "Server frame rate", "unit": "fps", "low": True, "warn": 20, "bad": 10,
-              "rec": {"warn": 20, "bad": 10}, "min": 1, "max": 1000},
+    THREE = [{"key": "server_fps", "label": "Server frame rate", "unit": "fps", "low": True, "warn": 10, "bad": 5,
+              "rec": {"warn": 10, "bad": 5}, "min": 1, "max": 1000},
              {"key": "ping", "label": "Ping", "unit": "ms", "low": False, "warn": 150, "bad": 300,
               "rec": {"warn": 150, "bad": 300}, "min": 1, "max": 9999},
              {"key": "loss", "label": "Packet loss", "unit": "%", "low": False, "warn": 2, "bad": 10,

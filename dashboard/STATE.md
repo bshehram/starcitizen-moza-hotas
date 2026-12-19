@@ -256,7 +256,9 @@ byte for byte, `tests/test_views_fields.py`, `OwnIsTodays`). Drawn since stage B
 
 - `fight.shields` is null when the ship sends no shields message (no row). `text` is CIG's own formatted percent,
   else the level's whole percent (half up, "0%" only for 0), else null (the page's `?`); `fill` the level, 0 when it
-  is not known; `tone` "bad" at 0 (down), else null, never toned by a face. `faces`: null with one face or none, F
+  is not known; `tone` "bad" at 0 while the shields' power is on (the model's `ship.power.shields`) and the master
+  mode is not NAV, else null, never toned by a face: in NAV, and with their power off, the game takes them to 0
+  itself (T1048). `faces`: null with one face or none, F
   and B with two, F, B, L and R with four, each "warn" under 50% (`views.FACE_WARN`) and "bad" under 25%
   (`views.FACE_BAD`). `low`: the weakest face, the first of the lowest in that order, in its tone; null with no
   `faces` and when the faces are equal (all full, all down).
@@ -1060,7 +1062,8 @@ above are the log's as before, whatever these say. `tracked` is drawn since stag
   `same`: the log's leading contract has this title (the log's cut to 60 as the model cuts the game's, then
   compared by `names.norm`); when it has not, `also` names it (null with no contract in the log). `stale`: the
   values are the last ones.
-- `where` is null while the stream is stale, when it names no place (fewer than two levels of hierarchy) and with
+- `where.system` is the game's name for the system, which says "System" itself ("Pyro System"); " system" is put after
+  it only when the name lacks the word (T1048). `where` is null while the stream is stale, when it names no place (fewer than two levels of hierarchy) and with
   `telemetry.texts` false: Now's place is then `location`. `law` is null with no jurisdiction and no mark;
   `armistice` and `crime` as the band's `law`, worded "CrimeStat 2".
 
@@ -1108,11 +1111,14 @@ not seated or the ship has no quantum drive. An example (invented):
        "spool": null, "calibration": null, "eta": "5:12", "distance": "41.2 Gm", "note": null}
 ```
 
-- `state` "off", "idle", "aligning", "traveling", "cooldown" or null; `word` "Off", "Ready", "Spooling", "Traveling",
-  "Cooling down" or "?". `busy`: aligning or traveling, the only states with `dest`, the game's name for the target
-  (null when it sends none). `stale`: the values are the last ones.
-- `spool` and `calibration`, `{"text": "64%", "fill": 0.64}`, only while aligning (`text` null and `fill` 0 when not
-  known).
+- `state` "off", "idle", "aligning", "traveling", "cooldown" or null; `word` "Off", "Jump starting" (aligning, the
+  moment between the key and the jump), "Traveling", "Cooling down" or "?", and while idle "Idle" or, in NAV, the ratios'
+  word (T1048; the drive spools and calibrates while idle and cooling down): "Spooling" with the spool between 0 and 1,
+  else "Calibrating" with the calibration between, else "Ready" with both at 1, else "Spooled" with the spool at 1.
+  `busy` (the page's accent): spooling or calibrating while idle, aligning, traveling. `dest`, the game's name for the
+  target (null when it sends none), only while aligning or traveling. `stale`: the values are the last ones.
+- `spool` and `calibration`, `{"text": "64%", "fill": 0.64}`, both while either is between 0 and 1 in NAV, never while
+  aligning or traveling; else both null (one not known: `text` null and `fill` 0).
 - `eta` and `distance` only while traveling: CIG's own texts; "?" when the number came without one; with neither
   number both are null and `note` is "no time or distance for this target". Nothing here formats a time or a distance.
 
@@ -2914,7 +2920,7 @@ rest but `capturing`.
 are `fps` 45 / 30 (low is bad), `gpu_power_pct` 95 / 100, `vram_pct` 90 / 97, `cpu_load` 85 / 95,
 `mem_pct` 85 / 95, and `gpu_temp` from the card itself (10 under its "GPU max" threshold, and that
 threshold; 83 / 93 when the card gives none); and, for the server's numbers (plan T1009 stage B6a),
-`server_fps` 20 / 10 (low is bad), `ping` 150 / 300 ms and `loss` 2 / 10 percent, read from the file
+`server_fps` 10 / 5 (low is bad; 20 / 10 until T1048), `ping` 150 / 300 ms and `loss` 2 / 10 percent, read from the file
 whatever the telemetry source is. `config.stats_limits` is their one reader: a pair that is
 not two whole numbers within its range in the right order (`config.stats_pair_fault`, the write's rule
 since T658 stage S5) takes its recommended one, with a problem line in the log. They are in force from
