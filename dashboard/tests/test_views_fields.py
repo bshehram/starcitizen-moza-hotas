@@ -108,32 +108,32 @@ PINNED = {
     "pilot": {
         "now": "b8f26a42220df090d2db155e2ea226e54042d820b2ac2cb9aa4cb1e41adfb494",
         "travel": "c1decd688046fc93966b8fdc70173862f2ed7699394a4b73da5541a89307d2a0",
-        "combat": "e5943b7f84a4a4ab492c9eb346bcfa472c50ab4998bc3f08bad100bedfe2d3e3",
-        "cargo": "00b15db3446a828e2cbce4be727dc61654828b3e8798960163c94583fc04d6ed",
+        "combat": "e3040f6ec6338c8f852125d359beb2838e73e4dc7bfae5fd3bd57eed2700427a",
+        "cargo": "20f2132be0759f774d08dad9a9fd2b2abf37123d281ffa3d878590a3186c4903",
     },
     "seat": {
         "now": "ec3616bf82841aa6b6ea4e087a32158e975ddc4016b77d86dc609034b869cbe8",
         "travel": "e5d053587978fd5a41d50e2f13e5a5012cd9ccc08cceefed1890fc79ed27d602",
-        "combat": "baf7327c5f22001ae4117102b9d424f01a44facbcf88bd1e7cd67979fcb03a86",
-        "cargo": "fbb540f0932cec64aafb27a9e25a4e208cab7938280beff4d27ac928c0e90b28",
+        "combat": "f2d9b1cf5111679d4bc8ad8b098ba54c9a434847701323fb36bc416f9c568511",
+        "cargo": "2bd8ff8e85b1a6bb66d00e20117c5ede48130327935ab918ec376bbb1c018bcd",
     },
     "foot": {
         "now": "bece3d35dbd0ecf8534575a992dfc4f6dce865da0dfed9c85d2ef188bd22dcbc",
         "travel": "ec59a445f9db7397fc5e645e981887676bddc648e902834e4e9b17bfeba7f8ec",
-        "combat": "aa3d3e5602d202bc8c92ccdfcc223d5c79cc647e6cdb976d9aeb6a7e40e9d486",
+        "combat": "59f6c77950795d4c54ee9bd521da630b46f769f020f91442b468a225c162a472",
         "cargo": "65042f1d7f86444c0650368ba68f1db7de5d25eaf94cfd00c338bef16e514a41",
     },
     "stale": {
         "now": "80a30dbfd9d9673801f5ff821061140fabb5130dffe2d565b251697530a36f4a",
         "travel": "36374488676f1a874ae34040b9ae1dae9b2c5637040674b9cd55bd22e5850798",
-        "combat": "b3911453c8c5e8ad96d8b36a30210ca66ab6091c38d3f10f6120d59ebc03e0df",
-        "cargo": "f00e475b4a3efc9fcda327cdf6f19c7d352b81bae5a4d3e59c6b383170271b4b",
+        "combat": "fe236cf4424e4b81f84b609038e2a33c23b25d6caed23b3c4f04f20669081ef9",
+        "cargo": "8f2119926b23192ab7e0cbcc5164d8eecceb1b72117b17bca2801dcca0643f01",
     },
     "none": {
         "now": "b961d7a12db302c9a613463b401f304a164072275595efbf0e3d6757230ce0f8",
         "travel": "0efce446239043176d6dddbfa9b67a79efccf6550f96293d1620cf344a68f218",
-        "combat": "b6763e91b5175e55f1f02d2502f8d75c0d08969d82a867864ef53148a9566dc0",
-        "cargo": "1e94676150829b0dc8999917822f6813a5f0069644f33846632632e023d7e43d",
+        "combat": "2287b164b90f3c4499ecfd56f09dc65620033fb8c7ad100b747a0cd1516320b1",
+        "cargo": "10a8b44a20af974835a3203c9a67c871bf32a92eecaf0f2c5f8b18cb6775bf6e",
     },
 }
 

@@ -175,8 +175,9 @@ class InstalledBuild(unittest.TestCase):
     def test_census_counts_equal_the_plan(self):
         c = self.doc['_meta']['census']
         self.assertEqual({k: v['db'] for k, v in c.items()}, {
-            'StarMapObject': 2133, 'StarMapAmenityTypeEntry': 25, 'ShopFranchise': 37, 'SCItemManufacturer': 1239})
-        self.assertEqual(c['SCItemManufacturer']['left_out'].get('internal_part'), 1024)
+            'StarMapObject': 2134, 'StarMapAmenityTypeEntry': 31, 'ShopFranchise': 37,       # build 5.0.205.33738
+            'SCItemManufacturer': 1256})
+        self.assertEqual(c['SCItemManufacturer']['left_out'].get('internal_part'), 1039)
 
     def test_every_place_with_a_star_map_object_carries_its_amenities(self):
         """Plan 7's done-when for K9, on the installed build: every place of locations.json whose code is a kept

@@ -37,7 +37,7 @@ PRICES = REF.parent / 'data' / 'reference' / 'prices.json'
 CARDS = ROOT / 'tools' / 'regen_cards.py'
 TABLES = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops', 'briefs',
           'law', 'mining')
-BUILD = ('4.10.201.48085', '13220821')     # the build the pinned counts below were read from
+BUILD = ('5.0.205.33738', '13468618')      # the build the pinned counts below were read from (4.10.201.48085 until 2026-12-18)
 VIEWS = ('combat', 'cargo', 'salvage', 'mining', 'mission')
 SETTINGS = ('foot', 'ship', 'vehicle', None)
 SRC = {'game', 'ref', 'seen', 'user'}
@@ -357,10 +357,12 @@ class ReferenceTables(unittest.TestCase):
 
     def test_ores_the_user_works_on(self):
         ores = self.t['ores']['ores']
-        for ore, sig in (('Tungsten', 3870), ('Beryl', 3540), ('Agricium', 3885)):
+        # on 5.0 some ores have a second surface rock, *_v5, at half the reading and placed nowhere [game]
+        for ore, sig in (('Tungsten', {3870}), ('Beryl', {3540, 1770}), ('Agricium', {3885, 1942})):
             with self.subTest(ore=ore):
                 sigs = {r['signature'] for r in ores[ore]['rocks'].values() if r['mode'] == 'ship'}
-                self.assertEqual(sigs, {sig})
+                self.assertEqual(sigs, sig)
+                self.assertFalse([f for f in ores[ore]['found'] if str(f.get('rock')).endswith('_v5')])
                 self.assertEqual(len(ores[ore]['quality']['values']), 8)
                 self.assertTrue(any(f['mode'] == 'ship' for f in ores[ore]['found']))
 
@@ -965,8 +967,8 @@ class Ships(unittest.TestCase):
         self.assertNotIn('operator_modes', r.ship('DRAK_Golem'), 'kept out of the snapshot')
         distinct = r.operator_records()
         names = [x['record'] for x in distinct]
-        self.assertEqual(len(self.doc['operator_records']), 14)
-        self.assertEqual(len(names), 12)
+        self.assertEqual(len(self.doc['operator_records']), 15)     # 5.0 adds SalvageTurret
+        self.assertEqual(len(names), 13)
         self.assertNotIn('OperatorModeAvailability_SalvageSeat_Missiles', names, 'the same lists as SalvageSeat')
         self.assertNotIn('OperatorModeAvailability_RefuelSeat', names, 'the same lists as CombatSeat_RemoteTurret')
         self.assertIn('OperatorModeAvailability_SalvageSeat', names)
@@ -1003,14 +1005,14 @@ FIT_KNOWN = {'ORIG_m80': _fit(guns=((5, 2), (4, 2)), racks=((4, 4),), shields=((
              'DRAK_Golem': _fit(guns=((1, 2),), racks=((1, 2),), shields=((1, 1),)),
              'RSI_Salvation': _fit(guns=((1, 2),), shields=((1, 2),)),
              'ANVL_Liberator': _fit(racks=((4, 4),), shields=((3, 2),), t_guns=((5, 2), (3, 4)), unlisted=2)}
-FIT_ROWS = (1008, 91)       # rows with a fit and without, on BUILD
+FIT_ROWS = (1010, 101)      # rows with a fit and without, on BUILD
 # ships.json's _meta.counts on BUILD (ruling U59 row 7): the rows with a fit and, by the first stop the walk meets,
 # those without. On 832c547 (stage FW2d) the reasons were 82, 8 and 1: RSI_Bengal_PU_AI_UEE_FleetWeek_2021 now stops
 # first at a missile turret listed empty whose own loadout holds racks (ruling U60), before its item with no record.
-FIT_COUNTS = {'fit': 1008, 'no_fit': {'unresolved item': 81, 'xml loadout': 8, 'own loadout': 2}}
+FIT_COUNTS = {'fit': 1010, 'no_fit': {'unresolved item': 90, 'xml loadout': 9, 'own loadout': 2}}
 # On BUILD: rows whose turrets.guns is not empty, rows whose turrets.racks is not empty, rows with unlisted above 0,
 # and the sum of unlisted (ruling U56's walk, RULINGS-FW2d.md "What I read myself").
-FIT_TURRET_COUNTS = (480, 24, 110, 630)
+FIT_TURRET_COUNTS = (477, 22, 109, 628)
 # Seven rows read apart from the builder, by the Architect's own walk of the records under the ruled rule (task T401,
 # fit3.py: it shares the builder's record decoder, not its walk), pinned on BUILD (the FW2d-b brief, line 2). The
 # Tumbril Storm's gun sits in a remote turret; the Ballista's and the Nova's missile launchers are ground racks
@@ -1796,13 +1798,14 @@ class Contracts(unittest.TestCase):
 
 # ====================================================================== shops
 # ====================================================================== briefs (stage FW2a)
-SHAPE_COUNTS = {        # each shape's count, build 4.10.201.48085 (legacy rows included)
-    'bombing-run': 13, 'destroy': 67, 'courier-fight': 67, 'courier-goto': 17, 'courier': 82, 'haul-many-one': 108,
-    'haul-one-many': 220, 'haul-a-b': 358, 'delivery-run': 48, 'gather': 300, 'recover-cargo': 109,
-    'ship-bounty': 105, 'defend-ship': 117, 'defend-place': 122, 'ambush': 55, 'patrol': 54, 'wave-attack': 43,
-    'heist': 25, 'destroy-ships': 4, 'eliminate-boss': 19, 'eliminate-target': 57, 'eliminate-all': 64,
-    'board-ship': 3, 'hunt': 5, 'missing-person': 12, 'refuel': 66, 'maintenance': 48, 'salvage': 36, 'scan': 10,
-    'pvp': 4, 'revive': 1, 'story': 37}
+SHAPE_COUNTS = {        # each shape's count, build 5.0.205.33738 (legacy rows included)
+    'bombing-run': 9, 'destroy': 50, 'courier-fight': 68, 'courier-goto': 17, 'courier': 144, 'haul-many-one': 114,
+    'haul-one-many': 226, 'haul-a-b': 364, 'delivery-run': 71, 'gather': 396, 'recover-cargo': 109,
+    'ship-bounty': 129, 'defend-ship': 116, 'defend-place': 86, 'ambush': 55, 'patrol': 54, 'wave-attack': 43,
+    'heist': 25, 'destroy-ships': 4, 'eliminate-boss': 16, 'eliminate-target': 65, 'eliminate-all': 64,
+    'board-ship': 3, 'hunt': 5, 'missing-person': 15, 'refuel': 61, 'maintenance': 57, 'salvage': 46, 'scan': 10,
+    'pvp': 4, 'revive': 1, 'story': 37, 'sabotage': 17, 'recover-component': 12, 'recover-vehicle': 1,
+    'locate-eliminate': 9, 'retrieve-data': 10, 'upload-data': 3}
 BRIEF_ROW_KEYS = {'family', 'shape', 'system', 'rank', 'crimestat', 'skill', 'mental', 'risk', 'knowledge', 'tier',
                   'expected', 'deadline', 'buy_in', 'rep', 'pay', 'pay_kind', 'blueprints', 'items', 'marks',
                   'do_not_harm', 'waves', 'escape', 'partial_pay', 'haul', 'encounter', 'sites'}
@@ -1930,12 +1933,12 @@ class Briefs(unittest.TestCase):
         self.assertEqual(e['system'], 'Stanton')        # prerequisite MissionLocality.Stanton1
 
     def test_shapes(self):
-        """On the pinned build each shape's count is SHAPE_COUNTS', 2,276 in all, none in `other`."""
+        """On the pinned build each shape's count is SHAPE_COUNTS', 2,516 in all, none in `other`."""
         br = import_generator()
         if (self.doc['_meta']['build'], self.doc['_meta']['change']) == BUILD:
             self.assertEqual(self.doc['_meta']['read']['shapes'], SHAPE_COUNTS)
-            self.assertEqual(sum(SHAPE_COUNTS.values()), 2276)
-            self.assertEqual(self.doc['_meta']['counts']['top_level'], 2276)
+            self.assertEqual(sum(SHAPE_COUNTS.values()), 2516)
+            self.assertEqual(self.doc['_meta']['counts']['top_level'], 2516)
         self.assertEqual(self.doc['_meta']['counts']['other_shapes'], 0)
         self.assertFalse([n for n, b in self.rows.items() if b['shape'] == 'other'])
         shapes = self.hand['shapes']
@@ -1982,8 +1985,8 @@ class Briefs(unittest.TestCase):
 
     def test_shapes_of_the_5_0_templates(self):
         """Each template 5.0 brings has the shape its row gives it (SHAPES_5_0), so a row narrowed or moved
-        so that the 5.0 build would fall back under `other` fails here, without the game. On the pinned 4.10
-        build no 4.10 template fits a 5.0 row or alternative, so those rows change no 4.10 contract's shape."""
+        so that the 5.0 build would fall back under `other` fails here, without the game. On the pinned build,
+        5.0's, the contracts the 5.0 rows and alternatives fit are of these 35 templates and no other."""
         br = import_generator()
         shapes = self.hand['shapes']
         self.assertEqual(sum(len(v) for v in self.SHAPES_5_0.values()), 35)
@@ -2000,8 +2003,8 @@ class Briefs(unittest.TestCase):
                 + ['^DeliveryUnderAttack', '^PowerOn']
             hits = sorted({c.get('template') for c in self.con.values()
                            if c.get('template') and any(re.search(p, c['template']) for p in pats)})
-            self.assertEqual(hits, [], 'a 5.0 row fits a 4.10 template')
-            self.assertFalse(set(self.doc['_meta']['read']['shapes']) & set(self.SHAPES_NEW_IN_5_0))
+            self.assertEqual(hits, sorted(t for v in self.SHAPES_5_0.values() for t in v))
+            self.assertLessEqual(set(self.SHAPES_NEW_IN_5_0), set(self.doc['_meta']['read']['shapes']))
 
     def test_nothing_invented(self):
         """No 0 where the record lacks a figure; units null; `classes` nowhere but in an encounter beside
@@ -2087,7 +2090,7 @@ class Briefs(unittest.TestCase):
         self.assertEqual([p['chance'] for p in armour], [1] * 5)
         # its one BlueprintRewards result pays on InProgress (missionResults [false, true, false, false, false])
         self.assertEqual([p['pool'] for p in self.rows['TheCollector_Vehicle_L22_Wolf']['blueprints']],
-                         ['BP_REWARD_CollectorMaterial_001'])
+                         ['BP_REWARD_CollectorMaterial_002'])       # _001 on 4.10
         names = defaultdict(set)
         for name, b in self.rows.items():
             with self.subTest(contract=name):
@@ -2122,8 +2125,8 @@ class Briefs(unittest.TestCase):
         """Ruling U26: pay is read from a result that pays on Completed; ruling U29: a family's kinds are a list."""
         # its one ContractResult_CalculatedReward has missionResults all false
         self.assertIsNone(self.rows['CFP_Pyro_RegionC_XSOutpost_XTEliminateAll']['pay_kind'])
-        # two calculated rewards, one on Completed, one on no outcome
-        self.assertEqual(self.rows['HH_Pyro_RegionB_VE_1AsteroidBase_Criminals_Sabotage']['pay_kind'], 'calculated')
+        # (4.10 also had contracts with two calculated rewards, one on Completed and one on no outcome, pinned here;
+        # no 5.0 contract has both [game, read with the generator's `paid` on 2026-12-18])
         kinds = defaultdict(set)
         for b in self.rows.values():
             self.assertIn(b['pay_kind'], (None, 'calculated', 'fixed'))
@@ -2261,24 +2264,25 @@ class Sites(unittest.TestCase):
         cls.sites, cls.rows, cls.fams = cls.doc['sites'], cls.doc['contracts'], cls.doc['families']
 
     def test_up_r51_counts(self):
-        """On this build: 227 sites (53 with an interior tag and own people, 153 with own people and no
-        such tag, 21 with none: rulings U47 and U49 make them 34 and 172), 141 contracts searched, 32 with no list,
-        24 with one site, 55 with 10 to 49 (U48's union); the faction records read (stage FW2b's first step:
-        Faction.defaultReaction, 60 records, 15 Hostile); U49's new counts."""
+        """On this build: 219 sites (38 with an interior tag and own people, 161 with own people and no such tag,
+        20 with none: rulings U47 and U49), 138 contracts searched, 32 with no list, 21 with one site, 56 with 10 to
+        49 (U48's union); the faction records read (stage FW2b's first step: Faction.defaultReaction, 92 records, 17
+        Hostile); U49's new counts."""
         r = self.doc['_meta']['read']
         if self.doc['_meta']['build'] != BUILD[0]:
             self.skipTest('another build')
         self.assertEqual((r['sites'], r['sites_interior_own'], r['sites_own_no_interior'], r['sites_no_own']),
-                         (227, 34, 172, 21))
-        self.assertEqual((r['site_contracts'], r['no_site_list'], r['site_lists']), (141, 32, {'1': 24, '2': 4, '3': 1,
-                                                                                        '4-9': 25, '10-49': 55}))
+                         (219, 38, 161, 20))
+        self.assertEqual((r['site_contracts'], r['no_site_list'], r['site_lists']), (138, 32, {'1': 21, '2': 4, '3': 1,
+                                                                                        '4-9': 23, '10-49': 56,
+                                                                                        '50+': 1}))
         self.assertEqual((r['sites_indoors'], r['site_slots_no_search'], r['site_search_partial'],
-                          r['site_no_mission_location']), (37, 6, 0, 0))   # 34 by type tag, 3 by hand (T468)
-        self.assertEqual((r['sites_mixed'], r['sites_open'], r['sites_hand']), (55, 128, 186))   # T468: SiteEntries
+                          r['site_no_mission_location']), (41, 9, 0, 3))   # 38 by type tag, 3 by hand (T468)
+        self.assertEqual((r['sites_mixed'], r['sites_open'], r['sites_hand']), (40, 131, 174))   # T988: SiteEntries
         self.assertEqual(r['sites_by_interior_tag'], {'Bunker': 20, 'DrugBunker': 9, 'Cave': 0, 'Station': 0,
-                                                      'DistributionCentres/Sublocations/Interior_SurfaceRooms': 9,
+                                                      'DistributionCentres/Sublocations/Interior_SurfaceRooms': 13,
                                                       'RockcrackerDungeon/Sublocations': 5})
-        self.assertEqual((r['factions'], r['factions_hostile']), (60, 15))
+        self.assertEqual((r['factions'], r['factions_hostile']), (92, 17))
         self.assertEqual(len(self.sites), r['sites'])
         for k in ('site_contracts', 'no_site_list', 'site_lists', 'factions', 'factions_hostile', 'sites',
                   'sites_interior_own', 'sites_own_no_interior', 'sites_no_own', 'sites_indoors', 'sites_mixed',
@@ -2418,10 +2422,10 @@ class Sites(unittest.TestCase):
         if self.doc['_meta']['build'] != BUILD[0]:
             self.skipTest('another build')
         # MissionLocationTemplate.DC_Stan_Aban_S1_Dupree_ManuF_Lobby: locationData.autoSpawnSettings holds 5 groups,
-        # each with factionOverride Faction.Faction_Unlawful_Outlaws, whose defaultReaction is Hostile; its
+        # each with factionOverride Faction.Faction_Unlawful_GenericOutlaws (Unlawful_Outlaws on 4.10), whose defaultReaction is Hostile; its
         # generalTags hold Missions/LocationType/DistributionCentres/Sublocations/Interior_SurfaceRooms/Lobby
         s = self.sites['DC_Stan_Aban_S1_Dupree_ManuF_Lobby']
-        self.assertEqual(s['own'], {'groups': 5, 'factions': {'Unlawful_Outlaws': 5}, 'not_hostile': False})
+        self.assertEqual(s['own'], {'groups': 5, 'factions': {'Unlawful_GenericOutlaws': 5}, 'not_hostile': False})
         self.assertEqual((s['where'], s['where_src']), ('indoors', 'type tag'))
         # MissionLocationTemplate.Outpost_Col_Bunker_Layout001_CFP: 4 groups, no factionOverride, each with
         # AI/Race/Human, an archetype and AI/Faction/CitizensForProsperity; the CQC, Soldier and Techie tags pick
@@ -2443,9 +2447,9 @@ class Sites(unittest.TestCase):
                                                       'RockcrackerDungeon/Sublocations'])
         s = self.sites['DC_Stan_Greycat_S1_ComplexB_Lobby']
         self.assertEqual((s['where'], s['where_src']), ('indoors', 'type tag'))
-        s = self.sites['DC_Stan_Covalex_S1_S1DC06_ShippingWing']
+        s = self.sites['DC_Stan_SakuraSun_S1_Magnolia_RefineryWing']            # a ShippingWing until 5.0 took them out
         self.assertEqual((s['where'], s['where_src']), ('mixed', 'hand'))     # not by its tag; T468's hand entry
-        self.assertIn('DistributionCentres/Sublocations/Exterior_Wings/ShippingWing', s['types'])
+        self.assertIn('DistributionCentres/Sublocations/Exterior_Wings/RefineryWing', s['types'])
         s = self.sites['DC_Stan_SakuraSun_S1_Magnolia_FOB']
         self.assertEqual((s['where'], s['where_src']), ('open', 'hand'))      # not by its tag; T468's hand entry
         for name, n, member in (('CFP_Pyro_RegionD_HHXSOutpost_Sabotage-EliminateSpecific', 18,
@@ -2508,7 +2512,7 @@ class Sites(unittest.TestCase):
 
 SITE_LABEL_RE = re.compile(r'^\[(?:game\]|(?:seen|told) \d{4}-\d{2}-\d{2}\]|ref [^\]]+\])')   # an entry's first label
 SITE_ENTRY_KEYS = {'match', 'where', 'src', 'n'}
-SITE_COUNTS = {'sites_open': 128, 'sites_mixed': 55, 'sites_hand': 186, 'sites_indoors': 37}   # on BUILD (T468)
+SITE_COUNTS = {'sites_open': 131, 'sites_mixed': 40, 'sites_hand': 174, 'sites_indoors': 41}   # on BUILD (T988)
 
 
 class SiteEntries(unittest.TestCase):
@@ -2597,7 +2601,7 @@ class SiteEntries(unittest.TestCase):
     def test_os_r6_counts_follow_from_the_entries(self):
         """OS-R6: `_meta.read` and the hand file's `expect.counts` hold what the entries' `n` imply: sites_open,
         sites_mixed and sites_hand their sums, sites_indoors the "indoors" entries' and the tagged sites'. On BUILD
-        pinned: 128, 55, 186 and 37 (3 by hand, 34 by type tag)."""
+        pinned: 131, 40, 174 and 41 (3 by hand, 38 by type tag)."""
         r, want = self.doc['_meta']['read'], self.hand['expect']['counts']
         n = defaultdict(int)
         for e in self.hand['sites']:
@@ -2609,7 +2613,7 @@ class SiteEntries(unittest.TestCase):
         self.assertEqual({k: want[k] for k in implied}, implied)
         if self.doc['_meta']['build'] == BUILD[0]:
             self.assertEqual(implied, SITE_COUNTS)
-            self.assertEqual(tagged, 34)
+            self.assertEqual(tagged, 38)
 
 
 class Encounters(unittest.TestCase):
@@ -2626,19 +2630,19 @@ class Encounters(unittest.TestCase):
 
     # ruling U53's counts on this build, from the Architect's read apart from the builder (T394); briefs.hand.json
     # `expect` holds the same, so --check fails on another value too
-    U53_COUNTS = {'encounter_ships': 837, 'encounter_people': 168, 'encounter_both': 27, 'encounter_groups': 2542,
-                  'encounter_groups_more': 166, 'encounter_no_classes': 189, 'encounter_groups_null_classes': 1129,
-                  'encounter_groups_unresolved': 80, 'encounter_class_off_scale': 0, 'encounter_tag_sets': 606,
-                  'encounter_tag_sets_no_class': 18, 'encounter_tag_sets_uncarried': 5,
-                  'encounter_tag_sets_no_selecting': 0, 'encounter_vehicle_classes': 1099,
-                  'encounter_people_no_most': 18, 'encounter_people_no_at_once': 17, 'encounters': 377}
+    U53_COUNTS = {'encounter_ships': 836, 'encounter_people': 166, 'encounter_both': 28, 'encounter_groups': 2244,
+                  'encounter_groups_more': 130, 'encounter_no_classes': 253, 'encounter_groups_null_classes': 996,
+                  'encounter_groups_unresolved': 69, 'encounter_class_off_scale': 0, 'encounter_tag_sets': 596,
+                  'encounter_tag_sets_no_class': 16, 'encounter_tag_sets_uncarried': 2,
+                  'encounter_tag_sets_no_selecting': 0, 'encounter_vehicle_classes': 1111,
+                  'encounter_people_no_most': 15, 'encounter_people_no_at_once': 14, 'encounters': 360}
 
     def test_up_r52_counts(self):
         """Ruling U53 on this build, over every released top-level contract as `_meta.read` counts: ship
-        groups on 837 contracts, people on 168 (27 with both); of 606 different option tag sets 18 fit no class, 5 name
-        a selecting tag no class carries and none is without a selecting tag (U51); 189 contracts with ship groups and
-        no `classes`; 1,129 null groups, 80 of them with an option that does not resolve; `most` null on 18 contracts
-        with people and `at_once` on 17 (U52); 377 encounters. Each is in briefs.hand.json `expect`, so --check holds
+        groups on 836 contracts, people on 166 (28 with both); of 596 different option tag sets 16 fit no class, 2 name
+        a selecting tag no class carries and none is without a selecting tag (U51); 253 contracts with ship groups and
+        no `classes`; 996 null groups, 69 of them with an option that does not resolve; `most` null on 15 contracts
+        with people and `at_once` on 14 (U52); 360 encounters. Each is in briefs.hand.json `expect`, so --check holds
         it too, and the count FW2c had for empty lists is gone from both."""
         r = self.doc['_meta']['read']
         if self.doc['_meta']['build'] != BUILD[0]:
@@ -2744,8 +2748,8 @@ class Encounters(unittest.TestCase):
             {'name': 'AcePilotShip', 'ships': [1, 1], 'faction': ['Criminal'], 'class': None, 'skill': [100, 100]}])
         self.assertEqual(hh['groups_more'], 0)
         self.assertNotIn('people', hh)
-        for e in (bhg, hh):
-            self.assertEqual(e.get('classes_src'), 'tags, unverified')
+        self.assertEqual(hh.get('classes_src'), 'tags, unverified')
+        self.assertNotIn('classes', bhg)       # on 4.10 the Fury and three Razors; on 5.0 no class carries its tags
 
     def test_pinned_u53(self):
         """Ruling U53's six contracts, as the Architect read them apart from the builder (T394, 2026-12-06, build
@@ -2765,8 +2769,10 @@ class Encounters(unittest.TestCase):
                                          'ANVL_C8_Pisces_PU_AI_CRIM', 'MISC_Hull_A_PU_AI_CRIM', 'ORIG_85X_PU_AI_CRIM',
                                          'RSI_Aurora_LN_PU_AI_CRIM'], None])
         self.assertEqual(e['classes_src'], 'tags, unverified')
-        for name, group in (('GillysPilotSchool_Mission06', 'Wave1'), ('FTL_RecoverItem_Space_Stanton_Intro',
-                                                                         'Enemy Ships')):
+        e = enc('GillysPilotSchool_Mission06')       # on 4.10 its Constellation tag was on no class; 5.0 carries it
+        self.assertEqual(e['classes'], [['AEGS_Gladius_AI_Super_CRIM', 'AEGS_Gladius_PU_AI_CRIM',
+                                         'AEGS_Gladius_PU_AI_CRIM_IK', 'RSI_Constellation_Andromeda_GS_PU_AI_CRIM']])
+        for name, group in (('FTL_RecoverItem_Space_Stanton_Intro', 'Enemy Ships'),):
             e = enc(name)
             self.assertEqual([g['name'] for g in e['groups']], [group], name)
             self.assertNotIn('classes', e, name)
@@ -2779,17 +2785,16 @@ class Encounters(unittest.TestCase):
         self.assertEqual(enc('Vaughn_Stanton1_EliminateSpecific_Standard')['people'],
                          {'groups': 2, 'most': 10, 'at_once': 10, 'factions': ['PrivateSecurity']})
 
-    # ruling U52: the 17 contracts whose people totals go null with an option that contradicts itself
+    # ruling U52: the contracts whose people totals go null with an option that contradicts itself (17 on 4.10; 14 on
+    # 5.0, where the two MarkupWing jobs are gone and IDS_RecoverEncryptedData_Intro's options agree)
     U52_NULL = (['HH_Pyro_Region%s_M_2AsteroidBase_Criminals_EliminateBoss' % r for r in 'ABCD']
                 + ['Unafilliated%s_Pyro_Region%s_H_3AsteroidBase_XenoThreat_ShipHeist' % (g, r)
                    for g in ('HH', 'CFP') for r in 'ABCD']
-                + ['EckhartSecurity_DC_Stanton1_HDPC-Cassillo_MarkupWing_EliminateAll',
-                   'EckhartSecurity_DC_Stanton4_S4LD01_MarkupWing_EliminateAll',
-                   'EckhartSecurity_DC_Stanton1_Dupree_Lobby_EliminateSpecific',
-                   'EckhartSecurity_DC_Stanton1_Greycat_Lobby_EliminateSpecific', 'IDS_RecoverEncryptedData_Intro'])
+                + ['EckhartSecurity_DC_Stanton1_Dupree_Lobby_EliminateSpecific',
+                   'EckhartSecurity_DC_Stanton1_Greycat_Lobby_EliminateSpecific'])
 
     def test_people_null(self):
-        """Ruling U52 on this build: among the rows that are no sub row, `at_once` is null on exactly the 17
+        """Ruling U52 on this build: among the rows that are no sub row, `at_once` is null on exactly the 14
         contracts the ruling names and `most` on those and SOO2 (whose one maxSpawns of -1 is no figure); where both
         stand they are equal."""
         if self.doc['_meta']['build'] != BUILD[0]:
@@ -4249,13 +4254,14 @@ class Crafting(unittest.TestCase):
         self.assertFalse(set(self.doc['_meta']['not_ores']) & set(self.doc['ores']))
 
     def test_this_build(self):
-        """Figures of build 4.10.201.48085, read on 2026-12-05 (T284) [game, through the writer]."""
+        """Figures of build 5.0.205.33738, read on 2026-12-18 (T1038) [game, through the writer]."""
         if (self.doc['_meta']['build'], self.doc['_meta']['change']) != BUILD:
             self.skipTest('the figures are of build %s' % BUILD[0])
         o = self.doc['ores']
-        self.assertEqual(self.doc['_meta']['counts'], {'ores': 36, 'uses': 4341})
-        self.assertEqual(self.doc['_meta']['not_ores'], ['YormandiEye'])
-        self.assertEqual((o['Aslarite']['blueprints'], o['Quantainium']['blueprints']), (872, 3))
+        self.assertEqual(self.doc['_meta']['counts'], {'ores': 36, 'uses': 4523})
+        self.assertEqual(self.doc['_meta']['not_ores'], ['DegnousRoot', 'Elespo', 'Pouchweed', 'RMC', 'Vlk_Fang', 'Widow',
+                                                         'YormandiEye'])
+        self.assertEqual((o['Aslarite']['blueprints'], o['Quantainium']['blueprints']), (876, 3))
         self.assertEqual(sorted(set(self.ores['ores']) - set(o)), ['Carinite (Pure)', 'Jaclium', 'Vlk Limpet'])
 
     def test_blueprints_match_the_catalog(self):
@@ -4378,10 +4384,10 @@ class Blueprints(unittest.TestCase):
         self.assertNotRegex(text.lower(), r'scmdb|uex|guide/data')
 
     def test_this_build(self):
-        """Figures of build 4.10.201.48085, read on 2026-12-10 (stage AC1) [game, through the writer]."""
+        """Figures of build 5.0.205.33738, read on 2026-12-18 (T1038) [game, through the writer]."""
         if (self.doc['_meta']['build'], self.doc['_meta']['change']) != BUILD:
             self.skipTest('the figures are of build %s' % BUILD[0])
-        self.assertEqual(self.doc['_meta']['counts'], {'blueprints': 1627, 'with_pools': 750, 'pools': 172,
+        self.assertEqual(self.doc['_meta']['counts'], {'blueprints': 1708, 'with_pools': 847, 'pools': 211,
                                                        'multi_tier': 0, 'with_alternatives': 3, 'named_by_record': 3})
 
 
@@ -4647,7 +4653,7 @@ MINING_EXPECTED = {   # The table of T660 (plan T657 stage D, DECISIONS PG-28), 
     'Tungsten': '{"rock":"MineableRock_AsteroidUncommon_Tungsten","resistance":0.106,"instability":30,"window_pct":14.0,"bare_reach":16924,"setup":{"modules":["Rieger-C3","Rieger-C3"],"reach":26444,"reach_active":null,"seconds":33,"window_pct":13.7,"fire":null},"trip":false,"harder":[{"modules":["Surge","Surge"],"ratio":1.5,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Rieger-C3"]}}',
 }
 MINING_NOT_SHIP = {   # every listed ore with no ship rock, and its rocks' classes (plan T657 3.3) [game]
-    'Aphorite': ['hand'], 'Beradom': ['vehicle'], 'Carinite': ['hand', 'vehicle'], 'Carinite (Pure)': ['hand'],
+    'Aphorite': ['hand'], 'Beradom': ['vehicle'], 'Carinite': ['hand', 'vehicle'], 'Carinite (Pure)': ['hand', 'ship'],
     'Dolivine': ['hand'], 'Feynmaline': ['vehicle'], 'Glacosite': ['vehicle'], 'Hadanite': ['hand'],
     'Jaclium': ['hand'], 'Janalite': ['hand'], 'Sadaryx': ['hand'], 'Saldynium': ['hand']}
 MINING_HARDEST = ('Lindinium', 'Quantainium', 'Riccite', 'Savrilium')   # the trip pair and the Sabir (PG-28)
@@ -4826,7 +4832,7 @@ class MiningTable(_MiningBase):
 
     def test_hand_and_vehicle_ores_take_no_module(self):
         """Plan T657 5.3: every listed ore with no ship rock is "hand" or "vehicle" with no setup, and `modes` names
-        every class of its rocks (Carinite both)."""
+        every class of its rocks (Carinite both; Carinite (Pure) a ship rock 5.0 places nowhere)."""
         self.assertEqual(sorted(n for n, v in self.doc['ores'].items() if v['mode'] != 'ship'), sorted(MINING_NOT_SHIP))
         for name, modes in MINING_NOT_SHIP.items():
             with self.subTest(ore=name):

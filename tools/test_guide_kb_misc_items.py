@@ -46,7 +46,7 @@ class Table(Base):
 class InstalledBuild(unittest.TestCase):
     def test_the_real_table(self):
         c = json.loads((REAL / 'misc_items.json').read_text(encoding='utf-8'))['_meta']['census']
-        self.assertEqual((c['Misc.Utility']['db'], c['Bottle.Default']['db']), (83, 13))
+        self.assertEqual((c['Misc.Utility']['db'], c['Bottle.Default']['db']), (84, 13))     # 5.0.205.33738
 
 
 if __name__ == '__main__':

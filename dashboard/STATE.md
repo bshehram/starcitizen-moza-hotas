@@ -2673,8 +2673,9 @@ contract, the last two rows), 22 "some", 133 "none" and 13 "?"; 133 rows are not
 `mental` alone: 0, 20, 137, 13 and 116 rows) **[game]**. Every figure is worded; the only numbers are
 `rank_min`, `solo.worst` and `risk.worst`. Measured on 2026-12-06: 106,105 bytes without a pay.json and
 110,561 with this PC's (FW3), 106,165 and 110,621 with FW3b's three scales and site cells, 170 rows,
-about 55 ms once the table is read (about 110 ms with the read); the test's bound is 130,000 since FW3b
-(the figure plus 15 %, rounded up to the next 10,000: room for the site cells stage FW2b fills).
+about 55 ms once the table is read (about 110 ms with the read); the test's bound is the measured figure plus
+15 %, rounded up to the next 10,000: 130,000 from FW3b on 4.10, and 160,000 since 5.0, whose 198 rows measure
+131,393 bytes (2026-12-18, build 5.0.205.33738).
 
 `group` and a tier's `group` use the catalog's one rule for a three-word flag over rows
 the record may not rate (`catalogs.group_word(of, at, unrated)`): over `of` rows, `at` of them not

@@ -49,6 +49,7 @@ FAM_RISK = "zulu-co/defend/ship/-"            # added by a test: one contract at
 FAM_TWELVE = "yak-co/defend/ship/-"           # added by a test: twelve contracts, one at 7, three unrated
 FAM_SPAN = "example-guild/haul-a-b/ship/lawful"   # added by a test: an estimate between two record figures
 CHANGE = "13220821"
+CATALOG_BOUND = 160000          # the contract catalog's size: 131,393 bytes on 5.0 (Dec 18) plus 15 %, up to the next 10,000
 
 SCALE = ["Step one", "Step two", "Step three", "Step four", "Step five", "Step six", "Not soloable", "No content"]
 RISK = ["Safe", "Barely", "Minimal", "Ship could get damaged", "Player might die", "Likely to die",
@@ -1493,13 +1494,13 @@ class RealTable(unittest.TestCase):
     def test_the_contract_catalog(self):
         """The catalog's size bound (T6, first measured 2026-12-06 at 95,819 bytes for build 4.10.201.48085 with
         no pay.json; with ruling U38's group keys 106,105 bytes without a pay.json and 110,561 with this
-        PC's; with FW3b's three scales and site cells 106,165 and 110,621). The bound is 130,000 since FW3b (ruling
-        U38 point 7): its measured figure plus 15 %, rounded up to the next 10,000, room for the site
-        cells stage FW2b fills, which cannot touch this file."""
+        PC's; with FW3b's three scales and site cells 106,165 and 110,621). The bound is the measured figure plus
+        15 %, rounded up to the next 10,000 (ruling U38 point 7): 130,000 from FW3b on 4.10, and CATALOG_BOUND since
+        5.0, whose 2,615 contracts in 198 families measure 131,393 [seen 2026-12-18, build 5.0.205.33738]."""
         data, rev = catalogs.build_contracts(self.ref)
         doc = json.loads(data.decode("utf-8"))
         self.assertEqual(len(doc["rows"]), len(self.raw["families"]))
-        self.assertLess(len(data), 130000)
+        self.assertLess(len(data), CATALOG_BOUND)
         self.assertGreater(len(data), 50000)
         self.assertEqual(loose_numbers(doc["rows"]), [])
         self.assertTrue(all(r["pickable"] for r in doc["rows"]))
@@ -1543,17 +1544,17 @@ class RealTable(unittest.TestCase):
                 tier_tally[tw] = tier_tally.get(tw, 0) + 1
             tally[word] = tally.get(word, 0) + 1
             at_sum += at
-        self.assertLess(len(data), 130000, "ruling U38 point 7: the bound")
-        if self.raw["_meta"]["build"] != "4.10.201.48085":
+        self.assertLess(len(data), CATALOG_BOUND, "ruling U38 point 7: the bound")
+        if self.raw["_meta"]["build"] != "5.0.205.33738":
             return
-        # [game, probe of 2026-12-06] the three scales null together on 572 rows, rated 1 to 7 together on the rest
+        # [game, build 5.0.205.33738, 2026-12-18] the three scales null together on 584 rows, rated 1 to 7 together on the rest
         scales = [(r.get("mental"), r.get("risk"), r.get("skill")) for r in self.raw["contracts"].values()]
-        self.assertEqual(sum(1 for v in scales if v == (None, None, None)), 572)
-        self.assertEqual(sum(1 for v in scales if all(type(x) is int and 1 <= x <= 7 for x in v)), len(scales) - 572)
-        self.assertEqual(len(doc["rows"]), 170)
-        self.assertEqual(tally, {"all": 2, "some": 22, "none": 133, "?": 13})
-        self.assertEqual(tier_tally, {"all": 20, "some": 2, "none": 262, "?": 9})
-        self.assertEqual(at_sum, 133)
+        self.assertEqual(sum(1 for v in scales if v == (None, None, None)), 584)
+        self.assertEqual(sum(1 for v in scales if all(type(x) is int and 1 <= x <= 7 for x in v)), len(scales) - 584)
+        self.assertEqual(len(doc["rows"]), 198)
+        self.assertEqual(tally, {"all": 2, "some": 20, "none": 162, "?": 14})
+        self.assertEqual(tier_tally, {"all": 19, "some": 2, "none": 262, "?": 13})
+        self.assertEqual(at_sum, 130)
         self.assertTrue(all(r["group"] in ("some", "all") for r in doc["rows"] if (r["solo"] or {}).get("worst") == 7))
         nulls = [r for r in doc["rows"] if r["solo"] is None]
         self.assertEqual((len(nulls), {r["group"] for r in nulls}), (9, {"?"}))
@@ -1927,13 +1928,14 @@ class FactionNames(TablesCase):
 
     PAIRS = {"Advocacy": "Advocacy", "AssociatedScienceandDevelopment": "ASD",
              "CitizensForProsperity": "Citizens For Prosperity", "Civilians": "Civilians",
-             "ContestedZone": "Contested Zone", "Criminal": "Criminal", "FrontierFighters": "Frontier Fighters",
+             "ContestedZone": "Contested Zone", "Criminal": "Criminal", "FirstLegion": "First Legion", "FrontierFighters": "Frontier Fighters",
              "HeadHunters": "Headhunters", "KaboosEnemy": "Kaboos Enemy", "Ninetails": "Nine Tails",
              "PeopleAlliance": "People's Alliance", "Pirates": "Pirates", "PrivateSecurity": "Private Security",
-             "Pyro_Outlaw": "Pyro Outlaw", "Salamanders": "Salamanders", "UEE_Navy": "UEE Navy", "Vanduul": "Vanduul",
+             "Pyro_Outlaw": "Pyro Outlaw", "Salamanders": "Salamanders", "ShatteredBlade": "Shattered Blade",
+             "UEE_Navy": "UEE Navy", "Vanduul": "Vanduul",
              "XenoThreat": "XenoThreat"}
 
-    def test_the_18_pairs_and_an_unknown_tag(self):
+    def test_the_20_pairs_and_an_unknown_tag(self):
         self.assertEqual(catalogs.FACTION_NAMES, self.PAIRS)
         for tag, name in self.PAIRS.items():
             self.assertEqual(catalogs.faction_words(tag), name, tag)
@@ -1943,7 +1945,7 @@ class FactionNames(TablesCase):
             self.assertIsNone(catalogs.faction_words(bad))
 
     def test_every_tag_of_the_tracked_table_is_a_key(self):
-        """[seen 2026-12-08] 18 tags; a tag a later build adds fails here, while the service still words it."""
+        """[seen 2026-12-08] 18 tags, 19 of the 20 keys on 5.0 [seen 2026-12-18]; a tag a later build adds fails here, while the service still words it."""
         raw = json.loads((config.REFERENCE_DIR / "briefs.json").read_text(encoding="utf-8"))
         tags = set()
         for e in raw["encounters"].values():
@@ -2075,7 +2077,7 @@ class RealTableCards(unittest.TestCase):
             if r["site"]["own_text"]:
                 self.assertFalse(r["site"]["own_text"].endswith("…"), r["key"])
         self.assertTrue(cells)
-        self.assertLess(len(data), 125000, "the brief's line for stage CB1 (FW3b's bound, 130,000, stays)")
+        self.assertLess(len(data), CATALOG_BOUND, "ruling U38 point 7: the bound")
 
     def test_every_card(self):
         """Every family's card without a part: the row's words, no tone, no `up_to`, the long texts within
@@ -2097,9 +2099,12 @@ class RealTableCards(unittest.TestCase):
             offered = [p for p in self.raw["families"][key].get("offered") or [] if isinstance(p, str)]
             if len(offered) == 7:
                 seven += 1
-                self.assertRegex(card["offered"], r"; \+\d+ more$", key)
-        if self.raw["_meta"]["build"] == "4.10.201.48085":
-            self.assertGreaterEqual(seven, 1, "[seen 2026-12-08] a family offered in 7 pieces")
+                if len("; ".join(offered)) > catalogs.CARD_CHARS:
+                    self.assertRegex(card["offered"], r"; \+\d+ more$", key)
+                else:                                     # 5.0's Covalex family: seven short pieces, all drawn
+                    self.assertEqual(card["offered"], "; ".join(offered), key)
+        if self.raw["_meta"]["build"] in ("4.10.201.48085", "5.0.205.33738"):
+            self.assertGreaterEqual(seven, 1, "[seen 2026-12-08, 2026-12-18] a family offered in 7 pieces")
 
 
 def types_server(svc):
@@ -2432,8 +2437,8 @@ class BlueprintCatalog(TablesCase):
         self.assertEqual(catalogs.slot_text("WeaponGun.Gun"), "Weapon gun gun")
         self.assertEqual(catalogs.slot_text("EMP"), "EMP")
         self.assertIsNone(catalogs.slot_text(None))
-        self.assertEqual([catalogs.kind_text(k) for k in ("armor", "personal weapons", "ship weapons", "FPSGadgets", 5)],
-                         ["Armor", "Personal weapon", "Ship weapon", "FPSGadgets", None])
+        self.assertEqual([catalogs.kind_text(k) for k in ("armor", "personal weapons", "ship weapons", "gadgets", "FPSGadgets", 5)],
+                         ["Armor", "Personal weapon", "Ship weapon", "Gadget", "FPSGadgets", None])
         self.assertEqual([catalogs.size_text(s) for s in (3, 0, 3.0, -1, True, "3", None)], ["S3", "S0", "S3", None, None, None, None])
         self.assertEqual([catalogs.time_text(s) for s in (0, 59, 1710, 3599, 3600, 6420, 7500, 7559, None, "9", True)],
                          ["1 min", "1 min", "28 min", "59 min", "1 h 00 min", "1 h 47 min", "2 h 05 min", "2 h 05 min",
