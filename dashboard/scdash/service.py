@@ -3409,8 +3409,8 @@ class Service:
         has no program file beside its log, so none ever starts CIG's bridge (`_setup_readouts`). Shut, the port is None: a `Readouts` keeps an
         earlier port, so an `allow(True, ...)` with no port of this session's would connect to the
         last one, and it is never made. `condition`: "idle" (the game is not running), "not
-        announced" (it runs, the gate shut), "no program file" (announced, and no program file:
-        the condition word is then "no layout") or "open"."""
+        announced" (it runs, the gate shut), "no program file" (announced, and the game's program is
+        not in `Bin64` beside the log) or "open"."""
         if self.game_running is not True:
             return False, None, "idle"
         announced, port = self._ro_announced()
@@ -3504,7 +3504,7 @@ class Service:
         if gate == "not announced" and self.game_running is True and self._ro_log_port() is not None:
             return "the log's announcement is from before this run of the game"
         if gate == "no program file":
-            return "no program file beside the game's log"
+            return "the game's program is not in Bin64 beside its log"
         if gate == "off in game":
             return "the game's side says Game Telemetry is off"
         if gate == "not announced" and isinstance(self._ro_side, dict) and self._ro_side.get("built") is False:
@@ -3514,15 +3514,13 @@ class Service:
     def _ro_condition_of(self, gate, model, reader_status):
         """One word for the stream, from the gate and the model, never from the socket's own state
         (in the menu a silent stream is dropped and tried again every 30 s, which would flip it
-        for ever): "off" (no reader: `why_off` says why), "idle", "not announced", "no layout" (no
-        program file beside the log), "no bridge" (CIG's bridge cannot run), "refused" and "off in
+        for ever): "off" (no reader: `why_off` says why), "idle", "not announced", "no program
+        file" (the game's program is not in `Bin64` beside the log), "no bridge" (CIG's bridge cannot run), "refused" and "off in
         game" (the game's answer), "streaming" (the gate open and the last sample gave a model, stale
         included), "waiting" (the gate open, anything else)."""
         if self.readouts is None:
             return "off"
-        if gate == "no program file":                  # the gate shut (`_ro_gate`)
-            return "no layout"
-        if gate != "open":
+        if gate != "open":                             # the gate shut: its own word (`_ro_gate`)
             return gate
         if model is not None:
             return "streaming"
@@ -3577,11 +3575,11 @@ class Service:
     @staticmethod
     def _ro_reason(condition, reader_status):
         """The reader's own reason for a condition, cleaned and cut, or "": only for "waiting" and
-        "no layout", and never while the reader's state is still "idle". The reader takes up an
+        the bridge's and the game's refusals, and never while the reader's state is still "idle". The reader takes up an
         opened gate on its own thread, so on the turn that opens it its reason is the one it gave
         while shut ("game not running"), which would be false (the review T077, F1)."""
         st = reader_status if isinstance(reader_status, dict) else {}
-        if condition not in ("waiting", "no layout", "refused", "off in game", "no bridge") or st.get("state") == "idle":
+        if condition not in ("waiting", "refused", "off in game", "no bridge") or st.get("state") == "idle":
             return ""
         return clean_text(str(st.get("reason") or ""))[:120]
 
@@ -3602,8 +3600,8 @@ class Service:
                           "are logged until the game starts again", READOUTS_LOG_LINES)
             return
         detail = self._ro_detail(gate)
-        if detail is None and reader_status is None and condition in ("waiting", "no layout", "streaming",
-                                                                       "refused", "off in game", "no bridge"):
+        if detail is None and reader_status is None and condition in ("waiting", "streaming", "refused",
+                                                                       "off in game", "no bridge"):
             try:
                 reader_status = self.readouts.status()
             except Exception:                          # noqa: BLE001 - the line goes without the reason
@@ -3760,7 +3758,7 @@ class Service:
             changed = self.operator.reset() if reset else False
             self._rec_reset(reset)                     # stage R3
             # Stage B2 (plan T1009, R-B4): the game's own operator word, when the stream sends one, is the
-            # cell's, the joystick list logged or not; None (4.10, the own reader, nothing sent) hands the
+            # cell's, the joystick list logged or not; None (nothing sent, no seat) hands the
             # cell back to the rule, which runs underneath all along.
             said = ship.get("operator")
             changed = self.operator.stream(said.get("word") if isinstance(said, dict) else None) or changed

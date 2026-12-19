@@ -5156,7 +5156,8 @@ None):
    emptied: without the third condition the gate would open on it the moment a new game process
    appears. Shut, `allow(False, None)`: `Readouts.allow` keeps an earlier port, so
    `allow(True, ...)` is never called without this session's port. Shut for want of the program
-   file, the condition is `no layout`, with the detail "no program file beside the game's log".
+   file, the condition is `no program file` (the word was `no layout` until
+   T1060: our own reader, gone since stage S7, took the stream's layout from that file), with the detail "the game's program is not in Bin64 beside its log".
    **5.0's second way in** (plan T981 stage A4, and the lead's ruling of 2026-12-18 in plan T1009; not
    used on the first LIVE session, whose log announced the service at start-up as 4.10's did [seen, Dec
    18; this PC has the old environment variable set]): with no announcement this run, the gate also
@@ -5200,7 +5201,7 @@ None):
 4. Two counters for `status`: turns whose model was stale (`stale_turns`), and models gone while
    the gate stayed open (`lost`).
 5. The condition (`_ro_condition_of`, from the gate and the model, never from the stream's own
-   state): `off`, `idle`, `not announced`, `no layout` (no program file beside the log), `streaming` (a
+   state): `off`, `idle`, `not announced`, `no program file` (beside the log), `streaming` (a
    model, stale included), `no bridge` (the gate open and the reader's state of that name, its reason
    `not built`, `hash differs`, `pin differs`, `no layout` or `exits`: three exits inside a minute, after
    which it is tried once every 5 minutes until a run has lasted a minute), `refused` (the reader's state `refused`: the game refused the
@@ -5235,12 +5236,12 @@ this session's log announced (or, opened by the game's side, the gate's), `reade
 None until set, so merged flat it would hide the log's). `detail` is the service's own fixed words
 on why, else null (`_ro_detail`): a refused setting; "the log's announcement is from before this
 run of the game" (`not announced` also covers that case, which otherwise read as if the launcher
-variable were unset: T077, F2); "no program file beside the game's log". `scdash.py status` prints
+variable were unset: T077, F2); "the game's program is not in Bin64 beside its log". `scdash.py status` prints
 it as one line (`_telemetry_words`): `Telemetry streaming on port 2942`, `waiting: connect` (the
 reader's own reason: nothing answers on the port), `waiting on port 2942: connected` (no
 frame yet), `not announced by the game this
 session[: <detail>]`, `off in config.json (telemetry.enabled is false)`, `off: <detail>`, `not in
-a replay`, `no layout to read the stream with: <detail or reason>`, `no bridge: CIG's bridge cannot
+a replay`, `no program file: <detail>`, `no bridge: CIG's bridge cannot
 run: <reason>`, `Telemetry refused on port N: <the reader's reason>` and `Telemetry off in the game's
 options`. Under the line come one `  Caution   <words>` line for each caution the block's `game_side` holds, then
 `  Source    sdk (CIG's bridge feeds the page)` and `  Bridge    <state>; sdk <tag>; frames N; exits N`
@@ -5311,7 +5312,7 @@ its output are in `.claude/scbot/notes/T031/fix1/`]:
 | No reader started in process | started when the `Service` is made (M18) | the same |
 | No first `idle` line (A) | the condition starting as None | `StatusAndLog.test_a_first_turn_without_the_game_logs_nothing`, `test_every_condition_word_once` |
 | The switch fails closed (C) | a damaged file on; an unknown key, a non-bool `enabled`, a block that is not an object taken; the generic note back; no log line; no `detail` | `TheSwitch` (each) |
-| The gate looks for the program file (D) | the stat removed | `TheGate.test_no_program_file_no_gate` (and `NoLayoutOrOff`, end to end) |
+| The gate looks for the program file (D) | the stat removed | `TheGate.test_no_program_file_no_gate` (and `NoProgramFileOrOff`, end to end) |
 | No stale reason (F1) | quoted while the reader is `idle`: the log line; the status line | `StatusAndLog.test_the_turn_that_opens_the_gate_quotes_no_reason_the_reader_gave_while_shut`; `StatusLine` |
 | An early announcement said (F2) | no `detail` for it | `TheGate.test_an_announcement_from_before_the_game_says_so`, `test_every_condition_word_once` |
 
@@ -5320,7 +5321,7 @@ everything but the 2 s join, which a loaded machine can take by itself. The test
 the join was given `READOUTS_JOIN_SECONDS` and waited no longer than that and 0.5 s, and that the
 rest of the stop cost at most 1.5 s more than a stop without a reader.
 
-**The end-to-end runs** (`EndToEnd`, `NoLayoutOrOff`: a background instance with the real reader over
+**The end-to-end runs** (`EndToEnd`, `NoProgramFileOrOff`: a background instance with the real reader over
 `PlayedStream`'s stand-in bridge) hold the page to these limits: after `silent()` the block is `stale`
 within 6 s and gone within 16 s; after `resume()` it is fresh within 4 s; after `close()` it is gone within
 4 s with no stale step; after `reopen()` it comes back. With no program file, with `telemetry.enabled`

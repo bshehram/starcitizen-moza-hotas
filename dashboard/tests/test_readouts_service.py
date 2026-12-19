@@ -12,7 +12,7 @@ log line that announces the stream.
 **Nothing here opens a connection.** The reader has none to open (its bridge does, and here that is the
 stand-in, which prints lines); no log written here names the game's port; and an instance takes its
 program file from beside its own log, where a test's temporary folder holds none unless a test writes
-it, and its gate stays shut without that file (`TheGate`, `NoLayoutOrOff`: the review T077's D). The
+it, and its gate stays shut without that file (`TheGate`, `NoProgramFileOrOff`: the review T077's D). The
 in-process cases put an empty file there (`RoCase.make`), which their stand-in readers never read, so
 that the gate can open.
 Values looked for in files and logs are ones chance cannot produce (`h.STREAM_BALANCE`,
@@ -600,11 +600,11 @@ class TheGate(RoCase):
         self.turn(svc, 3)
         self.assertIs(svc.readouts.status()["allowed"], False, "never allowed")
         t = svc.status()["telemetry"]
-        self.assertEqual((t["condition"], t["announced"], t["port"]), ("no layout", True, PORT_A))
-        self.assertEqual(t["detail"], "no program file beside the game's log")
+        self.assertEqual((t["condition"], t["announced"], t["port"]), ("no program file", True, PORT_A))
+        self.assertEqual(t["detail"], "the game's program is not in Bin64 beside its log")
         lines = self.log_lines(svc)
         self.assertEqual(len(lines), 1, lines)
-        self.assertIn("telemetry: no layout (port %d; no program file beside the game's log)" % PORT_A, lines[0])
+        self.assertIn("telemetry: no program file (port %d; the game's program is not in Bin64 beside its log)" % PORT_A, lines[0])
         exe.parent.mkdir(parents=True, exist_ok=True)
         exe.write_bytes(b"")                                  # the file there: the gate opens (one stat a turn)
         self.turn(svc)
@@ -682,7 +682,7 @@ class StatusAndLog(RoCase):
         st.model = rd.model("pilot", stale=True)
         self.turn(svc)
         seen.append(svc.status()["telemetry"]["condition"])
-        self.assertEqual(seen, ["idle", "not announced", "no bridge", "no layout", "waiting", "streaming"])
+        self.assertEqual(seen, ["idle", "not announced", "no bridge", "no program file", "waiting", "streaming"])
         self.assertEqual(svc.status()["telemetry"]["stale_turns"], 1)
         st.model = None
         self.turn(svc)
@@ -691,11 +691,11 @@ class StatusAndLog(RoCase):
         words = [re.search(r"telemetry: ([a-z ]+?)(?: \(|$)", x).group(1) for x in lines]
         # No "idle" line first: the condition starts as "idle", so a first turn without the game
         # logs nothing (it came after the first message, and raced test_replay: the review T077, A).
-        self.assertEqual(words, ["not announced", "no bridge", "no layout", "waiting", "streaming", "waiting"])
+        self.assertEqual(words, ["not announced", "no bridge", "no program file", "waiting", "streaming", "waiting"])
         self.assertIn("the log's announcement is from before this run of the game", lines[0])
         self.assertIn("port %d" % PORT_B, lines[1])
         self.assertIn("not built", lines[1])
-        self.assertIn("no program file beside the game's log", lines[2])
+        self.assertIn("the game's program is not in Bin64 beside its log", lines[2])
         self.assertIn("no answer on port %d" % PORT_B, lines[3])
 
     def test_a_first_turn_without_the_game_logs_nothing(self):
@@ -802,9 +802,9 @@ class StatusLine(unittest.TestCase):
                             "detail": "the log's announcement is from before this run of the game"}),
                          "not announced by the game this session: the log's announcement is from before this run "
                          "of the game", "an early announcement is told from none (F2)")
-        self.assertEqual(w({"condition": "no layout", "detail": "no program file beside the game's log",
+        self.assertEqual(w({"condition": "no program file", "detail": "the game's program is not in Bin64 beside its log",
                             "reader": {"state": "idle", "reason": "game not running"}}),
-                         "no layout to read the stream with: no program file beside the game's log")
+                         "no program file: the game's program is not in Bin64 beside its log")
         self.assertEqual(w({"condition": "off", "why_off": "config", "reader": None,
                             "detail": "telemetry.enabled in config.json is not true or false; a wrong value means off"}),
                          "off: telemetry.enabled in config.json is not true or false; a wrong value means off")
@@ -1173,23 +1173,23 @@ class EndToEnd(Instance):
             self.assertNotIn(v, r.stdout)
 
 
-class NoLayoutOrOff(Instance):
+class NoProgramFileOrOff(Instance):
     def test_no_program_file_no_bridge(self):
         s = self.stream(program=False)
         s.seat()
         self.spawn(s)
         port = self.inst.port
-        ok, took = self.wait(lambda: ((status_of(port) or {}).get("telemetry") or {}).get("condition") == "no layout", 8)
+        ok, took = self.wait(lambda: ((status_of(port) or {}).get("telemetry") or {}).get("condition") == "no program file", 8)
         self.assertTrue(ok, (status_of(port) or {}).get("telemetry"))
-        self.note("no layout seen", took)
+        self.note("no program file seen", took)
         time.sleep(max(0.0, 8 - took))
         self.assertEqual(s.starts, [])
         t = status_of(port)["telemetry"]
-        self.assertEqual((t["condition"], t["announced"], t["port"]), ("no layout", True, s.port))
-        self.assertEqual(t["detail"], "no program file beside the game's log", "the gate's own look (T077, D)")
+        self.assertEqual((t["condition"], t["announced"], t["port"]), ("no program file", True, s.port))
+        self.assertEqual(t["detail"], "the game's program is not in Bin64 beside its log", "the gate's own look (T077, D)")
         self.assertEqual((t["reader"]["starts"], t["reader"]["allowed"]), (0, False))
         r = h.cli("status", "--data", self.inst.data)
-        self.assertRegex(r.stdout, r"Telemetry +no layout to read the stream with: no program file beside the game's log")
+        self.assertRegex(r.stdout, r"Telemetry +no program file: the game's program is not in Bin64 beside its log")
 
     def test_a_damaged_config_json_at_the_start_no_bridge(self):
         """The user's decision (2026-11-29): a config.json the service cannot read at its start
@@ -1303,7 +1303,7 @@ class GameSideGate(RoCase):
         svc, st = self.sided(side(), program=False)
         t = svc.status()["telemetry"]
         self.assertEqual((st.opened(), t["condition"], t["detail"]),
-                         ([], "no layout", "no program file beside the game's log"))
+                         ([], "no program file", "the game's program is not in Bin64 beside its log"))
         svc, st = self.sided(side(enabled=False))
         t = svc.status()["telemetry"]
         self.assertEqual((st.opened(), t["condition"]), ([], "off in game"))

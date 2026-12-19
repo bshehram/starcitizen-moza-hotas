@@ -750,9 +750,8 @@ def _telemetry_condition_words(t):
         return "Telemetry off in the game's options"
     if cond == "not announced":
         return "not announced by the game this session%s" % (": %s" % detail if detail else "")
-    if cond == "no layout":
-        why = detail or reason
-        return "no layout to read the stream with%s" % (": %s" % why if why else "")
+    if cond == "no program file":                  # the gate's own look, so no bridge is started
+        return "no program file%s" % (": %s" % detail if detail else "")
     if cond == "no bridge":                        # plan T1009 S4a: CIG's bridge cannot run
         return "no bridge: CIG's bridge cannot run%s" % (": %s" % reason if reason else "")
     if cond == "streaming":
