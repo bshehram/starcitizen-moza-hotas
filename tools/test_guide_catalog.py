@@ -727,6 +727,7 @@ class CraftingTable(unittest.TestCase):
     def test_kind_words(self):
         self.assertEqual(gc.kind_word('FPSArmours'), ('armor', True))
         self.assertEqual(gc.kind_word('FPSWeapons'), ('personal weapons', True))
+        self.assertEqual(gc.kind_word('Utility'), ('gadgets', True))      # new in 5.0: the MaxLift, the mining gadgets
         self.assertEqual(gc.kind_word('VehicleWeaponsS1'), ('ship weapons', True))
         self.assertEqual(gc.kind_word('VehicleWeaponsS12'), ('ship weapons', True))
         self.assertEqual(gc.kind_word('VehicleComponentS0'), ('ship components', True))

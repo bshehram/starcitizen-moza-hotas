@@ -1398,7 +1398,7 @@ class Crew(Sandbox):
         root = self.root.as_posix()
         blocked = ["tools/gamedata.py", "MOZA.xml", "dashboard/scdash/service.py",
                    "dashboard/web/app.js", ".claude/worktrees/agent-x/dashboard/web/style.css",
-                   "cards/MOZA_MTQ_ref.svg", "reference/SC_KEYBINDS_DATABASE_v4.10.md",
+                   "cards/MOZA_MTQ_ref.svg", "reference/SC_KEYBINDS_DATABASE_v5.0.md",
                    "Tools/GameData.py"]
         allowed = ["dashboard/PLAN.md", "dashboard/design/avionics/index.html",
                    "dashboard/data/design/rig/NOTES.md", ".claude/scbot/notes/T001/PLAN.md",
@@ -1425,7 +1425,7 @@ class Crew(Sandbox):
     # .claude/scbot/ until review T245, finding F1).
     FENCED = ["tools/gamedata.py", "MOZA.xml", "dashboard/scdash/service.py",
               "dashboard/web/app.js", ".claude/worktrees/agent-x/dashboard/web/style.css",
-              "cards/MOZA_MTQ_ref.svg", "reference/SC_KEYBINDS_DATABASE_v4.10.md",
+              "cards/MOZA_MTQ_ref.svg", "reference/SC_KEYBINDS_DATABASE_v5.0.md",
               "Tools/GameData.py", "dashboard/tests/test_rig.py", "dashboard/scdash.py"]
 
     def test_the_designer_does_not_edit_the_implementation(self):

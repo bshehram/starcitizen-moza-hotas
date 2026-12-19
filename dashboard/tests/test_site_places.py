@@ -45,9 +45,10 @@ BRIEFS = REF / 'briefs.json'
 HAND = REF / 'briefs.hand.json'
 SEP = '\\'
 
-# Pinned for build 4.10.201.48085, as the T468 sweep read it (2026-12-08) and site_places.py gives it.
-BUILD = '4.10.201.48085'
-WORDS = {'open': 128, 'mixed': 55, 'indoors': 3, '?': 7, 'tagged': 34}
+# Pinned for build 5.0.205.33738, as site_places.py gives it (2026-12-18; 4.10's were the T468 sweep's: open 128,
+# mixed 55, indoors 3, ? 7, tagged 34, and the same folders of the last row).
+BUILD = '5.0.205.33738'
+WORDS = {'open': 131, 'mixed': 40, 'indoors': 3, '?': 7, 'tagged': 38}
 OPEN_FOLDERS = (165, 'a8209832652ddb7f710f055e26aad1cee590e6aaad94030fab7e003a5e75a92e')
 # The plan's review (T468, revision 1): a cellar under the HQ of seven placed M-size Pyro outposts, and a whole sand
 # cave inside three Pyro ruins' places.

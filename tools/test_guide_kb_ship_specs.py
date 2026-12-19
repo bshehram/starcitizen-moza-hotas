@@ -366,12 +366,12 @@ class InstalledBuild(unittest.TestCase):
         c = self.doc['_meta']['census']
         db = lambda prefix: sum(v['db'] for k, v in c.items() if k.startswith(prefix))   # noqa: E731
         self.assertEqual((db('NOITEM_Vehicle.Vehicle_Spaceship'), db('NOITEM_Vehicle.Vehicle_GroundVehicle'),
-                          db('NOITEM_Vehicle.Vehicle_PowerSuit')), (1071, 42, 9))
-        self.assertEqual(db('FlightController.'), 277)
-        self.assertEqual(db('ShieldController.'), 146)
-        self.assertEqual(db('FuelTank.Fuel') + db('QuantumFuelTank.') + db('ExternalFuelTank.'), 374)
-        self.assertEqual(db('FuelIntake.Fuel'), 158)
-        self.assertEqual(db('Paints.UNDEFINED'), 1167)
+                          db('NOITEM_Vehicle.Vehicle_PowerSuit')), (1080, 45, 9))     # build 5.0.205.33738
+        self.assertEqual(db('FlightController.'), 275)
+        self.assertEqual(db('ShieldController.'), 148)
+        self.assertEqual(db('FuelTank.Fuel') + db('QuantumFuelTank.') + db('ExternalFuelTank.'), 378)
+        self.assertEqual(db('FuelIntake.Fuel'), 159)
+        self.assertEqual(db('Paints.UNDEFINED'), 1180)
         self.assertEqual(common.census_problems(c), [])
 
 
