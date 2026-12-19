@@ -822,6 +822,49 @@ body.is-offline .band { display: none; }
 .plan-note .i { font-size: 20px; color: var(--c-warn); margin-top: 1px; stroke-linejoin: round; }
 .plan-note span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
+/* ---- 5.0's fields: the band's shields, hull, law marks and spooling mode (plan T1009 stage B4, design T1012 D2) ----
+   Drawn only while the block has their keys; today's band uses none of these classes. */
+/* the shields and the hull: the H2 cell's form (key, meter, percent) in two rows, the faces' mark and the weakest
+   face after the shields' percent; each part has its column, so a row without a meter or a mark leaves its place empty */
+.rd--fight { display: grid; grid-template-columns: auto auto auto auto auto; align-items: center; align-content: center;
+             column-gap: var(--s-3); row-gap: var(--s-1); }
+.rd--fight .rd__k { grid-column: 1; }
+.rd--fight .meter { grid-column: 2; }
+.rd--fight .rd__v { grid-column: 3; }
+.rd--fight .qd { grid-column: 4; }
+.rd--fight .qd-low { grid-column: 5; }
+/* the faces' mark: a 36 px square with a bar a face, each as long as its face is full, and the ship in the middle */
+.qd { position: relative; width: 36px; height: 36px; flex: none; }
+.qd::after { content: ""; position: absolute; left: 13px; top: 13px; width: 10px; height: 10px; box-shadow: 0 0 0 1px var(--c-br); }
+.qd > i { position: absolute; background: var(--c-line-2); }
+.qd > i > b { position: absolute; background: var(--c-accent); }
+.qd__f, .qd__b { left: 8px; width: 20px; height: 6px; }
+.qd__f { top: 0; }
+.qd__b { bottom: 0; }
+.qd__l, .qd__r { top: 8px; width: 6px; height: 20px; }
+.qd__l { left: 0; }
+.qd__r { right: 0; }
+.qd__f > b, .qd__b > b { left: 0; top: 0; bottom: 0; width: calc(var(--v) * 100%); }
+.qd__l > b, .qd__r > b { left: 0; right: 0; bottom: 0; height: calc(var(--v) * 100%); }
+.qd > .qd--warn > b { background: var(--c-warn); }
+.qd > .qd--bad > b { background: var(--c-bad); }
+.qd--two > .qd__l, .qd--two > .qd__r { display: none; }       /* two faces: the front's and the back's */
+.qd-low { font: 500 var(--t-s)/1 var(--f-ui); font-stretch: var(--w-semi); font-variant-numeric: tabular-nums; color: var(--c-text-2); }
+.qd-low--warn { color: var(--c-warn); }
+.qd-low--bad { color: var(--c-bad); }
+/* Decoy over Noise in one cell, and the law's row under Speed: the two-row form of MODE / Flight */
+.rd--cm, .rd--speed.rd--two { display: grid; grid-template-columns: auto auto; align-items: center; align-content: center;
+                              column-gap: var(--s-3); row-gap: var(--s-1); }
+.rd__law { display: inline-flex; align-items: center; gap: var(--s-4); }
+.rd .cs { display: inline-flex; align-items: center; gap: var(--s-2); font: 600 var(--t-m)/1 var(--f-ui); font-stretch: var(--w-semi); letter-spacing: .04em; }
+.rd .cs--warn { color: var(--c-warn); }
+.rd .cs--bad { color: var(--c-bad); }
+/* the master part while the ship spools into its mode; the rest of the word follows it with no gap */
+.rd__v:has(> .rd__sp) { gap: 0; }
+.rd__sp { display: inline-flex; align-items: center; gap: var(--s-1); margin-right: 1px; color: var(--c-warn); }
+/* stale: the law's row has no box of its own (display: contents), so its parts are dimmed, as Speed's own are */
+.band.is-stale .rd__law, .band.is-stale .rd__k:has(+ .rd__law) { opacity: .45; }
+
 /* ------------------------------------------- the bottom row and the stats panel (T658 stage S3)
    The design is dashboard/data/design/stats/STATS.md (option B, the user's choice of Dec 12). Off (the
    app without data-stats="on": service.stats.on false, a replay) the row is `display: contents`, so the

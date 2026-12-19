@@ -770,6 +770,118 @@
     roDrawn = json;                                    // last: a draw that throws is tried again with the next message
   }
 
+  /* 5.0's fields in the band (plan T1009 stage B4, design T1012 D2, option A), drawn only from the
+     block's keys of the SDK path: `ship.fight` (the shields and the hull), `ship.law` (the armistice,
+     the CrimeStat) and `mode.spooling`. Without them (the `own` path, 4.10) the band is the one it was,
+     node for node: every node made here is put into the band only while its key is there and taken out
+     with it. No number is made into a word here: a percent, a face's letter, a tone are the block's. */
+
+  /* The fight cell, right after MODE: the shields over the hull in the H2 cell's form (key, meter,
+     percent), and the one cell that Decoy and Noise share while it is drawn (`cm`). */
+  function fightCell() {
+    const gauge = (key) => {
+      const g = { meter: meter(0, "meter--live"), v: h("b", "rd__v rd__v--num"), more: [] };
+      g.row = h("span", "rd__row", h("span", "rd__k", key), g.meter, g.v);
+      return g;
+    };
+    const f = { shd: gauge("Shld"), hull: gauge("Hull"), decoys: h("b", "rd__v rd__v--num"), noise: h("b", "rd__v rd__v--num") };
+    f.cell = h("span", "rd rd--fight", f.shd.row, f.hull.row);
+    f.cm = h("span", "rd rd--cm", h("span", "rd__k", "Decoy"), f.decoys, h("span", "rd__k", "Noise"), f.noise);
+    return f;
+  }
+
+  /* The faces' mark: a bar a face (front on top, back at the bottom, left, right), each as long as its
+     face is full, in the face's own tone; with two faces the front's and the back's alone. */
+  function facesMark(faces) {
+    const by = new Map(faces.filter(roObj).map((f) => [f.k, f]));
+    const q = h("span", "qd" + (faces.length === 2 ? " qd--two" : ""));
+    for (const k of ["F", "B", "L", "R"]) {
+      const f = by.get(k) || {}, bar = h("b");
+      bar.style.setProperty("--v", String(num(f.fill) ? Math.max(0, Math.min(1, f.fill)) : 0));
+      q.append(h("i", "qd__" + k.toLowerCase() + (f.tone === "warn" ? " qd--warn" : f.tone === "bad" ? " qd--bad" : ""), bar));
+    }
+    return q;
+  }
+
+  /* The fight cell and the shared count cell, or today's cells when the block has no `fight`. "?" is a
+     value the game should send here and did not (the hull then has no meter); no shields message at all
+     is no SHLD row. The shields' percent takes their own tone only (red when they are down), never a
+     face's: the weakest face is named beside the mark, in its tone. */
+  function fightDraw(c, sh) {
+    const fight = roObj(sh.fight) ? sh.fight : null;
+    if (!fight) {
+      if (c.fight && c.fight.cell.parentNode) {
+        c.fight.cell.remove();
+        c.fight.cm.replaceWith(c.decoys.cell, c.noise.cell);
+      }
+      return;
+    }
+    const f = c.fight || (c.fight = fightCell());
+    if (!f.cell.parentNode) {
+      c.mode.cell.after(f.cell);
+      c.noise.cell.remove();
+      c.decoys.cell.replaceWith(f.cm);
+    }
+    const draw = (g, o) => {
+      const text = roWord(o.text);
+      setClass(g.row, "rd__row" + (text ? roTone(o.tone) : ""));
+      const fill = String(num(o.fill) ? Math.max(0, Math.min(1, o.fill)) : 0);
+      if (g.meter.style.getPropertyValue("--v") !== fill) g.meter.style.setProperty("--v", fill);
+      setText(g.v, text || "?");
+      g.v.classList.toggle("rd__v--none", !text);
+      return !!text;
+    };
+    const shd = roObj(fight.shields) ? fight.shields : null;
+    show(f.shd.row, !!shd);
+    for (const n of f.shd.more.splice(0)) n.remove();
+    if (shd) {
+      draw(f.shd, shd);
+      if (Array.isArray(shd.faces) && shd.faces.length > 1) f.shd.more.push(facesMark(shd.faces));
+      const low = roObj(shd.low) ? roWord(shd.low.text) : null;
+      if (low) f.shd.more.push(h("span", "qd-low" + (shd.low.tone === "warn" ? " qd-low--warn" : shd.low.tone === "bad" ? " qd-low--bad" : ""), low));
+      f.shd.row.append(...f.shd.more);
+    }
+    show(f.hull.meter, draw(f.hull, roObj(fight.hull) ? fight.hull : {}));
+    roValue(f.decoys, f.decoys, roForm(sh.decoys, RO_FIGURE));
+    roValue(f.noise, f.noise, roForm(sh.noise, RO_FIGURE));
+  }
+
+  /* The law marks, a row under Speed there only while one of them is: the armistice, a lamp in the
+     power lamps' form, and the CrimeStat. */
+  function bandLaw(c, o) {
+    const law = roObj(o) ? o : {};
+    const lamp = law.armistice === true ? h("span", "lamp", "Armistice") : null;
+    const cs = bandCs(law.crime);
+    if (c.law) c.law.remove();
+    c.law = lamp || cs ? h("span", "rd__row", h("span", "rd__k", "Law"), h("span", "rd__law", lamp, cs)) : null;
+    setClass(c.speed.cell, c.law ? "rd rd--speed rd--two" : "rd rd--speed");
+    if (c.law) c.speed.cell.append(c.law);
+  }
+
+  /* The CrimeStat's mark: the octagon in red, or the triangle in amber, and its words. */
+  function bandCs(crime) {
+    const text = roObj(crime) ? roWord(crime.text) : null;
+    const bad = !!text && crime.tone === "bad";
+    return text ? h("span", "cs cs--" + (bad ? "bad" : "warn"), icon(bad ? "stop" : "warn"), text) : null;
+  }
+
+  /* While the ship still spools into the master mode, that part of MODE's word (drawn just before, as
+     the block has it) is amber with the triangle, and the cell's title says so; else neither. */
+  function bandSpool(c, o) {
+    const mode = roObj(o) ? o : {};
+    const text = roWord(mode.text), master = roWord(mode.master);
+    const spools = mode.spooling === true && !!text && !!master && text.startsWith(master);
+    if (c.spool) c.spool.remove();
+    c.spool = spools ? h("span", "rd__sp", icon("warn"), master) : null;
+    if (spools) {
+      c.mode.v.prepend(c.spool);
+      setText(c.mode.t, text.slice(master.length));
+      c.mode.cell.title = "Spooling into " + master;
+    } else {
+      c.mode.cell.removeAttribute("title");
+    }
+  }
+
   function makeBand() {
     const cell = (cls, key, ...kids) => h("span", "rd " + cls, h("span", "rd__k", key), ...kids);
     // a word cell: its label, then its value (the triangle, then the text), then any rows under it
@@ -796,7 +908,8 @@
     };
     const c = {};
     // MODE (stage M3), the first cell: its word on the first row, never toned and never with the
-    // triangle (a mode is never a fault); Flight on the second row, with its own tone and triangle
+    // triangle (a mode is never a fault) but while the ship spools into it (bandSpool); Flight on the
+    // second row, with its own tone and triangle
     // (M3's rework: Flight's own cell went, so that MODE costs the band no line)
     c.mode = { t: h("span", "rd__t") };
     c.mode.v = h("b", "rd__v", c.mode.t);
@@ -860,8 +973,9 @@
     if (!roCells) roCells = makeBand();
     const c = roCells;
     // MODE: the block's word as it is ("SCM/GUN", "MINING", "NAV"), or the dimmed dash when it has
-    // none; no tone, whatever the block says
+    // none; no tone but the spooling master's, whatever the block says
     roValue(c.mode.v, c.mode.t, roObj(sh.mode) ? roWord(sh.mode.text) : null);
+    bandSpool(c, sh.mode);
     // H2, then QT under it in the same form: QT has no row when the block has none (the stream
     // sends no quantum fuel on 4.10, and a 0 is not sent on), and never says "0%"
     drawGauge(c.fuel, "rd rd--h2", sh.fuel, true);
@@ -899,6 +1013,10 @@
     }
     roValue(c.decoys.v, c.decoys.t, roForm(sh.decoys, RO_FIGURE));
     roValue(c.noise.v, c.noise.t, roForm(sh.noise, RO_FIGURE));
+    // 5.0's parts (stage B4), each only while its key is there: the shields and the hull after MODE with
+    // Decoy and Noise in one cell, and the law's row under Speed
+    fightDraw(c, sh);
+    bandLaw(c, sh.law);
     // The key: "No new readings" with the triangle while stale, else none (the line then ends at its
     // last cell); the block's `verified` is never drawn (T221)
     show(c.key.cell, stale);
