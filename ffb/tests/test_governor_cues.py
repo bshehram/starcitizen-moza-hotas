@@ -10,10 +10,7 @@ import scffb_testlib as tl
 import fixtures as fx
 from scffb import base, effects, limits
 
-# The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
-# 10 since task T1046 (the user's "soft cap to 10%", Dec 19); 30 from task T828 (their "30% across the
-# board", Dec 14); two thirds of 70 from task T823 (their "Scale all by 2/3"), 70 before.
-SIZE = 10.0
+SIZE = tl.SIZE                  # the plan's one size (13.4), the tests' own copy of it
 
 DT, TICK = fx.DT, limits.TICK_S
 
@@ -145,9 +142,8 @@ class NotAFault(unittest.TestCase):
         return fx.inputs(3.0, lambda t: {"g_force": 9.0})     # thrust and stiffness wanted
 
     def test_not_a_fault_skips_the_spring_never_latches_and_shows_once(self):
-        # at a cap of 12, where a reserved spring would cost thrust room: at the shipped 20 a size of
-        # 10 fits beside it (14.4 left), so nothing would show
-        lower = mock.patch.object(limits, "HARD_CAP_PCT", 12.0)
+        # a cap of 1.2 sizes, where a reserved spring (five ninths) would cost thrust room
+        lower = mock.patch.object(limits, "HARD_CAP_PCT", 1.2 * SIZE)
         lower.start()
         self.addCleanup(lower.stop)
         with mock.patch.object(base.FakeBase, "spring", side_effect=Unconfirmed("spring")):
@@ -164,8 +160,8 @@ class NotAFault(unittest.TestCase):
         last_active = max(t for t, res, _i in r.results if res.state == "active")
         self.assertEqual([c for c in r.base.calls if c.method == "stop_all"
                           and c.t <= last_active], [])       # only the tail's way out of active
-        # Thrust plays on, with the spring's room free: more than the 6.4 a reserved spring leaves
-        # (the cap less the spring's cap: 12 less 5.56).
+        # Thrust plays on, with the spring's room free: more than a reserved spring leaves (the
+        # cap less the spring's cap).
         thrust = periodic(r, 9)
         self.assertTrue(thrust)
         self.assertGreater(thrust[-1][2], limits.HARD_CAP_PCT - limits.SPRING_CAP_PCT + 1.0)

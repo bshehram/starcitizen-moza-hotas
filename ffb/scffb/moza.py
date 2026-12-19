@@ -145,22 +145,22 @@ PERIOD_RAW_PER_MS = 1
 # user's answer to N2, Dec 13, about 3:56 PM; 24576 at 75 % from about 6:28 PM; 16384 at 50 % from
 # Dec 14, about 4:25 PM, task T823; 13107 at 40 % since Dec 14, about 5:45 PM, task T828); a test pins
 # the two together, so either one raised alone raises nothing.
-RAW_CEILING = 9830      # 30 % of full torque, the user's word of Dec 19, 11:37 AM (13107 at 40 % before)
-# (13107 at 40 % from Dec 14, about 5:45 PM; 16384 at 50 % from about 4:25 PM that day, 24576 at 75 % from Dec 13 about
-# 6:12 PM, 26214 at 80 % for minutes at 6:28 PM, 8192 at 25 % before)
+RAW_CEILING = 9830      # 30 % of full torque, the user's word of Dec 19, 11:37 AM
+# (that morning 6553 at 20 %, then 13107 at 40 %; 13107 from Dec 14, about 5:45 PM; 16384 at 50 % from
+# about 4:25 PM that day, 24576 at 75 % from Dec 13 about 6:12 PM, 26214 at 80 % for minutes at 6:28 PM,
+# 8192 at 25 % before)
 # A saturation's raw limit in size (plan 4.7 W3, 13.22.10 R122): the raw value of limits.SPRING_CAP_PCT
-# at the measured unit (two thirds of 25 %, 16.666... % of 32767, is 5,461.17, sent as 5,461), and no
+# at the measured unit (at a size of 20 %, 11.111... % of 32767, 3,640.8, sent as 3,641), and no
 # more than the largest raw saturation the passed `grip` record sent on both axes (`sat_raw_max` 8,192,
 # the `ceiling` of SPRING_CONFIRMED below; plan 13.22.4 G8: nothing is sent in flight that the bench
-# has not sent). limits.SPRING_CAP_PCT (16.67) is the most it lets through; a test pins the two
+# has not sent). limits.SPRING_CAP_PCT is the most it lets through; a test pins the two
 # together. It was 2500 until stage G-B (Dec 14), while the unit was not measured (at a unit of 10000
 # raw 2,500 is a quarter; at the measured 32767 it is 7.6 % of full torque); 8192, a true quarter of
 # full torque, from stage G-B to Dec 14, about 4:25 PM, when the spring's cap went to two thirds of 25
 # with the ceiling (task T823). It stayed at 5,461 when the ceiling went to 40 % (task T828): the
 # spring's cap did not move with it (limits.SPRING_CAP_PCT, the user's words there).
-# 1,820 since Dec 19 (task T1046), when the spring's cap went to a third with the sizes.
-# 5,461 again with the caps back at 40 / 30 (Dec 19, ~10:35 AM).
-# 3,641 with the caps at 30 / 20 (Dec 19, 11:37 AM).
+# Since Dec 19 the spring's cap follows the size (five ninths of it): 1,820 that morning at 10 %, 5,461
+# again at 30 %, 3,641 at 20 %.
 SATURATION_CEILING = 3641
 # A coefficient's raw limit in size (U2): 100 % of ours, in the convention.
 COEFFICIENT_CEILING = 10000
@@ -170,16 +170,16 @@ COEFFICIENT_CEILING = 10000
 # coefficients above raw 10,000. The service's ceilings above do not move with them (stage G-B moved
 # SATURATION_CEILING to 8,192 after the passed real `grip` of Dec 14, 2:13 PM; task T823 lowered it
 # to 5,461 with the 50 % ceiling, and these two stayed).
-# BENCH_SATURATION_CEILING is the raw of the bench's GRIP_CAP_PCT 20 at the measured unit (6,553 of
-# 32767, 19.9988 %), the hard ceiling's share since task T1046 (Dec 19, the lead's ruling: it went down
-# with HARD_CAP_PCT). It was 8,192, a true quarter, the largest raw saturation the passed `grip` run of
-# Dec 14 sent (`sat_raw_max` 8,192), from task T833 (ruling T831, Dec 14), and 16,384 before it, while
-# the unit was not known (plan G7: a quarter at a unit of 65535). `grip` asks for no level above it
-# (its end "ceiling"; its largest level under it is raw 6,144). Both ceilings move only on an
-# Architect's or the lead's word, with a reason, and the saturation's never above the hard ceiling's
-# share (limits.HARD_CAP_PCT); a test pins it to GRIP_CAP_PCT and to that share.
+# BENCH_SATURATION_CEILING is a true quarter of torque at the measured unit (8,192 of 32767, 25.0008
+# %): the raw of the bench's GRIP_CAP_PCT 25, and the largest raw saturation the passed `grip` run of
+# Dec 14 sent (`sat_raw_max` 8,192). It was 16,384 until task T833 (ruling T831, Dec 14), while the
+# unit was not known (plan G7: a quarter at a unit of 65535). `grip` asks for no level above it (its
+# end "ceiling"). Both ceilings move only on an Architect's or the lead's word, with a reason, but for
+# one way down: the saturation's is never above the hard ceiling's share, so under a hard ceiling of
+# less than 25 % it is RAW_CEILING (the lead's ruling, task T1046: 6,553 on the morning of Dec 19, at
+# 20 %, `grip`'s largest level then raw 6,144); a test pins it to GRIP_CAP_PCT and to that share.
 BENCH_COEFFICIENT_CEILING = 32767
-BENCH_SATURATION_CEILING = 6553
+BENCH_SATURATION_CEILING = min(8192, RAW_CEILING)
 # The `offset` step (plan 13.23, OF2, R131): a raw spring's center, `centerPointOffset`, in the
 # unit of the stick's place (MOZA's parameter 246 reads -32,767 to 32,767, P9), the bench's alone:
 # `BenchBase.spring_raw` takes it, `_condition` (the service's) keeps its literal 0.
@@ -191,9 +191,11 @@ BENCH_CENTER_MAX = 32767
 # FULL_SCALE["magnitude"] and its raw ceiling a whole number (an int, not a bool) at least the present
 # RAW_CEILING (so a raised ceiling closes the service until the bench has run at it; a lowered one does
 # not since task T1046, Dec 19, the lead's ruling: the passed ladder sent every size up to its own
-# ceiling, so a lower one sends nothing the bench has not sent, as SPRING_CONFIRMED's gate reads); `BenchBase` is not held by it. Set by stage M2's Worker only after the lead's
-# passed real `scale` run with a period on both axes and `found` "32767" (ffb/BENCH.md quotes it); a
-# change of the ceiling sets it back to None in the same commit. Set Dec 13, 2026, from the passed
+# ceiling, so a lower one sends nothing the bench has not sent, as SPRING_CONFIRMED's gate reads);
+# `BenchBase` is not held by it. Set by stage M2's Worker only after the lead's passed real `scale` run
+# with a period on both axes and `found` "32767" (ffb/BENCH.md quotes it). Until T1046 every change of
+# the ceiling set it back to None; now the gate itself refuses a raised one, and a ceiling at or under
+# the record's needs no new record. Set Dec 13, 2026, from the passed
 # real run of 5:44 PM (`bench --step period`, carrying the 5:07 PM ladder; ffb/BENCH.md *Results*).
 # Set again Dec 13, 2026, from the passed real run of 7:00 PM at the 75 % ceiling (`bench --step scale`, plan
 # 4.11's fast square to 75 %: torque 77.2 % on y and 81.1 % on x at 75 %, top g 0.984 / 0.903, periods
@@ -208,7 +210,7 @@ BENCH_CENTER_MAX = 32767
 # ceiling and its record is set here. The 50 % record before it: stamp 20261214-171719, raw_ceiling 16384.
 # Set Dec 14, 2026, from the passed real run of 6:32 PM at the 40 % ceiling (`bench --step scale`,
 # bench-20261214-183200.json: found 32767, E y 33071 x 28299, periods 101.5 / 100.7 ms).
-# It covers the 20 % ceiling of Dec 19 (RAW_CEILING 6,553, task T1046).
+# It covers every ceiling of Dec 19, 2026 (20, 40 and 30 %).
 UNITS_CONFIRMED = {"stamp": "20261214-183200", "full_scale": 32767, "raw_ceiling": 13107}
 # THE SPRING'S GATE (plan section 13.7, R61; 13.22.4 G8, 13.22.10 R122): None, or the record of the
 # bench's passed `grip` step on this base: {"stamp": "<the result file's stamp>", "unit": <its `found`

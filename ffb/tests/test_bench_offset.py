@@ -13,9 +13,16 @@ import sys
 import unittest
 from unittest import mock
 
-import scffb_testlib as tl  # noqa: F401  (the fence; puts ffb/ on sys.path)
+import scffb_testlib as tl          # the fence; puts ffb/ on sys.path
 from scffb import bench
 from test_bench import PASSED, Tmp
+
+
+def setUpModule():
+    """The bench's tests run at a ceiling of 40 %, whatever the shipped one is: their figures were worked
+    out by hand there. The bench at the shipped ceiling is test_bench_caps.py."""
+    tl.module_at(40)
+
 
 EFFECT_CALLS = ("spring_raw", "spring", "periodic", "constant", "damper", "stop", "stop_all")
 NOISE = 0.1         # percent of torque: more than the fake reading's own noise (0.06)

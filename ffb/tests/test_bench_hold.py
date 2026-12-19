@@ -26,6 +26,13 @@ import scffb_testlib as tl
 from scffb import base, bench, hold, moza
 from test_bench import PASSED, Tmp
 
+
+def setUpModule():
+    """The bench's tests run at a ceiling of 40 %, whatever the shipped one is: their figures were worked
+    out by hand there. The bench at the shipped ceiling is test_bench_caps.py."""
+    tl.module_at(40)
+
+
 # A process that takes the hold on argv[2] as "holder" and keeps it until its stdin closes or it
 # is killed (another scffb program, for the tests).
 HOLDER = ("import sys\nsys.path.insert(0, sys.argv[1])\nfrom scffb import hold\n"

@@ -14,12 +14,15 @@ running service or bench holds. Processes a test starts inherit it.
 the governor onto a FakeBase, one tick every TICK_S on a steppable clock.
 """
 import atexit
+import contextlib
 import os
 import shutil
 import sys
 import tempfile
+import unittest
 from collections import namedtuple
 from pathlib import Path
+from unittest import mock
 
 os.environ["SCFFB_TEST"] = "1"
 os.environ["SCDASH_TEST_NO_GAME"] = "1"
@@ -38,19 +41,53 @@ if str(FFB) not in sys.path:
 
 from scffb import base, effects, governor, limits, model, settings  # noqa: E402
 
+# THE PINS OF THE USER'S TWO CAPS: the tests' one copy of them, in percent of full torque, written out
+# here so that a changed constant fails a test (test_fence, test_moza_effects). A new cap changes this
+# line with the code's numbers (ffb/CLAUDE.md, "Changing the two caps") and no other test: what a test
+# expects at the shipped caps it works out from these, and a test of a rule, or one whose figures were
+# worked out by hand at other caps, runs at those (`at_caps`).
+CAP, SIZE = 30.0, 20.0                  # limits.HARD_CAP_PCT and limits.SIZE_PCT (Dec 19, 2026, 11:37 AM)
+SPRING_CAP = min(25.0, SIZE * 5 / 9)    # the cap of the spring we add: the same share of every size
+
+
+def raw_of(pct):
+    """A percent of full torque in the SDK's raw units at the measured 32767: the tests' own sum."""
+    return int(round(pct * 32767 / 100))
+
+
+def at_caps(cap, spring_cap=SPRING_CAP):
+    """A context manager: the hard ceiling at `cap` % and our spring's cap at `spring_cap` % (the
+    shipped one if not given), with everything that moves with them (the raw ceilings in moza.py, and
+    the bench's own limits that a ceiling under 25 % lowers), here and in every Python process started
+    meanwhile (child_caps/sitecustomize.py). The effects' sizes stay as shipped."""
+    from scffb import bench, moza
+    grip = min(25.0, cap)
+    stack = contextlib.ExitStack()
+    for module, name, value in (
+            (limits, "HARD_CAP_PCT", float(cap)), (limits, "SPRING_CAP_PCT", spring_cap),
+            (moza, "RAW_CEILING", raw_of(cap)), (moza, "SATURATION_CEILING", raw_of(spring_cap)),
+            (moza, "BENCH_SATURATION_CEILING", min(8192, raw_of(cap))),
+            (bench, "GRIP_CAP_PCT", grip), (bench, "GRIP_PRED_MAX", grip * 1.02),
+            (bench, "GRIP_TRIP_PCT", grip * 1.1), (bench, "DAMPER_PUSH", min(11.0, cap - 10.0))):
+        stack.enter_context(mock.patch.object(module, name, value))
+    path = os.pathsep.join(p for p in (str(TESTS / "child_caps"), os.environ.get("PYTHONPATH")) if p)
+    stack.enter_context(mock.patch.dict(os.environ, {
+        "PYTHONPATH": path, "SCFFB_TEST_CAPS": "%r,%r" % (float(cap), float(spring_cap))}))
+    return stack
+
+
+def module_at(cap, spring_cap=SPRING_CAP):
+    """In a test module's `setUpModule`: every test of the module runs at those caps (`at_caps`)."""
+    unittest.addModuleCleanup(at_caps(cap, spring_cap).close)
+
+
 # The plan's values (section 5.4, and 13.4 for SLOTS), written out here so that a changed constant
-# fails a test rather than moving the tests' expectations with it. The user's values of Dec 13: the
-# cap 75 (about 6:28 PM), the spring's saturation 25 (about 6:21 PM), no rig mute (about 6:26 PM).
-# Since Dec 14 (about 4:25 PM, task T823) the user's "Scale all by 2/3": the cap 50, the spring's
-# saturation two thirds of 25. And since about 4:30 PM the same day, the gate's seat roles: a pilot's
-# seat or a crew seat ("i dont want it disabled via the rig ... id ratgher keep it on"). Since about
-# 5:45 PM (task T828) the cap 40, the user's "hard" ceiling, with the spring's saturation kept ("i think
-# the spring main setting should stay constant"). Since Dec 19 (about 6:39 AM, task T1046) the cap 20, the
-# user's "cut that hard cap into 20%", and the spring's saturation a third of what it was (25 x 2/9),
-# as the sizes (30 to 10): the lead's ruling, so that a size still fits beside a live spring.
-PLAN_LIMITS = {"HARD_CAP_PCT": 20, "MAX_LIFE_MS": 500, "REFRESH_S": 0.2, "FRESH_S": 0.3,
+# fails a test rather than moving the tests' expectations with it. The caps are the pins above. The
+# user's values of Dec 13: no rig mute (about 6:26 PM); and of Dec 14, about 4:30 PM: the gate's seat
+# roles, a pilot's seat or a crew seat ("i dont want it disabled via the rig ... id ratgher keep it on").
+PLAN_LIMITS = {"HARD_CAP_PCT": CAP, "SIZE_PCT": SIZE, "MAX_LIFE_MS": 500, "REFRESH_S": 0.2, "FRESH_S": 0.3,
                "TICK_S": 0.05, "IDLE_S": 10, "RETRY_S": 10, "MAX_CMDS_PER_S": 60,
-               "SPRING_CAP_PCT": 25 * 2 / 9, "SEAT_ROLES": ("PILOT", "CREW"),
+               "SPRING_CAP_PCT": SPRING_CAP, "SEAT_ROLES": ("PILOT", "CREW"),
                "SLOTS": (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20,
                          21, 22, 23, 24),
                "PERIOD_MS": (10, 200),

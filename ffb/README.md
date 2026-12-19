@@ -12,9 +12,10 @@ the stick feels exactly as it does without it: the base's own spring does the ce
 service only adds short effects on top.
 
 **Where it stands (December 19, 2026):** built, tested on the real base, and flown with all 33
-effects at earlier, larger sizes, the last time on December 18. Today's sizes, a third of those
-(*How strong it can get*), are live on the service and not flown yet. The effects were not tuned one
-by one, so expect them to change.
+effects. On December 19 you changed the sizes three times by feel: a third of the old ones was too
+weak, the old ones came back for an hour, and today's, two thirds of those (*How strong it can get*),
+are live on the service and not flown yet. The effects were not tuned one by one, so expect them to
+change.
 
 ## What it needs
 
@@ -98,32 +99,26 @@ python ffb/scffb.py set thrust.on false       # one effect off
 
 Every number is a percent of the base's full motor torque.
 
-- **The ceiling is 20 %** (your "hard cap", since December 19; it was 40 % from December 14). No
+- **The ceiling is 30 %** (your "hard cap", since December 19; it was 40 % from December 14). No
   single command, and no sum of the effects playing
   at once on one axis of the stick, can ask for more. It is checked before anything reaches MOZA's
-  DLL, on the percent and again on the raw number sent (6,553 of the SDK's 32,767), so no setting
+  DLL, on the percent and again on the raw number sent (9,830 of the SDK's 32,767), so no setting
   and no fault in an effect can pass it.
-- **Each effect plays at up to 10 %** (your "soft cap"; it was 30 %), one size for all, with
-  strength and master at 100.
-- **Two effects at full size now fit together on one axis:** twice 10 is the whole 20. Sharing
-  starts at the third: short events come first at full size, and the longer hums share what is
-  left. Until December 19 the second one was already lowered, so a hum now keeps its size beside a
-  knock.
-- **The buzz of hard maneuvering and the shake in thick air begin a little later.** An effect that
-  grows with the flight starts once it reaches 1 % of torque, which is now a tenth of its full size
-  instead of a thirtieth. `thrust` starts at 32.5 % of the ship's G limit (27.5 % before), and
-  `buffet` at about 216 m/s in sea-level air (207 m/s before).
+- **Each effect plays at up to 20 %** (your "soft cap"; it was 30 %), one size for all, with
+  strength and master at 100. When several play at once on one axis, short events come first at full
+  size and the longer hums share what is left.
+- **An effect that grows with the flight starts once it reaches 1 % of torque,** a twentieth of its
+  full size: `thrust` at 28.75 % of the ship's G limit, and `buffet` at about 209 m/s in sea-level air.
 - **The base's own settings are not touched.** The centering you feel when you let go of the stick
   is the base's own **Spring**, 75 in your MOZA Cockpit preset, with **Adaptive Centering** at
   40 / 20. This service never writes either, and neither changed.
-- **The spring this service adds under G** (`stiffness`, below) went down to a third with the
-  effects, from 16.7 to 5.6 % at most. At its old size it would have left the longer hums and
-  beats on its axis 3.3 % under the new ceiling. Now it leaves 14.4 %: one of them at full size and
-  part of a second. (A short knock takes the room it needs from this spring, as before.)
+- **The spring this service adds under G** (`stiffness`, below) follows the effects' size, five
+  ninths of it: 11.1 % at most now (16.7 % when they were 30). While it plays at full on an axis, the
+  other effects there share the 18.9 % left. (A short knock takes the room it needs from this spring.)
 - **A raised ceiling silences the service; a lowered one does not.** With a ceiling above what the
   bench's force check (its `scale` step) has played on the base, the service sends nothing until the
   check has passed again at the new one. The check on record (December 14) played up to 40 %, so the
-  service plays at 20 % without a new one.
+  service plays at 30 % without a new one.
 - **Every command ends by itself within half a second.** Continuous effects are sent again five
   times a second while they last, so if the service crashes or is killed, the stick is quiet again
   within 0.5 s. Measured on the base: with the sending program killed in the middle of a push, the
@@ -155,7 +150,7 @@ profile.
 | `touchdown` | A bump as the ship sets down, firmer for a harder landing. |
 | `buffet` | A shake in fast flight through thick air: it starts near a Golem's top speed at sea level and grows with speed and air density. |
 | `quantum` | A spool as a quantum jump starts, and a thump as a long one ends. |
-| `stiffness` | The stick stiffens under G: an added spring of at most 5.6 % of full torque (16.7 % until December 19), on top of the base's own centering. Its size was measured on the base with your hand on the stick (December 14). |
+| `stiffness` | The stick stiffens under G: an added spring of at most 11.1 % of full torque (16.7 % until December 19), on top of the base's own centering. Its size was measured on the base with your hand on the stick (December 14). |
 | `engines` | A shudder as the engines come on, a thunk as they go off. |
 
 **Mining and salvage (6)**
