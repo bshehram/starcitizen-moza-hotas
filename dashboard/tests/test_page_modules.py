@@ -69,6 +69,11 @@ LIND = {"mode": "ship", "setup": ["Overrun", "Overrun"], "reach": None,
         "harder": [{"modules": ["Surge", "Surge"], "ratio": 1.66, "fire": ["Surge", "Surge"]}],
         "gadget": {"name": "Sabir", "ratio": 2.87, "with": ["Surge", "Surge"]}}
 
+# an ore of the user's ladder since Dec 19 (DECISIONS PG-36; Iron's block as the table of that day has it)
+IRON_19 = {"mode": "ship", "setup": [R, "Focus III"], "reach": None, "gadget": None,
+           "harder": [{"modules": [R, R], "ratio": 1.32, "fire": None},
+                      {"modules": ["Surge", "Surge"], "ratio": 1.89, "fire": ["Surge", "Surge"]}]}
+
 
 def r1(x):
     """One decimal, as the page rounds (Math.round(x * 10) / 10, toFixed(1))."""
@@ -466,6 +471,13 @@ class ModulesInTheBrowser(unittest.TestCase):
                                               "harder": [{"modules": ["Surge", "Surge"], "ratio": 3, "fire": ["Surge"]}]}])
         self.assertEqual(cards[0]["mod"]["v"]["title"], "Fit Rieger-C3 + Surge. If a rock reads impossible: Surge + Surge (Surge fired)"
                                                        " breaks a rock 3.0 times as heavy, against Rieger-C3 + Surge.")
+        _, cards = self.show(self.ores[:1], [IRON_19])            # the user's ladder: the spare Rieger-C3 is the first rung
+        v = cards[0]["mod"]["v"]
+        self.assertEqual((v["set"], [x["text"] for x in v["rungs"]]),
+                         ("Rieger-C3 + Focus III", ["if impossible Rieger-C3 + Rieger-C3 ×1.3", "then Surge + Surge Fired ×1.9"]))
+        self.assertEqual(v["title"], "Fit Rieger-C3 + Focus III. If a rock reads impossible: Rieger-C3 + Rieger-C3 (always on) breaks"
+                                     " a rock 1.3 times as heavy; then Surge + Surge, fired, breaks a rock 1.9 times as heavy,"
+                                     " against Rieger-C3 + Focus III.")
 
     def test_5b_the_ground_vehicle_and_the_last_resort(self):
         """W2 (T657 plan 5.5, stage W; the user's yes to Q3, Dec 12): a vehicle ore's line names the ATLS GEO, a hand
