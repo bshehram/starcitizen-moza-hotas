@@ -19,24 +19,19 @@ the effects to change as they are tuned.
 ## What it needs
 
 - **Windows, Python 3.12 or newer**, and this repo. The service uses only Python's standard library
-  and the dashboard's own code in this repo (its telemetry stream reader and its joystick reader),
-  so nothing needs installing with pip.
+  and the dashboard's own code in this repo (its telemetry and joystick readers), so nothing needs
+  installing with pip.
 - **MOZA Cockpit**, installed and running, so that MOZA's device service runs: the SDK talks to the
   base through it.
 - **The AB6 base in a force feedback mode that takes the SDK's effects:** *Integrated* (what the
   author runs) or *Telemetry*, not *DirectInput*, with force feedback switched on. Keep the base's
   own **Spring** above zero: it is what centers the stick.
-- **The game's telemetry stream switched on.** It is off unless the RSI Launcher was started with
-  one environment variable set, and it comes with caveats worth reading first: see
+- **The game's telemetry stream switched on:** *Game Telemetry* in the game's options, see
   [the dashboard's README](../dashboard/README.md#optional-the-telemetry-stream). Without it the
   service waits and sends nothing.
-- **Which reader reads the stream** is `stream_source` in `ffb/data/settings.json`, edited by hand:
-  `own` (the default, and what a file without the key means) is the dashboard's own reader, as
-  before; `sdk` reads the stream through CIG's own client, the bridge in `scsdk/`, which has to be
-  built on the PC first (see [its README](../scsdk/README.md)); `both` runs the two side by side and
-  logs one line comparing them each time the game exits. Any other value counts as `own`. With
-  `sdk` and no working bridge the status says `no bridge` and the service waits: it never falls back
-  to the other reader.
+- **The telemetry bridge built:** the small program on Cloud Imperium Games' own SDK that reads that
+  stream, `python tools/scsdk.py build` once ([its README](../scsdk/README.md)). It is the only way
+  the service reads the game; with none that works, its status says `no bridge` and it waits.
 
 ## Setup
 

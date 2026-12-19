@@ -47,7 +47,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
-10. [Telemetry](#10-telemetry): TM-1 to TM-29
+10. [Telemetry](#10-telemetry): TM-1 to TM-30
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-14
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-16
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -2133,7 +2133,8 @@ of service clauses unsettled, it may vanish. *Source:* BUILD-HISTORY §15, §3.
 
 **TM-2. Its layout is read from the installed game's program file**, read-only, at start, cached in
 `data/`, so it follows a patch by itself. *Who:* the user, Nov 27 ("most reliable"). *Turned down:*
-field numbers written by hand. *Source:* BUILD-HISTORY §15, §12 stage 6.
+field numbers written by hand. *Source:* BUILD-HISTORY §15, §12 stage 6. **Replaced** on Dec 19, 2026 by TM-30:
+the layout is CIG's own published one, and no program file of the game is read.
 
 **TM-3. Switched on permanently by a launcher variable**, `GRPC_CLIENT_SERVER_ENABLED=true` for the
 user; no game file touched. Set on Nov 27 by about 1:28 PM (the commit that records it, `5d63066`)
@@ -2145,7 +2146,9 @@ BUILD-HISTORY §15.
 **TM-4. One read-only method, enforced in the code.** One request built from one constant,
 everything capped at a real snapshot's scale, the program file read only while the game runs or once
 unchanged for 60 s. *Why:* the same file names services that act on the game, and review found three
-ways past an earlier test. *Who:* Claude's design, hardened by review. *Source:* BUILD-HISTORY §8.
+ways past an earlier test. *Who:* Claude's design, hardened by review. *Source:* BUILD-HISTORY §8. **Replaced**
+on Dec 19, 2026 by TM-30: CIG's client makes the request, and the rule that nothing here may act on the game
+is held by `tests/test_telemetry_static.py`.
 
 **TM-5. Readings stay beside the state, never in it**, so they cannot move the log's facts or reach
 the session records; the port comes from the log's own announcement; no text from the stream reaches
@@ -2497,7 +2500,7 @@ check, on the switches' port or 2942: no passphrase count is asked for, since th
 and reports its own `no-passphrase`. Under the tests' fence a reader the service makes points at a program
 that does not exist. *Who:* the plan (Architect, T1009) and the lead's rulings of Dec 18, about 12:20 to
 12:25 PM (the fence path, the block's keys, the second way in). Built in T1017. *Source:* T1009's PLAN.md
-4.3 to 4.6; this file's CLAUDE.md, "Which reader".
+4.3 to 4.6. **Replaced** on Dec 19 by TM-30: one reader, no setting.
 
 **TM-29. The game's own word first: master mode, jump, operator mode (Dec 18; plan T1009 stage B2).** Where
 5.0's stream says what a rule of ours works out, its word wins at once, with no blending and no hold: the
@@ -2513,6 +2516,28 @@ view sends **[verify]**; the rig reference has no mode of its own for TURRET, RE
 *Who:* the user (plan Q4, Dec 18, about 11:46 AM: "the game's own mode first, the rig-press rule as
 fallback"); the plan's R-B4 (Architect, T1009); the words TURRET, REFUEL, INACTIVE the Designer's (T1012).
 Built in T1029. *Source:* PLAN.md 5.2 and 5.5.
+
+**TM-30. CIG's SDK is the only path to the game's telemetry (Dec 19; plan T1009 stage S7).** The dashboard and
+the force feedback service read the stream through the bridge on CIG's own client (`scsdk/`), and our own
+reader is out of the tree: the HTTP/2 and gRPC client, the protobuf decoder, the scan of the game's program
+file and its cached layout, every read of the passphrase in Python, the `own` and `both` modes, the comparer.
+`telemetry.source` and the force feedback service's `stream_source` are accepted with any value and not read.
+*Why:* the user's standing rule of Dec 18 that CIG's official SDK is the primary way to the game's data, and
+their word of Dec 19 to switch to it as soon as possible: "we shouldnt need our home grown self made shit
+anymore if we dont need to" [told]. *The proof:* both readers side by side over one whole session of Dec 19
+(49 min 35 s): the dashboard's comparer paired 2,185 snapshots and the force feedback service's 1,983, every
+pair the same, 0 different, the bridge there from the first second [seen]; both services have run on the
+bridge alone since 6:29 AM that day. The plan's wait of three more sessions was dropped on the user's word.
+*What the proof corrected:* the bridge's `gap` was taken for lost frames and is not: it counts frames the game
+built and did not send, one being sent about every 50 ms (dashboard/CLAUDE.md, "The frames"), so `status` no
+longer prints it. *No fallback:* with no bridge that may run there is no stream, and `status` says why. *What
+stays ours:* the one table from the stream's names to readings, the whitelist model, and the old captures of Nov
+27 (our own `SCDTLM1` format) under `data/telemetry/`, which are the user's: nothing reads or deletes them.
+*Not part of it:* driving the AB6. MOZA's SDK stays the way to the base; CIG's is looked at for force feedback
+only where it has something specific to Star Citizen (the user, Dec 19, about 6:40 AM) [told], and its
+`force_feedback` part is not filled yet (`ffb/CLAUDE.md`). *The way back:* the git tag `own-telemetry-reader`, the
+last commit with our reader. *Who:* the user; the plan's S7 (Architect, T1009; the user's answer Q7 of Dec 18:
+remove the old reader once the SDK path is proven on LIVE). Built in T1043. *Source:* T1009's PLAN.md 4.7.
 
 ## 11. The Claude terminal
 
