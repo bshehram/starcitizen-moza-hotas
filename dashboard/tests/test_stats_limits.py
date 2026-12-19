@@ -17,10 +17,12 @@ from scdash import config, service
 from test_stats_service import StCase, until
 from test_sysstats import Fake
 
-ORDER = ["fps", "gpu_temp", "gpu_power_pct", "vram_pct", "cpu_load", "mem_pct"]
+SIX = ["fps", "gpu_temp", "gpu_power_pct", "vram_pct", "cpu_load", "mem_pct"]
+ORDER = SIX + ["server_fps", "ping", "loss"]          # a live service's rows; a replay has the six
+ROWS = config.STATS_LIMIT_ROWS + config.STATS_SERVER_ROWS
 ENTRY_KEYS = ["key", "label", "unit", "low", "warn", "bad", "rec", "min", "max"]
-SHAPE = service.STATS_LIMITS_SHAPE
-NAMES = service.STATS_LIMITS_NAMES
+SHAPE = service.stats_limits_shape(ROWS)
+NAMES = service.stats_limits_names(ROWS)
 
 
 class Card(Fake):
@@ -82,7 +84,7 @@ class LimitsCase(StCase):
 # ---------------------------------------------------------------------------- R24: the message's block
 
 class R24TheBlock(LimitsCase):
-    def test_r24_six_entries_in_order_with_their_keys_live(self):
+    def test_r24_nine_entries_in_order_with_their_keys_live(self):
         svc = self.svc_on()
         block = self.block(svc)
         self.assertEqual(list(block), ["on", "custom", "limits"])
@@ -106,7 +108,7 @@ class R24TheBlock(LimitsCase):
                          [("GPU memory", "%", False, 1, 100), ("CPU load", "%", False, 1, 100),
                           ("Memory", "%", False, 1, 100)])
         for name, pair in config.DEFAULTS["stats"]["limits"].items():   # the recommended numbers' one home
-            if pair is not None and name in ORDER:              # the server's three: test_sysstats_server
+            if pair is not None:
                 self.assertEqual(rows[name]["rec"], pair, name)
         self.assertEqual(rows["gpu_temp"]["rec"], {"warn": 83, "bad": 93}, "no card read yet")
 
@@ -115,7 +117,7 @@ class R24TheBlock(LimitsCase):
         svc = self.svc(mode="replay", stats_block=config.stats_setting("object", json.loads(self.raw())))
         block = self.block(svc)
         self.assertIs(block["on"], False)
-        self.assertEqual([row["key"] for row in block["limits"]], ORDER)
+        self.assertEqual([row["key"] for row in block["limits"]], SIX, "a replay has no server")
         self.assertEqual({k: (r["warn"], r["bad"]) for k, r in self.rows(svc).items()}["cpu_load"], (70, 90))
         self.assertIs(block["custom"], True)
 
@@ -147,12 +149,11 @@ class R24TheBlock(LimitsCase):
 class R25Refusals(LimitsCase):
     def cases(self):
         many = {"p%d" % i: {"warn": 1, "bad": 2} for i in range(10000)}
-        seven = {name: {"warn": 1, "bad": 2} for name in ORDER}
-        seven["extra"] = {"warn": 1, "bad": 2}
+        one_over = {name: {"warn": 1, "bad": 2} for name in ORDER + ["extra"]}
         whole_fps = "Frame rate: whole numbers from 1 to 1000"
         pair_fps = "Frame rate: give warn and bad, and nothing else"
         out = [(v, SHAPE) for v in ("Recommended", "RECOMMENDED", " recommended", "recommended ", "default",
-                                    "", 5, True, None, [], ["fps"], {}, many, seven)]
+                                    "", 5, True, None, [], ["fps"], {}, many, one_over)]
         out += [({k: {"warn": 45, "bad": 30}}, NAMES) for k in ("FPS", "fps ", "gpu", "nonsense")]
         out += [({"fps": v}, pair_fps) for v in (45, "45/30", [45, 30], None, {"warn": 45},
                                                {"warn": 45, "bad": 30, "x": 1}, {"Warn": 45, "bad": 30}, {})]
@@ -186,11 +187,11 @@ class R25Refusals(LimitsCase):
     def test_r25_judged_before_the_lock(self):
         for value, words in self.cases():
             with self.assertRaises(service.BadRequest) as cm:
-                service.setting_value("stats.limits", value)
+                service.setting_value("stats.limits", value, ROWS)
             self.assertEqual(str(cm.exception), words, repr(value)[:80])
         self.assertEqual(service.setting_value("stats.limits", "recommended"), "recommended")
         got = service.setting_value("stats.limits", {"mem_pct": {"bad": 99, "warn": 90}, "fps": {"warn": 50, "bad": 35}})
-        self.assertEqual(got, {"fps": {"warn": 50, "bad": 35}, "mem_pct": {"warn": 90, "bad": 99}}, "the six's order")
+        self.assertEqual(got, {"fps": {"warn": 50, "bad": 35}, "mem_pct": {"warn": 90, "bad": 99}}, "the rows' order")
         self.assertEqual(list(got), ["fps", "mem_pct"])
 
     def test_r25_the_whole_range_ends_are_taken(self):
@@ -235,7 +236,7 @@ class R26TheFile(LimitsCase):
         self.assertEqual(answer["value"], {"fps": {"warn": 50, "bad": 35}})
         self.assertEqual(self.held()["stats"]["limits"], {"fps": {"warn": 50, "bad": 35}})
         self.assertEqual(answer["settings"]["stats.limits"]["fps"], {"warn": 50, "bad": 35})
-        self.assertEqual(list(answer["settings"]["stats.limits"]), ORDER, "the six in force")
+        self.assertEqual(list(answer["settings"]["stats.limits"]), ORDER, "the nine in force")
         self.assertEqual(self.without_limits(self.held()), first, "no other key touched")
         self.assertEqual(list(self.held()), list(first), "in the same order")
         self.assertEqual(list(self.held()["stats"]), ["_note", "enabled", "limits"], "the new key goes last")

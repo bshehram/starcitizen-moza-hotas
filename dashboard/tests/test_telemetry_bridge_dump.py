@@ -1,12 +1,11 @@
 """R-P2 through the real printer (plan T1009 4.6; review T1022 F3, its probe `probe_p5.py` made a test).
 
-`test_telemetry_layout` holds R-P2 against `printed()`, a Python imitation of the bridge's printing.
-This file holds it against the bridge itself: frames (13 edge cases and 300 made from a fixed seed
-over the real layout) are encoded once, written as one capture (CIG's framing: each record its
-length as a varint, then its bytes), and printed by the real `scbridge dump`. For every frame,
-`Readings.build(layout.sparse(the dump's frame))` must equal `Readings.build(the old decoder's tree
-of the same bytes)` in `readings`, `withheld`, `other` and `events` (floats to 6 significant digits,
-`norm`): 0 differences.
+Since stage S7 the tests' frames are printed in Python (`stream_lib.printed`, for the stand-in bridge and
+the golden frames of `test_telemetry_layout`). This file holds that printing against the bridge itself:
+frames (13 edge cases and 300 made from a fixed seed over the real layout) are written as one capture
+(`wire_lib`, CIG's framing) and printed by the real `scbridge dump`. For every frame the dump's frame must
+be what `printed()` gives for the same tree, and the two must give the same sparse form and the same
+`Readings.build` (floats to 6 significant digits, `norm`): 0 differences.
 
 It runs only when the bridge is built: `scsdk/bin/scbridge.exe` there and passing its check against
 `build.json` and the SDK pin (`telemetry_sdk.check_program`); else it skips, saying why. The bridge
@@ -22,6 +21,8 @@ from pathlib import Path
 
 import scdash_testlib as lib  # noqa: F401 - puts dashboard/ on sys.path
 import test_telemetry_layout as tl
+import wire_lib
+from stream_lib import printed, wire_json
 
 from scdash import telemetry_readings as readings_mod
 from scdash import telemetry_sdk as sdk
@@ -76,15 +77,6 @@ def optional_zeros(lay, mname, depth=0):
     return out
 
 
-def varint(n):
-    out = bytearray()
-    while True:
-        b, n = n & 0x7F, n >> 7
-        out.append(b | (0x80 if n else 0))
-        if not n:
-            return bytes(out)
-
-
 class RealPrinter(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="scdash-dump-")
@@ -105,34 +97,34 @@ class RealPrinter(unittest.TestCase):
         # split on b"\n" alone, as the reader does: str.splitlines() would also cut at a U+2028 inside a string
         return [json.loads(x.decode("utf-8")) for x in out.split(b"\n") if x.strip()]
 
-    def test_the_real_dump_against_the_old_decoder(self):
+    def test_the_real_dump_is_what_the_tests_print(self):
         program = bridge_or_skip(self)
         reader = sdk.SdkReader(self.dir / "LIVE", game_running=lambda: False, program=program)
         lay = reader._load_layout()
         self.assertIsNotNone(lay, "a bridge that passed its check prints its layout")
         rng = random.Random(SEED)
-        trees = edge_cases(lay) + [tl.gen(rng, lay, lay.frame) for _ in range(GENERATED)]
-        records = []
-        for i, tree in enumerate(trees):
-            tree = dict(tree, header={"sequence": FIRST_SEQUENCE + i, "game_time_unix_ms": 1797612345678})
-            records.append(tl.encode(lay, lay.frame, tree))
+        trees = [dict(tree, header={"sequence": FIRST_SEQUENCE + i, "game_time_unix_ms": 1797612345678})
+                 for i, tree in enumerate(edge_cases(lay) + [tl.gen(rng, lay, lay.frame) for _ in range(GENERATED)])]
         capture = self.dir / "frames.sctlm"
-        capture.write_bytes(b"".join(varint(len(d)) + d for d in records))
-        lines = self.dump(reader, capture)
-        printed = {o["frame"]["header"]["sequence"]: o["frame"] for o in lines if o.get("t") == "frame"}
-        self.assertEqual(sorted(printed), list(range(FIRST_SEQUENCE, FIRST_SEQUENCE + len(records))))
+        capture.write_bytes(wire_lib.capture(wire_lib.encode(lay, lay.frame, tree) for tree in trees))
+        dumped = {o["frame"]["header"]["sequence"]: o["frame"] for o in self.dump(reader, capture) if o.get("t") == "frame"}
+        self.assertEqual(sorted(dumped), list(range(FIRST_SEQUENCE, FIRST_SEQUENCE + len(trees))))
 
-        schema = tl.schema_of(lay)
-        old_rd, new_rd = readings_mod.Readings(schema, lay.frame), readings_mod.Readings(lay, lay.frame)
-        diffs = []
-        for i, data in enumerate(records):
-            a = old_rd.build(schema.decode(lay.frame, data))
-            b = new_rd.build(lay.sparse(printed[FIRST_SEQUENCE + i]))
-            for key in ("readings", "withheld", "other", "events"):
-                if tl.norm(a[key]) != tl.norm(b[key]):
-                    diffs.append((i, key))
-        self.assertEqual(diffs, [], "frames where the real printer and the old decoder differ")
-        self.assertEqual(len(records), len(edge_cases(lay)) + GENERATED)
+        build = readings_mod.Readings(lay, lay.frame).build
+        diffs, withheld = [], 0
+        for i, tree in enumerate(trees):
+            real, ours = dumped[FIRST_SEQUENCE + i], wire_json(printed(lay, lay.frame, tree))
+            if tl.norm(real) != tl.norm(ours):
+                diffs.append((i, "the printed frame"))
+            a, b = lay.sparse(real), lay.sparse(ours)
+            if tl.norm(a) != tl.norm(b):
+                diffs.append((i, "the sparse form"))
+            a, b = build(a), build(b)
+            diffs += [(i, key) for key in tl.PARTS if tl.norm(a[key]) != tl.norm(b[key])]
+            withheld += bool(a["withheld"])
+        self.assertEqual(diffs, [], "frames where the real printer and the tests' printing differ")
+        self.assertEqual(len(trees), 13 + GENERATED)
+        self.assertGreater(withheld, 0, "some of the frames hold what the readings withhold")
 
 
 if __name__ == "__main__":

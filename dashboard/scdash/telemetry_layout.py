@@ -2,24 +2,44 @@
 
 The bridge on CIG's SDK (`scsdk/bin/scbridge.exe`) prints each frame as proto3 JSON: every field
 without presence printed (a zero is `0`), enums by their full names. The rules, the views and the
-records downstream read the tree the old decoder (`telemetry_proto.Schema.decode`) gave: a field
+records downstream read the sparse tree our own decoder gave until stage S7 took it out (Dec 19, 2026;
+git tag `own-telemetry-reader`): a field
 at its default absent, an enum by its short name, a float rounded to float32's precision. Telling
 an enum from a string, or a zero that was sent (an `optional` field) from a default, needs the
 layout, and Python must not grow a proto parser of its own, so the bridge prints it
 (`scbridge layout`, made from the same descriptor its frames are printed from). This module turns
 that line into the tables `telemetry_readings.Readings` compiles against (`.messages`, `.enums`,
-`.hash`, as a `Schema` has them), and `sparse()` turns a printed frame into the old decoder's tree.
+`.hash`), and `sparse()` turns a printed frame into that sparse tree.
 
-Standard library only; it opens nothing and starts nothing. `Field`, the type numbers and
-`enum_prefix` are telemetry_proto's (one definition; stage S7 moves them here).
+Standard library only; it opens nothing and starts nothing.
+
+Copyright (c) 2026 archelium (support@archelium.com) for the part marked "From CSR" below,
+used under the MIT License (see dashboard/THIRD_PARTY_NOTICES). Everything else in this file is
+this project's own.
 """
 import base64
 import binascii
 import math
+import re
 import struct
+from collections import namedtuple
 
-from .telemetry_proto import (Field, T_BOOL, T_BYTES, T_DOUBLE, T_ENUM, T_FLOAT, T_GROUP,
-                              T_MESSAGE, T_STRING, TYPE_NAMES, enum_prefix)
+# From CSR sc_telemetry.py lines 66-73: protobuf's FieldDescriptorProto.Type numbers
+# [protobuf]. Unchanged values.
+T_DOUBLE, T_FLOAT, T_INT64, T_UINT64, T_INT32 = 1, 2, 3, 4, 5
+T_FIXED64, T_FIXED32, T_BOOL, T_STRING, T_GROUP = 6, 7, 8, 9, 10
+T_MESSAGE, T_BYTES, T_UINT32, T_ENUM = 11, 12, 13, 14
+T_SFIXED32, T_SFIXED64, T_SINT32, T_SINT64 = 15, 16, 17, 18
+TYPE_NAMES = {T_DOUBLE: "double", T_FLOAT: "float", T_INT64: "int64", T_UINT64: "uint64",
+              T_INT32: "int32", T_FIXED64: "fixed64", T_FIXED32: "fixed32", T_BOOL: "bool",
+              T_STRING: "string", T_GROUP: "group", T_MESSAGE: "message", T_BYTES: "bytes",
+              T_UINT32: "uint32", T_ENUM: "enum", T_SFIXED32: "sfixed32",
+              T_SFIXED64: "sfixed64", T_SINT32: "sint32", T_SINT64: "sint64"}
+LEN_TYPES = {T_STRING, T_BYTES, T_MESSAGE}
+
+# One field of a message. `optional` is proto3's explicit presence (FieldDescriptorProto
+# field 17); `oneof` the index of its oneof, or None.
+Field = namedtuple("Field", "name number type type_name repeated optional oneof")
 
 SCHEMA = "sc.game.telemetry.v1"     # the package the bridge is pinned to
 MAX_MESSAGES = 512                  # messages (and, apart, enums) one layout may hold
@@ -34,13 +54,19 @@ _INTS = tuple(no for no in TYPE_NUMBERS.values()
               if no not in _FLOATS + (T_BOOL, T_STRING, T_BYTES, T_MESSAGE, T_ENUM))
 
 
+def enum_prefix(enum_name):
+    """The value prefix protobuf's style guide gives an enum: AnnunciatorState ->
+    ANNUNCIATOR_STATE_ (my own rule; CSR strips the longest common prefix instead)."""
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", enum_name).upper() + "_"
+
+
 def _simple(full_name):
     return full_name.rsplit(".", 1)[-1]
 
 
 def _short_names(enum_full_name, values):
     """{number: short value name}: the enum's own prefix taken off, all or nothing, exactly as
-    telemetry_proto.Schema._enum does it (a value that would be left empty keeps the prefix)."""
+    the old decoder did it (a value that would be left empty keeps the prefix)."""
     prefix = enum_prefix(_simple(enum_full_name))
     if values and all(n.startswith(prefix) and len(n) > len(prefix) for n in values.values()):
         return {k: n[len(prefix):] for k, n in values.items()}
@@ -58,8 +84,8 @@ def _is_number(v):
 class Layout:
     """The messages and enums of the stream as `scbridge layout` printed them.
 
-    `.messages`: {full name: {number: Field}}, `Field.type` a protobuf type number (as
-    telemetry_proto's); `.enums`: {full name: {number: short value name}}; `.full_enums`: the same
+    `.messages`: {full name: {number: Field}}, `Field.type` a protobuf type number (the
+    T_* above); `.enums`: {full name: {number: short value name}}; `.full_enums`: the same
     with the full value names; `.hash`: the bridge's 16 hex digits of its descriptor set;
     `.frame` and `.contract`: the full names of the frame's and the tracked contract's messages.
     Built with `from_line()`, which never raises."""

@@ -2027,8 +2027,8 @@ class SwitchInThePopUp(SwitchCase):
         s = self.popup(page)
         self.assertEqual(s["focus"], "set-h")
         once = ["set-x", "set-base", "appearance:dark", "orientation:auto", "controls:hide", "terminal:on",   # Hide: the default (ST-11)
-                "frames:off", "stats:off", "tradedesk:off"] + ["INPUT"] * 12 + ["set-done"]   # frames: T619 stage F3, the sixth part; stats: T658 S3; tradedesk: plan T943 TD4;
-        # the twelve: Stats colors' amber and red fields, six rows (T658 S6, T674); its reset is disabled (nothing changed)
+                "frames:off", "stats:off", "tradedesk:off"] + ["INPUT"] * 18 + ["set-done"]   # frames: T619 stage F3, the sixth part; stats: T658 S3; tradedesk: plan T943 TD4;
+        # the eighteen: Stats colors' amber and red fields, nine rows (T658 S6, T674; the server's three since plan T1009); its reset is disabled (nothing changed)
         seen = []
         for _ in range(2 * len(once)):                    # 14 since plan DX's fifth part (Rig controls, stage DX-P1)
             press(page, "Tab")
@@ -2036,7 +2036,7 @@ class SwitchInThePopUp(SwitchCase):
             self.assertTrue(s["inside"], "Tab left the pop-up for %s" % s["focus"])
             seen.append(s["focus"])
         self.assertEqual(seen, once * 2, "the group is one stop, between Rig controls and Done")
-        for _ in range(12):                               # back through Stats colors' fields
+        for _ in range(18):                               # back through Stats colors' fields
             press(page, "Tab", shift=True)
             self.assertEqual(page.js(POPUP)["focus"], "INPUT")
         press(page, "Tab", shift=True)

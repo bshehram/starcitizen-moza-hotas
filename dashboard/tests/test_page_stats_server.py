@@ -4,11 +4,12 @@ dashboard/data/design/sdk-fields/DESIGN.md D4, option A, the user's choice of De
 In headless Edge (through tools/headless.py, as every test browser here): a real service instance on the sample log,
 with a hook installed before the page's own script that sets `service.stats.on`, hands the page's own `stats` listener
 the events the test writes (`window.__stats`), can rewrite each state message (`window.__over`) and, when told to
-(`window.__answer`), records each POST to /api/settings and answers it itself, so a server limit can be edited while
-the instance, which runs on today's path, has no such row. Every value is invented; the panel shows no game text.
+(`window.__answer`), records each POST to /api/settings and answers it itself, so a server limit can be edited and the
+instance's file stays as it is. Every value is invented; the panel shows no game text.
 
-- `OwnIsTodays`: without a `server` key the panel's node, in its three forms, and the pop-up's six rows are the ones of
-  the page before this stage: SHA-256 hashes taken on the unedited page (PINS), never changed afterwards.
+- `OwnIsTodays`: without a `server` key the panel's node, in its three forms, and the pop-up's six rows on a message with
+  six (a replay's: `Service._st_rows`) are the ones of the page before this stage: SHA-256 hashes taken on the unedited
+  page (PINS), never changed afterwards.
 - `States`: one test a state of the brief's table (texts, classes, units), the last event's age included.
 - `GivesWay`: what the server line takes the place of, and where it is left out.
 - `LineForm`: SRV and PING among the line form's items, by severity, "+N".
@@ -263,6 +264,8 @@ class OwnIsTodays(Page):
                 self.panel(frame, name, ev, "line " + name)
 
     def test_the_pop_up_s_six_rows(self):
+        self.page.js("window.__over = (p) => { Object.assign(p.service.stats, %s); }; window.__restate()"
+                     % json.dumps({"limits": limit_rows(nine=False), "custom": False}))
         self.settings(6)
         self.check("limits", self.page.js(self.LIMITS))
 

@@ -3858,6 +3858,21 @@ READ_BAND = r"""
               ell: getComputedStyle(c.querySelector('.rd__k')).textOverflow };
       continue;
     }
+    // 5.0's two cells (plan T1009 stage B4): the shields and the hull, two rows with no word of the cell's
+    // own, and Decoy over Noise, two keys with their values. Each row is listed by its key, with the cell's
+    // class and `cut`, and `row_of` null.
+    const two = c.classList.contains('rd--fight') ? Array.from(c.querySelectorAll(':scope > .rd__row')).map((w) => [w.querySelector('.rd__k'), w.querySelector('.rd__v'), w])
+              : c.classList.contains('rd--cm') ? Array.from(c.querySelectorAll(':scope > .rd__k')).map((w) => [w, w.nextElementSibling, c]) : null;
+    if (two) {
+      const wide = c.scrollWidth > c.clientWidth + 1 ||
+        Array.from(c.querySelectorAll('.rd__v, .rd__k')).some((t) => t.getClientRects().length > 0 && t.scrollWidth > t.clientWidth + 1);
+      for (const [rk, rv, of] of two) {
+        if (!box(rk)) continue;
+        order.push(rk.textContent);
+        cells[rk.textContent] = { cls: of.className, none: rv.classList.contains('rd__v--none'), icon: false, cut: wide, v: rv.textContent, row_of: null };
+      }
+      continue;
+    }
     const k = c.querySelector(':scope > .rd__k').textContent;
     // the cell's own value (a direct child: a row's under it is the row's)
     const v = Array.from(c.querySelectorAll(':scope > .rd__v')).filter(box)[0] || null;
@@ -4166,10 +4181,14 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(b["bal"], {"text": "918,273,645,546", "stale": False, "none": False})
         self.assertEqual(b["ship"], "Origin M80")
         band = b["band"]
-        self.assertEqual(band["order"], ["Mode", "Flight", "H2", "Speed", "Gear", "Lights", "LAMP", "Pwr", "Decoy", "Noise"],
+        self.assertEqual(band["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "Lights", "LAMP", "Pwr", "Decoy", "Noise"],
                          "Flight a row under MODE in the first cell (M3's rework); no VTOL row before it moved; QT is never"
-                         " a cell of its own (a row of H2's, none sent here)")
+                         " a cell of its own (a row of H2's, none sent here); the hull alone in 5.0's fight cell (no shields sent)")
         c = band["cells"]
+        # the played frames send no hull (test_readouts.ship_msg): "?", in the two-row form; the shields' and the
+        # hull's own states are test_page_band_fields'
+        self.assertEqual((c["Hull"]["v"], c["Hull"]["none"], c["Hull"]["cls"]), ("?", True, "rd__row"))
+        self.assertEqual((c["Decoy"]["cls"], c["Noise"]["cls"]), ("rd rd--cm", "rd rd--cm"), "the two counts share one cell beside it")
         self.assertEqual((c["H2"]["v"], c["H2"]["fill"], c["H2"]["cls"], c["H2"]["qt"]), ("99%", "0.9964", "rd rd--h2", None))
         self.assertEqual((c["Speed"]["v"], c["Speed"]["unit"], c["Speed"]["none"]), ("187", "m/s", False))
         self.assertEqual((c["Gear"]["v"], c["Gear"]["cls"], c["Gear"]["icon"]), ("Up", "rd rd--gear", False))
@@ -4225,7 +4244,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         b = self.seat_until(12, entity=e, cls=c, vtol="DEPLOYED", gear="DEPLOYED")
         self.assertNotIn("VTOL", b["band"]["order"])
         b = self.seat_until(13, entity=e, cls=c, vtol="RETRACTING", gear="DEPLOYED")
-        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
+        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
         v = b["band"]["cells"]["VTOL"]
         self.assertEqual((v["v"], v["cls"], v["row_of"]), ("Moving", "rd__row rd--vtol rd--warn", "Gear"), "a row under Gear (design AB)")
         self.assertEqual(b["band"]["cells"]["Gear"]["cls"], "rd rd--gear", "VTOL's amber is its row's, not Gear's")
@@ -4436,7 +4455,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(b["ship"], "Drake Ironclad Assault")
         self.assertEqual((b["band"]["cells"]["Speed"]["v"], b["band"]["cells"]["Decoy"]["v"], b["band"]["cells"]["Noise"]["v"]),
                          ("1,888", "188", "188"), "LONGEST's digits (review T136, F2)")
-        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
+        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
         self.assertEqual((b["band"]["cells"]["H2"]["qt"]["v"], b["band"]["cells"]["Lights"]["v"], b["band"]["cells"]["LAMP"]["v"]),
                          ("100%", "Off", "Off"), "the longest words of the three cells")
         for w, h, term in FOUR_SHAPES:
@@ -4465,7 +4484,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
 
     # T202 (the lead's decision, 2026-12-02, under DECISIONS TM-8): the band's figures are tabular, so
     # the cells after Speed hold still while the speed's digits change within one length, as they do
-    # every second in flight, and the cells after Decoy while the counts change. Proportional (44208af)
+    # every second in flight, and the counts' cell while the counts change. Proportional (44208af)
     # they moved up to 10.08 px from 1,000 to 1,111 m/s, 7.25 px from 100 to 111, and 14.5 px (the key)
     # from 100 / 100 to 111 / 111 counts (T202's shift probe). A change of length (999 -> 1,000) still
     # moves them, figures of either kind. Portrait first; each step waits on its own balance and counts.
@@ -4473,14 +4492,14 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         cells = r"""(() => { const band = document.getElementById('band'), br = band.getBoundingClientRect();
           return Array.from(band.children).filter((c) => c.getClientRects().length).map((c) => {
             const r = c.getBoundingClientRect();
-            return [c.classList.contains('rd--key') ? 'key' : c.querySelector(':scope > .rd__k').textContent,
+            return [c.classList.contains('rd--key') ? 'key' : c.querySelector('.rd--fight > .rd__row:not([hidden]) > .rd__k, :scope > .rd__k').textContent,
                     r.left - br.left, r.top - br.top, r.width]; }); })()"""
         figs = ("Array.from(document.querySelectorAll('#band .rd__v--num')).filter((n) => n.getClientRects().length > 0)"
                 ".map((n) => [n.textContent, getComputedStyle(n).fontVariantNumeric])")
         kw = dict(entity="TEST_Golem_202", fuel=0.9964, gear="RETRACTED", qt=0.42)
         series = (("speed", "Speed", [(s, 96) for s in (100, 111, 144, 188, 999)]),
                   ("speed", "Speed", [(s, 96) for s in (1000, 1111, 1444, 1888)]),
-                  ("counts", "Decoy", [(1887, c) for c in (100, 111, 144, 188)]))
+                  ("counts", "Pwr", [(1887, c) for c in (100, 111, 144, 188)]))
         balance = [H.STREAM_BALANCE + 2020000]
         seen = {}
         for kind, anchor, steps in series:
@@ -4488,7 +4507,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
                 self.shape(1080, 1920, "on")
                 balance[0] += 1
                 self.scene.stream.seat(speed=float(speed), power=_power_all(), balance=balance[0], cm=(count, count), **kw)
-                self.until("(() => { const n = document.querySelector('#band .rd__n'), d = document.querySelector('#band .rd--decoys .rd__v');"
+                self.until("(() => { const n = document.querySelector('#band .rd__n'), d = document.querySelector('#band .rd--cm > .rd__v');"
                            " return !!n && n.textContent === %s && !!d && d.textContent === %s"
                            " && document.getElementById('s-bal').textContent === %s; })()"
                            % (json.dumps("{:,}".format(speed)), json.dumps(str(count)), json.dumps("{:,}".format(balance[0]))),
@@ -4497,12 +4516,12 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
                     self.shape(w, h, "on")
                     tag = "%d m/s, %d / %d, %dx%d" % (speed, count, count, w, h)
                     shown = self.page.js(figs)
-                    self.assertEqual(len(shown), 5, "speed, H2, QT and the two counts: %s: %s" % (tag, shown))
+                    self.assertEqual(len(shown), 6, "speed, the hull, H2, QT and the two counts: %s: %s" % (tag, shown))
                     self.assertEqual({f for _, f in shown}, {"tabular-nums"}, "%s: %s" % (tag, shown))
                     got = self.page.js(cells)
                     names = [c[0] for c in got]
                     after = {c[0]: (round(c[1], 2), round(c[2])) for c in got[names.index(anchor) + 1:]}
-                    # after Decoy, Noise alone: the fresh band draws no key since T221
+                    # after Pwr, the counts' one cell alone (its place and its width): the fresh band draws no key since T221
                     self.assertGreaterEqual(len(after), 2 if anchor == "Speed" else 1, tag)
                     self.assertNotIn("key", after, tag)
                     first = seen.setdefault((kind, len("{:,}".format(speed)), w), (tag, after))

@@ -8,7 +8,10 @@ Over every non-test Python file of `dashboard/scdash/` and `ffb/scffb/`:
    anywhere, or, importing telemetry_sdk, reaches the reader's `_spawn` or `_popen`;
 3. in `telemetry_sdk.py` the one start is `self._popen(...)` inside `_spawn`, no other process call
    and no `shell=`, and every `_spawn(...)` call's first argument is a literal of `BRIDGE_COMMANDS`.
-This replaces, for the bridge, the guarantee `test_telemetry_path.py` gives the old client (D11).
+Since stage S7 (our own reader gone) two more, in place of `test_telemetry_path.py`:
+4. no `telemetry*.py`, nor `readouts.py` or `sources.py`, imports a network module, and no function of a
+   `telemetry*.py` takes a parameter that could steer the bridge elsewhere (FORBIDDEN_PARAMS);
+5. no module names the passphrase's place in the game's files (SECRET_PLACES): Python never reads it.
 Each rule is also run on mutated sources here, so a checker that stops catching one fails.
 """
 import ast
@@ -29,6 +32,12 @@ STARTERS = {"Popen", "run", "call", "check_call", "check_output", "getoutput", "
             "spawnvp", "spawnvpe", "execl", "execle", "execlp", "execlpe", "execv", "execve", "execvp", "execvpe"}
 MODULES = {"subprocess", "os", "asyncio"}
 PRIVATE = {"_spawn", "_popen"}
+NETWORK = {"socket", "ssl", "http", "urllib", "asyncio", "selectors", "select", "socketserver", "ftplib", "xmlrpc",
+           "requests", "httpx", "h2", "grpc"}
+FORBIDDEN_PARAMS = {"path", "host", "hostname", "address", "addr", "method", "rpc", "url", "uri", "endpoint",
+                    "target", "service"}
+STREAM_FILES = ("readouts.py", "sources.py")        # beside telemetry*.py: what holds the reader
+SECRET_PLACES = ("GameTelemetryPassphrase", "server.game.telemetry.passphrase", "passphrase.txt")
 
 
 def modules(roots=ROOTS):
@@ -72,9 +81,21 @@ def _mentions(node, names):
 
 
 def problems(name, text):
-    """Every breach of rules 1 to 3 in one module's source."""
-    out = ["names %s" % n for n in NAMES if n in text]
+    """Every breach of rules 1 to 5 in one module's source."""
+    out = ["names %s" % n for n in NAMES + SECRET_PLACES if n in text]
     tree = ast.parse(text)
+    if name.startswith("telemetry") or name in STREAM_FILES:
+        for n in ast.walk(tree):
+            mods = [a.name for a in n.names] if isinstance(n, ast.Import) else (
+                [n.module or ""] if isinstance(n, ast.ImportFrom) and not n.level else [])
+            out += ["imports %s: line %d" % (m, n.lineno) for m in mods if m.split(".")[0] in NETWORK]
+    if name.startswith("telemetry"):
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                a = n.args
+                for p in a.posonlyargs + a.args + a.kwonlyargs:
+                    if p.arg in FORBIDDEN_PARAMS:
+                        out.append("takes a parameter %s: line %d" % (p.arg, n.lineno))
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     if name != HOME:
         sdk = _sdk_names(tree)
@@ -164,6 +185,19 @@ class Mutations(unittest.TestCase):
         mutated = HOME_TEXT.replace('self._spawn("layout")', 'self._spawn("trigger")')
         self.assertNotEqual(mutated, HOME_TEXT)
         self.assertTrue(problems(HOME, mutated))
+
+    def test_a_network_import_a_steering_parameter_and_the_passphrases_place(self):
+        self.assertTrue(problems(HOME, "import socket\n" + HOME_TEXT))
+        self.assertTrue(problems("readouts.py", "def f():\n    from http.client import HTTPConnection\n"))
+        self.assertTrue(problems("sources.py", "import urllib.request\n"))
+        self.assertEqual(problems("service.py", "import socket\n"), [], "the dashboard's own server")
+        self.assertTrue(problems("telemetry_facts.py", "def facts(log_file, *, host=None):\n    pass\n"))
+        self.assertTrue(problems("telemetry_auth.py", "ATTR = 'GameTelemetryPassphrase'\n"))
+        self.assertTrue(problems("service.py", "CVAR = 'server.game.telemetry.passphrase'\n"))
+
+    def test_the_old_readers_modules_are_gone(self):
+        for gone in ("telemetry.py", "telemetry_h2.py", "telemetry_proto.py"):
+            self.assertFalse((DASH / "scdash" / gone).exists(), gone)
 
     def test_the_one_start_stays_in_spawn(self):
         self.assertEqual(problems(HOME, HOME_TEXT), [])

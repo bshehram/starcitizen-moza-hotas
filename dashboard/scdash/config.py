@@ -81,14 +81,12 @@ DEFAULTS = {
     # The game's own telemetry stream (stage 6b-B): read when the game has
     # started it and its log announced it (the user's launcher variable); false leaves
     # the stream alone whatever the game does. The port comes from the game's log, never from here.
-    # Plan T1009 stage S4a: `source` chooses the reader ("own", the dashboard's own decoder;
-    # "both", that one feeding the page with CIG's bridge beside it, compared; "sdk", the bridge
-    # alone), `capture` has the bridge record the stream (both and sdk only). Read through
-    # telemetry_source() and telemetry_capture(), which fall back to these. Plan T1009 stage B1:
+    # CIG's bridge reads it (plan T1009; since stage S7, Dec 19, 2026, the one reader there is).
+    # `capture` has the bridge record the stream, read through telemetry_capture(). Stage B1:
     # `texts`, whether the model carries the texts the game sent (a place, a jurisdiction, a quantum
-    # destination, a contract's title, giver and objective; sdk only, shown on the page only, never
+    # destination, a contract's title, giver and objective; shown on the page only, never
     # stored, logged or sent: R-B3); on by the user's answer to plan Q1 (Dec 18). telemetry_texts().
-    "telemetry": {"enabled": True, "source": "own", "capture": False, "texts": True},
+    "telemetry": {"enabled": True, "capture": False, "texts": True},
     # Stage M2: the rig's own buttons, read only, while the game runs, for
     # the operator mode; since stage H1 read as USB HID devices (scdash/riginput.py),
     # built and measured at 0.18 to 0.25 % of one core (by the PC's load, game closed). Off: switching it on waits for stage H2 and is
@@ -202,8 +200,8 @@ DEFAULTS["trade"] = {"enabled": True}            # on by default (the user, Dec 
 # `stats_limits`, which `stats_setting` calls. No CPU temperature: the user's answer of 2026-12-12 to the
 # plan's Q1. Judged alone by `stats_setting`, failing closed as `frames`. The last three (plan T1009 stage
 # B6a) judge the game's own server numbers: `server_fps` (the server's frame rate) low is bad, `ping` in ms
-# and `loss` (packets lost, percent) high is bad. They are read from the file whatever `telemetry.source`
-# is, and shown and judged only where the game's stream brings those numbers ("sdk").
+# and `loss` (packets lost, percent) high is bad. They are shown and judged only in a live instance, where
+# the game's stream brings those numbers.
 STATS_LOW_IS_BAD = ("fps", "server_fps")
 DEFAULTS["stats"] = {"enabled": False,
                      "limits": {"fps": {"warn": 45, "bad": 30},
@@ -226,8 +224,8 @@ STATS_LIMIT_ROWS = (("fps", "Frame rate", "fps", 1, 1000),
                     ("cpu_load", "CPU load", "%", 1, 100),
                     ("mem_pct", "Memory", "%", 1, 100))
 # Three more rows, in the same form and after those (plan T1009 stage B6a): the game's server numbers. The
-# service adds them to `service.stats.limits`, and takes them at the settings endpoint, only with
-# `telemetry.source` "sdk" (`Service._st_rows`).
+# service adds them to `service.stats.limits`, and takes them at the settings endpoint, only in a live
+# instance (`Service._st_rows`).
 STATS_SERVER_ROWS = (("server_fps", "Server frame rate", "fps", 1, 1000),
                      ("ping", "Ping", "ms", 1, 9999),
                      ("loss", "Packet loss", "%", 1, 100))
@@ -458,14 +456,14 @@ def telemetry_setting(kind, raw):
     """The `telemetry` block from what `read_config` gave (`kind`, `raw`): {"enabled": bool}, and
     "refused" (a few fixed words on why it is off) when the file's value could not be used. Off,
     with "refused", for: a file that could not be read or is damaged; a `telemetry` that is not an
-    object; a key in it other than `enabled`, `source` and `capture` (a misspelling such as
-    "Enabled" or "enable"; keys starting with "_" are comments); an `enabled` that is not true or
-    false ("false", 0, null); a `source` that is not one of TELEMETRY_SOURCES (plan T1009 stage
-    S4a); a `capture` or a `texts` (stage B1) that is not true or false. No `telemetry`, or one
-    with no `enabled` key, is the default (on). `source`, `capture` and `texts` are in the block
-    only when the file names them (so a file that names none gives today's block); read them with
-    telemetry_source(), telemetry_capture() and telemetry_texts(), which give DEFAULTS' value for a
-    block without them. The words name no
+    object; a key in it other than TELEMETRY_KEYS (a misspelling such as "Enabled" or "enable";
+    keys starting with "_" are comments); an `enabled` that is not true or false ("false", 0,
+    null); a `capture` or a `texts` (stage B1) that is not true or false. No `telemetry`, or one
+    with no `enabled` key, is the default (on). `capture` and `texts` are in the block only when
+    the file names them; read them with telemetry_capture() and telemetry_texts(), which give
+    DEFAULTS' value for a block without them. `source` chose between our own reader and CIG's
+    until stage S7 (Dec 19, 2026): a file that still has it, with any value, loads as if it were
+    not there. The words name no
     value and no key from the file: the service puts them in `status` and its log."""
     if kind in ("unreadable", "damaged"):
         return {"enabled": False, "refused": "%s could not be read at the start (%s); with the file unusable "
@@ -476,35 +474,24 @@ def telemetry_setting(kind, raw):
     if not isinstance(block, dict):
         why = "telemetry in %s is not an object" % CONFIG_NAME
     elif any(not (isinstance(k, str) and (k in TELEMETRY_KEYS or k.startswith("_"))) for k in block):
-        # The words stay today's (test_readouts_service pins them, R-S10), though source and
-        # capture are keys too since plan T1009 S4a.
+        # The words stay stage 6b-B's (test_readouts_service pins them), though there are more keys since.
         why = "telemetry in %s has a key other than enabled" % CONFIG_NAME
     elif "enabled" in block and not isinstance(block["enabled"], bool):
         why = "telemetry.enabled in %s is not true or false" % CONFIG_NAME
-    elif "source" in block and not (isinstance(block["source"], str) and block["source"] in TELEMETRY_SOURCES):
-        why = "telemetry.source in %s is not own, both or sdk" % CONFIG_NAME
     elif "capture" in block and not isinstance(block["capture"], bool):
         why = "telemetry.capture in %s is not true or false" % CONFIG_NAME
     elif "texts" in block and not isinstance(block["texts"], bool):
         why = "telemetry.texts in %s is not true or false" % CONFIG_NAME
     else:
         out = {"enabled": block.get("enabled", DEFAULTS["telemetry"]["enabled"])}
-        for key in ("source", "capture", "texts"):
+        for key in ("capture", "texts"):
             if key in block:
                 out[key] = block[key]
         return out
     return {"enabled": False, "refused": why + "; a wrong value means off"}
 
 
-TELEMETRY_KEYS = ("enabled", "source", "capture", "texts")
-TELEMETRY_SOURCES = ("own", "both", "sdk")
-
-
-def telemetry_source(block):
-    """The reader `block` (telemetry_setting's) chooses: one of TELEMETRY_SOURCES; DEFAULTS' for a
-    block without a usable `source`."""
-    s = block.get("source") if isinstance(block, dict) else None
-    return s if isinstance(s, str) and s in TELEMETRY_SOURCES else DEFAULTS["telemetry"]["source"]
+TELEMETRY_KEYS = ("enabled", "capture", "texts", "source")     # "source": an old file's, not read (above)
 
 
 def telemetry_capture(block):
@@ -980,8 +967,8 @@ def live_folder(settings=None):
     `settings` is what `load_settings` returned: `--live` reaches it there as an override over
     config.json's `live`, so the flag needs no argument of its own. An empty `live` counts as unset
     (`--live ""` skips config.json's), and so does a missing one: `live_folder()` with no settings
-    is the variable, else the repo's place (`telemetry.default_exe` calls it so: no `--live` and
-    no config.json there, as before T248). Nothing else in the dashboard reads the `live` setting,
+    is the variable, else the repo's place (the force feedback service calls it so: no `--live` and
+    no config.json there). Nothing else in the dashboard reads the `live` setting,
     and the one other caller of `default_live` is screenshots/capture.py's wrapper of the same
     name, which skips config.json on purpose (test_live_folder.OneFunction checks the code for
     both)."""

@@ -22,8 +22,8 @@ and absent from 4.10's layout. Until stage B1 the five 5.0 entries then known ca
 on a 5.0 test build (docs/telemetry/schema-ptu-5.0.201.txt). Units, meanings and
 quirks are **[ref]** (CSR's docs/telemetry/NOTES.md, Starglance's docs/FIELDS.md),
 my own reading, or, where a note says `[seen 2026-11-27, recordings]`, what the two
-recordings of that evening show (the Golem, the pilot's seat, one quantum jump; read offline
-with telemetry.read_capture). A recording shows how a value moves, not that it is
+recordings of that evening show (the Golem, the pilot's seat, one quantum jump; read offline by our own
+reader, which left at stage S7). A recording shows how a value moves, not that it is
 what the cockpit shows. The user compared the countermeasure counts with the cockpit on 2026-12-01,
 and on 2026-12-02 (the dashboard's final test session, stage 5) H2, speed, coupled, gear, VTOL,
 Lights, LAMP, the weapons, thrusters and shields power lamps, and the balance. VERIFIED (below)
@@ -39,7 +39,7 @@ left out of `readings` when its message is missing; it is None when a rule says 
 import math
 from collections import namedtuple
 
-from .telemetry_proto import LEN_TYPES, T_BOOL, T_DOUBLE, T_ENUM, T_FLOAT, T_MESSAGE, T_STRING
+from .telemetry_layout import LEN_TYPES, T_BOOL, T_DOUBLE, T_ENUM, T_FLOAT, T_MESSAGE, T_STRING
 
 # From CSR sc_telemetry.py line 455 (FLOAT_SENTINEL): the game sends about 3.4e38 (FLT_MAX)
 # for "no value" [ref]. Unchanged.
@@ -287,7 +287,7 @@ SOURCE = "telemetry"             # the tag on everything this source produces
 # its descriptors]; 4.10's declares none, so a 4.10 snapshot is what it was before. The stream
 # itself still sends them, so a raw capture (telemetry.capture) holds them, as it holds the
 # balance. Matched by name: a field the layout does not declare reaches `other` as `#<number>`
-# under its message (telemetry_proto keeps unknown fields so), and is not matched here.
+# under its message (the sparse form keeps unknown keys so), and is not matched here.
 PRIVATE_PATHS = (
     "actor.state.player_name",                             # the player's name (their handle)
     "actor.state.tracked_contract.details.contract_id",

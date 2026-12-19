@@ -12,22 +12,21 @@ dashboard's own status:
 2. **The log's lines:** every line holding one of `PHRASES` (case ignored), with its line number:
    at most `MAX_LINES` (the first and the last half of them when there are more), each cut at `CUT`
    characters, and the phrases no line holds.
-3. **The game's side:** `telemetry_auth.read_game_side` (the switches, the port, the profile's
-   state), each file's write time as local time, the profile's write time against the log's first
-   and last line times, and the passphrase per source as found or not, its length and its shape
-   (`generated` when it is lowercase words joined by hyphens, else `other`).
+3. **The game's side:** `telemetry_auth.read_switches` (the switches, the port, the profile's
+   state), each file's write time as local time, and the profile's write time against the log's first
+   and last line times. The passphrase is not read here: CIG's bridge reads it (plan T1009 R-P7), and
+   its facts are `scbridge facts`', which `telemetry_sdk.py` has no function to run.
 4. **Our side:** the `telemetry:` lines of the service's own log (`service.log`, and its rotated
    copies) written since the log's first line, and the lines `scdash.py` passes in
    (`service_lines`: its status's telemetry block, or that the service is not running).
 
 Rules this file keeps, and why:
 
-- **It connects to nothing.** No socket, no request: the game's port, or any port a file names, is
+- **It connects to nothing.** No connection, no request: the game's port, or any port a file names, is
   never touched. The one request the command makes is the dashboard's own status call, made in
-  `scdash.py` (`cmd_telemetry_facts`) as `status` makes it. `test_telemetry_path` holds every
-  `telemetry*.py` file to no socket write and no connect.
-- **The passphrase is never shown.** `Secret.reveal()` is called in one function only, `_shape`,
-  for its length and for the shape test, and neither can rebuild it. Every printed line from a file
+  `scdash.py` (`cmd_telemetry_facts`) as `status` makes it. `test_telemetry_static` holds every
+  `telemetry*.py` file to no network code at all.
+- **The passphrase is never shown.** Nothing here reads it. Every printed line from a file
   passes `mask()` first: on a line holding `passphrase` (case ignored) followed later by `=` or `:`
   and more text, everything after that mark becomes `<masked>`; a line holding `Bearer ` (case
   ignored) is cut there the same way; only then is a line cut to `CUT` characters. A `user.cfg` or
@@ -63,9 +62,7 @@ CUT = 240                   # a printed line's length at most, after the mask
 PIECE = 1 << 20             # the log is read in pieces of this size
 LONG = 64 * 1024            # a longer line is kept in its first LONG bytes
 MASK = "<masked>"
-SOURCES = ("own", "both", "sdk")          # the dashboard's telemetry.source (config.TELEMETRY_SOURCES)
 SERVICE_LOG = "service.log"
-GENERATED = re.compile(r"[a-z]+(-[a-z]+)+")       # the game's generated shape [PTU: `pilot-vanguard-missile`]
 
 _PHRASES_LOWER = tuple(p.lower() for p in PHRASES)
 _STAMP = re.compile(rb"^<(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.(\d{1,6}))?Z>")   # UTC [seen]
@@ -97,14 +94,6 @@ def shown(text):
     text = mask(clean_text(text) or "")
     return text if len(text) <= CUT else text[:CUT - 3] + "..."
 
-
-def _shape(secret):
-    """(length, "generated" or "other") of a passphrase: the one place `reveal()` is called."""
-    text = secret.reveal()
-    return len(text), ("generated" if GENERATED.fullmatch(text) else "other")
-
-
-# ---------------------------------------------------------------------------- times
 
 def when(t):
     """'Dec 17 2026, 6:38:12 PM' in this computer's zone, for epoch seconds; '?' for None."""
@@ -260,19 +249,13 @@ def read_ours(data_dir, since):
 
 # ---------------------------------------------------------------------------- the report
 
-def facts(log_file, live_dir, data_dir, service_lines=(), environ=None, source="own"):
+def facts(log_file, live_dir, data_dir, service_lines=(), environ=None):
     """(exit code, [lines]) for the command: the four parts of the module's text. `log_file` is the
     game's log, `live_dir` the game's LIVE folder (its profile and user.cfg), `data_dir` the
-    dashboard's data folder (service.log, and the rescue file), `service_lines` the status lines
-    `scdash.py` made, `environ` the environment for the switches (None: this process's).
-
-    `source` (plan T1009 stage S4a): the dashboard's `telemetry.source`, printed under the title.
-    With "sdk" the game's side is read switches only (`telemetry_auth.read_switches`: Python reads
-    no passphrase there, R-P7), and the passphrase's facts are the bridge's (`scbridge facts`), which
-    this command could run only through a function of `telemetry_sdk.py` (R-P10): S3 gave none, so
-    part 3 says so instead of reading them."""
+    dashboard's data folder (service.log), `service_lines` the status lines
+    `scdash.py` made, `environ` the environment for the switches (None: this process's)."""
     out = ["Telemetry facts, read from files only (nothing here connects to the game)",
-           "Source: %s" % (source if source in SOURCES else "own"), ""]
+           "Source: sdk", ""]
     log_file = Path(log_file)
     try:
         log = read_log(log_file)
@@ -309,7 +292,7 @@ def facts(log_file, live_dir, data_dir, service_lines=(), environ=None, source="
         out.append("  No line holds: %s" % ", ".join(missing))
     out.append("")
 
-    out += _game_side(live_dir, data_dir, environ, first, last, source)
+    out += _game_side(live_dir, environ, first, last)
     out.append("")
 
     out.append("4. Our side")
@@ -330,14 +313,9 @@ def facts(log_file, live_dir, data_dir, service_lines=(), environ=None, source="
     return 0, out
 
 
-def _game_side(live_dir, data_dir, environ, first, last, source="own"):
-    """Part 3: the game's side, as `telemetry_auth.read_game_side` gives it; with `source` "sdk" as
-    `telemetry_auth.read_switches` gives it, and no passphrase read (`facts`)."""
-    sdk = source == "sdk"
-    if sdk:
-        side = telemetry_auth.read_switches(live_dir, environ)._asdict()
-    else:
-        side = telemetry_auth.read_game_side(live_dir, data_dir, environ)._asdict()
+def _game_side(live_dir, environ, first, last):
+    """Part 3: the game's side, as `telemetry_auth.read_switches` gives it."""
+    side = telemetry_auth.read_switches(live_dir, environ)._asdict()
     out = ["3. The game's side (read from %s)" % (live_dir if live_dir is not None else "no LIVE folder")]
     for name in ("enabled", "port", "external", "triggers", "debug"):
         value = side[name]
@@ -345,26 +323,15 @@ def _game_side(live_dir, data_dir, environ, first, last, source="own"):
     stamp = side["stamp"] if isinstance(side["stamp"], dict) else {}
     for source in telemetry_auth.SOURCES:
         got = stamp.get(source)
-        label = "rescue file" if source == "file" else source
         words = "%s, " % side["profile"] if source == "profile" else ""    # read, missing or unreadable
         if got is None:
-            out.append("  %-12s %snot opened" % (label, words))
+            out.append("  %-12s %snot opened" % (source, words))
             continue
         t = got[0] / 1e9
         words += "written %s, %s bytes" % (when(t), format(got[1], ","))
         if source == "profile":
             words += ": %s" % relation(t, first, last)
-        out.append("  %-12s %s" % (label, words))
-    if sdk:
-        out.append("  Passphrase: not read here (source sdk: CIG's bridge reads it). Its facts come from")
-        out.append("    `scbridge facts`, which telemetry_sdk.py has no function to run yet (stage S3 gave none)")
-        return out
-    out.append("  Passphrase, per source (never its text):")
-    held = {source: _shape(secret) for source, secret in side["candidates"]}
-    for i, source in enumerate(telemetry_auth.SOURCES):
-        if source in held:
-            length, shape = held[source]
-            out.append("    %-10s found, %d characters, shape: %s" % (source, length, shape))
-        else:
-            out.append("    %-10s none found%s" % (source, " (or the same text as a source above)" if i else ""))
+        out.append("  %-12s %s" % (source, words))
+    out.append("  Passphrase: not read here (CIG's bridge reads it); `scsdk/bin/scbridge.exe facts --live DIR` has")
+    out.append("    its facts")
     return out

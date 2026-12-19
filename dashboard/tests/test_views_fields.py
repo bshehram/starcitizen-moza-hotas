@@ -1,15 +1,16 @@
 """Stage BM of plan T1009 ("Stage B, the page stages", P.4 to P.6): the views' keys for 5.0's fields.
 
-On the SDK path (`Readouts` with source "sdk") the payload gains `readouts.ship.fight`, `.law` and
-`.mode.spooling`, Travel's `qt`, `tracked` on Now, Combat and Cargo, and Now's `where`; on "own" and
-"both", on 4.10 and with no model none of them exists and the payload is the one before this stage,
-byte for byte (requirement PG-1).
+From `Readouts`' model the payload gains `readouts.ship.fight`, `.law` and `.mode.spooling`, Travel's `qt`,
+`tracked` on Now, Combat and Cargo, and Now's `where`; from a model without stage B's keys
+(`tf.without_stage_b`) and with no model none of them exists and the payload is the one before this
+stage, byte for byte (requirement PG-1; the reader that gave such models left at stage S7, and the pins
+still hold what the views make of the older readings).
 
-- `OwnIsTodays`: the digests of `board.build`'s payload for five scenes and four views (`PINNED`).
+- `WithoutStageB`: the digests of `board.build`'s payload for five scenes and four views (`PINNED`).
   **Pinned on commit bc14aea**, the tree before the stage's first edit, and unchanged since. The
   scenes read tracked samples and the tracked `reference/` folder only (a RefData with `prices` in an
   empty folder, as views_baseline.py builds it), so a stage that changes one of those tables, or a view
-  for "own" on purpose, pins again: `python tests/test_views_fields.py --digests` prints them, run in a
+  for such a model on purpose, pins again: `python tests/test_views_fields.py --digests` prints them, run in a
   tree whose `scdash/` is the one to keep.
 - one class per key (K1 to K6), then `TextsOnlyWhereNamed` (PG-2) and `ProjectionUnchanged` (PG-3).
 
@@ -81,12 +82,12 @@ def payload(view, m, rig=None, sample=None):
     return p
 
 
-def scene_model(name, source):
-    """The model of one of SCENES, sampled from a reader of `source`."""
+def scene_model(name):
+    """The model of one of SCENES, without stage B's keys."""
     over = SCENES[name]
     if over is None:
         return None
-    m = tf.sampled(tf.SdkStandIn(r=tf.readings(**dict(TODAY, **over))), source=source)
+    m = tf.without_stage_b(tf.sampled(tf.SdkStandIn(r=tf.readings(**dict(TODAY, **over)))))
     return dict(m, stale=True) if name == "stale" else m
 
 
@@ -95,10 +96,10 @@ def digest(p):
                           .encode("utf-8")).hexdigest()
 
 
-def digests(source):
+def digests():
     out = {}
     for scene in SCENES:
-        m = scene_model(scene, source)
+        m = scene_model(scene)
         rig = RIG if scene in ("pilot", "stale") else None
         out[scene] = {view: digest(payload(view, m, rig)) for view in VIEWS}
     return out
@@ -138,22 +139,19 @@ PINNED = {
 }
 
 
-class OwnIsTodays(unittest.TestCase):
+class WithoutStageB(unittest.TestCase):
     """PG-1: pinned on commit bc14aea, before the stage's first edit (the module's docstring)."""
 
     maxDiff = None
 
-    def test_own(self):
-        self.assertEqual(digests("own"), PINNED)
-
-    def test_both(self):
-        self.assertEqual(digests("both"), PINNED)
+    def test_the_payload_is_the_one_before_the_stage(self):
+        self.assertEqual(digests(), PINNED)
 
     def test_the_scenes_differ(self):
         """So the pins can fail: the scenes' payloads are not one payload, and the band is in them."""
         for view in VIEWS:
             self.assertEqual(len({PINNED[s][view] for s in SCENES}), len(SCENES), view)
-        self.assertEqual(payload("now", scene_model("pilot", "own"), RIG)["readouts"]["ship"]["mode"]["text"], "SCM/GUN")
+        self.assertEqual(payload("now", scene_model("pilot"), RIG)["readouts"]["ship"]["mode"]["text"], "SCM/GUN")
 
 
 def model(tracked=tf.DROP, hierarchy=("Stanton", "Invented Moon", "Invented Outpost"), c=None, f=None, texts=True,
@@ -166,8 +164,8 @@ def model(tracked=tf.DROP, hierarchy=("Stanton", "Invented Moon", "Invented Outp
 NEW_SHIP_KEYS = {"fight", "law"}
 
 
-class OnlyOnTheSdkPath(unittest.TestCase):
-    """PG-1, the keys by name: absent on own, both and no model; there, even when null, on the SDK path."""
+class TheNewKeys(unittest.TestCase):
+    """PG-1, the keys by name: absent without stage B's keys and with no model; there, even when null, in every model of `Readouts`."""
 
     MODEL_KEYS = {"now": {"tracked", "where"}, "travel": {"qt"}, "combat": {"tracked"}, "cargo": {"tracked"}}
 
@@ -175,7 +173,7 @@ class OnlyOnTheSdkPath(unittest.TestCase):
         gone = {k: tf.DROP for k in tf.ro.STAGE_B}
         bare = model(c={}, hierarchy=None, game_state="IN_GAME", **{k: v for k, v in gone.items() if k != "game_state"})
         for view in VIEWS:
-            today = payload(view, scene_model("pilot", "own"), RIG)
+            today = payload(view, scene_model("pilot"), RIG)
             for m in (model(), bare):
                 p = payload(view, m, RIG)
                 self.assertEqual(set(p), set(today))
@@ -411,7 +409,7 @@ class Qt(unittest.TestCase):
         self.assertEqual((got["dest"], got["eta"]), (None, "5:12"))
 
     def test_the_logs_destination_is_untouched(self):
-        own, sdk = payload("travel", scene_model("pilot", "own")), payload("travel", model())
+        own, sdk = payload("travel", scene_model("pilot")), payload("travel", model())
         self.assertIsNotNone(own["model"]["dest"])
         self.assertEqual(own["model"]["dest"], sdk["model"]["dest"])
 
@@ -485,7 +483,7 @@ class Tracked(unittest.TestCase):
 
     def test_the_views_own_contract_is_unchanged(self):
         for view in ("now", "combat", "cargo"):
-            own = payload(view, scene_model("pilot", "own"))["model"]["contract"]
+            own = payload(view, scene_model("pilot"))["model"]["contract"]
             self.assertIsNotNone(own)
             self.assertEqual(payload(view, model())["model"]["contract"], own, view)
 
@@ -528,7 +526,7 @@ class Where(unittest.TestCase):
         self.assertIsNone(payload("now", dict(model(), stale=True))["model"]["where"])
 
     def test_the_logs_location_is_unchanged(self):
-        own = payload("now", scene_model("pilot", "own"))["model"]["location"]
+        own = payload("now", scene_model("pilot"))["model"]["location"]
         self.assertIsNotNone(own)
         self.assertEqual(payload("now", model())["model"]["location"], own)
 
@@ -585,7 +583,7 @@ class ProjectionUnchanged(unittest.TestCase):
 
     def test_the_page_line(self):
         for view in VIEWS:
-            own = service.page_projection(payload(view, scene_model("pilot", "own"), RIG))
+            own = service.page_projection(payload(view, scene_model("pilot"), RIG))
             got = service.page_projection(payload(view, canary_model(), RIG))
             self.assertEqual((list(got), list(got["band"])), (list(own), list(own["band"])), view)
             self.assertLessEqual(set(got), recorder.PAGE_KEYS, "no key the recorder would refuse (review T1042)")
@@ -596,6 +594,6 @@ class ProjectionUnchanged(unittest.TestCase):
 
 if __name__ == "__main__":
     if "--digests" in sys.argv[1:]:
-        print(json.dumps(digests("own"), indent=1))
+        print(json.dumps(digests(), indent=1))
     else:
         unittest.main()

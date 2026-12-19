@@ -66,7 +66,7 @@ class Commands(unittest.TestCase):
             out = cli("replay", target, "--data", self.tmp)
             self.assertEqual(out.returncode, 1)
             self.assertEqual(out.stdout.strip(),
-                             "scffb: the file is not a trace or a capture this can read")
+                             "scffb: the file is not a trace this can read")
 
     def test_replay_command_prints_the_commands(self):
         """Done when 3, through the entry script."""

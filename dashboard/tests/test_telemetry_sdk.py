@@ -1,4 +1,4 @@
-"""`telemetry_sdk.SdkReader` and `Comparer` (plan T1009 4.3 and 4.4, stage S3).
+"""`telemetry_sdk.SdkReader` (plan T1009 4.3, stage S3).
 
 Every run is of `fake_bridge.py` (a scripted stand-in), handed in through `popen=` with a program
 file of the test's own, its build.json and manifest: nothing here starts `scsdk/bin/scbridge.exe`
@@ -17,6 +17,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import scdash_testlib as lib
 import test_telemetry_layout as tl
@@ -164,8 +165,6 @@ class CleanRun(Base):
         self.assertEqual(snap["schema"], "0123456789abcdef")
         self.assertEqual(snap["other"]["header"]["sequence"], 1003)
         self.assertIs(r.latest()[0], snap, "one build per frame")
-        self.assertEqual(r.at(1001)["other"]["header"]["sequence"], 1001)
-        self.assertIsNone(r.at(1002))
         self.assertTrue(wait_for(lambda: r.contract() is not None))
         self.assertEqual(r.contract(), {"revision": 3, "details": {"title": "Invented Contract", "objectives_total": 4}})
         st = r.status()
@@ -188,14 +187,41 @@ class CleanRun(Base):
         self.assertTrue(wait_for(lambda: r.status()["starts"] == 2 and r.connected))
         self.assertEqual(la.overlaps, 0)
 
-    def test_fields_none_and_capture_arguments(self):
+    def test_fields_none_and_no_capture(self):
         la = self.script([CONNECTED, {"wait_stdin": True}])
-        r = self.reader(la, fields=False, default_port=PORT, capture_file=self.dir / "c.sctlm", capture_max=1000)
+        r = self.reader(la, fields=False, default_port=PORT)
         r.start()
         self.assertTrue(wait_for(lambda: la.runs()))
-        self.assertEqual(la.runs()[0][0][-6:], ["--fields", "none", "--capture", str(self.dir / "c.sctlm"),
-                                                "--capture-max-bytes", "1000"])
+        self.assertEqual(la.runs()[0][0][-2:], ["--fields", "none"])
         self.assertIsNone(r.fields())
+
+    def test_each_start_of_the_bridge_asks_for_a_capture_file_of_its_own(self):
+        """The bridge creates its capture file anew, so two launches of the game must not share a name
+        (T1044, Dec 19, 2026). Here the gate shuts and opens once between the starts, as the game's exit
+        and next launch do; a name that cannot be made costs the capture, not the stream."""
+        la = self.script([CONNECTED, {"wait_stdin": True}])
+        asked, gate = [], [True]
+
+        def name():
+            asked.append(1)
+            if len(asked) == 3:
+                raise OSError("no folder")
+            return self.dir / ("c%d.sctlm" % len(asked))
+
+        r = self.reader(la, default_port=PORT, capture_file=name, capture_max=1000)
+        r.game_running = lambda: gate[0]
+        r.start()
+        for n in (1, 2, 3):
+            self.assertTrue(wait_for(lambda: len(la.runs()) == n and r.connected), r.status())
+            gate[0] = False
+            self.assertTrue(wait_for(lambda: self.state(r) == ("idle", sdk.REASON_NOT_RUNNING)), r.status())
+            gate[0] = True
+        r.stop()
+        self.assertTrue(r.join(8))
+        for argv, want in zip([c[0] for c in la.runs()], (["--capture", str(self.dir / "c1.sctlm"), "--capture-max-bytes", "1000"],
+                                                          ["--capture", str(self.dir / "c2.sctlm"), "--capture-max-bytes", "1000"],
+                                                          [])):
+            self.assertEqual(argv[argv.index("text") + 1:], want)
 
 
 class Lines(Base):
@@ -208,6 +234,15 @@ class Lines(Base):
 
     def feed(self, obj):
         self.r._line(json.dumps(obj).encode("utf-8") + b"\n")
+
+    def test_a_frame_that_cannot_be_built_is_tried_once(self):
+        self.feed(frame(1, SHIP)["line"])
+        with mock.patch.object(self.r._readings, "build", side_effect=ValueError("invented")) as build:
+            for _ in range(3):
+                self.assertIsNone(self.r.latest()[0])
+        self.assertEqual((build.call_count, self.r.status()["decode_errors"]), (1, 1))
+        self.feed(frame(2, SHIP)["line"])
+        self.assertIsNotNone(self.r.latest()[0], "the next frame is read")
 
     def test_each_row_of_the_state_table(self):
         rows = [({"state": "connecting", "auth": "profile", "attempt": 0}, ("waiting", "connecting")),
@@ -316,7 +351,6 @@ class Robust(Base):
         r.start()
         self.assertTrue(wait_for(lambda: r.status()["frames"] == 10000, 30))
         self.assertLess(time.monotonic() - t0, 15)
-        self.assertLessEqual(len(r._ring), sdk.RING)
         self.assertLessEqual(len(r._events), sdk.EVENT_KEEP)
         self.assertEqual(r.latest()[0]["other"]["header"]["sequence"], 10000)
         self.assertEqual(len(r.take_events()), sdk.EVENT_KEEP)
@@ -417,7 +451,7 @@ class Privacy(Base):
         r = self.reader(la, default_port=PORT)
         r.start()
         self.assertTrue(wait_for(lambda: r.contract() is not None and r.status()["bridge_log"]))
-        out = [r.latest(), r.latest(allow_stale=True), r.at(77), r.contract(), r.fields(), r.take_events(), r.status()]
+        out = [r.latest(), r.latest(allow_stale=True), r.contract(), r.fields(), r.take_events(), r.status()]
         text = repr(out)
         for canary in CANARIES + (PASSPHRASE,):
             self.assertNotIn(canary, text)
@@ -478,6 +512,27 @@ class Lifetime(Base):
         time.sleep(0.3)
         self.assertEqual(la.calls, ["layout"])
         self.assertEqual(r.status()["starts"], 0)
+
+    def test_the_port_given_during_the_layout_call_is_the_one_used(self):
+        la, r = self.slow()
+        r.set_port(PORT + 1)
+        args = []
+        with mock.patch.object(r, "_args", side_effect=lambda port: args.append(port) or []):
+            la.release.set()
+            self.assertTrue(wait_for(lambda: args))
+            r.stop()
+            r.join(8)
+        self.assertEqual(args[0], PORT + 1)
+
+    def test_a_game_check_that_raises_is_a_shut_gate_and_the_thread_lives(self):
+        la = self.script([CONNECTED, {"wait_stdin": True}])
+        r = self.reader(la, default_port=PORT)
+        r.game_running = mock.Mock(side_effect=OSError("invented"))
+        r.start()
+        self.assertTrue(wait_for(lambda: self.state(r) == ("idle", sdk.REASON_NOT_RUNNING)))
+        self.assertEqual(la.runs(), [])
+        r.game_running = lambda: True
+        self.assertTrue(wait_for(lambda: r.connected), r.status())
 
     def test_stop_during_the_layout_call_starts_no_run(self):
         la, r = self.slow()
@@ -569,10 +624,9 @@ class BridgeLog(Base):
         from scdash import readouts as ro
         steps = [HELLO, CONNECTED] + [{"stderr": x} for x, _ in reversed(STDERR)] + [{"wait_stdin": True}]
         la = self.script(steps)
-        made = ro.Readouts(None, None, live_dir=self.live, data_dir=self.dir / "data", source="sdk",
+        made = ro.Readouts(live_dir=self.live,
                            bridge={"program": self.program, "build": self.build, "manifest": self.manifest,
-                                   "popen": la, "waiter": lambda ev, s: ev.wait(min(s, 0.05))},
-                           compare_dir=self.dir / "compare")
+                                   "popen": la, "waiter": lambda ev, s: ev.wait(min(s, 0.05))})
         r = made._reader
         self.readers.append(r)
         self.assertIsInstance(r, sdk.SdkReader)
@@ -591,68 +645,6 @@ class BridgeLog(Base):
             self.assertNotIn(PASSPHRASE, text)
 
 
-class StubReader:
-    def __init__(self):
-        self.snap, self.frames, self.ats, self.st = None, {}, [], {"state": "streaming", "frames": 0, "gap_total": 0}
-
-    def latest(self, allow_stale=False):
-        return self.snap, 0.1
-
-    def at(self, sequence):
-        self.ats.append(sequence)
-        return self.frames.get(sequence)
-
-    def status(self):
-        return dict(self.st)
-
-
-def snap(seq, speed=212.5):
-    return {"source": "telemetry", "stale": False, "schema": "x", "readings": {"speed_mps": speed},
-            "withheld": {}, "other": {"header": {"sequence": seq}}}
-
-
-class Compare(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="scdash-cmp-")
-        self.clock = Clock()
-        self.own, self.shadow = StubReader(), StubReader()
-        self.c = sdk.Comparer(self.own, self.shadow, self.clock, out_dir=Path(self.tmp.name) / "compare",
-                              wall=lambda: 1797612345.0)
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def step(self, own=None, shadow=None, frames=1):
-        self.own.snap = own
-        if shadow is not None:
-            self.shadow.frames[shadow["other"]["header"]["sequence"]] = shadow
-        self.shadow.st["frames"] += frames
-        self.c.step()
-        self.clock.t += 1
-
-    def test_same_differ_missed_and_the_summary(self):
-        self.step(snap(1), snap(1, 212.5000001), frames=0)
-        self.step(snap(2), snap(2, 99.0))
-        self.step(snap(3))
-        self.step(None)
-        self.assertEqual((self.c.paired, self.c.same, self.c.differ, self.c.missed), (2, 1, 1, 1))
-        self.assertEqual(self.c.diff_paths, ["readings.speed_mps"])
-        files = list((Path(self.tmp.name) / "compare").glob("*.json"))
-        self.assertEqual([f.name for f in files], ["20261218T164545Z-2.json"])
-        self.assertEqual(json.loads(files[0].read_text(encoding="utf-8"))["sdk"]["readings"], {"speed_mps": 99.0})
-        self.shadow.st.update(gap_total=12)
-        self.assertEqual(self.c.summary(), "stream compare: paired=2 same=1 differ=1 missed=1 bridge_frames=3 "
-                                           "bridge_gap=12 no_bridge=0 first_s=1.0")
-        self.assertEqual(self.shadow.ats, [1, 2, 3])
-
-    def test_no_bridge_is_counted_and_nothing_raises(self):
-        self.shadow.st["state"] = "no bridge"
-        self.step({"other": "x"})
-        self.step({"other": {"header": {"sequence": True}}})
-        self.assertEqual((self.c.no_bridge, self.c.paired), (1, 0))
-        self.assertIn("first_s=none", sdk.Comparer(self.own, self.shadow, self.clock, out_dir=self.tmp.name).summary())
-
-
 REPO = Path(lib.DASHBOARD).parent
 BIN = REPO / "scsdk" / "bin"
 
@@ -666,11 +658,11 @@ class EndToEnd(Base):
         tl.real_layout_or_skip(self)
         pp = self.dir / "passphrase.txt"
         pp.write_text(PASSPHRASE, encoding="utf-8")
-        mock = subprocess.Popen([str(BIN / "scbridge-mock.exe"), "--passphrase-file", str(pp), "--interval-ms", "50"],
+        server = subprocess.Popen([str(BIN / "scbridge-mock.exe"), "--passphrase-file", str(pp), "--interval-ms", "50"],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
-            first = json.loads(mock.stdout.readline().decode("utf-8"))
+            first = json.loads(server.stdout.readline().decode("utf-8"))
             port = int(first["addr"].rsplit(":", 1)[1])
             self.assertTrue(first["addr"].startswith("127.0.0.1:"))
             r = sdk.SdkReader(self.live, game_running=lambda: True, default_port=port)
@@ -686,9 +678,9 @@ class EndToEnd(Base):
             r.stop()
             self.assertTrue(r.join(8))
         finally:
-            mock.stdin.close()
-            rest = mock.stdout.read().decode("utf-8", "replace")
-            mock.wait(10)
+            server.stdin.close()
+            rest = server.stdout.read().decode("utf-8", "replace")
+            server.wait(10)
         counters = [json.loads(x) for x in rest.splitlines() if '"counters"' in x]
         self.assertTrue(counters)
         self.assertEqual(counters[-1].get("trigger_calls"), 0)

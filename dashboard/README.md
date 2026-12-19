@@ -63,7 +63,8 @@ Nothing else is required. Optional:
 - **A second monitor**, standing in portrait (1080 x 1920) or lying flat (1920 x 1080). Without one
   the window opens on your main screen.
 - **The game's telemetry stream**, for the ship band and your aUEC balance: one switch in the
-  game's options ([Optional: the telemetry stream](#optional-the-telemetry-stream)).
+  game's options, and one small program to build on Cloud Imperium Games' own SDK
+  ([Optional: the telemetry stream](#optional-the-telemetry-stream)).
 - **The MOZA rig** (AB6 base with the MHG grip, and the MTQ throttle), for the rig reference's
   pages and the rig reader. The joystick check at launch expects it by default; with other hardware
   you list your own devices or turn the check off ([The joystick check](#the-joystick-check)).
@@ -243,6 +244,8 @@ Running: pid 9120, http://127.0.0.1:47826/, up 41 min (live mode)
   Game      running since 7:02 PM
   Window    with the game side; ...
   Telemetry streaming on port 2942
+  Source    sdk (CIG's bridge feeds the page)
+  Bridge    connected; sdk sc-5.0.4; frames 8210; exits 0
   Terminal  on (config.json); Claude running for 3 min 10 s, the window attached
   Autostart the logon task "SC Dashboard" (registered; installed ...)
   ...       (and about ten more lines: Log, Session, Memory and others)
@@ -774,6 +777,7 @@ player usually changes:
 | `page.orientation` | `"auto"` | The layout (above; also in the pop-up). |
 | `page.controls` | `"show"` | `"hide"` leaves the controls off the activity views (also in the pop-up). |
 | `telemetry.enabled` | `true` | `false` leaves the game's telemetry stream alone ([Telemetry](#optional-the-telemetry-stream)). |
+| `telemetry.capture` | `false` | `true` records the stream to files on this PC ([Telemetry](#optional-the-telemetry-stream)). |
 | `rig_input.enabled` | `false` | `true` reads the MOZA rig's mode buttons ([Rig reader](#optional-the-rig-reader-moza-only)). |
 | `record.enabled` | `false` | `true` keeps a recording of each run of the game ([Session recorder](#optional-the-session-recorder)). |
 | `terminal.enabled` | `false` | The Claude terminal (also in the pop-up). `terminal.program`, `terminal.brief` and the rest are in [Claude terminal](#optional-the-claude-terminal). |
@@ -842,8 +846,8 @@ python dashboard/scdash.py run        # the same in the foreground, until Ctrl+C
 
 Repeating a command is safe: a second `start` finds the running one, a second `stop` says it is not
 running. With no game running the service only looks for the game every 10 seconds. It reads the
-game's files and never writes them, and connects to the game's own telemetry stream on 127.0.0.1
-only as [Telemetry](#optional-the-telemetry-stream) says. It listens on your PC alone (127.0.0.1),
+game's files and never writes them, and reads the game's own telemetry stream, through Cloud Imperium
+Games' client on 127.0.0.1, only as [Telemetry](#optional-the-telemetry-stream) says. It listens on your PC alone (127.0.0.1),
 and runs below normal priority, so it gives way to the game. Each command's options are in its
 help: `python dashboard/scdash.py <command> --help`.
 
@@ -991,16 +995,29 @@ with what it decided last.
 
 Since Star Citizen 5.0 the game has an official, documented telemetry service: a data stream on your
 own PC with your aUEC balance and, in a ship's seat, fuel, speed, gear, power and countermeasures.
-The dashboard reads it for the ship band. The author runs with it on. To switch it on:
+The dashboard reads it for the ship band, through one small program, the *bridge*, built on Cloud
+Imperium Games' (CIG's) own Star Citizen SDK ([`../scsdk/README.md`](../scsdk/README.md)). The author runs
+with it on. To switch it on:
 
-1. In the game, open *Options*, then *Comms, FOIP, VR & Head Tracking*, and set *Game Telemetry* to
+1. Build the bridge, once, with the game closed. It needs [Rust](https://rustup.rs) (on Windows with
+   Microsoft's C++ build tools, which its installer asks for) and
+   [`protoc`](https://github.com/protocolbuffers/protobuf/releases) on your PATH:
+
+   ```powershell
+   python tools/scsdk.py build
+   ```
+
+   *Check:* `python tools/scsdk.py check` ends with `bridge: built`. *Again:* after a `git pull` that
+   brings a newer SDK; `check` says so.
+2. In the game, open *Options*, then *Comms, FOIP, VR & Head Tracking*, and set *Game Telemetry* to
    *Yes*. *Game Telemetry Debug Info* adds the server's figures. Leave *Game Telemetry Actions* off:
    nothing here needs it.
-2. That is all. The game makes a passphrase for it, and the dashboard reads it from the game's own
-   settings file each time, never keeping or showing it.
+3. That is all. The game makes a passphrase for it, which the bridge reads from the game's own
+   settings file and gives to CIG's client, never keeping or showing it. The dashboard itself never
+   sees it.
 
 Know what it means: while the game runs, a program on your PC that has the passphrase can read the
-stream, not only the dashboard, and Cloud Imperium Games say the service may change between releases.
+stream, not only the dashboard, and CIG say the service may change between releases.
 The dashboard works fully without it.
 
 Before 5.0 the stream was undocumented and needed the environment variable
@@ -1010,22 +1027,20 @@ does no harm. To remove it, run `reg delete HKCU\Environment /v GRPC_CLIENT_SERV
 `"telemetry": {"enabled": false}` in `data/config.json` (then `stop` and `start`) makes the
 dashboard leave the stream alone whatever the game does; a `telemetry` value there that cannot be
 used, or a `config.json` that cannot be read when the service starts, leaves it alone too. The
-dashboard connects only on 127.0.0.1, to the port the game announces (2942 unless you changed it),
-only while the game runs, and only reads. A replay never reads it.
+bridge connects only on 127.0.0.1, to the port the game announces (2942 unless you changed it),
+runs only while the game runs, and only reads. A replay never starts it.
 
 *Check:* with the game running, `status`'s `Telemetry` line says `waiting` in the menu and `streaming
-on port 2942` once you are in the world. `refused ... wants a passphrase and none was found` means
-*Game Telemetry* is still off in the game's options; `off: ...` names the setting that turned it off
-here.
+on port 2942` once you are in the world, and the `Bridge` line under it `connected`. `refused ... wants a
+passphrase and none was found` means *Game Telemetry* is still off in the game's options; `no bridge:
+... not built` means step 1 is still to do; `off: ...` names the setting that turned it off here.
 
-**Which reader reads the stream** (`telemetry.source` in `data/config.json`): `"own"` (the default) is
-the dashboard's own reader. `"both"` keeps that reader on the page and runs CIG's own client, the bridge
-built in `scsdk/` (see `scsdk/README.md`), beside it, comparing the two and writing one line of counts to
-`data/service.log` when the game exits; `"sdk"` puts the bridge alone on the page. Any other word turns
-the stream off, as a wrong `enabled` does. With `"both"` or `"sdk"`, `"capture": true` has the bridge
-record the stream to `data/telemetry/capture/` (one file per start of the dashboard, at most 512 MB;
-it holds everything the stream sends, your handle too, and stays on this PC); delete the files you no
-longer need. `status` shows `Source` and `Bridge` lines under `Telemetry` for either.
+**A recording of the stream.** `"telemetry": {"capture": true}` has the bridge record what the game sends to
+`data/telemetry/capture/`, in CIG's capture format: a file of its own for each start of the bridge, so
+usually one for each launch of the game, at most 512 MB each. A file holds everything the stream sends,
+your handle and balance too, and stays on this PC: delete the files you no longer need. An older
+`config.json` may still say which of two readers to use (`"source"`): there is one now, and the word is
+not read.
 
 ## Optional: the rig reader (MOZA only)
 
@@ -1334,7 +1349,7 @@ service writes in its log.
 | The window opens on the wrong screen | The dashboard's browser was already running, so the window opened where that browser put it | Close the dashboard window and open it again with the shortcut. `--main` keeps it on the main screen. |
 | `status`'s `Autostart` line says the task points at a Python that is no longer there | Python was upgraded or moved | `python dashboard/scdash.py install` again. Make the shortcut again too (`shortcut --desktop`). |
 | Find's *Actions* list says it could not be built | No `zstandard` package (Python older than 3.14), or the game's folder was not found | `python -m pip install -r tools/requirements.txt`; set `live` (step 4); then `stop` and `start`. |
-| The ship band never shows | The launcher was not restarted after `setx`, or `telemetry.enabled` is false | `status`'s `Telemetry` line says which ([Telemetry](#optional-the-telemetry-stream)). The band shows only in a seat. |
+| The ship band never shows | *Game Telemetry* is off in the game's options, the bridge is not built, or `telemetry.enabled` is false | `status`'s `Telemetry` line says which ([Telemetry](#optional-the-telemetry-stream)). The band shows only in a seat. |
 | The terminal says `Claude Code was not found` | The service's PATH does not have `claude.exe` | Sign out of Windows and in again, or set `terminal.program` ([Claude terminal](#optional-the-claude-terminal)). |
 | The game will not start after a fresh Windows install | Its anti-cheat is not installed | In PowerShell opened as administrator, run the game's own `EasyAntiCheat_EOS_Setup.exe install <productid>` from `<your LIVE folder>\EasyAntiCheat\`, the id being the `productid` in the `Settings.json` beside it. This is the game's, not the dashboard's. |
 | Your quick timers or hand pick are gone after a crash | The saved state was damaged | The dashboard renamed it to `data/state.damaged.json` and started afresh: your timers can be recovered from that copy. A later damaged file goes to `state.damaged-2.json` and so on; the first copy is never replaced. |
@@ -1392,7 +1407,8 @@ own user (nothing needs administrator rights):
 | The shortcut's Desktop copy | your Desktop | `shortcut --desktop` | delete it; `shortcut --desktop` makes it again |
 | Temporary files | `%TEMP%`: the task's definition while `install` runs; the test runner's `scdash-tests` folder (its timings, and each run's logs) | `install`; the tests | `install` removes its file at once; the runner removes run logs older than 7 days; delete `scdash-tests` whenever you like |
 
-Not the dashboard's own, but set up for it: the launcher variable
+Not the dashboard's own, but set up for it: the bridge in `scsdk/bin/` (delete the folder; its build
+makes it again), the launcher variable from before 5.0
 ([Telemetry](#optional-the-telemetry-stream); `reg delete` undoes it), and Claude Code with its
 sign-in, which live in Claude Code's own folders.
 

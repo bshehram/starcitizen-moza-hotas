@@ -320,7 +320,8 @@ options.
 The game's log is all the dashboard needs. Each of these takes a step of its own, in
 [the dashboard's README](dashboard/README.md#install):
 
-- **The telemetry stream** (the ship band and your balance): one switch in the game's options.
+- **The telemetry stream** (the ship band and your balance): one switch in the game's options, and one
+  small program to build on Cloud Imperium Games' SDK (`python tools/scsdk.py build`).
   Since Star Citizen 5.0 it is an official, documented service; the README says what it shares.
 - **The rig reader** (the band's MODE cell): reads the MOZA throttle's and stick's mode buttons;
   MOZA hardware only. Off until `rig_input.enabled` is `true`.
@@ -368,7 +369,7 @@ tools/              regeneration and validation scripts (run from the project ro
 dashboard/          SC Dashboard: a side-screen companion that reads the game's log (Windows, Python 3)
 prompts/            the role prompts and settings behind the Claude crew setup
 cockpit/            the AB6 base's "Star Citizen" preset from MOZA Cockpit, and how to check and install it
-scsdk/              Cloud Imperium Games' Star Citizen SDK, pinned: its telemetry layout and field catalog, under its own licence
+scsdk/              Cloud Imperium Games' Star Citizen SDK, pinned, and the bridge that reads the game's telemetry with it
 ```
 
 Each folder above has its own README with the details:

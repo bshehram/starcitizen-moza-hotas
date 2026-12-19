@@ -148,7 +148,7 @@ class LimitsInTheBrowser(unittest.TestCase):
         self.page.js("window.__limOver = null; window.__posts = []; window.__restate()")
         self.page.click("#sw-gear")
         self.assertTrue(self.page.wait("document.getElementById('settings').open", 5))
-        self.assertTrue(self.page.wait("document.querySelectorAll('#set-lim .lim__r').length === 6", 5), "the six rows")
+        self.assertTrue(self.page.wait("document.querySelectorAll('#set-lim .lim__r').length === 9", 5), "the nine rows")
         time.sleep(0.3)
 
     def tearDown(self):
@@ -215,10 +215,10 @@ class LimitsInTheBrowser(unittest.TestCase):
                          "Every number is the recommended one. A pair is saved on Enter, or when you leave its row.")
         # another message: its order, its words as text, the recommended pair shown when it differs
         self.page.js(r"""window.__limOver = (p) => { const l = p.service.stats.limits;
-            l.reverse(); l[0].label = '<b>Memory</b> & more'; l[0].warn = 70; p.service.stats.custom = true; };
+            l.reverse(); l.unshift(...l.splice(l.findIndex((r) => r.key === 'mem_pct'), 1)); l[0].label = '<b>Memory</b> & more'; l[0].warn = 70; p.service.stats.custom = true; };
             window.__restate()""")
         rows = self.rows()
-        self.assertEqual(rows[0]["key"], "mem_pct")
+        self.assertEqual([r["key"] for r in rows], ["mem_pct", "loss", "ping", "server_fps", "cpu_load", "vram_pct", "gpu_power_pct", "gpu_temp", "fps"])
         self.assertEqual((rows[0]["name"], rows[0]["bold"], rows[0]["warn"]), ("<b>Memory</b> & more", 0, "70"))
         self.assertEqual(rows[0]["sub"], "%, above · recommended 85 / 95")
         self.assertEqual(rows[0]["changed"], ["1", ""], "the field that is not its recommended number")
@@ -357,7 +357,7 @@ class LimitsMoveThePanel(unittest.TestCase):
         page.size(1080, 1920)
         self.assertTrue(page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20))
         page.click("#sw-gear")
-        self.assertTrue(page.wait("document.querySelectorAll('#set-lim .lim__r').length === 6", 5))
+        self.assertTrue(page.wait("document.querySelectorAll('#set-lim .lim__r').length === 9", 5))
         for which, text in (("warn", "1"), ("bad", "2")):
             sel = ".lim__r[data-key=mem_pct] input[data-lim=%s]" % which
             page.js("document.querySelector(%s).scrollIntoView({block: 'center'})" % json.dumps(sel))
