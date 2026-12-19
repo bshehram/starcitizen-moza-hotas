@@ -2124,28 +2124,64 @@
              d.first ? t("p", "mats__first", d.first) : null);
   }
 
+  /* Travel's quantum part (plan T1009 stage B3, design T1012 D1): the model's `qt` (STATE.md, "`travel`"), which only
+     Star Citizen 5.0's stream gives. Without it, or null (not seated, no quantum drive), the "Heading to" frame is
+     drawn as before. Every word, percent, time and distance is the model's, drawn as sent, and "?" for one it does not
+     know; `dest` is a text of the game's, so it goes to the page as text only. */
+  function qtLine(q) {                       // the drive's state under the log's lines: never toned, no state is a fault
+    const word = cbStr(q.word) || "?", note = cbStr(q.note);
+    return h("p", "qt-state" + (q.busy === true ? " qt-state--busy" : ""), h("span", "qt-state__k", "QT"),
+             h("span", "qt-state__w" + (word === "?" ? " is-unk" : ""), word), note ? h("span", "qt-state__t", note) : null);
+  }
+  function qtColumn(q) {                     // the drive's figures in the clock's place; null: the clock stays
+    const fig = (tag, cls, x) => h(tag, cls + (x && x !== "?" ? "" : " is-unk"), x || "?");
+    if (q.state === "aligning") {
+      const row = (key, part) => {
+        const p = cbObj(part) || {};
+        return [h("span", "qtc__k", key), meter(p.fill, "meter--live"), fig("b", "qtc__v", cbStr(p.text))];
+      };
+      return h("div", "qtc", cap("Quantum drive"), row("Spool", q.spool), row("Calibration", q.calibration));
+    }
+    const eta = cbStr(q.eta), left = cbStr(q.distance);
+    if (q.state !== "traveling" || (!eta && !left)) return null;       // a target with neither: the line's note says so
+    return h("div", "dest__clock", cap("Arrival in"), fig("b", "dest__fig dest__fig--eta num", eta),
+             left ? h("p", "dest__dist" + (left === "?" ? " is-unk" : ""), left + " left") : null);
+  }
+  function qtStaleKey() {                    // at the frame's foot while the values are the last ones
+    return h("p", "stale-key", icon("warn"), RO_KEY_STALE);
+  }
+
   function vTravel(m, b) {
     const out = [];
     out.push(B("dest", "dest frame", { dest: m.dest, since: m.since_ms, since_text: m.since_text, label: m.clock_label,
-                                       from: m.from, fuel: m.fuel, obstructed: m.obstructed }, (d, live) => {
+                                       from: m.from, fuel: m.fuel, obstructed: m.obstructed, qt: m.qt }, (d, live) => {
+      const qt = cbObj(d.qt), named = qt ? cbStr(qt.dest) : null;      // stage B3: the game's name for the target leads the log's
       const main = h("div", "dest__main", cap("Heading to"));
-      if (d.dest) {
-        main.appendChild(lead("p", "dest__name", d.dest.short || d.dest.name, "name", 1));
-        const subs = [d.dest.name && d.dest.name !== d.dest.short ? d.dest.name : null, d.dest.sub].filter(Boolean).join(" · ");
+      if (d.dest || named) {
+        const log = d.dest || {};
+        main.appendChild(lead("p", "dest__name", named || log.short || log.name, "name", 1));
+        const subs = [log.name && log.name !== log.short && log.name !== named ? log.name : null, log.sub].filter(Boolean).join(" · ");
         if (subs) main.appendChild(t("p", "dest__sub", subs, 2));
       } else {
         main.appendChild(h("p", "dest__name dest__name--none", "No destination"));
         main.appendChild(h("p", "dest__sub", "No quantum target is set"));
       }
       const via = [d.from ? "From " + d.from : null, d.fuel ? "fuel estimate " + d.fuel : null].filter(Boolean).join(" · ");
-      if (via) main.appendChild(t("p", "dest__via", via));
+      if (via && (d.dest || !named)) main.appendChild(t("p", "dest__via", via));
+      if (qt) main.appendChild(qtLine(qt));
       if (d.obstructed) main.appendChild(h("p", "dest__warn", icon("warn"), "The game says the destination is obstructed"));
-      const n = h("div", "", main);
-      if (num(d.since)) {
+      const n = h("div", "", main), figures = qt ? qtColumn(qt) : null;
+      if (figures) {                                                   // stage B3: the drive's figures in the clock's place
+        n.appendChild(figures);
+      } else if (num(d.since)) {
         const fig = h("b", "dest__fig num");
         const since = d.since;
         live.push((now) => setText(fig, hms(now - since)));
         n.appendChild(h("div", "dest__clock", cap(d.label || "Since the target was set"), fig, d.since_text ? h("p", "dest__since", d.since_text) : null));
+      }
+      if (qt && qt.stale === true) {
+        for (const part of n.children) part.classList.add("is-stale-part");
+        n.appendChild(qtStaleKey());
       }
       return n;
     }));

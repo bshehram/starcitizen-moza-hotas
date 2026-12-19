@@ -3710,6 +3710,37 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .tdrun__sum b { color: var(--c-text); font-weight: 500; }
 .tdrun__sum .tdck { margin-left: auto; }
 
+/* ---- 5.0's fields: Travel's quantum part (plan T1009 stage B3, design T1012 D1) ---- */
+/* the drive's state on the line under the log's lines: its key and its word, the word in the accent while the drive is
+   busy (aligning, traveling); never a tone: no drive state is a fault */
+.qt-state { display: flex; align-items: baseline; gap: var(--s-3); margin-top: var(--s-3); font-stretch: var(--w-semi); }
+.qt-state__k, .qtc__k { font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em; text-transform: uppercase; color: var(--c-text-3); }
+.qt-state__w { font: 600 var(--t-m)/1 var(--f-ui); letter-spacing: .04em; text-transform: uppercase; color: var(--c-text-2); }
+.qt-state--busy .qt-state__w { color: var(--c-accent); }
+.qt-state__t { color: var(--c-text-3); font-size: var(--t-s); }
+/* the clock's place while aligning: two rows, each its key, a meter and the percent */
+.qtc { flex: none; display: grid; grid-template-columns: auto 200px auto; align-items: center; justify-content: start; gap: var(--s-3); }
+.qtc > .cap { grid-column: 1 / -1; }
+.qtc .meter { height: 12px; }
+.qtc__v { min-width: 3.2em; font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi); font-variant-numeric: tabular-nums; text-align: right; }
+/* traveling: the time left is the figure, the distance under it (beside it in portrait, where the clock is a row) */
+.dest__fig--eta { font-size: var(--t-4xl); }
+.dest__dist { margin-top: var(--s-2); font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi); font-variant-numeric: tabular-nums; color: var(--c-text-2); }
+.dest .is-unk { color: var(--c-text-3); }
+/* the last values, not live ones: the frame's parts dimmed, and the key at the foot, under them in portrait */
+.dest > .is-stale-part { opacity: .45; }
+.dest > .stale-key { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); color: var(--c-text-3); font-size: var(--t-s); }
+.dest > .stale-key .i { font-size: 18px; }
+/* where the frame is a row (landscape, no small tab) the key takes a line of its own; the main part counts as 0 wide
+   when the lines are broken, so a long name never sends the figures down to a line of theirs */
+@container page (orientation: landscape) {
+  @container view (width >= 860px) {
+    .dest:has(> .stale-key) { flex-wrap: wrap; row-gap: var(--s-4); }
+    .dest:has(> .stale-key) > .dest__main { flex-basis: 0; }
+    .dest > .stale-key { flex-basis: 100%; }
+  }
+}
+
 /* ---- Travel's one line, the settings row ---------------------------------------------------------------- */
 .hlist .td-there .i { color: var(--c-accent); }
 .hlist .td-there { color: var(--c-text); font-weight: 500; }
