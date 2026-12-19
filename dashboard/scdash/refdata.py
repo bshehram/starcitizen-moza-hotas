@@ -1973,7 +1973,8 @@ class RefData:
         (its rows, sub rows included, as the builder counts them) at or below `up_to` in `tiers`'
         order; the contracts with no tier word are then left out. `up_to` None is the whole family.
         `up_to` is added. None for a family the table lacks, and for an `up_to` the family's `tiers`
-        lack. `ladder`, `offered`, `site` and the family's own words (giver, shape, kind, view,
+        lack. `board` and `guild` (T1076: where the contracts are taken, and their guild's ranks and standing)
+        are worked out again too. `ladder`, `offered`, `site` and the family's own words (giver, shape, kind, view,
         setting, lawful) stay the whole family's: no row carries the first two, and `site` is a
         summary of the sites table, not a figure."""
         got = self._span_rows(key, up_to)
@@ -2133,6 +2134,40 @@ class RefData:
     def family_keys(self):
         """The families' keys in the table's order; () with no table."""
         return tuple(self._brief_table().families)
+
+    def boards(self):
+        """Where the contract boards stand (briefs.json `boards`, 5.0): {"system", "body", "halls": how many}, each
+        None when the table's is of another type; None with a table that knows no boards (an older build's)."""
+        b = self._brief_table().boards
+        if b is None:
+            return None
+        halls = b.get("halls")
+        return {"system": b["system"] if isinstance(b.get("system"), str) else None,
+                "body": b["body"] if isinstance(b.get("body"), str) else None,
+                "halls": len(halls) if isinstance(halls, list) else None}
+
+    def guild(self, key):
+        """{"name", "ranks", "from"} of a guild of the table (`from`: the standing each rank starts at), a new
+        object, or None. `key` is the table's own."""
+        g = self._brief_table().guilds.get(key) if isinstance(key, str) else None
+        if g is None:
+            return None
+        return {"name": g["name"] if isinstance(g.get("name"), str) else None,
+                "ranks": [x for x in g["ranks"] if isinstance(x, str)] if isinstance(g.get("ranks"), list) else [],
+                "from": list(g["from"]) if isinstance(g.get("from"), list) else []}
+
+    def board_wheres(self, key, up_to=None):
+        """How many of a family's board contracts carry each `where` word (None: the record gives none), over
+        exactly the rows `family_span(key, up_to)` covers; {} with no board contract, or where that answers None."""
+        got = self._span_rows(key, up_to)
+        out = {}
+        for r in got[1] if got is not None else ():
+            b = _field(r, "board")
+            if isinstance(b, _Obj):
+                w = _field(b, "where")
+                w = w if w in SITE_WORDS else None
+                out[w] = out.get(w, 0) + 1
+        return out
 
     def family_contracts(self, key, up_to=None):
         """The internal names of a family's rows (sub rows included), in the table's order; (). With
@@ -2452,6 +2487,8 @@ class _Briefs:
         tiers = _field(top, "tiers")
         self.tiers = tuple(x for x in tiers if isinstance(x, str)) if isinstance(tiers, tuple) and \
             not isinstance(tiers, _Obj) else ()
+        self.boards = _thaw(_field(top, "boards")) if isinstance(_field(top, "boards"), _Obj) else None
+        self.guilds = {k: _thaw(v) for k, v in _map(top, "guilds").items()}
         self.norm_family = _norm_index(self.families)
         self.norm_ladder = _norm_index(self.ladders)
         members = {}
@@ -2523,7 +2560,32 @@ def _span_part(rows, tier_order):
         if harm else None
     for name, f in (("escape", "escape"), ("partial_pay", "partial_pay"), ("has_deadline", "deadline")):
         out[name] = _flag(_field(r, f) is not None for r in rows)
+    out["board"], out["guild"] = _board_part(rows)
     return out
+
+
+_REACH = ("town", "region", "planet", "system")      # the builder's BOARD_REACH, nearest first
+_WHERE = ("open", "indoors", "mixed")                # ... and its BOARD_WHERE
+
+
+def _board_part(rows):
+    """(`board`, `guild`) over `rows` (frozen contract rows), as the builder's `family_board` works them out
+    for a whole family; each None with no contract that has one."""
+    bs = [b for b in (_field(r, "board") for r in rows) if isinstance(b, _Obj)]
+    gs = [g for g in (_field(r, "guild") for r in rows) if isinstance(g, _Obj)]
+    board = guild = None
+    if bs:
+        def each(key):
+            return [_field(b, key) for b in bs]
+        board = {"board": len(bs), "only_board": sum(1 for v in each("mobiglas") if not v), "of": len(rows),
+                 "kinds": sorted(set(k for k in each("kind") if isinstance(k, str))),
+                 "guilds": sorted(set(k for k in each("guild") if isinstance(k, str))),
+                 "reach": [w for w in _REACH if w in each("reach")], "where": [w for w in _WHERE if w in each("where")]}
+    if gs:
+        keys = set(_field(g, "key") for g in gs)
+        guild = {"key": next(iter(keys)) if len(keys) == 1 else None, "rank": _span((_field(g, "rank") or 0) for g in gs),
+                 "rep": _span(_field(g, "rep") for g in gs)}
+    return board, guild
 
 
 GROUP_STEP = 7                     # the step of the mental, risk and skill scales that names help or a group

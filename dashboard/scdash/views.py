@@ -30,6 +30,7 @@ from . import pickgroups
 from . import plan as planlib
 from . import readouts as readoutslib
 from . import sysstats as statslib                     # plan T1049 7.3: the stats panel's own judging
+from . import taken as takenlib                        # T1076: where a board's contract is taken, its guild
 from . import tradedesk as tradelib                 # plan T964 H-V2: what a press asks about, the service's own rule
 from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
 from .catalogs import LAW_WORDS, SETTING_WORDS
@@ -5905,6 +5906,7 @@ def _payout(ctx, c, b):
         lad = ctx.ref.ladder(fam.get("ladder")) if isinstance(fam.get("ladder"), str) else None
         name = (lad or {}).get("name")
         rep = "{:+,.0f}".format(round(r)) + (" with %s" % _cut(name, MAX_NAME_TEXT) if name else "")
+    rep = ", ".join(x for x in (rep, takenlib.guild_rep(row, ctx.ref)) if x) or None      # the guild's beside it (T1076)
     return {"pay": pay, "pay_from": pay_from, "rep": rep,
             "blueprints": _blueprints(row), "partial": _partial(row)}
 
@@ -5950,21 +5952,32 @@ def _site(ctx, c, place):
 
 def _site_lookup(ctx, c, place):
     """The lookup `_site` words, kept apart so that Combat's `brief.site` (stage CB1, ruling U88) reads
-    the same answer for its tones: `RefData.site_for` as `_site` says, or None."""
+    the same answer for its tones: `RefData.site_for` as `_site` says, or None. A contract of a guild hall's
+    board lists no site (T1076): `_board_lookup`."""
     if c["setting"] != "foot":
-        return None
+        return _board_lookup(ctx, c)
     s = ctx.ref.site_for(c["internal"], place)
     if s is not None and s.get("candidates") == 0 and place is not None:
         s = ctx.ref.site_for(c["internal"], None)
-    return s if _whole((s or {}).get("candidates")) else None
+    return s if _whole((s or {}).get("candidates")) else _board_lookup(ctx, c)
+
+
+def _board_lookup(ctx, c):
+    """What a board contract's record says of its site (`taken.board_site`): the template's word for indoors
+    or the open, and whose site the job picks; None for any other contract, and off foot for one whose
+    template gives no word (a delivery or a haul has no site to speak of). On foot an unknown word stays,
+    and reads "?"."""
+    s = takenlib.board_site(ctx.ref.brief_row(c["internal"])) if isinstance(c.get("internal"), str) else None
+    return s if s is not None and (c["setting"] == "foot" or s["where"] is not None) else None
 
 
 def _site_words(s):
-    """The three words of a lookup `_site_lookup` answered: the block's `brief.site` and Combat's."""
+    """The three words of a lookup `_site_lookup` answered: the block's `brief.site` and Combat's. A board
+    contract's has no `candidates` (None), and its `own` is whose site the job picks, where the record says."""
     n = _whole(s["candidates"])
     return {"where": SITE_WHERE.get(s.get("where"), "?"),
-            "own": SITE_OWN.get((s.get("own_people"), s.get("own_not_hostile")), "?"),
-            "candidates": "1 site" if n == 1 else "%s sites" % number(n)}
+            "own": s.get("people") or SITE_OWN.get((s.get("own_people"), s.get("own_not_hostile")), "?"),
+            "candidates": None if n is None else "1 site" if n == 1 else "%s sites" % number(n)}
 
 
 def _brief(ctx, c, b, place):
@@ -5981,9 +5994,10 @@ def _brief(ctx, c, b, place):
             "solo": ctx.ref.scale_word("mental", row.get("mental")),
             "risk": ctx.ref.scale_word("risk", row.get("risk")),
             "group": NOT_SOLOABLE if any(_whole(x) == GROUP_STEP for x in steps) else None,
-            "needs": _needs(ctx, row, fam),
+            "needs": " and ".join(x for x in (_needs(ctx, row, fam), takenlib.guild_needs(row, ctx.ref)) if x) or None,
             "marks": _marks(row),
-            "site": _site(ctx, c, place)}
+            "site": _site(ctx, c, place),
+            "taken": takenlib.taken_text(row, ctx.ref)}
 
 
 def contract_row(ctx, c, order=None):

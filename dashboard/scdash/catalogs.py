@@ -43,6 +43,7 @@ catalog's `prices_from`; `goods_doc` makes its rows and words through the same f
 from .catalog import TEXT_CHARS, TableError, cut, day, encode, place_text
 from .pickgroups import TIER_WORDS, TIERS, valid_key
 from .refdata import _amount_text, _day_ok
+from . import taken as takenlib
 from .words import number
 
 SCHEMA = 1
@@ -527,7 +528,9 @@ def _family_words(fam):
 def contract_row(fam, ref):
     """One family's row of the contract catalog. `group` and `group_text` (ruling U38) are
     worded from `RefData.family_group` over the whole family; group content is `group` "all". `harm`
-    (`harm_text`) and the site cell's `own_text` (`own_text`) since stage CB1 (ruling U89)."""
+    (`harm_text`) and the site cell's `own_text` (`own_text`) since stage CB1 (ruling U89). `taken` (where the
+    contracts are taken, null for the mobiGlas), `taken_at` (the filter's words) and `guild` (what the guild
+    asks and gives) since T1076 (`taken.py`)."""
     key = fam["key"]
     group = ref.family_group(key) or NO_GROUP
     word = group_word(group["of"], group["at"], group["unrated"])
@@ -549,7 +552,9 @@ def contract_row(fam, ref):
            "site": site_cell(fam, ref), "marks": w["marks"], "window": window_text(fam),
            "rep": w["rep"],
            "pay": cut(pay, TEXT_CHARS), "pay_from": pay_from,
-           "blueprints": w["blueprints"], "harm": harm_text(fam)}
+           "blueprints": w["blueprints"], "harm": harm_text(fam),
+           "taken": takenlib.taken_cell(fam, ref), "taken_at": takenlib.at_words(fam, ref),
+           "guild": takenlib.guild_cell(fam, ref)}
     return row
 
 
@@ -568,7 +573,7 @@ def family_card(ref, key, up_to=None):
     None. Every figure is over that span and worded by the function `contract_row` uses for the same
     thing: {"key", "giver", "shape", "setting", "law", "unlawful", "contracts", "contracts_text", "needs", "solo",
     "group", "group_text", "risk", "rep", "pay", "pay_from", "blueprints", "systems", "offered",
-    "marks", "encounter", "site", "harm"}. `unlawful` is True where the family's `lawful` is False,
+    "marks", "encounter", "site", "harm", "taken", "guild"}. `unlawful` is True where the family's `lawful` is False,
     False where True, None otherwise; `solo` and `risk` are `scale_cell`'s `text`; `group` and
     `group_text` come from `family_group(key, up_to)`; `pay` from `pay_cell(fam, ref, up_to)`;
     `offered` and `site` are the whole family's. The card sets no tone and has no `up_to`:
@@ -591,7 +596,8 @@ def family_card(ref, key, up_to=None):
             "risk": (scale_cell(fam, ref, "risk", "risk") or {}).get("text"),
             "rep": w["rep"], "pay": cut(pay, TEXT_CHARS), "pay_from": pay_from, "blueprints": w["blueprints"],
             "systems": w["systems"], "offered": offered_text(fam), "marks": w["marks"],
-            "encounter": _encounter_text(ref, k, up_to), "site": site_cell(fam, ref), "harm": harm_text(fam)}
+            "encounter": _encounter_text(ref, k, up_to), "site": site_cell(fam, ref), "harm": harm_text(fam),
+            "taken": takenlib.taken_cell(fam, ref, up_to), "guild": takenlib.guild_cell(fam, ref)}
 
 
 def _row_order(row):
@@ -624,12 +630,13 @@ def contracts_doc(ref):
                    key=lambda v: (v not in VIEW_ORDER, VIEW_ORDER.index(v) if v in VIEW_ORDER else 0, v))
     settings = [w for w in ("Ship", "On foot", "Vehicle") if any(r["setting"] == w for r in rows)]
     laws = [w for w in ("Lawful", "Unlawful") if any(r["law"] == w for r in rows)]
+    at = [w for w in takenlib.AT if any(w in r["taken_at"] for r in rows)]
     systems.discard(None)
     families = "1 family" if len(rows) == 1 else "%s families" % number(len(rows))
     return {"schema": SCHEMA, "rev": "", "est_from": est_from,
             "families_text": families + " in this build's table",          # T481's K3, CB1 fix 2
             "rows": rows,
-            "filters": {"view": views, "setting": settings, "law": laws,
+            "filters": {"view": views, "setting": settings, "law": laws, "taken": at if len(at) > 1 else [],
                         "system": sorted(systems, key=lambda s: (s.casefold(), s))}}
 
 
