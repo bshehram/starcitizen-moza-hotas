@@ -8548,7 +8548,12 @@
      - A level is drawn in its color alone, the numeral and its meter: the accent (the user's base color)
        at ok, amber at warn, red at bad; the service's level words are not shown (DECISIONS ST-17).
      - The line form (under the rig reference) puts the items at a level first, bad then warn, and counts
-       the ones that wrapped out of sight as "+N": measured after a change, only in that form. */
+       the ones that wrapped out of sight as "+N": measured after a change, only in that form.
+     - The game's server numbers (the event's `server`, 5.0 with its Debug Info option on; plan T1009 stage
+       B6b, design T1012 D4): the line "Server" (its frame rate, ping and packet loss) before priority 2,
+       in the settings line's row in the full form, and SRV and PING among the line form's items. Their
+       cells are in the panel only while the events carry the key (stServer), so without it the panel is the
+       one above; the service words `?` and `–` itself there, and stWrite reads them as no value. */
   const STATS_STALE_MS = 3500;         // no stats event for this long: every value "?"
   const STATS_LEVEL = { ok: "lv-ok", warn: "lv-warn", bad: "lv-bad" };   // a level -> its class (its color alone, ST-17)
   const STATS_STATES = new Set(["off", "capture_off", "starting", "capturing", "no_frames", "unavailable", "failed"]);
@@ -8637,10 +8642,15 @@
     x.items = [item("fps", "FPS", ""), item("temp", "GPU", "°C"), item("gload", "GPU", "%"), item("cload", "CPU", "%")];
     x.line = h("div", "st__line", x.items.map((c) => c.box));
     x.more = h("span", "st__more");
-    ui.stats.append(x.fps.box, h("div", "st__tiles", x.temp.box, x.gload.box, x.cload.box),
-                    h("div", "st__p2w", h("div", "st__sub", x.lim, h("span", "", "1% low ", x.low), h("span", "", x.ms, " ms")),
-                      h("div", "st__p2", x.power.box, x.vram.box, x.mem.box, x.cpow.box)),
-                    x.set, x.line, x.more);
+    x.p2w = h("div", "st__p2w", h("div", "st__sub", x.lim, h("span", "", "1% low ", x.low), h("span", "", x.ms, " ms")),
+              h("div", "st__p2", x.power.box, x.vram.box, x.mem.box, x.cpow.box));
+    ui.stats.append(x.fps.box, h("div", "st__tiles", x.temp.box, x.gload.box, x.cload.box), x.p2w, x.set, x.line, x.more);
+    // the game's server numbers: the line, and the line form's items with two of them after the frame rate;
+    // made here, put into the panel by stServer
+    x.srv = { on: false, cells: [item("fps", "FPS", ""), item("ping", "Ping", "ms"), item("loss", "Loss", "%")],
+              more: [item("srv", "SRV", "fps"), item("ping", "PING", "ms")], pc: x.items };
+    x.srv.line = h("div", "st__srv", h("span", "st__k st__src", "Server"), x.srv.cells.map((c) => c.box));
+    x.srv.all = [x.items[0], ...x.srv.more, ...x.items.slice(1)];
     return x;
   }
 
@@ -8670,9 +8680,11 @@
     if (stp.on && !stp.stale && Date.now() - stp.at > STATS_STALE_MS) drawStats(null);
   }
 
-  /* One value written: `v` is the event's {text, of, fill, level, word}, or null; `none` draws "–". */
+  /* One value written: `v` is the event's {text, of, fill, level, word}, or null; `none` draws "–". The
+     service's own "?" or "–" for a text (the server numbers) is no value: drawn as that mark, without a unit. */
   function stWrite(c, v, none) {
-    const text = v ? stStr(v.text) : null;
+    let text = v ? stStr(v.text) : null;
+    if (text === "?" || text === "–") { none = text === "–"; text = null; }
     const lv = text !== null && STATS_LEVEL[v.level] ? v.level : null;
     setText(c.v, text !== null ? text : none ? "–" : "?");
     const tot = text !== null && c.tot ? stStr(v.of) : null;
@@ -8685,6 +8697,21 @@
       if (c.fill !== fill) { c.fill = fill; c.meter.style.setProperty("--v", fill); }
     }
     return lv;                         // no word and no mark: a level is its color alone (ST-17)
+  }
+  /* The event's `server` drawn: its line and the line form's two items put in with the first event that has
+     the key and taken out with the first that has not; with no event to go by (`d` null: the stale rule)
+     they stay as they are and read "?". Returns the block, or null. */
+  function stServer(d) {
+    const x = stp.cells, srv = x.srv;
+    const s = d ? stObj(d.server) : null;
+    if (d && !!s !== srv.on) {
+      srv.on = !!s;
+      x.items = s ? srv.all : srv.pc;
+      if (s) x.p2w.prepend(srv.line);
+      else for (const n of [srv.line, ...srv.more.map((c) => c.box)]) n.remove();   // stLine puts the two in
+    }
+    if (srv.on) for (const c of srv.cells) stWrite(c, s ? stObj(s[c.name]) : null, false);
+    return s;
   }
   function drawStats(d) {
     const x = stp.cells;
@@ -8713,8 +8740,10 @@
     stWrite(x.mem, d ? stObj(d.mem) : null, false);
     stWrite(x.cpow, cpu ? stObj(cpu.power) : null, false);
     stSettings(d ? stObj(d.settings) : null);
+    const srv = stServer(d);
     // the line form's items: the same values
-    const vals = { fps: fpsV, temp: gpu ? stObj(gpu.temp) : null, gload: gpu ? stObj(gpu.load) : null, cload: cpu ? stObj(cpu.load) : null };
+    const vals = { fps: fpsV, temp: gpu ? stObj(gpu.temp) : null, gload: gpu ? stObj(gpu.load) : null, cload: cpu ? stObj(cpu.load) : null,
+                   srv: srv ? stObj(srv.fps) : null, ping: srv ? stObj(srv.ping) : null };
     for (const c of x.items) c.level = stWrite(c, vals[c.name], c.name === "fps" && none);
     stLine(true);
   }

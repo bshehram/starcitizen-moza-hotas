@@ -971,6 +971,16 @@ body.is-offline .band { display: none; }
 .app[data-stats="on"][data-view="reference"][data-rig-feed="1"] .st__line { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start;
                                                            gap: 60px var(--s-3); white-space: nowrap; }
 
+/* ---- 5.0's fields: the stats panel's server line (plan T1009 stage B6b, design T1012 D4) ---- */
+/* In the panel only while the game sends its server numbers (app.js stServer). The first of priority 2, so in the
+   row form it leads the wrapping items and is left out where they are; in the full form it takes the settings
+   line's row, and the settings line gives way while it is there. */
+.st__srv { display: inline-flex; align-items: baseline; gap: var(--s-3); white-space: nowrap; }
+@container page (orientation: portrait) and (height > 1400px) {
+  .st__srv { grid-column: 1 / -1; grid-row: 4; height: 23px; align-items: center; }
+  .st__p2w:has(> .st__srv) ~ .st__set { display: none; }
+}
+
 /* ------------------------------------------- the x that dismisses a box (plan DX, stage DX-P2)
    The design's option A (the user's choice, Dec 9: the
    gray glyph alone at rest, its cell under the mouse); DECISIONS PG-20. One button style, .dismiss, the

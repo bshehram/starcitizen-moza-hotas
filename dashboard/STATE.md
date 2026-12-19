@@ -2936,7 +2936,7 @@ the next sample after a write or a hand edit (*In force at once* below).
   load" and `mem_pct` "Memory", each "%", 1 to 100. Every number is a whole number. In a live instance
   with `telemetry.source` `sdk`, and nowhere else, three more follow (`config.STATS_SERVER_ROWS`, joined by
   `Service._st_rows`; there whether or not the game's Debug Info option is on): `server_fps` "Server frame
-  rate", "fps", 1 to 1000, low is bad; `ping` "Ping", "ms", 1 to 10000; `loss` "Packet loss", "%", 1 to
+  rate", "fps", 1 to 1000, low is bad; `ping` "Ping", "ms", 1 to 9999; `loss` "Packet loss", "%", 1 to
   100. "The rows in force" below are these six or nine.
 - `warn` and `bad` are the numbers in force (the file's usable pair, else the recommended one); `rec` the
   recommended pair, by the levels' own rule (`sysstats.limit_pair` with no limits, rounded half up):
