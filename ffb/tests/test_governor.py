@@ -173,6 +173,20 @@ class AxisSum(unittest.TestCase):
             live = [round(e.magnitude, 6) for s, e in d.base.live().items() if s in (1, 9)]
             self.assertEqual(live, want, beds)
 
+    def test_a_continuous_command_of_any_rank_is_in_the_axis_sum(self):
+        """Review T1057: a continuous command that says it is an event (rank 0; no effect makes one) was
+        neither kept nor counted, so one already live stayed at its size beside a bed of the cap's."""
+        for rank in (0, 1, 2, None, 7):
+            def wanted(i, rank=rank):
+                odd = tl.command("thrust", 9, "y", CAP, continuous=True)
+                out = [odd if i.seq < 4 else odd._replace(rank=rank)]
+                return out + ([tl.command("boost", 1, "y", CAP, continuous=True)] if i.seq >= 4 else [])
+            d = Driver(wanted)
+            for _ in range(10):
+                d.tick()
+                self.assertLessEqual(d.base.live_sum("y"), CAP + 1e-6, rank)
+            self.assertIn(9, d.base.live(), "it plays on")
+
     def test_R5_two_beds_share_one_factor_an_event_comes_first_whole(self):
         """Two beds of SIZE on y share the cap by one factor (10 each under 20); an event of SIZE
         then plays whole and the two share what it leaves; at its end they are back."""

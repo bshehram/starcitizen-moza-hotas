@@ -56,7 +56,9 @@ or the lower cap a Governor was made with) is shared in this order, each tick:
    or not started, when lowered under MIN_LIVE_PCT). This is the one case in which another effect
    changes a spring's saturation; it is sent at its own again on the tick the event's record ends.
 3. Cadences (rank 1), by slot number: each takes its size, or the room left when that is at least
-   half its size; one that does not fit is not sent (a live one is stopped) and is asked again.
+   half its size; one that does not fit is not sent (a live one is stopped) and is asked again. A
+   continuous command that says it is an event (rank 0; no effect makes one) is taken as a cadence,
+   so that every continuous command is in the axis's sum, whatever its rank says (review T1057).
 4. Beds (rank 2) share what is then left by one factor.
 5. A cadence or a bed that gets less than MIN_LIVE_PCT is not sent, and stopped when live. Stops
    and sends that lower a live size go first, so the sum live on an axis never passes the cap
@@ -472,7 +474,8 @@ class Governor:
             if got < want - EPS and got < MIN_LIVE_PCT:
                 got = 0.0
             keep[slot], taken = (cmd, got), taken + got
-        cadences = {s: v for s, v in list(shots.items()) + list(cont.items()) if _rank(v[0]) == 1}
+        cadences = {s: v for s, v in shots.items() if _rank(v[0]) == 1}
+        cadences.update((s, v) for s, v in cont.items() if _rank(v[0]) < 2)
         for slot in sorted(cadences):
             cmd, size = cadences[slot]
             got = _fit(min(size, cap), cap - taken)
@@ -483,7 +486,7 @@ class Governor:
             elif got > 0:
                 play[slot] = (cmd, got)
             taken += got
-        beds = {s: v for s, v in cont.items() if _rank(v[0]) == 2}
+        beds = {s: v for s, v in cont.items() if s not in cadences}
         total = sum(min(size, cap) for _c, size in beds.values())
         room = max(0.0, cap - taken)
         factor = 1.0 if total <= room else room / total * (1.0 - 1e-12)
