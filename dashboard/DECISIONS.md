@@ -1644,8 +1644,16 @@ hunger's and thirst's (25 and 10 percent) and hydrogen's red (10 percent) are ou
 stream's** (the lead, Dec 19): the page draws three alerts. **A dismissed warning is forgotten once its reading is good again** (the lead, Dec 19, an amendment to the plan): its key
 names no occurrence, so one click on the x would otherwise have hidden that warning for good, restarts included. It keeps PG-20: the box shows again when it comes back, and at red when it was
 dismissed at amber; a stale or missing reading forgets nothing. On by default; `alerts.stream` false takes them out, and a value that cannot be used means off. No alert from
-any other warning lamp, from an open door or from G-safe. Not seen lit yet. *Who:* the missile's, the user, Dec 19, about 9:30 AM ("Keep it"; TM-18
+any other warning lamp, from an open door or from G-safe. Thirst is the first seen lit: 11:12 AM on Dec 19, amber, at 24.7 of 100, gone when the user drank [seen]. *Who:* the missile's, the user, Dec 19, about 9:30 AM ("Keep it"; TM-18
 has the trail); the rest the plan's (Architect, T1049) under the user's "everything", open to change. *Source:* `STATE.md`, "Alert".
+
+**PG-34. Three status pages, picked by hand: Ship, Me, Game (Dec 19; plan T1049, stage EP1; the look T1050).** Ship is one page
+(flight, doors, power, warning lamps, assists, weapons, settings), Me has the vitals, the surroundings and the seat, Game the frame
+times, the network and the server. In the user's frame (portrait, the terminal off) Ship shows all its 62 to 69 cells; smaller
+frames drop Settings, then Weapons, Assists, Warning lamps and Power, and say so. A weapon has the game's own name; one too
+long for its column ends in an ellipsis, whole in the tooltip. *Who:* one Ship page and the readings both on pages and in
+the views' free space, the user, Dec 19, about 7:45 AM (the dialog); the rest the plan's and the design's (T1049, T1050), open to
+change. *Source:* `CLAUDE.md`, "The status pages".
 
 ## 6. Settings: color, light look, layout
 

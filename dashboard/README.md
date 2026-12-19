@@ -337,7 +337,8 @@ same on every PC, whatever hardware and bindings you fly with: on other hardware
 settings pop-up leaves them off those views, and their other blocks get the room.
 
 You can always pick a view by hand ([The desk panel](#the-desk-panel-and-hand-picks)), and one
-view, **Crafting**, is never chosen by a rule: you pick it yourself. Each view
+view, **Crafting**, is never chosen by a rule, nor are the three status pages, **Ship**, **Me** and **Game**:
+you pick them yourself. Each view
 fits itself to its window: when room runs out it drops its least important blocks first, and a list
 it shortens says how many rows it left out ("+ 3 more"). Only a very small window makes a view
 scroll.
@@ -458,6 +459,12 @@ shows it "as logged" ("Sold Quantanium (12 as logged) for 104,300 aUEC").
 
 *From a real session with an example plan.*
 
+**Ship**, **Me** and **Game**, by hand only, with [the telemetry stream](#optional-the-telemetry-stream) on: everything else the
+game's telemetry sends. Ship has the flight figures, the doors, the power, the warning lamps, the flight assists, each
+weapon and the ship's settings; Me your vitals, the air and gravity around you, and your seat; Game the frame times, the network
+and the server. They show what the game says once a second, and "?" for a reading it does not send. A window too small for
+all of it drops the least important sections and names them at the foot. They are new on December 19, 2026.
+
 **Now**, everywhere else: your plan's next step, the materials it needs, what the plan says to do
 here, and the soonest timer. Without a plan it shows where you are, your latest contract and your
 timers. While you are injured, a line under its top row names the newest injury ("Severe injury:
@@ -495,7 +502,7 @@ With [the telemetry stream](#optional-the-telemetry-stream) on, the game's own r
 too, for as long as they last: low blood oxygen, low health, hunger, thirst, a body too cold or too hot,
 radiation, intoxication, and low hydrogen fuel (each amber, then red), low quantum fuel (amber), and an
 incoming missile (red). Each waits three seconds before it shows. The missile does not wait, and stands
-first among them, but it can still light up to a second after the game's own warning. They are new on December 19, 2026, and none has come up in play yet.
+first among them, but it can still light up to a second after the game's own warning. They are new on December 19, 2026; thirst is the first that has come up in play.
 `"alerts": {"stream": false}` in `data/config.json` (then `stop` and `start`) leaves them out.
 
 **The x.** An alert, the plan's note and a pop-up message each carry a small gray **x**: a click
@@ -519,7 +526,7 @@ earliest such first; a timer still counting down stays as it is.
 
 The **menu** button in the status strip opens the desk panel:
 
-- **The thirteen views**, to pick one by hand. The one shown is marked, and the one the rules would
+- **The views**, to pick one by hand. The one shown is marked, and the one the rules would
   choose is tagged "auto". A view you pick stays until the situation changes (a new jump, leg,
   contract, ship, place or session) or until you click **Back to Live**. While it is shown, a quiet
   bar above the alerts says what Live would show, with the way back.
