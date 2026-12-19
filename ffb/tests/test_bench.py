@@ -35,11 +35,15 @@ HANDS_OFF_RAW = {"spring_raw": (10000, 2500), "damper_raw": (10000, 1000)}
 
 
 def pct_of(c):
-    """A sent command's size in percent of full torque: a magnitude or a percent saturation as
-    sent; a raw saturation (RAW_EFFECTS) in the counted unit of 10000, raw / 100, the smallest unit
-    of bench.UNIT_BANDS, so at least its share of torque at any unit the bench can find."""
+    """A sent command's size in percent of full torque, as the bench's per-axis sum counts it: a
+    magnitude or a percent saturation as sent; a raw spring its true share at the measured unit, raw
+    x 100 / 32767 (ruling T831 BL3); a raw damper raw / 100, the counted unit of 10000 (the lead's
+    ruling A2 on stage G-B). Until T1046 both counted raw / 100 here, which the cap of 20 has no
+    room for: the `spring` step's 2,500 would count 25, where it is 7.63 %."""
     size = abs(c.args[SIZE[c.method]])
-    return size / 100.0 if c.method in RAW_EFFECTS else size
+    if c.method == "spring_raw":
+        return size * 100.0 / 32767
+    return size / 100.0 if c.method == "damper_raw" else size
 
 
 def ladder(axis, end=0.01, late=0.0, pp=0.0):
@@ -92,6 +96,15 @@ def at_25(test):
     stack = cap_25()
     stack.__enter__()
     test.addCleanup(stack.close)
+
+
+def at_40(test):
+    """Run this test at the cap of 40 and its raw ceiling, 13,107 (Dec 14 to 19): the rules over 25 %
+    of torque (`top`, plan 4.11) have no ladder value to judge at the shipped 20."""
+    for patch in (mock.patch.object(limits, "HARD_CAP_PCT", 40.0),
+                  mock.patch.object(moza, "RAW_CEILING", 13107)):
+        patch.start()
+        test.addCleanup(patch.stop)
 
 
 def raw_magnitudes(calls):
@@ -191,12 +204,12 @@ class ScaleLadder(unittest.TestCase):
         self.assertEqual((shares[0], shares[-1]), (0.04, 1.0))
         self.assertTrue(all(b / a <= 1.55 for a, b in zip(shares, shares[1:])))
         pct = [bench.at(s) for s in shares]
-        self.assertEqual(moza.raw("magnitude", pct[0]), 524)            # at the cap 40 (T828; 655 at 50)
-        top = moza.raw("magnitude", pct[-1])                            # 13,107, the ceiling 13,107
+        self.assertEqual(moza.raw("magnitude", pct[0]), 262)            # at the cap 20 (T1046; 524 at 40)
+        top = moza.raw("magnitude", pct[-1])                            # 6,553, the ceiling 6,553
         self.assertTrue(0 <= moza.RAW_CEILING - top <= 10, top)
         self.assertTrue(all(moza.raw("magnitude", p) <= moza.RAW_CEILING for p in pct))
         self.assertEqual(bench.STEPS[0], "scale")
-        self.assertAlmostEqual(bench.scale_stop_torque(), 0.65536)       # twice 40 % of 0.8192 (0.8192 at 50)
+        self.assertAlmostEqual(bench.scale_stop_torque(), 0.32768)       # twice 20 % of 0.8192 (0.65536 at 40)
         with cap_25():
             self.assertEqual(moza.raw("magnitude", bench.at(shares[0])), 328)
             self.assertEqual(moza.raw("magnitude", bench.at(shares[-1])), moza.RAW_CEILING)
@@ -308,8 +321,8 @@ class ScaleStops(Tmp):
         r = self.result()
         self.assertEqual(list(r["steps"]), ["scale"])
         self.assertIn("10 % of travel", r["steps"]["scale"]["failed_rule"])
-        # the first push over 5 % (5.44 % at the cap of 40, 6.8 % at 50) is the last thing sent
-        self.assertEqual(max(abs(c.args[SIZE[c.method]]) for c in self.sent()), bench.at(0.136))
+        # the first push over 5 % (6 % at the cap of 20, 5.44 % at 40) is the last thing sent
+        self.assertEqual(max(abs(c.args[SIZE[c.method]]) for c in self.sent()), bench.at(0.3))
         self.assert_none_after_stop_all()
 
     def test_8_a_square_that_would_pass_the_line_stops_the_next_value(self):
@@ -334,8 +347,8 @@ class ScaleStops(Tmp):
             return (reading[0], bench.scale_stop_torque() + 0.1) if big else reading
         self.assertEqual(self.run_scale(torque=strong), bench.EXIT_FAIL)
         self.assertIn("torque reading", self.result()["steps"]["scale"]["failed_rule"])
-        # the first value of 7.5 % or more (8 % at the cap of 40, 10 % at 50): its fast square stops it
-        self.assertEqual(max(abs(c.args[SIZE[c.method]]) for c in self.sent()), bench.at(0.2))
+        # the first value of 7.5 % or more (8.8 % at the cap of 20, 8 % at 40): its fast square stops it
+        self.assertEqual(max(abs(c.args[SIZE[c.method]]) for c in self.sent()), bench.at(0.44))
         self.assert_none_after_stop_all()
 
     def test_a_stick_that_is_never_still_fails_before_any_push(self):
@@ -352,7 +365,7 @@ class ScaleStops(Tmp):
         asked = bench.PERIOD_ASKED_MS
         for mapping, words in (({100: 10, 140: 14}, "period:"),
                                ({100: 1000, 140: 1400}, "period: none measured on y, 100 asked "
-                                                        "(fit 0.1"),      # a poor fit (T836 S4)
+                                                        "(fit 0.2"),      # a poor fit (T836 S4)
                                ({140: 100}, "period: ")):
             b = self.bench(read_s=0.019, period_map=lambda p, m=mapping: m.get(p, p))
             self.assertEqual(b.run(("scale",)), bench.EXIT_FAIL, words)
@@ -874,8 +887,8 @@ class PeriodStep(Tmp):
              "the base's settings differ from the newest scale step's (bench-old.json)"),
             (changed(not_back), "a push of the newest scale step did not come back (bench-old.json)"),
             (changed(x_on_the_other_axis), "the newest scale step's ladder does not check: axis: at "
-                                           "0.3 of the cap the push on x moved the other axis"))
-        # (0.3 of the cap, 12 %: the highest push at the cap of 40, 15 % at 50, plan 4.11 C3)
+                                           "0.66 of the cap the push on x moved the other axis"))
+        # (0.66 of the cap, 13.2 %: the highest push at the cap of 20, 12 % at 40, plan 4.11 C3)
         for i, (step, words) in enumerate(cases):
             folder = "c%d" % i
             if step is not None:
@@ -922,7 +935,7 @@ class Stops(Tmp):
 
     def smoke(self, response, factors=None, overshoots=None):
         b = self.bench()
-        b.scale = {"values": ladder("y")[:6]}                  # its home share at 40: 0.2, 8 % (10 % at 50)
+        b.scale = {"values": ladder("y")}                      # its home share at 20: 0.44, 8.8 % (0.2, 8 % at 40)
         self.stick.response = lambda p: response
         self.stick.push_factors, self.stick.overshoots = factors, overshoots
         return b.step_smoke()
@@ -938,7 +951,7 @@ class Stops(Tmp):
                                        "0.2 % of travel"])
         pushes = [c for c in self.calls() if c.method == "constant"]
         home = bench.home_share([v for v in PASSED["values"] if v["axis"] == "y"])
-        self.assertEqual(home, 0.2)                 # its highest at or under 11 % at the cap of 40 (and 50)
+        self.assertEqual(home, 0.44)                # its highest at or under 11 % at the cap of 20 (0.2 at 40)
         self.assertEqual([c.args[2] for c in pushes], [bench.at(home)] * 3)
 
     def test_H2_smoke_has_a_floor_and_a_percent(self):
@@ -984,7 +997,7 @@ class Runs(Tmp):
                          {a: round(limits.HARD_CAP_PCT / 100.0, 2) for a in ("y", "x")})
         self.assertTrue(all(90 <= s["period_ms"][a] <= 110 for a in ("y", "x")), s["period_ms"])
         self.assertEqual(len(s["values"]), 2 * len(bench.SCALE_SHARES))
-        top = moza.raw("magnitude", limits.HARD_CAP_PCT)            # 13,107: the ceiling 13,107 (16,384 at 50)
+        top = moza.raw("magnitude", limits.HARD_CAP_PCT)            # 6,553: the ceiling 6,553 (13,107 at 40)
         self.assertEqual(max(raw_magnitudes(calls)), top)
         self.assertTrue(0 <= moza.RAW_CEILING - top <= 10)
         for row in s["values"]:
@@ -1011,8 +1024,9 @@ class Runs(Tmp):
         # the runs at 75). Until T833 a raw spring counted SPRING_CAP_PCT, and under that patch
         # `spring` stopped on the bench's own sum ("would sum to 32.5, over 30.0"); the sum's stop on
         # a raw spring is test_bench_grip's test_R123 and test_BL3_the_sum_stops_... now.
+        # The spring cap 4.0: the effects step's spring is then 1.8 % (x master 45 %), under its cap.
         with mock.patch.object(limits, "HARD_CAP_PCT", 30.0), \
-                mock.patch.object(limits, "SPRING_CAP_PCT", 12.0), \
+                mock.patch.object(limits, "SPRING_CAP_PCT", 4.0), \
                 mock.patch.object(moza, "RAW_CEILING", 9830):
             b = self.bench()
             steps = tuple(s for s in bench.STEPS if s not in bench.REAL_TIME_STEPS + ("spring",))
@@ -1058,10 +1072,10 @@ class Runs(Tmp):
     def test_the_bench_refuses_its_own_send_over_the_axis_sum(self):
         b = self.bench()
         b.open()
-        b.spring(bench.SLOT_SPRING, "y", 100, 20, 500)
+        b.spring(bench.SLOT_SPRING, "y", 100, 10, 500)
         with self.assertRaises(bench.BenchStop):
-            b.constant(bench.SLOT_A, "y", limits.HARD_CAP_PCT - 19, 300)     # 20 + 31 > 50
-        b.constant(bench.SLOT_A, "x", 25, 300)                   # the other axis is its own
+            b.constant(bench.SLOT_A, "y", limits.HARD_CAP_PCT - 9, 300)      # 10 + 11 > 20
+        b.constant(bench.SLOT_A, "x", 15, 300)                   # the other axis is its own
         self.assertEqual([c.method for c in self.bases[0].calls if c.method in EFFECTS],
                          ["spring", "constant"])
 
@@ -1292,8 +1306,8 @@ class LaterSteps(Tmp):
     def test_8_a_stick_past_10_percent_stops_the_later_steps(self):
         self.scale_record()
         b = self.bench(out="bench-l.json")
-        # smoke's first push, at the home share (0.2 of the cap, 8 % at 40, 10 % at 50), throws the stick
-        self.stick.response = lambda p: 0.12 if p >= bench.at(0.2) - 1e-9 else p * 0.002
+        # smoke's first push, at the home share (0.44 of the cap, 8.8 % at 20; 8 % at 40), throws the stick
+        self.stick.response = lambda p: 0.12 if p >= bench.at(0.44) - 1e-9 else p * 0.002
         self.assertEqual(b.run(bench.STEPS[1:]), bench.EXIT_FAIL)
         self.assertIn("the stick passed 10 % of travel", self.result()["stopped"])
         calls = self.calls()
@@ -1319,7 +1333,7 @@ class LaterSteps(Tmp):
 
     def test_9_periodic_plays_every_continuous_effect_at_its_bench_size(self):
         # R62 (plan 13.7): each continuous effect of 13.4 with its own wave, axis and period, for
-        # MAX_LIFE_MS, at min(30, 7.5) (30 since T828, 70 x 2/3 before); the record carries both
+        # MAX_LIFE_MS, at min(10, 7.5) (10 since T1046, 30 before); the record carries both
         # sizes and the proofs
         self.record("bench-g.json", PASSED)
         b = self.bench()
@@ -1330,7 +1344,7 @@ class LaterSteps(Tmp):
         self.assertEqual({r["name"]: (r["wave"], r["axis"], r["size"], r["period_ms"], r["duration_ms"])
                           for r in rows}, table)
         self.assertEqual({(r["size"], r["bench_size"], r["magnitude"]) for r in rows},
-                         {(30.0, 7.5, 7.5)})
+                         {(10.0, 7.5, 7.5)})
         self.assertTrue(all(r["period_check"] == "ok" and r["failed"] == [] for r in rows), rows)
         self.assertTrue(all(r["return"]["back"] and "curve" in r["return"] for r in rows))   # R53
         self.assertEqual(table["gunfire 2"][3], 60)
@@ -1411,15 +1425,15 @@ class LaterSteps(Tmp):
         self.assertEqual([(r["axis"], r["magnitude"]) for r in rows],
                          [(a, s * x) for a in ("y", "x") for s in (1, -1) for x in bench.PUSH_PCTS])
         self.assertTrue(all(r["sent"] and r["return"]["back"] for r in rows))
-        # each size rests on the lowest ladder value at or above it: 5.44, 8 and 12 % at 40 (6.8, 10, 15 at 50)
-        self.assertEqual([r["ladder_pct"] for r in rows[:3]], [bench.at(s) for s in (0.136, 0.2, 0.3)])
+        # each size rests on the lowest ladder value at or above it: 6, 8.8 and 13.2 % at 20 (5.44, 8, 12 at 40)
+        self.assertEqual([r["ladder_pct"] for r in rows[:3]], [bench.at(s) for s in (0.3, 0.44, 0.66)])
         values = ladder("y") + ladder("x")
-        next(v for v in values if v["axis"] == "y" and v["share"] == 0.2)["push"]["peak"] = 0.06
+        next(v for v in values if v["axis"] == "y" and v["share"] == 0.44)["push"]["peak"] = 0.06
         self.record("bench-h.json", dict(PASSED, values=values))
         b = self.bench()
         self.assertEqual(b.run(("push",)), bench.EXIT_OK, self.said)
         rows = self.result()["steps"]["push"]["rows"]
-        # 7.5 % rests on 10 %, whose push peaked 6 %: 7.5 and the larger 11 are not sent on y
+        # 7.5 % rests on 8.8 %, whose push peaked 6 %: 7.5 and the larger 11 are not sent on y
         self.assertEqual([(r["axis"], r["pct"]) for r in rows if not r["sent"]],
                          [("y", 7.5), ("y", 11.0), ("y", 7.5), ("y", 11.0)])
         self.assertEqual([abs(c.args[2]) for c in self.sent() if c.method == "constant"
@@ -1510,11 +1524,14 @@ class LaterSteps(Tmp):
 
     def test_G_B_the_spring_steps_raws_do_not_follow_the_saturation_scale(self):
         """The lead's ruling on stage G-B (R52, R62): the hands-off `spring` step sends the same
-        raws whether FULL_SCALE["saturation"] is the convention's 10000 or the measured 32767."""
+        raws whether FULL_SCALE["saturation"] is the convention's 10000 or the measured 32767. At
+        the cap of 40: in the counted unit of 10000 its raw 2,500 counts 25, more than the shipped 20
+        (7.63 at the measured unit, where the step runs at 20: FullSet's test from smoke)."""
+        at_40(self)
         got = {}
         for scale in (10000, 32767):
             with mock.patch.dict(moza.FULL_SCALE, {"saturation": scale}):
-                self.record("bench-g.json", PASSED)
+                self.record("bench-g.json", dict(PASSED, raw_ceiling=moza.RAW_CEILING))
                 b = self.bench()
                 mark = len(self.calls())
                 self.assertEqual(b.run(("spring",)), bench.EXIT_OK, self.said)
@@ -1535,7 +1552,7 @@ class LaterSteps(Tmp):
         self.assertEqual(b.run(("life",)), bench.EXIT_OK, self.said)
         r = self.result()["steps"]["life"]
         still = bench.still_share([v for v in PASSED["values"] if v["axis"] == "y"])
-        self.assertEqual(still, 0.136)              # the highest at or under 7.5 % at the cap of 40 (and 50)
+        self.assertEqual(still, 0.3)                # the highest at or under 7.5 % at the cap of 20: 6 % (0.136 at 40)
         self.assertEqual((r["share"], r["pct"]), (still, bench.at(still)))
         last = r["resent"]["sends_ms"][-1]
         self.assertEqual(len(r["resent"]["sends_ms"]), bench.LIFE_RESENDS + 1)
@@ -1674,7 +1691,7 @@ class FullSet(Tmp):
     sent = LaterSteps.sent
 
     def spring_found(self, **stick):
-        self.record("bench-g.json", PASSED)
+        self.record("bench-g.json", dict(PASSED, raw_ceiling=moza.RAW_CEILING))
         b = self.bench()
         for name, value in stick.items():
             setattr(self.stick, name, value)
@@ -1694,7 +1711,9 @@ class FullSet(Tmp):
     def test_R61_a_spring_that_never_levels_is_not_known(self):
         # The two fakes below are written in the counted unit of 10000 (the stiffness of
         # `spring_gain`, and a raw saturation / 100 as its percent): since stage G-B the step sends
-        # its fixed raws (250 to 2,500) and the scale is 32767, so the counted unit is set here.
+        # its fixed raws (250 to 2,500) and the scale is 32767, so the counted unit is set here, at
+        # the cap of 40 (the raw 2,500 counts 25 in that unit, over the shipped cap of 20).
+        at_40(self)
         scale = mock.patch.dict(moza.FULL_SCALE, {"saturation": 10000})
         scale.start()
         self.addCleanup(scale.stop)
@@ -1720,8 +1739,8 @@ class FullSet(Tmp):
         self.assertEqual(bench._spring_found([lv(2.5, 30000), lv(10.0, 39000)]), "32767")
         self.assertEqual(bench._spring_found([lv(2.5, 60000), lv(25.0, 79000)]), "65535")
 
-    def test_R62_from_smoke_at_40_hands_off_every_effect_at_its_bench_size(self):
-        self.assertEqual(limits.HARD_CAP_PCT, 40.0)                 # the shipped cap (T828; 50 from T823)
+    def test_R62_from_smoke_at_20_hands_off_every_effect_at_its_bench_size(self):
+        self.assertEqual(limits.HARD_CAP_PCT, 20.0)                 # the shipped cap (T1046; 40 from T828)
         self.scale_record()
         b = self.bench(out="bench-l.json")
         self.assertEqual(b.run(bench.STEPS[bench.STEPS.index("smoke"):]), bench.EXIT_OK, self.said)
@@ -1740,7 +1759,7 @@ class FullSet(Tmp):
         for step, table in (("periodic", bench.service_periodics()), ("bursts", bench.service_bursts())):
             rows = r[step]["rows"]
             self.assertEqual([x["name"] for x in rows], list(table))
-            self.assertTrue(all(x["size"] == 30.0 == effects.BOOST_PCT and x["bench_size"] == 7.5
+            self.assertTrue(all(x["size"] == 10.0 == effects.BOOST_PCT and x["bench_size"] == 7.5
                                 for x in rows), rows)
             self.assertEqual(r[step]["failed"], [])
         self.assertEqual(r["spring"]["found"], "10000")
@@ -1748,7 +1767,9 @@ class FullSet(Tmp):
     def test_R62_a_share_is_a_percent_of_torque_whatever_the_cap(self):
         # the home share (push) and the still share (periodic) at or under 11 and 7.5 % of torque
         rows = ladder("y")
-        self.assertAlmostEqual(bench.at(bench.home_share(rows)), 8.0)           # at the cap of 40 (share 0.2)
+        self.assertAlmostEqual(bench.at(bench.home_share(rows)), 8.8)           # at the cap of 20 (share 0.44)
+        with mock.patch.object(limits, "HARD_CAP_PCT", 40.0):                  # the run at 40 (T828)
+            self.assertAlmostEqual(bench.at(bench.home_share(ladder("y"))), 8.0)
         with mock.patch.object(limits, "HARD_CAP_PCT", 50.0):                  # the run at 50 (T823)
             self.assertAlmostEqual(bench.at(bench.home_share(ladder("y"))), 10.0)
         self.assertLessEqual(bench.at(bench.still_share(rows)), bench.HANDS_OFF_PCT)
@@ -1783,8 +1804,9 @@ class FullSet(Tmp):
 class Cap75(Tmp):
     """Plan 4.11 (R72, R44, R47, R48, R52): the gate at the 75 % ceiling, brief CAP75 A3 tests 1 to 7,
     on --fake with the shipped constants unless a test patches the cap. Since the ceiling went to
-    50 % (task T823, Dec 14) the class keeps the brief's name; its figures are the 40 cap's since
-    task T828 (the same evening)."""
+    50 % (task T823, Dec 14) the class keeps the brief's name; the figures of tests 1 to 4 and 6 are
+    the 40 cap's (task T828, the same evening), patched in since the cap went to 20 (task T1046, Dec
+    19), where no ladder value is over SLOW_SQUARE_PCT and `top` has nothing to judge."""
 
     def scale(self, out="bench-t.json", **attrs):
         b = self.bench(out=out, attrs=attrs)
@@ -1796,7 +1818,26 @@ class Cap75(Tmp):
         return [(c.args[3], c.args[4]) for c in self.calls() if c.method == "periodic"
                 and c.outcome == "ok" and c.args[2] == axis and c.args[4] not in bench.PERIOD_ASKED_MS]
 
+    def test_1_the_ladder_at_20(self):
+        """The shipped cap (T1046): every value plays both squares (20 is under SLOW_SQUARE_PCT, 25),
+        a push up to 13.2 % (0.66; 20 is over SCALE_PUSH_PCT, 16.5), and `top` has no rows."""
+        code, s = self.scale()
+        self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
+        self.assertEqual((s["found"], s["cap_pct"], s["raw_ceiling"]), ("32767", 20.0, 6553))
+        pct = [0.8, 1.2, 1.8, 2.72, 4.0, 6.0, 8.8, 13.2, 20.0]
+        for axis in bench.SCALE_AXES:
+            self.assertEqual([(round(p, 6), ms) for p, ms in self.ladder_calls(axis)],
+                             [(p, ms) for p in pct for ms in (10, 25)], axis)
+            self.assertEqual([round(c.args[2], 6) for c in self.calls() if c.method == "constant"
+                              and c.args[1] == axis], pct[:-1])
+            self.assertEqual(s["top"][axis]["rows"], [])
+        self.assertEqual(s["reached"], {"y": 20.0, "x": 20.0})
+        self.assertEqual(max(raw_magnitudes(self.calls())), 6553)
+        self.assertIsNone(bench.ladder_word(s))
+        self.assertIsNone(bench.gate_word(s, s["info"]))
+
     def test_1_the_ladder_at_40(self):
+        at_40(self)
         code, s = self.scale()
         self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
         self.assertEqual(s["found"], "32767")
@@ -1847,6 +1888,7 @@ class Cap75(Tmp):
         # rows puts the line at 32767 / 1.4, about 23,400, under the band: R44 stops the step
         # before `top` is judged (the lead's ruling (a), Dec 15). Ruling T846 D2: the unit values
         # read as the scale says, so it is R44-T, and its words carry their E.
+        at_40(self)
         code, s = self.scale(gain=self.top_gain(1.5))
         self.assertEqual(code, bench.EXIT_FAIL)
         self.assertRegex(s["failed_rule"], r"^scale: the fast squares' E 23\d{3} on y, under 26000, "
@@ -1879,6 +1921,7 @@ class Cap75(Tmp):
                           "torques do not rise with the value)", "not known"))
 
     def test_3_a_fast_square_that_cannot_carry_the_line(self):
+        at_40(self)
         fast = bench.FAST_PERIOD_MS
         code, s = self.scale(gain=lambda e: 0.3 if e.period_ms == fast else 1.0)
         self.assertEqual(code, bench.EXIT_FAIL)
@@ -1896,6 +1939,7 @@ class Cap75(Tmp):
     def test_4_the_fast_squares_own_stop(self):
         # the stick moves 0.16 % of travel per % at any period: 4.22 % at 26.4, x 1.52 x 1.7 > 10 %
         # (at 50 it was 0.12 % per %, 3.96 % at 33; at 40 that would be 3.17 at 26.4, under the stop)
+        at_40(self)
         b = self.bench()
         self.stick.follow = lambda ms: 2.0
         self.assertEqual(b.run(("scale",)), bench.EXIT_FAIL)
@@ -1931,6 +1975,7 @@ class Cap75(Tmp):
     def test_4_a_stick_not_back_after_a_fast_square_fails_there(self):
         # R47 (plan 4.11): every fast square is followed by its return; a stick left 2 % out after
         # the fast square at 26.4 % (33 % at the cap of 50) fails the step there, with nothing more sent
+        at_40(self)
         b = self.bench()
         real, out = self.stick.poll, []
 
@@ -1970,6 +2015,7 @@ class Cap75(Tmp):
 
     def test_6_scale_checks_on_made_up_rows(self):
         from scffb.moza import FULL_TORQUE
+        at_40(self)
         noise = 0.0005
 
         def rows(axis):

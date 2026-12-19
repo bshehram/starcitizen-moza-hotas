@@ -168,15 +168,16 @@ COEFFICIENT_CEILING = 10000
 # coefficients above raw 10,000. The service's ceilings above do not move with them (stage G-B moved
 # SATURATION_CEILING to 8,192 after the passed real `grip` of Dec 14, 2:13 PM; task T823 lowered it
 # to 5,461 with the 50 % ceiling, and these two stayed).
-# BENCH_SATURATION_CEILING is a true quarter of torque at the measured unit (8,192 of 32767, 25.0008
-# %): the raw of the bench's GRIP_CAP_PCT 25, and the largest raw saturation the passed `grip` run of
-# Dec 14 sent (`sat_raw_max` 8,192). It was 16,384 until task T833 (ruling T831, Dec 14), while the
-# unit was not known (plan G7: a quarter at a unit of 65535). `grip` asks for no level above it (its
-# end "ceiling"). Both ceilings move only on an Architect's word, with a reason, and the saturation's
-# never above the hard ceiling's share (limits.HARD_CAP_PCT); a test pins it to GRIP_CAP_PCT and to
-# that share.
+# BENCH_SATURATION_CEILING is the raw of the bench's GRIP_CAP_PCT 20 at the measured unit (6,553 of
+# 32767, 19.9988 %), the hard ceiling's share since task T1046 (Dec 19, the lead's ruling: it went down
+# with HARD_CAP_PCT). It was 8,192, a true quarter, the largest raw saturation the passed `grip` run of
+# Dec 14 sent (`sat_raw_max` 8,192), from task T833 (ruling T831, Dec 14), and 16,384 before it, while
+# the unit was not known (plan G7: a quarter at a unit of 65535). `grip` asks for no level above it
+# (its end "ceiling"; its largest level under it is raw 6,144). Both ceilings move only on an
+# Architect's or the lead's word, with a reason, and the saturation's never above the hard ceiling's
+# share (limits.HARD_CAP_PCT); a test pins it to GRIP_CAP_PCT and to that share.
 BENCH_COEFFICIENT_CEILING = 32767
-BENCH_SATURATION_CEILING = 8192
+BENCH_SATURATION_CEILING = 6553
 # The `offset` step (plan 13.23, OF2, R131): a raw spring's center, `centerPointOffset`, in the
 # unit of the stick's place (MOZA's parameter 246 reads -32,767 to 32,767, P9), the bench's alone:
 # `BenchBase.spring_raw` takes it, `_condition` (the service's) keeps its literal 0.
