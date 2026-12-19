@@ -2024,13 +2024,13 @@ def _ground_go(ctx):
 
 def _where_on_ground(ctx, where):
     """Now's `where` on a planet whose places the log tells better than the stream, which stops at the planet's name
-    [seen, T1044]: the town, or the region, as the name, and what holds it under it. Any other place the stream names
-    stands."""
+    [seen, T1044]: the site they jumped to by the star map's name of it (T1080), the town, or the region, as the name,
+    and what holds it under it. Any other place the stream names stands."""
     now = ctx.state.ground_now()
     if where is None or now is None or norm(where["name"]) != norm(ctx.names.name(now["planet"])):
         return where
-    codes = [c for c in ((now["town"] if now["in_town"] else None), now["region"], now["planet"]) if c]
-    names = [ctx.names.name(c) for c in codes]
+    codes = [c for c in (now["at"], (now["town"] if now["in_town"] else None), now["region"], now["planet"]) if c]
+    names = list(dict.fromkeys(ctx.names.name(c) for c in codes))
     return dict(where, name=names[0], system=", ".join(names[1:]) or where["system"])
 
 
