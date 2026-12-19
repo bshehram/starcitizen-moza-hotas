@@ -533,7 +533,7 @@ QT_NO_FIGURES = "no time or distance for this target"
 
 def _fx(ctx):
     """The stream's model when it has 5.0's fields (the SDK path: readouts._stage_b always gives the key
-    `game`), else None: "own", "both", 4.10, no model. Every key of stage BM hangs on it (PG-1)."""
+    `game`), else None: no model, or one without those fields. Every key of stage BM hangs on it (PG-1)."""
     m = ctx.f.readouts
     return m if isinstance(m, dict) and "game" in m else None
 

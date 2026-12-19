@@ -354,8 +354,8 @@ class HugeNumbers(unittest.TestCase):
 
 
 class StreamSource(unittest.TestCase):
-    """`stream_source` (plan T1009 stage S4b): one of three words, refused as a wrong `stream_port`
-    is, and written only when it is not `own`."""
+    """`stream_source` chose the stream's reader until stage S7 (plan T1009): a file that still has it,
+    with any value, loads as one without it, and the next write leaves it out."""
 
     MAIN_KEYS = ["schema", "enabled", "master", "stream_port", "effects"]
 
@@ -367,45 +367,25 @@ class StreamSource(unittest.TestCase):
     def write(self, obj):
         self.path.write_text(json.dumps(obj), encoding="utf-8")
 
-    def test_the_three_words_and_the_default(self):
-        self.assertEqual(S.STREAM_SOURCES, ("own", "both", "sdk"))
-        self.assertEqual(S.DEFAULTS.stream_source, "own")
-        self.assertIn("stream_source", S.TOP_KEYS)
-        self.write({})
-        self.assertEqual(S.load(self.path)[0].stream_source, "own")
-        for word in S.STREAM_SOURCES:
-            with self.subTest(word=word):
-                self.write({"stream_source": word})
-                got, status = S.load(self.path)
-                self.assertEqual((got.stream_source, status, got.unknown, got.enabled), (word, "ok", 0, True))
-
-    def test_a_wrong_value_is_the_default_as_a_wrong_stream_port_is(self):
-        for value in ("SDK", "Both", " sdk", "", "none", 1, 0, True, None, ["sdk"], {"sdk": 1}, 2.5):
+    def test_any_value_is_accepted_and_ignored(self):
+        self.assertFalse(hasattr(S.DEFAULTS, "stream_source"))
+        for value in ("own", "both", "sdk", "SDK", "", 1, 0, True, None, ["sdk"], {"sdk": 1}, 2.5):
             with self.subTest(value=value):
-                self.write({"stream_source": value, "stream_port": "x", "master": 40})
+                self.write({"stream_source": value, "enabled": True, "master": 40, "stream_port": 3000})
                 got, status = S.load(self.path)
-                self.assertEqual((got.stream_source, got.stream_port, status), ("own", None, "ok"))
-                self.assertEqual((got.master, got.enabled, got.unknown), (40.0, True, 0))
+                self.assertEqual(status, "ok")
+                self.assertEqual((got.enabled, got.master, got.stream_port, got.unknown), (True, 40.0, 3000, 0),
+                                 "nothing refused, nothing counted as unknown")
 
-    def test_own_is_not_written_and_both_and_sdk_are(self):
+    def test_a_write_leaves_it_out(self):
         self.assertEqual(list(S.to_obj(S.DEFAULTS)), self.MAIN_KEYS)     # the file of before, key for key
-        S.save(self.path, S.DEFAULTS)
-        self.assertNotIn("stream_source", self.path.read_text(encoding="utf-8"))
-        for word in ("both", "sdk"):
-            with self.subTest(word=word):
-                cfg = S.DEFAULTS._replace(stream_source=word)
-                self.assertEqual(S.to_obj(cfg)["stream_source"], word)
-                S.save(self.path, cfg)
-                self.assertEqual(S.load(self.path), (cfg, "ok"))
+        self.write({"stream_source": "sdk", "master": 40})
+        S.save(self.path, S.load(self.path)[0])
+        self.assertEqual(list(json.loads(self.path.read_text(encoding="utf-8"))), self.MAIN_KEYS)
 
-    def test_a_settings_made_with_the_five_fields_of_before_is_own(self):
-        five = S.Settings(True, 100.0, None, S.DEFAULTS.effects, 0)
-        self.assertEqual(five.stream_source, "own")
-        self.assertEqual(five, S.DEFAULTS)
-
-    def test_scffb_set_keeps_the_word_and_writes_none_for_own(self):
+    def test_scffb_set_works_on_a_file_that_still_has_it(self):
         """The dashboard's settings page writes through `scffb.py set` (dashboard/scdash/ffb.py,
-        `Writer.set`): its rewrite keeps `both` and `sdk`, and adds nothing to a default file."""
+        `Writer.set`)."""
         import argparse
         import contextlib
         import io
@@ -418,11 +398,7 @@ class StreamSource(unittest.TestCase):
                                                               value="50"))
                 self.assertEqual(code, service.EXIT_OK)
                 obj = json.loads(self.path.read_text(encoding="utf-8"))
-                self.assertEqual(obj["master"], 50)
-                if word:
-                    self.assertEqual(obj["stream_source"], word)
-                else:
-                    self.assertEqual(list(obj), self.MAIN_KEYS)
+                self.assertEqual((obj["master"], list(obj)), (50, self.MAIN_KEYS))
 
 
 if __name__ == "__main__":

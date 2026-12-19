@@ -4,7 +4,7 @@ commands (plan T693 sections 5.2, 5.6 and 5.7; R6 to R12, R17, R20, R29 to R33, 
     python ffb/scffb.py run [--dry] [--trace] [--background] [--data DIR]
     python ffb/scffb.py status | stop [--data DIR]
     python ffb/scffb.py set KEY VALUE [--data DIR]     enabled, master, <effect>.on, <effect>.strength
-    python ffb/scffb.py replay FILE [--data DIR]       a trace of ours or a dashboard capture
+    python ffb/scffb.py replay FILE [--data DIR]       a trace of ours
 
 **The loop.** One thread. While the game is not running (`idle`) it wakes every IDLE_WAKE_S to see
 the stop file, looks at the settings and writes the status every 2 s, and looks at the process list
@@ -37,8 +37,7 @@ is not known, which closes the gate; the loop never ends by an exception.
 for the process's life: a second `run` exits with 3, R10), `stop` (the `stop` command's request),
 `status.json` (section 5.7, R29, written whole through a temporary file at each state change and
 every 2 s, removed when the service ends), `settings.json` (section 5.6, R31), `learned.json`
-(touchdown's rest heights), `schema.json` (the stream reader's cache), `compare/` (`stream_source`
-`both`: the comparer's difference files), `log/scffb-YYYYMMDD.log`
+(touchdown's rest heights), `log/scffb-YYYYMMDD.log`
 and `log/effects-YYYYMMDD.jsonl` (R30, trimmed to 14 days and 20 MB), `trace/` (`--trace`, R33).
 
 **Why there is no stream** (plan T981 stage A5): while the state is `waiting` / `stream`, the
@@ -49,16 +48,10 @@ change of the word is written at once and logged (`stream why=refused`, `stream 
 `stream why=-`). It is words only: no state, gate or effect follows it, and nothing of the game's
 side but the word reaches a file.
 
-**Which reader** (plan T1009 stage S4b): the settings' `stream_source` (`own`, `both`, `sdk`) is
-handed to `sources.Stream` when the stream is made. A changed `stream_source` is logged (`stream
-source=both`) at the settings' read that sees it, and a stream that is open is closed then, and made
-again with the new word at the same step's tick. `own` is the service of before the stage: no line,
-no key and no file differ. Outside `own`, status.json's `sources` gains `stream_source`, and in
-`both` `stream_compare` (`Stream.compare()`, or null while no stream is open); absent means `own`.
-In `both`, whenever the stream is closed (the game gone, the service's stop, a changed
-`stream_source`), the comparer's one line (`stream compare: paired=...`, plan 4.4) is logged first.
-In `sdk` a stream with no bridge is no stream (no fallback, plan R-S11): the state waits on `stream`
-with `stream_why` `no bridge`.
+**The stream's reader** is CIG's client, run as the bridge (`sources.Stream`, plan T1009; the one
+reader since its stage S7, Dec 19, 2026): status.json's `sources.stream_source` is always `sdk`. A
+stream with no bridge is no stream (no fallback, plan R-S11): the state waits on `stream` with
+`stream_why` `no bridge`.
 
 **The trace's files** (T767): with `--trace`, one file per game launch,
 `trace/trace-YYYYMMDD-HHMMSS.jsonl` named by the UTC time the service saw the game start. It is
@@ -615,8 +608,7 @@ def inputs_from_trace(obj):
 class Service:
     """The loop. Every seam a test needs is an argument: the clocks, the sleep, the process look
     (`game`), the makers of the rig, the stream and the base. `make_stream(port, running)` is
-    called with the settings in force; the default one hands `sources.Stream` their
-    `stream_source` too."""
+    called with the settings' port."""
 
     def __init__(self, data_dir, dry=False, trace=False, clock=time.monotonic, wall=time.time,
                  sleep=time.sleep, cpu=time.process_time, game=None, make_rig=None,
@@ -627,8 +619,7 @@ class Service:
         self.game = game if game is not None else sources.Game()
         self._make_rig = make_rig if make_rig is not None else (lambda: sources.Rig(clock=clock))
         self._make_stream = make_stream if make_stream is not None else (
-            lambda port, running: sources.Stream(self.data, port, running,
-                                                 source=self.settings.stream_source))
+            lambda port, running: sources.Stream(port, running))
         if make_base is None:
             make_base = (lambda: FakeBase(clock, info=DRY_INFO)) if self.dry else live_base
         self.paths = {name: self.data / name for name in (LOCK, STOP, STATUS, SETTINGS, LEARNED)}
@@ -789,13 +780,7 @@ class Service:
             self.logs.line("settings %s" % word)
         if self.sdk_latched and new.enabled is not True:
             self.sdk_latched = False              # the switch seen off leaves the latch
-        remake = new.stream_source != self.settings.stream_source
-        if remake:
-            self.logs.line("stream source=%s" % new.stream_source)
         self.settings, self.settings_word = new, word
-        if remake and self.stream is not None:   # close now; the tick makes it again (S4b)
-            self._close_stream()
-            self._next_make = None
         if self.stream is not None:
             try:
                 self.stream.set_port(new.stream_port)
@@ -1122,30 +1107,14 @@ class Service:
             self.logs.line("learned write failed %s" % type(exc).__name__)
 
     def _close_stream(self):
-        """The stream closed: in `both` its comparer's line logged first (plan T1009 4.4); a stream
-        with no `summary`, or whose summary is not a line, logs nothing. Never raises."""
+        """The stream closed. Never raises."""
         stream, self.stream = self.stream, None
         if stream is None:
             return
         try:
-            summary = getattr(stream, "summary", None)
-            line = summary() if callable(summary) else None
-        except Exception:
-            line = None
-        if isinstance(line, str) and line:
-            self.logs.line(line)
-        try:
             stream.close()
         except Exception:
             pass
-
-    def _stream_compare(self):
-        """`both`'s status block: the open stream's `compare()` when it is a dict, else None."""
-        try:
-            got = self.stream.compare() if self.stream is not None else None
-        except Exception:
-            return None
-        return got if isinstance(got, dict) else None
 
     def _to_idle(self):
         if self.base_open or self.rig is not None or self.stream is not None:
@@ -1210,11 +1179,7 @@ class Service:
             "counts": {k: int(counts.get(k, 0)) for k in
                        ("commands", "refused", "faults", "lapsed", "errors")},
             "game_ffb_frames": int(self.model.ffb_frames)}
-        source = self.settings.stream_source
-        if source != settings_mod.DEFAULTS.stream_source:   # absent means `own` (plan T1009 S4b)
-            st["sources"]["stream_source"] = source
-            if source == sources.BOTH:
-                st["sources"]["stream_compare"] = self._stream_compare()
+        st["sources"]["stream_source"] = "sdk"     # the one reader there is (the key stays from when there were two)
         return st
 
     def _write_status(self):
@@ -1243,29 +1208,11 @@ def format_call(call):
 
 
 def _replay_items(path):
-    """[(t, Inputs or snapshot, is_inputs, RigNow or None)] from a trace of ours or a dashboard
-    capture; a trace's stick lines are skipped."""
+    """[(t, Inputs, RigNow or None)] from a trace of ours; its stick lines are skipped."""
     with open(path, "rb") as fh:
         head = fh.read(16)
-    if not head.lstrip().startswith(b"{"):         # not JSON lines: a capture, or nothing
-        telemetry = sources._telemetry()
-        if not head.startswith(telemetry.CAPTURE_MAGIC):
-            raise ValueError("not a capture")
-        header, records = telemetry.read_capture(path)
-        schema = telemetry.schema_of_capture(header)
-        resp = schema.stream_response_type() if schema is not None else None
-        if resp is None:
-            raise ValueError("no schema")
-        from scdash import telemetry_readings
-        rdg = telemetry_readings.Readings(schema, resp)
-        out = []
-        for t, raw in records:
-            decoded = schema.decode_safe(resp, raw)
-            snap = rdg.build(decoded) if decoded is not None else None
-            if snap is not None:
-                snap.pop("events", None)
-                out.append((float(t), snap, False, None))
-        return out
+    if not head.lstrip().startswith(b"{"):         # not JSON lines
+        raise ValueError("not a trace")
     out = []
     with open(path, "r", encoding="utf-8") as fh:
         for line in fh:
@@ -1278,14 +1225,13 @@ def _replay_items(path):
             inputs = inputs_from_trace(obj)
             if inputs is None:
                 raise ValueError("not a trace line")
-            out.append((float(inputs.t), inputs, True, rig_from_trace(obj)))
+            out.append((float(inputs.t), inputs, rig_from_trace(obj)))
     return out
 
 
 def replay(path, cfg=None):
-    """Run a trace or a capture through the model, the effects and the governor onto a FakeBase at
-    the file's own times, a tick every TICK_S, with every flag that allows play; the base's calls,
-    as lines. A fresh effects state: nothing learned is used."""
+    """Run a trace through the effects and the governor onto a FakeBase at the file's own times, a
+    tick every TICK_S, with every flag that allows play; the base's calls, as lines. A fresh effects state: nothing learned is used."""
     items = _replay_items(path)
     if not items:
         return []
@@ -1294,7 +1240,6 @@ def replay(path, cfg=None):
     fake = FakeBase(clock, info=DRY_INFO)
     gov = governor.Governor(fake, clock)
     gov.open()
-    reader = model.Model()
     flag_kw = dict(switch=True if limits.SWITCH is not None else None,
                    knob=frozenset({limits.KNOB_DETENTS[0]}), front=True, waiting="")
     cfg = cfg if cfg is not None else settings_mod.DEFAULTS._replace(enabled=True)
@@ -1308,15 +1253,14 @@ def replay(path, cfg=None):
         fresh = {"ab6": [], "mtq": []}             # the presses of every line this tick took
         while i < len(items) and items[i][0] <= now + 1e-9:
             newest = items[i]
-            if newest[3] is not None:
-                fresh["ab6"].extend(newest[3].ab6_pressed or ())
-                fresh["mtq"].extend(newest[3].mtq_pressed or ())
+            if newest[2] is not None:
+                fresh["ab6"].extend(newest[2].ab6_pressed or ())
+                fresh["mtq"].extend(newest[2].mtq_pressed or ())
             i += 1
         inputs = age = rig = None
         if newest is not None:
             age = now - newest[0]
-            inputs = newest[1] if newest[2] else reader.read(newest[1], newest[0])
-            rig = newest[3]
+            inputs, rig = newest[1], newest[2]
             if rig is not None:                     # a line's presses count at one tick only
                 rig = rig._replace(
                     ab6_pressed=tuple(fresh["ab6"]) if rig.ab6_pressed is not None else None,
@@ -1446,7 +1390,7 @@ def cmd_replay(args):
     try:
         lines = replay(args.file, cfg)
     except (OSError, ValueError, KeyError, TypeError):
-        print("scffb: the file is not a trace or a capture this can read")
+        print("scffb: the file is not a trace this can read")
         return EXIT_FAILED
     for line in lines:
         print(line)
@@ -1474,7 +1418,7 @@ def register(subparsers):
     p.add_argument("value")
     data_arg(p)
     p.set_defaults(func=cmd_set)
-    p = subparsers.add_parser("replay", help="replay a trace or a capture through the effects")
+    p = subparsers.add_parser("replay", help="replay a trace through the effects")
     p.add_argument("file")
     data_arg(p)
     p.set_defaults(func=cmd_replay)

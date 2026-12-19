@@ -3,8 +3,16 @@
 The bridge of plan T1000 (`.claude/scbot/notes/T1000/PLAN.md`, git-ignored): 7.3 the lines, 7.4 the
 supervisor, 7.6 R-S1 to R-S11, 7.7 the tests. Built as stage S2 (T1007, Dec 18 2026). The human
 page is [`README.md`](README.md); the SDK folder's notes are [`../CLAUDE.md`](../CLAUDE.md).
-**Nothing uses the bridge yet:** the dashboard and the force feedback service still read the
-stream with the old reader (S3 and S4 wire it in; the old reader goes at S7).
+**Both services read the game through it and nothing else** since stage S7 (Dec 19 2026): the
+dashboard's `telemetry_sdk.SdkReader` runs `run` with `--fields text`, the force feedback service's the
+same reader with `--fields none` (`../../dashboard/CLAUDE.md`, "How the stream reaches the page").
+
+**`gap` is not loss.** A frame's `sequence` rises by 1 for each frame the game builds (CIG's proto,
+`FrameHeader.sequence`), and the stream sends one about every 50 ms, so `gap` (the step from the frame
+before, less one) counts frames the game built and did not send, with the odd line over the size limit
+below **[seen 2026-12-19: 57,253 frames in one capture, 50 ms apart at the median, never more than 5 built
+frames from one sent to the next]**. Two clients get different frames. Whether the events of an unsent
+frame come with a later one is not known.
 
 ## Files
 
@@ -47,7 +55,9 @@ stream with the old reader (S3 and S4 wire it in; the old reader goes at S7).
   frame's `gap`. A frame is written to `--capture` only when printed.
 - **`--capture-max-bytes N`** (S2b): once the file holds N bytes no more records are written (one
   WARN line on stderr, once), so it ends at most one frame past N; frames go on printing. Only with
-  `run --capture`, N a whole number above 0, else exit 2. How long captures are kept is S6's / B0's.
+  `run --capture`, N a whole number above 0, else exit 2. The file is made new at each start (`File::create`:
+  one of the same name is overwritten), so the dashboard gives every start a name of its own; how long
+  captures are kept is the user's (nothing deletes them).
 - **`layout`** (S2b) has 47 messages, 202 fields, 14 enums and 74 values at sc-5.0.4, `hash`
   `47456046e6f7f312` [seen, T1010]. The S2b brief's example enum `GearState` is not in the pinned
   protos: the gear is `VehicleFlightState.gear`, enum `VehicleComponentDeploymentState`.

@@ -7,11 +7,18 @@ plan T1000; its notes are [`bridge/CLAUDE.md`](bridge/CLAUDE.md)). The plan is `
 is [`README.md`](README.md). The tool is [`../tools/scsdk.py`](../tools/scsdk.py), its tests
 `../tools/test_scsdk.py`, its invented test data `../tools/scsdk_fixture/`.
 
-**Where it stands (Dec 18 2026, stages S1 and S2, T1003 and T1007):** the copies and the pin are
-written; `check`, `status`, `update` and `build` are built and tested; the bridge (`bridge/`) builds
-from source and its 31 tests pass against CIG's mock (21 at S2; review T1008's fix round and stage S2b added ten, T1010); its commands are `run`, `facts`, `layout`, `dump` and `version` (`bridge/README.md`); nothing uses it yet (S3 and S4 wire it into
-the dashboard and the force feedback service; it has never met the game). The user accepted CIG's licence for this project and the copies in this
-public repo on Dec 18 (plan T1000 section 12) **[told]**.
+**Where it stands (Dec 19 2026, stage S7):** the bridge is the only way the dashboard and the force
+feedback service read the game's telemetry: `../dashboard/scdash/telemetry_sdk.py`'s `SdkReader` runs
+`bin/scbridge.exe`, one for each service, after `check_program` (R-S2) passes; how the stream goes on
+from there is in `../dashboard/CLAUDE.md`, "How the stream reaches the page", and why there is no other
+reader in `../dashboard/DECISIONS.md` TM-30. `check`, `status`, `update` and `build` are built and tested;
+the bridge (`bridge/`) builds from source and its 31 tests pass against CIG's mock (T1007, T1010); its
+commands are `run`, `facts`, `layout`, `dump` and `version` (`bridge/README.md`). On LIVE it read a whole
+session on Dec 19 beside our own reader of then, 2,185 and 1,983 snapshots compared, every one the same
+**[seen]**. The user accepted CIG's licence for this project and the copies in this public repo on Dec 18
+(plan T1000 section 12) **[told]**. **`bin/` is built, never committed:** with no `bin/scbridge.exe`, or one
+of another commit than the pin, both services say `no bridge` and there is no stream, so a build belongs to
+every fresh checkout that runs them and to every `update`.
 
 ## What is here, and whose
 
@@ -30,7 +37,7 @@ public repo on Dec 18 (plan T1000 section 12) **[told]**.
 **Nothing else of CIG's enters the repo:** no other source file, no artwork, icon or logo (licence
 §3), no part of the release ZIP's `THIRD_PARTY_*` files. The licence (§1) allows the copies on
 condition that the licence and notices come with every copy and changes are identified: the five
-files are unchanged, and `profile.rs` (S2) will list its changes. The root `LICENSE` and
+files are unchanged, and `bridge/src/profile.rs` lists its changes. The root `LICENSE` and
 `README.md` say that the MIT licence does not cover these files (the lead's sentences, plan 7.2).
 The README carries the licence's required line, word for word: "This project is unofficial and
 independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium
@@ -79,7 +86,7 @@ exit 1 and one line per fault, the fixed word first:
 JSON object with at least `sdk_commit` (the manifest's commit at the build) and `sha256` (of
 `bin/scbridge.exe`); S2 may add keys (the mock program's hash, the cargo version), which `check`
 ignores. R-S2 also wants the Python side to start only a `scbridge.exe` whose SHA-256 equals
-`build.json`'s: that is S3's, not `check`'s.
+`build.json`'s: that is `telemetry_sdk.check_program`'s, not `check`'s.
 
 ## `update`: how it works, and its traps
 
@@ -157,5 +164,5 @@ run while the game runs.
   CRLF copy would fail `check` on every checkout.
 - **The commit, not the tag:** the repo was created on Dec 17 and had four releases within 14
   hours **[seen, T1000]**; a tag can be moved. `bridge/Cargo.toml` names CIG's crates by `rev`.
-- **No new scans of the game's program file for the layout:** on 5.0 the layout comes from the
-  pinned protos (plan T1000 section 4, the ruling on licence §4).
+- **No scans of the game's program file for the layout:** it comes from the pinned protos (plan T1000
+  section 4, the ruling on licence §4).

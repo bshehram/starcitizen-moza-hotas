@@ -11,9 +11,9 @@ import unittest
 from unittest import mock
 
 import scdash_testlib  # noqa: F401
-import test_telemetry_fake as fake
+import stream_lib as fake
 
-from scdash import telemetry_proto as proto
+from scdash import telemetry_layout as proto
 from scdash import telemetry_readings as rd
 
 
@@ -150,7 +150,7 @@ def five_oh_schema(repeated_contract=False):
                                                F("game", 9, proto.T_MESSAGE, "GameFrame")]),
     ]
     name = "sc/game/telemetry/v1/types.proto"
-    return proto.Schema.from_blobs([(name, fake.file_desc(name, msgs))])
+    return fake.schema_from([fake.file_desc(name, msgs)])
 
 
 def five_oh_message(contract=None):

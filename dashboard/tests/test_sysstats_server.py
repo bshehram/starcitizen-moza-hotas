@@ -78,12 +78,11 @@ class TodayUnchanged(unittest.TestCase):
               "hot": "f6bb9ed68fe6a3ff903e2b1bb18e57c7c0831f42bd9a60a4e68c737a0f408902"}
 
     def streams(self):
-        own = trf.sampled(trf.SdkStandIn(), source="own")
-        self.assertIsInstance(own, dict)
-        self.assertNotIn("debug", own, "an own model has none of stage B's keys")
+        bare = trf.without_stage_b(trf.sampled())
+        self.assertNotIn("debug", bare)
         off = model()
         off["debug"] = None
-        return {"no argument": {}, "None": {"stream": None}, "own": {"stream": own}, "debug null": {"stream": off},
+        return {"no argument": {}, "None": {"stream": None}, "no stage B": {"stream": bare}, "debug null": {"stream": off},
                 "only debug": {"stream": {"debug": None}}, "empty": {"stream": {}},
                 "stale, no debug": {"stream": {"stale": True, "game": {"state": "front_end"}}},
                 "not a model": {"stream": "words"}, "debug not a block": {"stream": {"debug": [28.0]}}}
@@ -348,7 +347,7 @@ class TheSamplersStream(unittest.TestCase):
 class ServerCase(StCase):
     """A service with fake stats sources and a Readouts on the stand-in for CIG's SDK reader."""
 
-    def made(self, source, limits=None, mode="live", **debug):
+    def made(self, limits=None, mode="live", **debug):
         stats = {"enabled": True}
         if limits is not None:
             stats["limits"] = limits
@@ -362,8 +361,8 @@ class ServerCase(StCase):
         exe.parent.mkdir(parents=True, exist_ok=True)
         exe.write_bytes(b"")
         reader = trf.SdkStandIn(r=trf.readings(**debug))
-        live = ro.Readouts(None, None, reader=reader, clock=trf.Clock(), source=source)
-        live.allow = lambda on, port=None, bridge=None: ro.Readouts.allow(live, True, 50051)
+        live = ro.Readouts(reader=reader, clock=trf.Clock())
+        live.allow = lambda on, port=None: ro.Readouts.allow(live, True, 50051)
         svc = Service(self.inst.data, self.inst.log, s, mode=mode, probe=Probe(True), names=lib.NAMES,
                       clock=Clock(time.time()), stats_sources=self.sources, readouts=live)
         self.services.append(svc)
@@ -389,8 +388,8 @@ class ServerCase(StCase):
 
 
 class TheEventFromTheService(ServerCase):
-    def test_sdk_publishes_the_server_and_the_games_vram(self):
-        svc = self.made("sdk")
+    def test_the_event_has_the_server_and_the_games_vram(self):
+        svc = self.made()
         self.assertEqual(svc._ro_model["debug"]["server_fps"], 28.0)
         self.assertIs(svc._st_stream(), svc._ro_model, "one reference, the loop's own")
         self.pages(svc, 1)
@@ -404,22 +403,19 @@ class TheEventFromTheService(ServerCase):
             self.assertIn(v, svc._ro_model["texts"].values(), "the model carries the texts")
             self.assertNotIn(v, text)
 
-    def test_no_server_key_on_own_and_both_and_with_debug_info_off(self):
-        off = {name: trf.DROP for _, name, _, _ in ro.DEBUG}
-        for source, debug in (("own", {}), ("both", {}), ("sdk", off)):
-            svc = self.made(source, **debug)
-            self.assertIsInstance(svc._ro_model, dict, "the stream is read")
-            svc.hub._side.pop("stats", None)
-            self.pages(svc, 1)
-            ev = self.event(svc)
-            self.assertNotIn("server", ev, source)
-            self.assertEqual(ev["gpu"]["vram"], TheGamesVram.CARD, source)
-            svc.close()
+    def test_no_server_key_with_debug_info_off(self):
+        svc = self.made(**{name: trf.DROP for _, name, _, _ in ro.DEBUG})
+        self.assertIsInstance(svc._ro_model, dict, "the stream is read")
+        svc.hub._side.pop("stats", None)
+        self.pages(svc, 1)
+        ev = self.event(svc)
+        self.assertNotIn("server", ev)
+        self.assertEqual(ev["gpu"]["vram"], TheGamesVram.CARD)
 
 
 class TheLimitRows(ServerCase):
     """`service.stats`. PINNED: SHA-256 of the JSON of `[_st_block(), settings["stats.limits"]]` on main bc14aea,
-    before this stage's first edit, the same for every source."""
+    before this stage's first edit: a replay's rows still, and a live instance's first six."""
     PINNED = {"plain": "7f2e242a363da0c0f765b66e65dad4a61831c002fca1567963c25f0d538f15b4",
               "custom": "943634099df4aff4bff6001e69e82e893efd9c6a7aa58c87bf04fe2ae865e605"}
     SIX = ["fps", "gpu_temp", "gpu_power_pct", "vram_pct", "cpu_load", "mem_pct"]
@@ -430,50 +426,46 @@ class TheLimitRows(ServerCase):
              {"key": "loss", "label": "Packet loss", "unit": "%", "low": False, "warn": 2, "bad": 10,
               "rec": {"warn": 2, "bad": 10}, "min": 1, "max": 100}]
 
-    def pin(self, svc):
-        return sha(json.dumps([svc._st_block(), svc._settings_in_force()["stats.limits"]], ensure_ascii=True))
+    def test_a_replay_has_todays_six_rows(self):
+        """A replay has no stream, so no server rows; nothing is sampled there, and the block says the rows."""
+        for name, limits in (("plain", None), ("custom", {"fps": {"warn": 50, "bad": 35}})):
+            svc = self.made(limits, mode="replay")
+            self.assertEqual([r["key"] for r in svc._st_block()["limits"]], self.SIX)
+            self.assertEqual(svc._settings_in_force()["stats.limits"].keys(), set(self.SIX))
+            svc.close()
 
-    def test_own_has_todays_rows(self):
-        for source in ("own", "both"):
-            for name, limits in (("plain", None), ("custom", {"fps": {"warn": 50, "bad": 35}})):
-                svc = self.made(source, limits)
-                self.assertEqual(svc._ro_source, source)
-                self.assertEqual(self.pin(svc), self.PINNED[name], (source, name))
-                self.assertEqual(self.message(svc)["stats"], svc._st_block())
-                svc.close()
-
-    def test_a_pair_of_the_three_in_the_file_shows_nowhere_on_own(self):
-        svc = self.made("own", {"ping": {"warn": 90, "bad": 200}})
-        self.assertEqual(self.pin(svc), self.PINNED["plain"])
-        status, answer = self.limits_post(svc, {"ping": {"warn": 100, "bad": 250}})
-        self.assertEqual((status, answer["error"]), (400, service.STATS_LIMITS_NAMES), "not a row in force")
+    def test_a_pair_of_the_three_in_the_file_shows_nowhere_in_a_replay(self):
+        svc = self.made({"ping": {"warn": 90, "bad": 200}}, mode="replay")
+        self.assertIs(svc._st_block()["custom"], False)
+        self.assertEqual([r["key"] for r in svc._st_block()["limits"]], self.SIX)
         self.assertEqual(service.STATS_LIMITS_NAMES, "a pair's name must be one of: " + ", ".join(self.SIX))
 
-    def test_no_server_rows_in_a_replay_whatever_the_source(self):
-        svc = self.made("sdk", mode="replay")
-        self.assertEqual(svc._ro_source, "sdk")
-        self.assertEqual([r["key"] for r in svc._st_block()["limits"]], self.SIX)
-
-    def test_sdk_has_three_more_after_todays_six(self):
-        svc = self.made("sdk")
+    def test_a_live_instance_has_three_more_after_todays_six(self):
+        svc = self.made()
         block = self.message(svc)["stats"]
         self.assertEqual([r["key"] for r in block["limits"]], self.SIX + ["server_fps", "ping", "loss"])
         self.assertEqual(block["limits"][6:], self.THREE)
         self.assertEqual(list(block["limits"][6]), list(block["limits"][0]), "the same keys in the same order")
         self.assertIs(block["custom"], False)
-        six = dict(block, limits=block["limits"][:6])
-        force = {k: v for k, v in svc._settings_in_force()["stats.limits"].items() if k in self.SIX}
-        self.assertEqual(sha(json.dumps([six, force], ensure_ascii=True)), self.PINNED["plain"], "the six are today's")
+        svc.close()
+        for name, limits in (("plain", None), ("custom", {"fps": {"warn": 50, "bad": 35}})):
+            svc = self.made(limits)
+            block = svc._st_block()
+            self.assertEqual(self.message(svc)["stats"], block)
+            six = dict(block, limits=block["limits"][:6])
+            force = {k: v for k, v in svc._settings_in_force()["stats.limits"].items() if k in self.SIX}
+            self.assertEqual(sha(json.dumps([six, force], ensure_ascii=True)), self.PINNED[name], "the six are today's")
+            svc.close()
 
     def test_custom_when_one_of_the_three_differs(self):
         for limits, want in (({"loss": {"warn": 3, "bad": 10}}, True), ({"loss": {"warn": 2, "bad": 10}}, False),
                              ({"server_fps": {"warn": 25, "bad": 10}}, True), ({"ping": {"warn": 150, "bad": 301}}, True)):
-            svc = self.made("sdk", limits)
+            svc = self.made(limits)
             self.assertIs(svc._st_block()["custom"], want, limits)
             svc.close()
 
     def test_a_posted_limit_is_taken_and_in_force_at_the_next_sample(self):
-        svc = self.made("sdk")
+        svc = self.made()
         self.pages(svc, 1)
         self.assertEqual(self.event(svc)["server"]["ping"]["level"], "ok")
         status, answer = self.limits_post(svc, {"ping": {"warn": 50, "bad": 60}})
@@ -491,7 +483,7 @@ class TheLimitRows(ServerCase):
         self.assertIs(svc._st_block()["custom"], False)
 
     def test_the_endpoints_words_name_the_rows_in_force(self):
-        svc = self.made("sdk")
+        svc = self.made()
         nine = ", ".join(self.SIX + ["server_fps", "ping", "loss"])
         for value, words in (({"Ping": {"warn": 1, "bad": 2}}, "a pair's name must be one of: " + nine),
                              ({}, 'limits must be "recommended" or an object of one to 9 pairs, like '

@@ -11,7 +11,6 @@ import os
 import socket
 import time
 import unittest
-from pathlib import Path
 from unittest import mock
 
 import scdash_testlib as lib
@@ -134,13 +133,6 @@ class Masking(unittest.TestCase):
 
 
 class Parts(unittest.TestCase):
-    def test_the_shape(self):
-        from scdash.telemetry_auth import Secret
-        for text, want in (("pilot-vanguard-missile", (22, "generated")), (CANARY, (20, "generated")),
-                           ("Pilot-vanguard", (14, "other")), ("abc-def 9", (9, "other")), ("abc", (3, "other")),
-                           ("abc-", (4, "other")), (TYPED, (17, "other"))):
-            self.assertEqual(tf._shape(Secret(text)), want, text)
-
     def test_a_long_line_is_kept_in_its_first_long_bytes(self):
         data = b"a" * (tf.LONG + 10) + b"\nshort\n" + b"b" * (tf.LONG * 3) + b"\nend"
         for piece in (tf.PIECE, 1000, 7):
@@ -173,20 +165,18 @@ class TheFacts(unittest.TestCase):
             self.assertIn(text, out)
         self.assertIn("line 11: <2026-12-18T01:54:09.530Z> [Notice] Local services server is running on", out)
         self.assertNotIn("No line holds", out)
-        # The profile's and user.cfg's passphrase: one text, so one candidate, from the profile.
-        self.assertIn("profile    found, 20 characters, shape: generated", out)
-        self.assertIn("user.cfg   none found (or the same text as a source above)", out)
+        self.assertIn("Passphrase: not read here (CIG's bridge reads it)", out)
+        self.assertNotIn("characters", out, "no fact of the passphrase either")
         self.assertIn("enabled      True", out)
 
-    def test_a_typed_passphrase_and_a_generated_one(self):
+    def test_a_typed_passphrase_and_a_generated_one_show_nowhere(self):
         with lib.TempDir() as root:
             f = Folder(root, profile_text=profile(TYPED), user_cfg="server.game.telemetry.passphrase = %s\n" % CANARY)
             code, out = f.facts()
         self.assertEqual(code, 0)
-        self.assertIn("profile    found, 17 characters, shape: other", out)
-        self.assertIn("user.cfg   found, 20 characters, shape: generated", out)
-        self.assertIn("file       none found", out)
-        for secret in (TYPED, CANARY, "Typed", "walnut"):
+        self.assertIn("Passphrase: not read here (CIG's bridge reads it)", out)
+        self.assertIn("scbridge.exe facts --live DIR", out, "where its facts are")
+        for secret in (TYPED, CANARY, "Typed", "walnut", "characters", "generated"):
             self.assertNotIn(secret, out)
 
     def test_the_profile_written_before_during_and_after_the_session(self):
@@ -210,8 +200,7 @@ class TheFacts(unittest.TestCase):
         self.assertIn("[sc.game.telemetry.v1.GameTelemetryService]: 127.0.0.1:2942 [Insecure]", out)
         self.assertIn("No line holds: Local services, telemetry passphrase, New telemetry passphrase, "
                       "SERVER_GAME_TELEMETRY, server.game.telemetry, grpc.client.server", out)
-        for source in ("profile", "user.cfg", "file"):
-            self.assertIn("%-10s none found" % source, out)
+        self.assertIn("Passphrase: not read here (CIG's bridge reads it)", out)
         self.assertIn("enabled      None (no source says)", out)
         self.assertIn("profile      read", out)
         self.assertIn("user.cfg     not opened", out)
@@ -344,35 +333,10 @@ class TheCommand(unittest.TestCase):
             with mock.patch.object(socket, "socket", side_effect=OSError), contextlib.redirect_stdout(buf):
                 code = _main(["telemetry-facts", "--log", str(f.log), "--data", str(f.data)])
         self.assertEqual(code, 0)
-        self.assertIn("profile    found, 17 characters, shape: other", buf.getvalue())
-
-
-class SourceSdk(unittest.TestCase):
-    """Plan T1009 stage S4a: the source under the title; with "sdk" the game's side read switches
-    only (read_game_side never called), and no passphrase fact from Python. Invented values."""
-
-    def test_sdk_reads_the_switches_only_and_says_where_the_passphrase_facts_are(self):
-        import tempfile
-        from unittest import mock
-        from scdash import telemetry_auth, telemetry_facts
-        with tempfile.TemporaryDirectory(prefix="scdash-facts-sdk-") as d:
-            d = Path(d)
-            log = d / "Game.log"
-            log.write_bytes(b"<2026-12-18T20:00:00.000Z> Invented first line\n")
-            (d / "user.cfg").write_text("server.game.telemetry.enabled = 1\nserver.game.telemetry.passphrase = "
-                                        "canary-facts-sdk\n", encoding="utf-8")
-            with mock.patch.object(telemetry_auth, "read_game_side", side_effect=AssertionError("read_game_side")):
-                code, out = telemetry_facts.facts(log, d, d / "data", environ={}, source="sdk")
-            own_code, own = telemetry_facts.facts(log, d, d / "data", environ={})
-        text = "\n".join(out)
-        self.assertEqual(code, 0)
-        self.assertEqual(out[1], "Source: sdk")
-        self.assertIn("  enabled      True", text)
-        self.assertIn("Passphrase: not read here (source sdk", text)
-        self.assertNotIn("found, ", text)
-        self.assertNotIn("canary-facts-sdk", text)
-        self.assertEqual(own[1], "Source: own")
-        self.assertIn("user.cfg   found, 16 characters, shape: generated", "\n".join(own))
+        self.assertEqual(buf.getvalue().splitlines()[1], "Source: sdk")
+        self.assertIn("  enabled      True", buf.getvalue())
+        self.assertIn("profile      read, written ", buf.getvalue())
+        self.assertNotIn(TYPED, buf.getvalue())
 
 
 if __name__ == "__main__":
