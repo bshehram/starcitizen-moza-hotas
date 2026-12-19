@@ -735,6 +735,21 @@ class Mapping(Effects):
         b.constant(4, "x", 15, 300)
         self.assertIn((604, [4, 4915, 300, 1, 1, 1, 9000, 9000], False), self.lib.sent)
 
+    def test_close_itself_sends_stop_all_once_before_the_device_closes(self):
+        """Review T1057 F5: with an effect playing and no stop of the caller's, what ends it at the
+        service's end is close()'s own stop-all."""
+        b = self.opened()
+        b.periodic(1, "sine", "y", 5, 25, 200)
+        sent, calls = len(self.lib.sent), len(self.lib.calls)
+        b.close()
+        self.assertEqual(self.lib.sent[sent:], [(610, [3], True)])
+        names = self.lib.calls[calls:]
+        self.assertEqual(names[-2:], ["Moza_DeviceClose", "Moza_Shutdown"])
+        self.assertTrue(names[:-2], "the stop-all's call comes before the device's close")
+        self.assertNotIn("Moza_DeviceClose", names[:-2])
+        b.close()                                           # idempotent: no second one
+        self.assertEqual(len(self.lib.sent), sent + 1)
+
     def test_stop_stop_all_and_close(self):
         b = self.opened()
         b.periodic(1, "sine", "y", 5, 25, 200)
