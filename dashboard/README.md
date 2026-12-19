@@ -463,7 +463,8 @@ shows it "as logged" ("Sold Quantanium (12 as logged) for 104,300 aUEC").
 game's telemetry sends. Ship has the flight figures, the doors, the power, the warning lamps, the flight assists, each
 weapon and the ship's settings; Me your vitals, the air and gravity around you, and your seat; Game the frame times, the network
 and the server. They show what the game says once a second, and "?" for a reading it does not send. A window too small for
-all of it drops the least important sections and names them at the foot. They are new on December 19, 2026.
+all of it drops the least important sections and names them at the foot. Where a live view leaves its lower part empty, the same
+readings stand there: flight and doors in a ship (weapons and warning lamps first on Combat), vitals and surroundings on foot. They are new on December 19, 2026.
 
 **Now**, everywhere else: your plan's next step, the materials it needs, what the plan says to do
 here, and the soonest timer. Without a plan it shows where you are, your latest contract and your

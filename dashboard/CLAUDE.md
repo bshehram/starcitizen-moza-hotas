@@ -1,8 +1,7 @@
 # `dashboard/` — working notes for Claude
 
 **Where it stands (2026-12-19).** Every stage of the dashboard's plans is built and on `main`, but
-the base color's stage B, which the settings pop-up overtook, and plan T1049's last page stage, EP3
-(*The build's stage names* below). The whole suite (`python dashboard/tests/run_parallel.py`,
+the base color's stage B, which the settings pop-up overtook (*The build's stage names* below). The whole suite (`python dashboard/tests/run_parallel.py`,
 *Running*) passed on 2026-12-19, 6,248 tests, on the merge of plan T1009's stage S7. Built and tested, not
 yet seen in a session: the first wave of plan T1049 (next list), the Crafting view, the blueprint table,
 Now's two lines, Idle's fleet block, and four page parts of Dec 9 (*Only the user can check*). Open
@@ -18,8 +17,8 @@ correcting the part a new fact touches; `git log` has the order things happened 
   everything the 5.0 telemetry now offers"; plan T1049, `.claude/scbot/notes/T1049/PLAN.md`, git-ignored,
   after plan T1009's "5.0's fields on the page"). Its first wave is live since 9:16 AM that day: every
   field the game fills is in the model but the four private ones ("The whole frame in the model"), the
-  band has the DOORS and G-SAFE rows, and ten readings raise alerts. The Ship, Me and Game pages are live since 11:40 AM ("The status pages"); the readings in the free lower part
-  of seven views are a model so far, their page stage is EP3. The wave ran through one session, 10:24 to 11:28 AM
+  band has the DOORS and G-SAFE rows, and ten readings raise alerts. The Ship, Me and Game pages are live since 11:40 AM ("The status pages"); and the readings in the free lower part of
+  seven views since that afternoon ("The free space of the live views"). The wave ran through one session, 10:24 to 11:28 AM
   that day, with no fault: one alert came, thirst at 11:12, and it was right [seen, the recording]. No reading
   has been compared with the cockpit.
 - **The game's telemetry stream comes through CIG's own SDK alone** since 2026-12-19 (plan T1009 stage
@@ -3111,6 +3110,29 @@ pages", prefix `sx`; CSS: the last block of `style.css`) draw `board.model.statu
 - Tests: `tests/test_page_status.py` (21, about 2 minutes, Edge). `EP1_CAPTURES=<folder>` writes the captures and
   `measured.jsonl`, `EP1_ONLY="ship P-off"` picks some (a start or an end of the name). Built and tested in headless Edge: not
   yet seen on the side monitor, and the light look was neither designed nor captured.
+
+**The free space of the live views** (plan T1049 stage EP3, Dec 19; DECISIONS PG-35). A view model's `free` (`views._free`; `now`,
+`travel`, `combat`, `mining`, `salvage`, `cargo`, `mission`) is drawn by `freeBlocks()` in `web/app.js`: one block a section
+(`free-<key>`, class `blk--free`), after everything of the view's own, by the status pages' `sxPage` at step m. The block's data is
+the shape, its values are written live.
+
+- `freeFit()` runs in `fit()` before the general pass, which never sees these blocks (no `data-cut`). It shows them one at a time in
+  their order and stops at the first that does not fit whole: the last goes first. **After it, either no free block is drawn or the
+  view does not overflow, and no block of the view's own has moved or changed its height.** The overflow test alone is not enough: a
+  pane that grows (`.act__main`, `.travel__body`), Now's timers and the controls at the foot would give way without overflowing, so the
+  step also compares every own block's top and height, and the host's height (`overflows()` lets 1 px pass).
+- **One exception (the lead's ruling, Dec 19):** `.empty`, the words that say there is nothing to show, gives up the height it
+  stretches to in the user's frame; its words stay whole, at their size, in the middle of the room left, and go back to the pixel
+  without `free`. The user chose the picture that shows these blocks between jobs. Now's other timers and notes keep the foot: the
+  free blocks stand above them (one `:has` rule in `style.css`).
+- No flicker: the decision is kept while the view's name, its region's size, its own blocks' data and the free nodes are the same (a
+  live text that makes the view overflow decides it again); a block not drawn at the last decision must fit with 48 px to spare
+  (`.is-back`, a class there for the measure only). Another view, or seat to foot, starts from none drawn. `handsSig()` leaves the free
+  blocks out, so the controls block's held height does not depend on them.
+- What draws nothing in the user's frame: a view its own blocks fill (Combat with a contract, Cargo with a haul, Mining at a place).
+- Tests: `tests/test_page_free.py` (18, about 100 s, Edge). `EP3_CAPTURES=<an existing folder>` writes every state in the four frames, with
+  and without `free`. `AsBefore` pins the markup of seven views on a payload without `free`: a stage that changes how one of those views
+  is drawn makes them again (`EP3_PINS=<file>`). Built and tested in headless Edge: not yet seen on the side monitor.
 
 **Now's place and law (stage B7).** Since stage B7 of plan T1009 (Dec 18; design T1012 D5) Now's place cell draws the game's own place while the model has
 the key `where` (the SDK path, a fresh stream that names a place): "You are at", the name (a lead of two lines, as the
