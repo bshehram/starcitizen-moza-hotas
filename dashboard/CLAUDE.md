@@ -5257,7 +5257,12 @@ and `announce(log)` for the log. `seat(**readings)` (test_readouts' `ship_msg` k
 `silent()` / `resume()` (connected and sending nothing), `close()` / `reopen()` (the game's server gone
 and back, as the bridge says it), `connections`, `starts`; `program=False` writes no program file. The
 stand-in prints lines as the real one does and opens no connection. `stream_lib.py` holds the invented
-layout and prints a frame from a dict by field name. `STREAM_BALANCE` and `STREAM_SPEED` are values
+layout and prints a frame from a dict by field name. **A seat that names no fuel carries hydrogen while
+the engines are on** (`test_readouts.FUEL_RUNNING`) and 0 with them off, as the game sends it: with them
+on a 0 is an empty tank, whose red alert box takes about 150 px from the view (on Dec 19, 2026 it failed
+18 layout tests, T1061). `test_readouts_service.TheOrdinarySeat` holds `seat()`, `foot()` and
+`stream_lib.snapshot` to lighting no warning, so a new warning that they light fails there first.
+`STREAM_BALANCE` and `STREAM_SPEED` are values
 chance cannot put in a file. The stream's speed is a 32-bit float that the layout's `sparse()` rounds to
 7 significant digits, so a test speed has 7 (the brief's 271,828,182 arrives as 271,828,200).
 

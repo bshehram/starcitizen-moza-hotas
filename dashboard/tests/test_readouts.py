@@ -115,17 +115,24 @@ def actor(loco="ON_FOOT", balance=BALANCE, role=None):
 
 POWER_ALL = ("powerplants", "engines", "weapons", "life_support", "sensors", "shield_generators",
              "shield_emitters")
+# The hydrogen fuel a frame carries when the test names none and the engines are on. The game reads it at 0 in
+# every frame with the engines off and in none with them on [seen 2026-12-19, the capture]: with them on, a 0 is
+# an empty tank, which lights a red alert box and takes its height from the view (T1061).
+FUEL_RUNNING = 0.9964
 
 
 def ship_msg(entity="TEST_Golem_1000", cls="DRAK_Golem", speed=0.0, fuel=None, gear="DEPLOYED",
              vtol="DEPLOYED", coupled=True, limiter=False, esp=True, power=(), cm=(48, 5),
              lights=None, lamp=None, qt=None, annun=None):
     """The vehicle and weapons parts. `coupled` False sends `ifcs_coupled` empty, as the game
-    does when decoupled [seen 2026-11-27, recordings]. `lights`, `lamp` and `qt` (the quantum
-    fuel) None send nothing, which proto3 reads as off, off and 0: as the recordings show the
+    does when decoupled [seen 2026-11-27, recordings]. `fuel` (the hydrogen) None: FUEL_RUNNING with
+    the engines on, else not sent, which reads as 0, as the game has it. `lights`, `lamp` and `qt` (the
+    quantum fuel) None send nothing, which proto3 reads as off, off and 0: as the recordings show the
     quantum fuel, never sent [seen 2026-11-27]. `annun`, the warning lights by short name
     ({"qdrv": "OFF", "shld": "NOMINAL"}); None sends no annunciator message at all."""
     instruments = {"speed": speed}
+    if fuel is None and "engines" in power:
+        fuel = FUEL_RUNNING
     if fuel is not None:
         instruments["hydrogen_fuel"] = fuel
     if qt is not None:
