@@ -2994,6 +2994,69 @@ level, both ways; the block's `min-height` from `handsHold` only while the view,
 when no block is drawn or the fit dropped it). A head's timer chip is known by the property `__chip`, not an
 attribute, so with no hands block the page is as it was before P2. Tests: `tests/test_page_hands.py`.
 
+### 5.0's fields on the page (plan T1009, stages B3 to B7, 2026-12-18)
+
+Drawn only with `telemetry.source` "sdk", whose model has the keys (stage BM: `STATE.md`); on `own`, `both`, 4.10 and a replay every
+part below is the page of before, held by an `OwnIsTodays` class in each stage's tests. Nothing here has been seen on the side
+monitor or with a real 5.0 stream **[verify: B0]**. The server numbers of the stats panel are in "The stats panel".
+
+- **Travel's quantum part** (plan T1009 stage B3, 2026-12-18; DECISIONS VW-65): with the model's `qt` (STATE.md, "`travel`"; only with
+  `telemetry.source` "sdk") the "Heading to" frame gains the drive's line (`qtLine`: `QT` and the state's word, in the accent while aligning or
+  traveling) and, in the clock's place, the drive's figures (`qtColumn`): two segmented meters while aligning, the time left and the distance while
+  traveling. The stream's name for the target leads the log's; with no target in the log it stands alone. Stale: the frame's parts at .45 and "No new
+  readings" at its foot (`qtStaleKey`, `.dest > .stale-key`). With no `qt`, or null, the frame is as before (`test_page_qt.OwnIsTodays`, its markup's
+  hashes pinned from the page before the stage). Built and tested on invented models; not yet seen with the game's 5.0 stream or on the side monitor.
+- `tests/test_page_qt.py` (21 tests, one service, one browser, about 45 s): `B3_CAPTURES` names a folder for its captures, `B3_MEASURED` a file for the figures.
+
+**5.0's fields in the band** (plan T1009 stage B4, Dec 18; design T1012 D2, option A; keys: `STATE.md`, "5.0's fields in the
+band"). Drawn only while the block has their keys, so on `own`, `both` and 4.10 the band is today's, node for node
+(`test_page_band_fields.OwnIsTodays`, pinned on 12d4c6c). `fightCell` makes, once, the cell right after MODE (SHLD over HULL:
+key, 96 px meter, percent) and the cell Decoy and Noise share (`rd--cm`); `fightDraw` puts both in and takes them out again;
+`facesMark` draws the faces' mark (`.qd`, four bars, two with `qd--two`) and the weakest face stands beside it as text;
+`bandLaw` and `bandCs` the LAW row under Speed (the armistice lamp, the CrimeStat with the triangle or the octagon), there only
+while one is lit; `bandSpool` the master part of MODE's word in amber with the triangle while `mode.spooling`, with the title
+"Spooling into ...". A text not sent is a dimmed `?` (the hull then has no meter); no shields message is no SHLD row. Tones are
+the payload's: the page compares no number. Lines: 2 at 1080 and 1 at 1920, but `busy` 3 / 2 and, at 1920, the two law marks
+together 2 (counted without the FFB row but in `busy`; with it drawn, every count is the same but the spooling STEALTH/TURRET state at
+1920, 2, and four faces with VTOL's row at 1920, 2: measured Dec 18). With a faces' mark the line is 61 px, not 48. `test_page_static` holds that no style rule but
+`.rd__row`'s names that class and that `.rd--mode` has the one grid rule, so this block's selectors name neither. Tests:
+`test_page_band_fields.py` (27, about 75 s; `B4_CAPTURES` naming a folder writes the captures and `measured.jsonl`).
+
+- **The contract the game tracks** (plan T1009 stage B5, design T1012 D3, 2026-12-18; 5.0's path only). `tracked`
+  (`STATE.md`, "`now`") is drawn by `trackedCard(x, log, live)` in `web/app.js`, above `contractCard`: on Now in the
+  place of the log's compact card (the block `con`, its data `{tracked, contract}`, `data-cut` 3), on Combat (in a ship
+  and on foot) and Cargo as a block of its own right after the head (`trackedBlock`, key `tracked`, `TRACKED_CUT` 1.8, under every
+  other level of the two views, so the last to go), the view's own card unchanged under it. The pay (`trackedPay`, which
+  `contractCard` calls too) and the `also` line are Now's alone, the pay only with `same`. The giver, title and objective
+  are the game's own texts: `t()` and `lead()` only. `?` with `wait`; "No giver", "No objective shown in the game";
+  "Time is up" with `out`; at .45 with "No new readings" when `stale`. "New" stands beside an objective for `CON_NEW_MS`
+  (15 s, counted on the page's one-second tick) when the revision and the objective both differ from the ones drawn
+  last (`trackedNew`, one memory for the page, so it outlives a change of view); `wait` and nothing tracked forget it.
+  Missing or null: the three views are the page before the stage. While it is drawn, Now's "No plan loaded" block is
+  not (as with a contract of the log's). Tests: `tests/test_page_tracked.py`; `B5_CAPTURES` names a folder for captures.
+
+**Now's place and law (stage B7).** Since stage B7 of plan T1009 (Dec 18; design T1012 D5) Now's place cell draws the game's own place while the model has
+the key `where` (the SDK path, a fresh stream that names a place): "You are at", the name (a lead of two lines, as the
+log's: 48 characters step down to 72 px in portrait, 60 px elsewhere, 44 px beside a countdown, and are never cut), the
+system, and the law line (`.place__law`): the key "Law" and the jurisdiction on one line (neither without a name), the
+armistice lamp (the band's `.lamp`, only when lit), and the CrimeStat with its icon and tone (`placeCs`: amber and the triangle
+for "warn", red and the octagon for "bad"); nothing to say is no line. The functions are `whereBlock`, `lawLine` and
+`placeCs`, above `vNow`; the block's data holds `where` as `game`, so a change redraws it. Who wins: a plan's next step (no
+place cell), then the place of the `picks` block while the log names none (picked by hand, or the plan's), then the
+stream's, then the log's, then "Place not known" with "Pick a place" (`else if (!d.loc && d.picks && !d.game)`: with no
+place from the log and none picked, the stream's place stands there; the lead's ruling of Dec 18). On foot the law line is
+the only place the two marks are drawn. The three texts the game sent are text nodes (`h`, `t`, `lead`), whole in their
+titles. With no `where`, or a null one (4.10, the `own` and `both` sources, a replay, a stale stream), the cell is
+the page's of before, byte for byte.
+
+The law line makes the top row 39 px taller (43 px in portrait with the terminal off); beside a countdown it adds nothing
+but in that frame, and under 5 px with the longest texts in the narrow columns.
+
+Tests: `tests/test_page_where.py` (19 tests, about 3.5 min, Edge; `B7_CAPTURES` and `B7_MEASURED`): `OwnIsTodays`
+(SHA-256 of `.now__place` and `.now__top` and the row's box, taken on the page of `12d4c6c`, never changed), `States`,
+`NoPlaceFromTheLog`, `PickKeepsItsBlock`, `TextIsPlainText`, `Frames` (the four frames at the design's regions, on foot and
+seated, beside a countdown, and with the fullest Now).
+
 ### Measured (the page, 2026-11-28) [seen]
 
 By the page's builder: headless Edge (`--headless=new`, a profile of its own) showing the page of
@@ -6790,6 +6853,25 @@ The page's side of plan T658 (the service's side is `scdash/sysstats.py` in the 
   1080 x 1920 fits at step 16 (smallest text 16 px), 1920 x 1080 and 1280 x 720 scroll at step 12 (content
   1,174 px). The static tests are `test_page_static.SetSteps` (the steps and rules agree, the proportions,
   `--set-row`), and `SMALL_TYPE` (test_page_browser) holds text inside `.set[data-step]` to its step.
+- **The game's server numbers** (plan T1009 stage B6b, its key K7; design T1012 D4, option A, the user's
+  choice of Dec 18): with the event's `server` (the SDK path with the game's Debug Info option on) the panel
+  gains one line, `.st__srv`, "SERVER  FPS 28 | PING 64 ms | LOSS 0.4 %", each item in its level's class, no
+  word (ST-17). `buildStats` makes its cells once (`x.srv`); `stServer`, called by `drawStats`, puts the line
+  first into `.st__p2w` with the first event that has the key and takes it out with the first that has not,
+  so without the key the panel is the one above, to the byte. Full form: it takes the settings line's row
+  and `.st__set` gives way (`.st__p2w:has(> .st__srv) ~ .st__set`). Row form: at 960 px it leads the
+  wrapping items, so the last of them drop out of sight one line sooner; at 570 px and in a short portrait
+  frame it is left out with the table. Line form: SRV and PING join the items after FPS, the worst first,
+  the rest counted `+N` (`stLine` puts the two boxes in). The service words `?` (not sent, stale) and `–`
+  (no server joined) itself: `stWrite` reads either as no value, so it has no unit and no level. With no
+  event for 3.5 s the three read `?` like every other number. The pop-up needed no change for the three
+  server limits: the rows come from the message (nine on the SDK path). Measured [seen, T1037, Dec 18,
+  headless]: with nine rows the pop-up fits at step 15 in portrait (16 with six) and scrolls inside itself at
+  step 12 in landscape, as with six (229 px past its box; 107 with six).
+- **Tests of B6b:** `tests/test_page_stats_server.py` (30 tests, about 90 s): today's panel and pop-up pinned
+  by SHA-256 from the page before the stage (the markup, and each drawn node's place, size and color in the
+  four frames; taken on this PC's fonts), each state, what gives way, the line form, the nine limits, and the
+  four frames; `B6B_CAPTURES` and `B6B_MEASURED` write the captures and the figures.
 - **Tests of S6:** `tests/test_page_stats_limits.py` (13 tests, about 45 s): as text (the section's place, no
   table in the page, digits only, text as text) and in headless Edge on a real instance whose `config.json`
   the pop-up writes, with a hook that records each POST (`window.__posts`) and can rewrite each state message

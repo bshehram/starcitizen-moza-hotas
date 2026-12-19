@@ -243,7 +243,7 @@ does not make the service save `state.json`.
 **5.0's fields in the band** (stage BM of plan T1009, 2026-12-18; `views._ship_readouts`, `_fight`, `_law_marks`).
 With `telemetry.source` "sdk" the `ship` part has two more keys, `fight` and `law`, and `mode` one, `spooling`; on
 "own" and "both", and on a 4.10 stream, none of the three exists (absent, not null: the block is the one above,
-byte for byte, `tests/test_views_fields.py`, `OwnIsTodays`). Not drawn yet (stage B4). An example (invented):
+byte for byte, `tests/test_views_fields.py`, `OwnIsTodays`). Drawn since stage B4 (`fightDraw`, `bandLaw`, `bandSpool`). An example (invented):
 
 ```json
 "fight": {"shields": {"text": "82%", "fill": 0.82, "tone": null,
@@ -315,8 +315,7 @@ byte for byte, `tests/test_views_fields.py`, `OwnIsTodays`). Not drawn yet (stag
 `sdk`, it has none of them (the model is today's). **The views read them since stage BM** (2026-12-18): the band's
 `fight`, `law` and `mode.spooling` ("`readouts`"), Travel's `qt`, `tracked` on Now, Combat and Cargo, and Now's
 `where`, each described in its view's section; every one hangs on `views._fx` (the model has the key `game`), so on
-"own" and "both" no payload changes. `game` and `debug` reach no view. No page draws the new keys yet (stages B3 to
-B7).
+"own" and "both" no payload changes. `game` and `debug` reach no view. The page draws the new keys since stages B3 to B7 (2026-12-18).
 Stage B2 (the same day, `DECISIONS.md` TM-29) adds four keys to the `ship` part, on the SDK path only: `master_from` and
 `jump_from`, "stream" when the game's own word decided `master` or `jump`, else "rule"; `master_spooling`, True
 while the stream's `master_mode_spooled` is False beside its own word; and `operator`, `{"word", "from"}`: the
@@ -1043,7 +1042,7 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 
 **`tracked`, the contract the game tracks, and `where`, the stream's place** (stage BM of plan T1009, 2026-12-18;
 `views.tracked_block`, `views._where_now`). Both exist only with `telemetry.source` "sdk"; `contract` and `location`
-above are the log's as before, whatever these say. Not drawn yet (stages B5 and B7). An example (invented):
+above are the log's as before, whatever these say. `tracked` is drawn since stage B5 (`app.js` `trackedCard`), `where` since stage B7 (`whereBlock`). An example (invented):
 
 ```json
 "tracked": {"wait": false, "stale": false, "revision": 3, "giver": "Invented Giver", "title": "Invented Contract",
@@ -1101,7 +1100,7 @@ above are the log's as before, whatever these say. Not drawn yet (stages B5 and 
 | `controls` | The travel controls. |
 
 **`qt`, the quantum drive** (stage BM of plan T1009, 2026-12-18; `views._qt`). It exists only with
-`telemetry.source` "sdk"; `dest` and the clock above are the log's as before. Not drawn yet (stage B3). Null when
+`telemetry.source` "sdk"; `dest` and the clock above are the log's as before. Drawn since stage B3 (2026-12-18). Null when
 not seated or the ship has no quantum drive. An example (invented):
 
 ```json
@@ -1222,7 +1221,7 @@ not seated or the ship has no quantum drive. An example (invented):
 | `ship_left` | null here. |
 
 **`tracked`** (stage BM of plan T1009, 2026-12-18): the contract the game tracks, the same object as Now's ("`now`"),
-only with `telemetry.source` "sdk"; `contract` above is unchanged beside it. Not drawn yet (stage B5).
+only with `telemetry.source` "sdk"; `contract` above is unchanged beside it. Drawn since stage B5 (`app.js` `trackedCard`).
 
 ```json
 {"view": "combat", "on_foot": false, "downed": false, "where": "Pilot seat · Origin M80",
@@ -1314,7 +1313,7 @@ on-foot families come first. A card of an on-foot family (invented values):
 | `pickup` | Since stage CG1a (ruling U102): `{"text": "Pickup: ?"}` when Cargo shows a contract none of whose logged stops (withdrawn ones apart) is a pickup; null with no contract or a pickup logged. |
 
 **`tracked`** (stage BM of plan T1009, 2026-12-18): the contract the game tracks, the same object as Now's ("`now`"),
-only with `telemetry.source` "sdk"; `contract`, `stops` and the rest are the log's as before. Not drawn yet (stage B5).
+only with `telemetry.source` "sdk"; `contract`, `stops` and the rest are the log's as before. Drawn since stage B5 (`app.js` `trackedCard`).
 
 No figure for what is aboard: the log cannot see cargo. No key of stage CG1a says what
 is aboard, and none of its words is "aboard", "loaded" or "held". Every key before the stage keeps its

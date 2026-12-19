@@ -41,9 +41,9 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-60
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-28
-6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-20 open §7)
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-67
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-32
+6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-22 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
@@ -1114,6 +1114,20 @@ routes for a ship are not asked. Margins and the market are."); `can_ask` is fal
 *Who:* the user's words of Dec 18, 9:52 AM (the plan's section 1) [told]. *Source:* plan T998 M-V2 and M-M6;
 `STATE.md`, `desk`.
 
+**VW-65. Travel's quantum part (Dec 18; design T1012 D1, plan T1009 stage B3).** It goes into the frame Travel has, not a block of its own; no drive state is toned, as none
+is a fault. A target with neither a time nor a distance keeps the clock, and the line says so. Built choices: a distance with no time shows "?" for the time
+over the distance; a time with no distance shows no distance line; a figure that is "?" is dimmed (`--c-text-3`). The log's whole name stays on the line
+under the stream's name unless the two are the same text. While stale the whole frame is dimmed, the log's clock with it, though that clock goes on counting. *Who:* the Designer (T1012), the built choices T1033's; open to change.
+
+**VW-66. The contract the game tracks is a card of its own on Combat and Cargo (Dec 18; design T1012 D3, plan T1009 stage B5).** On Combat and Cargo it gives way last
+(1.8), because the view's other blocks repeat what the log or the game's tables say and this one is the game's own
+word on the next step. On Now, while it stands, the log card's kind, "Contract 1 of N" button, brief line and estimate
+source are not drawn (the design draws none of them); the tracker's view has them. Cargo's "No haul or trade under way" stays under it when the log holds no haul. An objective whose text counts boxes may light "New" at every box **[verify: B0]**. *Who:* the Architect's plan (P.8) and T1035; open to change.
+
+**VW-67. The band's shields, hull and law marks: option A (Dec 18, the user's pick; design T1012 D2, plan T1009 stage B4).** Decoy and
+Noise share one cell and the law marks are a row under Speed, so the band keeps its lines. The faces' mark has no tooltip: the
+payload carries no text per face and the page formats none. With every face equal no weakest face is named (the lead, Dec 18).
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
@@ -1590,6 +1604,13 @@ Designer's recommendation. *Its cost:* a strip row reads the controller's button
 keyboard's key. The words for the controller are the Xbox controller's (LB, RB, LT, RT, View,
 Menu), made by the list's builder, not by the page. Plan T781 §4.3, KY-V2.
 
+**PG-32. Now shows the game's own place while the stream is fresh, and whose law applies there** (Dec 18, plan T1009 stage B7,
+design T1012 D5). The stream's place wins over the log's when they differ (the log's is not drawn). A place picked by
+hand keeps its block, with no law line (the brief). With no place from the log and none picked, the stream's place is drawn
+instead of "Place not known" (the lead, Dec 18, on T1036's question). The name keeps the lead's two lines, so a 48-character name
+takes the next smaller size on two lines; the design's drawing, made with no fit, had it at the largest size on
+three. Built and tested headless; not seen on the side monitor, nor with a real 5.0 stream.
+
 ## 6. Settings: color, light look, layout
 
 **ST-1. One base color, as MOZA Cockpit sets an LED.** `theme.base`, default `0,0,255`, so the screen
@@ -1832,6 +1853,14 @@ are asked from. *Who:* the user: "you are free to send it whatever in game info 
 [told]; the limit is the lead's: what is read from the game's telemetry stream stays on the PC (CIG's Developer Terms,
 section 5; plan T1000 Q4), and the star system is read from the log's place. *Source:* plan T998 §6.4 M-G5 and §14 Q3;
 `HELP` in `test_page_trade.py`, `test_page_desk.py` and `test_page_hold.py`.
+
+**ST-22. The game's server numbers are one line in the settings line's row (Dec 18; plan T1009 stage B6b, design
+T1012 D4).** Server frame rate, ping and packet loss stand beside the PC's numbers so that a slow server is told
+apart from a slow PC; the graphics settings line gives way while they come, and is back when they stop. At 570 px
+(landscape beside the terminal) the line is left out with the table, as the table is. The panel keeps its own
+frame rate; the game's frame rate and frame times stay out. *Who:* the user, option A, Dec 18 (T1012's pick);
+the rest the Designer's (T1012). *Turned down:* option B, a second row of three tiles, which would have dropped
+the GPU power, memory and CPU power rows from the full form.
 
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the
