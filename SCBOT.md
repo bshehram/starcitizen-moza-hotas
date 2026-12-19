@@ -178,9 +178,10 @@ at `LIVE\user\client\0\controls\mappings`.
   from source ourselves; a project with no license doesn't count as open source. Otherwise we
   build our own.
 - **CIG's own Star Citizen SDK is primary for telemetry** (my word of 2026-12-18): it comes from
-  the game's makers and is better than ours, so the dashboard and the force feedback use it, and our
-  own stream reader steps aside once the SDK path works. It is first-party, not a community tool;
-  still prefer its source where CIG publishes it.
+  the game's makers and is better than ours, so the dashboard and the force feedback use it alone
+  (our own stream reader is gone since 2026-12-19). It is first-party, not a community tool; still
+  prefer its source where CIG publishes it. **MOZA's SDK stays the way we drive the base** (my word of
+  2026-12-19): look to CIG's for force only where it has something specific to Star Citizen.
 - **Subagents: four roles, each on one model, all at xhigh** (my split of 2026-12-04; *Which
   model* above, the roles in *Running a crew*). Choose per task, by what the task needs.
 - **Look deeper by default** (my word of 2026-12-14). When I raise an idea, or one comes up, that
