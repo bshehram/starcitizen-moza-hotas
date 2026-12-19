@@ -78,8 +78,9 @@ MARKET_EMPTY = "No sell price is 2 % or more off its average."
 GONE = "Not in the latest answer (asked 8:10 AM)."
 CHANGED = "Sell price now 11,000 (was 12,500)."
 THERE = "Pinned run: buy 64 SCU Tin there"
-HELP = ("On: Cargo has a trade desk. Only a press of its button goes online, to UEX, sc-trade.tools and SC CargoDeck; "
-        "it sends your ship, its hold, your balance as the budget and the names of the commodities you carry, nothing else about you.")
+HELP = ("On: Cargo and Trade have a trade desk. Only a press of its button goes online, to UEX, sc-trade.tools and SC CargoDeck; "
+        "it sends your ship, its hold, the names of the commodities you carry and the star system you are in, nothing else about you; "
+        "your balance stays on this PC.")
 TOAST = "Asked a moment ago: this answer stands"
 CAPTIONS = ("Trade desk", "old answer", "Asking", "since", "For", "from", "budget", "Best route", "Best by the reader", "no check",
             "More routes", "CargoDeck's order", "More by the reader", "the reader's order", "Market", "Pin this run", "Pin", "Pinned",

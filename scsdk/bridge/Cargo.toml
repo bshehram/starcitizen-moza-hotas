@@ -1,0 +1,48 @@
+# scbridge: the bridge between CIG's telemetry client and our Python services (plan T1000, stage S2).
+# CIG's crates are named by commit (`rev`), never by tag: `python tools/scsdk.py check` holds every
+# `rev` to `scsdk/sdk_manifest.json`'s commit. Every build is `--locked`; Cargo.lock is committed.
+[package]
+name = "scbridge"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+license = "MIT AND LicenseRef-StarCitizen-Developer-Terms"
+description = "Prints the Star Citizen telemetry stream as lines of JSON, through CIG's sc-telemetry-client."
+
+[lib]
+name = "scbridge"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scbridge"
+path = "src/main.rs"
+
+[[bin]]
+name = "scbridge-mock"
+path = "src/bin/scbridge-mock.rs"
+
+[dependencies]
+sc-telemetry-client = { git = "https://github.com/cig-oss/starcitizen-sdk", rev = "6142464dc436238ea2b69ba714de5605272742ea" }
+sc-field-catalog = { git = "https://github.com/cig-oss/starcitizen-sdk", rev = "6142464dc436238ea2b69ba714de5605272742ea" }
+sc-telemetry-proto = { git = "https://github.com/cig-oss/starcitizen-sdk", rev = "6142464dc436238ea2b69ba714de5605272742ea" }
+# The test program scbridge-mock (a fake game for the Python side's tests) and the Rust tests.
+sc-telemetry-mock = { git = "https://github.com/cig-oss/starcitizen-sdk", rev = "6142464dc436238ea2b69ba714de5605272742ea" }
+prost = "0.14"
+prost-reflect = { version = "0.16", features = ["serde"] }
+serde = "1"
+serde_json = "1"
+tonic = { version = "0.14", default-features = false }
+quick-xml = "0.38"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+
+[build-dependencies]
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "test-util"] }
+
+[profile.release]
+codegen-units = 1

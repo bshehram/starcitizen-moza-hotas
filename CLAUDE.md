@@ -44,6 +44,8 @@ mappings/
 │   └─ MOZA_AB6_Star_Citizen.preset · .gitattributes (keeps it LF) · README.md · CLAUDE.md
 ├─ ffb/                      ← the AB6 force-feedback service: effects from the game's telemetry stream through MOZA's Flight SDK
 │   └─ scffb.py · scffb/ · tests/ · sdk/ (MOZA_SDK.dll, MOZA-TERMS.txt) · sdk_manifest.json · BENCH.md · README.md · CLAUDE.md · data/ (git-ignored)
+├─ scsdk/                    ← Cloud Imperium Games' Star Citizen SDK, pinned: their protos, field catalog, licence and notice (under their licence), the pin, and (stage S2) the bridge
+│   └─ sdk_manifest.json · proto/ · fields.toml · LICENSE-CIG.txt · NOTICE-CIG.txt · .gitattributes · README.md · CLAUDE.md · bridge/ (stage S2) · bin/ (git-ignored)
 ├─ diagrams/                 ← manufacturer button-number maps (source art - do not delete)
 │   └─ MOZA_AB6.png · MOZA_MHG.png · MOZA_MTQ.png · README.md · CLAUDE.md
 ├─ cards/                    ← generated button-reference cheat sheets (PNG + editable SVG)
@@ -51,7 +53,7 @@ mappings/
 ├─ reference/                ← bulk reference material
 │   └─ SC_KEYBINDS_DATABASE_v4.10.md · MOZA_BINDINGS.html · ISSUES.md (the dated issue log) · PERFORMANCE.md (frame-rate tools) · README.md · CLAUDE.md
 └─ tools/                    ← regeneration + validation scripts (run from the project root)
-    └─ gamedata.py · validate_actionmaps.py · test_validate_actionmaps.py · cockpit_preset.py · test_cockpit_preset.py · cockpit_preset_fixture/ · regen_cards.py · headless.py · test_headless.py · test_headless_scan.py · scbot.py · test_scbot.py · guide.py · scguide/ · scguide_fixture/ · guide_catalog.py · test_guide_catalog.py · guide_catalog_fixture/ · guide_window.py · test_guide_window.py · test_guide_*.py · trade.py · sctrade/ · test_trade_*.py · trade_fixture/ · requirements.txt · README.md · CLAUDE.md
+    └─ gamedata.py · validate_actionmaps.py · test_validate_actionmaps.py · cockpit_preset.py · test_cockpit_preset.py · cockpit_preset_fixture/ · regen_cards.py · headless.py · test_headless.py · test_headless_scan.py · scbot.py · test_scbot.py · guide.py · scguide/ · scguide_fixture/ · guide_catalog.py · test_guide_catalog.py · guide_catalog_fixture/ · guide_window.py · test_guide_window.py · test_guide_*.py · trade.py · sctrade/ · test_trade_*.py · trade_fixture/ · scsdk.py · test_scsdk.py · scsdk_fixture/ · requirements.txt · README.md · CLAUDE.md
 ```
 
 > **Docs convention.** Every folder has a `README.md` (human-facing) and a `CLAUDE.md` (working

@@ -26,9 +26,11 @@ fetch failed: exit 3). A failed list file sets `error` and leaves the state to t
 One POST (plan T938 section 4.6, R-K1 to R-K8): the allowlist's tenth entry is SC CargoDeck's MCP
 endpoint, `MCP`, which may only be POSTed to, as the nine may only be read with GET
 (`check_url(url, method)`). Its body is built by `cargodeck.request_body` (the second tool's by
-`cargodeck.prices_body`, H-T2) and nothing else, and only
+`cargodeck.prices_body`, H-T2; a margins ask's by `cargodeck.margin_body`, plan T998 M-T4) and nothing
+else, and only
 `ask_cargodeck` sends it: `ask_cargodeck(cache_dir, now, args, *, offline=False, scu=None,
-opener=None, sleep=None, clock=None, log=None) -> dict` (R-K8; `cargodeck.result`'s keys). It goes
+opener=None, sleep=None, clock=None, log=None) -> dict` (R-K8; `cargodeck.result`'s keys), or for
+`margins` `ask_margins(cache_dir, now, args, ...)`, the same path on `cargodeck.check_margin_args`'. It goes
 through the same `Fetcher` (one at a time, `GAP_S` after the start of the process's previous request
 on the same clock, logged), with its own limits: `POST_TIMEOUT_S`, one retry after `POST_RETRY_S` on
 a network error or a 5xx, none on a 429, `CLOSED` is `closed (R-P4)`; exactly the three headers of
@@ -647,7 +649,20 @@ def ask_cargodeck(cache_dir, now, args, *, offline=False, scu=None, opener=None,
     cached`). `scu`, the cargo size, allows R-K3's one retry when CargoDeck does not know the ship.
     Bad `args` are a `ValueError` before anything is read or sent; a failure of the site never raises
     and never changes the cache file."""
-    args = cargodeck.check_args(args)
+    return _ask_routes(cache_dir, now, cargodeck.check_args(args), offline, scu, opener, sleep, clock, log)
+
+
+def ask_margins(cache_dir, now, args, *, offline=False, opener=None, sleep=None, clock=None, log=None):
+    """Plan T998 M-T4: one margins ask (`cargodeck.margin_args`'), by `ask_cargodeck`'s path and rules:
+    the one allowed POST (its body `cargodeck.margin_body`'s), at most two POSTs (the ask and one retry
+    after a network error or a 5xx, none after a 429), the same arguments not asked again within
+    `CD_FRESH_S`, kept in `CD_ROUTES` under its arguments, any kept answer with `offline`. R-K8's dict.
+    Bad `args` are a `ValueError` before anything is read or sent."""
+    return _ask_routes(cache_dir, now, cargodeck.check_margin_args(args), offline, None, opener, sleep, clock, log)
+
+
+def _ask_routes(cache_dir, now, args, offline, scu, opener, sleep, clock, log):
+    """`ask_cargodeck`'s and `ask_margins`' one path, on arguments their own check has passed."""
     # One clock with the command's other Fetchers (review T942 F1): `now` is the command's start, and
     # `t` the time now, after whatever `ensure_fresh` took.
     f = Fetcher(now, opener or default_opener, sleep or default_sleep, clock or default_clock, log or default_log)

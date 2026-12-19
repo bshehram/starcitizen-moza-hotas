@@ -499,5 +499,559 @@ class FreshProcess(unittest.TestCase):
         self.assertEqual(json.loads(canary.stdout.strip().splitlines()[-1])["hits"], ["open"])
 
 
+# ------------------------------------------------------------------ the game's side (plan T981 A5)
+
+class Side:
+    """A stand-in GameSide: `port`, and candidates whose `reveal` is counted (it must stay 0)."""
+
+    def __init__(self, port, owner):
+        self.port = port
+        self.candidates = [("profile", owner.secret)]
+
+
+class Revealed:
+    def __init__(self):
+        self.calls = 0
+
+    def reveal(self):
+        self.calls += 1
+        return "never"
+
+
+class Auth:
+    """auth(): Side(port) each call, counted; `raises` makes it raise."""
+
+    def __init__(self, port=None, raises=False):
+        self.port, self.raises, self.calls = port, raises, 0
+        self.secret = Revealed()
+
+    def __call__(self):
+        self.calls += 1
+        if self.raises:
+            raise OSError("stand-in")
+        return Side(self.port, self)
+
+
+class RealReader:
+    """Stands in for TelemetryReader's class: records its keyword arguments."""
+    made = []
+
+    def __init__(self, **kw):
+        self.kw = kw
+        self.ports = []
+        RealReader.made.append(self)
+
+    def start(self):
+        pass
+
+    def set_port(self, port):
+        self.ports.append(port)
+
+
+def unfenced(auth):
+    """Patches for a 'real' reader outside the fence: the class above, `game_auth` giving `auth`."""
+    fake = type("T", (), {"TelemetryReader": RealReader, "DEFAULT_PORT": 2942})
+    return (mock.patch.object(sources, "fenced", lambda: False),
+            mock.patch.object(sources, "_telemetry", lambda: fake),
+            mock.patch.object(sources, "game_auth", lambda: auth))
+
+
+class PortRule(unittest.TestCase):
+    def make(self, port, auth):
+        RealReader.made.clear()
+        a, b, c = unfenced(auth)
+        with a, b, c:
+            s = sources.Stream(tempfile.gettempdir(), port, lambda: False)
+        return s, RealReader.made[-1]
+
+    def test_the_settings_port_first(self):
+        auth = Auth(3100)
+        _s, reader = self.make(3000, auth)
+        self.assertEqual(reader.kw["default_port"], 3000)
+        self.assertIs(reader.kw["auth"], auth)              # handed on, the same callable
+        self.assertEqual(auth.secret.calls, 0)
+
+    def test_else_the_game_sides_port(self):
+        auth = Auth(3100)
+        _s, reader = self.make(None, auth)
+        self.assertEqual(reader.kw["default_port"], 3100)
+        self.assertEqual(auth.calls, 1)                     # asked once, when the stream is made
+        self.assertEqual(auth.secret.calls, 0)
+
+    def test_else_2942(self):
+        for auth in (None, Auth(None), Auth(raises=True), Auth(80), Auth(70000), Auth(True), Auth("3100"),
+                     Auth(3100.0)):
+            with self.subTest(port=getattr(auth, "port", None)):
+                _s, reader = self.make(None, auth)
+                self.assertEqual(reader.kw["default_port"], 2942)
+                self.assertIs(reader.kw["auth"], auth)
+
+    def test_the_game_side_is_asked_again_when_the_settings_are_read_not_every_tick(self):
+        auth = Auth(3100)
+        s, reader = self.make(None, auth)
+        for _ in range(50):
+            s.why()
+        self.assertEqual(auth.calls, 1)                     # neither why() nor a tick asks it
+        auth.port = 3200
+        s.set_port(None)                                    # the settings read again, still null
+        self.assertEqual((auth.calls, reader.ports), (2, [3200]))
+        s.set_port(None)                                    # the same port: the reader is not told
+        self.assertEqual((auth.calls, reader.ports), (3, [3200]))
+        s.set_port(3000)
+        self.assertEqual(reader.ports, [3200, 3000])
+        auth.port = None
+        s.set_port(None)
+        self.assertEqual(reader.ports, [3200, 3000, 2942])
+        self.assertEqual(auth.secret.calls, 0)
+
+    def test_a_stand_in_reader_without_auth_keeps_todays_ports(self):
+        reader = Reader({"readings": {}})
+        s = sources.Stream("unused", None, lambda: True, reader=reader)
+        s.set_port(None)
+        s.set_port(3001)
+        s.set_port(None)
+        self.assertEqual(reader.ports, [3001, 2942])
+
+
+class GameAuth(unittest.TestCase):
+    def test_refused_under_the_fence(self):
+        with self.assertRaises(sources.Fenced):
+            sources.game_auth()
+
+    def test_none_without_a_live_folder_else_the_reader_of_live_and_the_dashboards_data(self):
+        from scdash import config, telemetry_auth
+        with mock.patch.object(sources, "fenced", lambda: False), \
+                mock.patch.object(config, "live_folder", lambda settings=None: None):
+            self.assertIsNone(sources.game_auth())
+        seen = []
+        with mock.patch.object(sources, "fenced", lambda: False), \
+                mock.patch.object(config, "live_folder", lambda settings=None: "LIVE-STAND-IN"), \
+                mock.patch.object(telemetry_auth, "read_game_side",
+                                  lambda live, data=None, environ=None: seen.append((live, data)) or "side"):
+            auth = sources.game_auth()
+            self.assertEqual(seen, [])                      # making it reads nothing
+            self.assertEqual(auth(), "side")
+        self.assertEqual(seen, [("LIVE-STAND-IN", config.DATA_DIR)])
+
+
+class StatusReader(Reader):
+    def __init__(self, answer):
+        super().__init__(None, None)
+        self.answer, self.asked = answer, 0
+
+    def status(self):
+        self.asked += 1
+        if isinstance(self.answer, type) and issubclass(self.answer, BaseException):
+            raise self.answer("stand-in")
+        return self.answer
+
+
+class Why(unittest.TestCase):
+    def why(self, answer):
+        reader = StatusReader(answer)
+        s = sources.Stream("unused", None, lambda: True, reader=reader)
+        got = s.why()
+        self.assertEqual(reader.asked, 1)                   # one status() call, never more
+        return got
+
+    def test_the_two_words(self):
+        self.assertEqual(self.why({"state": "refused", "reason": "x"}), "refused")
+        self.assertEqual(self.why({"state": "off in game"}), "off in game")
+        self.assertEqual(sources.STREAM_WHYS, ("refused", "off in game"))
+
+    def test_none_for_every_other_state(self):
+        for state in ("stopped", "starting", "idle", "loading", "no-schema", "waiting", "connected",
+                      "streaming", "", "Refused", "off", None, 5, ["refused"], ("off in game",)):
+            with self.subTest(state=state):
+                self.assertIsNone(self.why({"state": state}))
+        self.assertIsNone(self.why({}))
+
+    def test_none_when_status_raises_or_gives_no_dict(self):
+        for answer in (OSError, ValueError, KeyError, None, [], "refused", ["refused"], 7):
+            with self.subTest(answer=answer):
+                self.assertIsNone(self.why(answer))
+
+    def test_none_for_a_reader_with_no_status(self):
+        s = sources.Stream("unused", None, lambda: True, reader=Reader(None, None))
+        self.assertIsNone(s.why())
+
+
+# ------------------------------------------------- which reader: stream_source (plan T1009 stage S4b)
+
+class Made:
+    """Every stand-in reader and comparer made, in order: (kind, object)."""
+    log = []
+
+
+class OldReader:
+    """Stands in for TelemetryReader's class (outside the fence)."""
+
+    def __init__(self, **kw):
+        self.kw, self.ports, self.started, self.stopped = kw, [], 0, 0
+        self.snap, self.state = {"readings": {"old": 1}, "other": {"header": {"sequence": 7}}}, "streaming"
+        Made.log.append(("TelemetryReader", self))
+
+    def start(self):
+        self.started += 1
+
+    def stop(self):
+        self.stopped += 1
+
+    def set_port(self, port):
+        self.ports.append(port)
+
+    def latest(self):
+        return self.snap, 0.05
+
+    def status(self):
+        return {"state": self.state}
+
+
+class SdkStandIn(OldReader):
+    """Stands in for telemetry_sdk.SdkReader's class: records `live` and its keyword arguments."""
+
+    def __init__(self, live, **kw):
+        super().__init__(**kw)
+        Made.log[-1] = ("SdkReader", self)
+        self.live, self.snap, self.state = live, {"readings": {"sdk": 1}}, "idle"
+        self.frames = {}
+
+    def at(self, sequence):
+        return self.frames.get(sequence)
+
+    def status(self):
+        return {"state": self.state, "frames": len(self.frames), "gap_total": 0}
+
+
+class ComparerStandIn:
+    def __init__(self, primary, shadow, clock=None, out_dir=None):
+        self.primary, self.shadow, self.clock, self.out_dir = primary, shadow, clock, out_dir
+        self.steps, self.raises = 0, None
+        self.paired, self.same, self.differ, self.missed, self.no_bridge = 5, 4, 1, 2, 0
+        self.diff_paths = ["readings.speed", 7]
+        Made.log.append(("Comparer", self))
+
+    def step(self):
+        self.steps += 1
+        if self.raises:
+            raise self.raises("stand-in")
+
+    def summary(self):
+        if self.raises:
+            raise self.raises("stand-in")
+        return "stream compare: paired=5"
+
+
+def refuse(*args, **kw):
+    raise AssertionError("called in sdk mode (R-P7)")
+
+
+class SwitchesSide:
+    """read_switches(live): a GameSide-like answer with `port` and no candidates, counted."""
+
+    def __init__(self, port):
+        self.port, self.calls = port, []
+
+    def __call__(self, live, environ=None):
+        self.calls.append(live)
+        return type("Side", (), {"port": self.port, "candidates": []})()
+
+
+class StreamSource(unittest.TestCase):
+    """`Stream(source=...)`: each source makes the readers named in the plan and no other, counted
+    through stand-ins; outside the fence for the real classes' places (none of them real)."""
+
+    def setUp(self):
+        Made.log.clear()
+        self.tmp = tempfile.mkdtemp(prefix="scffb-src-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.switches = SwitchesSide(3100)
+        self.auth_calls = []
+        from scdash import telemetry, telemetry_auth
+        fake_old = type("T", (), {"TelemetryReader": OldReader, "DEFAULT_PORT": 2942})
+        fake_sdk = type("S", (), {"SdkReader": SdkStandIn, "Comparer": ComparerStandIn})
+        self.live = "LIVE-STAND-IN"
+        for patch in (mock.patch.object(sources, "fenced", lambda: False),
+                      mock.patch.object(sources, "_telemetry", lambda: fake_old),
+                      mock.patch.object(sources, "_telemetry_sdk", lambda: fake_sdk),
+                      mock.patch.object(sources, "_live_folder", lambda: self.live),
+                      mock.patch.object(sources, "game_auth",
+                                        lambda: self.auth_calls.append(1) or Auth(3200)),
+                      # R-P7: in sdk mode neither of these may be reached; the switches-only read is
+                      # stage S4a's `read_switches` (a stand-in here: created if S4a is not on disk)
+                      mock.patch.object(telemetry_auth, "read_game_side", refuse),
+                      mock.patch.object(telemetry, "TelemetryReader", refuse),
+                      mock.patch.object(telemetry_auth, "read_switches", self.switches, create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def kinds(self):
+        return [k for k, _ in Made.log]
+
+    def test_own_makes_todays_reader_alone(self):
+        s = sources.Stream(self.tmp, None, lambda: True)
+        self.assertEqual(self.kinds(), ["TelemetryReader"])
+        old = Made.log[0][1]
+        self.assertEqual(old.kw["default_port"], 3200)          # the game side's, as on main
+        self.assertEqual((self.auth_calls, self.switches.calls), ([1], []))
+        self.assertEqual(s.source, "own")
+        self.assertEqual(s.latest(), (old.snap, 0.05))
+        self.assertIsNone(s.compare())
+        self.assertIsNone(s.summary())
+        s.close()
+        self.assertEqual(old.stopped, 1)
+
+    def test_sdk_makes_one_sdk_reader_and_never_reads_the_passphrase_side(self):
+        running = lambda: True                                  # noqa: E731
+        s = sources.Stream(self.tmp, None, running, source="sdk")
+        self.assertEqual(self.kinds(), ["SdkReader"])
+        r = Made.log[0][1]
+        self.assertEqual(r.live, "LIVE-STAND-IN")
+        self.assertEqual(r.kw, {"game_running": running, "default_port": 3100, "fields": False})
+        self.assertEqual(r.started, 1)
+        self.assertEqual(self.auth_calls, [])                   # no game_auth, so no read_game_side
+        self.assertEqual(self.switches.calls, ["LIVE-STAND-IN"])
+        self.assertEqual(s.latest(), (r.snap, 0.05))            # the SDK reader feeds latest()
+        self.assertIsNone(s.compare())
+        s.close()
+        self.assertEqual(r.stopped, 1)
+
+    def test_sdk_port_rule_the_settings_port_then_the_switches_port_then_2942(self):
+        s = sources.Stream(self.tmp, 3000, lambda: True, source="sdk")
+        r = Made.log[-1][1]
+        self.assertEqual(r.kw["default_port"], 3000)
+        self.assertEqual(self.switches.calls, [])               # the settings' port: the side not asked
+        self.switches.port = 3300
+        s.set_port(None)                                         # the settings read again, now null
+        self.assertEqual((r.ports, self.switches.calls), ([3300], ["LIVE-STAND-IN"]))
+        for _ in range(20):
+            s.latest()
+            s.why()
+        self.assertEqual(len(self.switches.calls), 1)            # never per tick
+        self.switches.port = 80                                  # not a game port: the default
+        s.set_port(None)
+        self.assertEqual(r.ports, [3300, 2942])
+        self.assertEqual(self.auth_calls, [])
+
+    def test_sdk_without_a_live_folder_has_no_reader_and_says_no_bridge(self):
+        self.live = None
+        s = sources.Stream(self.tmp, None, lambda: True, source="sdk")
+        self.assertEqual(self.kinds(), [])
+        self.assertEqual(s.latest(), (None, None))               # no stream: nothing older plays
+        self.assertEqual(s.why(), "no bridge")
+        self.assertEqual(self.switches.calls, [])
+        s.set_port(3001)
+        s.close()
+
+    def test_sdk_why_passes_the_bridge_words_on(self):
+        s = sources.Stream(self.tmp, None, lambda: True, source="sdk")
+        r = Made.log[0][1]
+        for state, want in (("no bridge", "no bridge"), ("refused", "refused"),
+                            ("off in game", "off in game"), ("idle", None), ("waiting", None),
+                            ("streaming", None), ("No bridge", None)):
+            r.state = state
+            self.assertEqual(s.why(), want, state)
+        self.assertEqual(sources.WHY_WORDS, ("refused", "off in game", "no bridge"))
+        self.assertEqual(sources.STREAM_WHYS, ("refused", "off in game"))   # unchanged (R-S10)
+
+    def test_both_makes_the_old_reader_an_sdk_reader_and_a_comparer(self):
+        clock = tl.Clock(100.0)
+        running = lambda: True                                  # noqa: E731
+        s = sources.Stream(self.tmp, None, running, source="both", clock=clock)
+        self.assertEqual(self.kinds(), ["TelemetryReader", "SdkReader", "Comparer"])
+        old, sdk, cmp_ = (o for _, o in Made.log)
+        self.assertEqual(old.kw["default_port"], 3200)
+        self.assertEqual(sdk.kw, {"game_running": running, "default_port": 3200, "fields": False})
+        self.assertEqual((old.started, sdk.started), (1, 1))
+        self.assertEqual(self.switches.calls, [])                # `both`'s port rule is main's
+        self.assertIs(cmp_.primary, old)
+        self.assertIs(cmp_.shadow, sdk)
+        self.assertIs(cmp_.clock, clock)
+        self.assertEqual(os.path.normcase(str(cmp_.out_dir)),
+                         os.path.normcase(os.path.join(self.tmp, "compare")))   # our own data folder
+        sdk.state = "no bridge"
+        self.assertIsNone(s.why())                               # the feeding reader's word only
+        s.set_port(3001)
+        self.assertEqual((old.ports, sdk.ports), ([3001], [3001]))
+        s.close()
+        self.assertEqual((old.stopped, sdk.stopped), (1, 1))
+
+    def test_both_latest_is_the_old_readers_and_steps_the_comparer_once_a_second(self):
+        clock = tl.Clock(100.0)
+        s = sources.Stream(self.tmp, None, lambda: True, source="both", clock=clock)
+        old, _sdk, cmp_ = (o for _, o in Made.log)
+        for _ in range(10):
+            self.assertEqual(s.latest(), (old.snap, 0.05))
+            clock.step(0.25)
+        self.assertEqual(cmp_.steps, 3)                          # at 100.0, 101.0 and 102.0
+        cmp_.raises = ValueError
+        clock.step(1.0)
+        self.assertEqual(s.latest(), (old.snap, 0.05))           # a step that raises is counted only
+        self.assertEqual(s.compare()["errors"], 1)
+        self.assertIsNone(s.summary())                           # a summary that raises: None, counted
+        self.assertEqual(s.compare(), {"paired": 5, "same": 4, "differ": 1, "missed": 2,
+                                       "no_bridge": 0, "diff_paths": ["readings.speed"], "errors": 2})
+        cmp_.raises = None
+        self.assertEqual(s.summary(), "stream compare: paired=5")
+
+    def test_both_without_a_live_folder_compares_against_no_bridge(self):
+        self.live = None
+        s = sources.Stream(self.tmp, None, lambda: True, source="both")
+        self.assertEqual(self.kinds(), ["TelemetryReader", "Comparer"])
+        shadow = Made.log[1][1].shadow
+        self.assertIsInstance(shadow, sources.NoBridge)
+        self.assertEqual(shadow.status()["state"], "no bridge")
+        s.close()
+
+    def test_a_shadow_that_cannot_be_made_stops_the_old_reader(self):
+        class Boom(Exception):
+            pass
+
+        def boom(*a, **kw):
+            raise Boom()
+        with mock.patch.object(SdkStandIn, "__init__", boom):
+            with self.assertRaises(Boom):
+                sources.Stream(self.tmp, None, lambda: True, source="both")
+        old = Made.log[0][1]
+        self.assertEqual((old.started, old.stopped), (1, 1))
+
+    def test_an_unknown_source_is_refused_before_anything_is_made(self):
+        for word in ("SDK", "", None, "own ", 1):
+            with self.subTest(word=word), self.assertRaises(ValueError):
+                sources.Stream(self.tmp, None, lambda: True, source=word)
+        self.assertEqual(self.kinds(), [])
+
+
+class StreamSourceFence(unittest.TestCase):
+    def test_R19_a_real_sdk_reader_is_refused_under_the_fence(self):
+        with self.assertRaises(sources.Fenced):
+            sources.Stream(tempfile.gettempdir(), None, lambda: False, source="sdk")
+        old = Reader({"readings": {}})
+        with self.assertRaises(sources.Fenced):                  # `both` with no shadow stand-in
+            sources.Stream(tempfile.gettempdir(), None, lambda: False, reader=old, source="both")
+        self.assertEqual(old.started, 0)                         # refused before anything started
+
+    def test_stand_ins_pass_the_fence_in_each_source(self):
+        for source in ("own", "both", "sdk"):
+            with self.subTest(source=source):
+                r, sh = Reader({"readings": {}}), StatusReader({"state": "idle"})
+                s = sources.Stream("unused", None, lambda: True, reader=r, source=source, shadow=sh)
+                self.assertEqual(r.started, 1)
+                self.assertEqual(sh.started, 1 if source == "both" else 0)
+                s.close()
+                self.assertEqual((r.stopped, sh.stopped), (1, 1 if source == "both" else 0))
+
+
+AUDIT_SOURCE = textwrap.dedent(r"""
+    import json, os, sys, time
+    ffb, dashboard, data, tmp, source = sys.argv[1:6]
+    data = os.path.normcase(os.path.abspath(data))
+    hits = []
+
+    def under_data(path):
+        try:
+            p = os.path.normcase(os.path.abspath(os.fsdecode(path)))
+        except Exception:
+            return False
+        return p == data or p.startswith(data + os.sep)
+
+    def hook(event, args):
+        if event == "open" and args and isinstance(args[0], (str, bytes, os.PathLike)):
+            mode, flags = (args[1] or ""), (args[2] or 0)
+            if under_data(args[0]) and (any(c in str(mode) for c in "wax+")
+                                        or flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT)):
+                hits.append(event)
+        elif event in ("os.mkdir", "os.rename", "os.replace", "os.remove", "os.rmdir"):
+            if args and under_data(args[0]):
+                hits.append(event)
+        elif event in ("socket.connect", "subprocess.Popen"):
+            hits.append(event)
+    sys.addaudithook(hook)
+    os.environ.pop("SCFFB_TEST", None)
+    sys.path[:0] = [ffb, dashboard]
+    from scdash import telemetry_auth
+    called = []
+    telemetry_auth.read_game_side = lambda *a, **kw: called.append("read_game_side")
+    from scffb import sources
+    s = sources.Stream(tmp, None, lambda: False, source=source)    # the gate shut: no bridge started
+    time.sleep(0.5)
+    kinds = [type(r).__name__ for r in (s._reader, s._shadow) if r is not None]
+    s.close()
+    for r in (s._reader, s._shadow):
+        if r is not None and hasattr(r, "join"):
+            r.join(5)
+    print(json.dumps({"hits": hits, "called": called, "kinds": kinds,
+                      "modules": sorted(m for m in sys.modules if m.startswith("scdash")),
+                      "moza": "scffb.moza" in sys.modules}))
+""")
+
+
+class FreshProcessSource(unittest.TestCase):
+    def test_R20_R_P7_sdk_and_both_write_nothing_of_the_dashboard_and_start_nothing(self):
+        """The real readers in a child process, the game gate shut: no write under dashboard/data,
+        no socket, no process started; `sdk` makes one SdkReader (or a NoBridge where no LIVE
+        folder is known), never calls read_game_side and imports no old reader's transport."""
+        for source in ("sdk", "both"):
+            with self.subTest(source=source):
+                tmp = tempfile.mkdtemp(prefix="scffb-src-")
+                self.addCleanup(shutil.rmtree, tmp, True)
+                out = subprocess.run([sys.executable, "-c", AUDIT_SOURCE, str(tl.FFB), str(DASHBOARD),
+                                      str(DASHBOARD / "data"), tmp, source], capture_output=True,
+                                     text=True, timeout=60, env=dict(os.environ))
+                self.assertEqual(out.returncode, 0, out.stderr[-2000:])
+                result = json.loads(out.stdout.strip().splitlines()[-1])
+                self.assertEqual(result["hits"], [])
+                self.assertFalse(result["moza"])
+                if "SdkReader" in result["kinds"] or source == "both":   # a NoBridge needs no module
+                    self.assertIn("scdash.telemetry_sdk", result["modules"])
+                if source == "sdk":
+                    self.assertIn(result["kinds"], (["SdkReader"], ["NoBridge"]))
+                    self.assertEqual(result["called"], [])
+                    self.assertNotIn("scdash.telemetry", result["modules"])
+                else:
+                    self.assertEqual(result["kinds"][0], "TelemetryReader")
+                    self.assertIn(result["kinds"][1], ("SdkReader", "NoBridge"))
+
+
+class Shadow(StatusReader):
+    """`both`'s SDK reader stand-in for the real Comparer: frames by sequence, `at()`."""
+
+    def __init__(self):
+        super().__init__({"state": "streaming", "frames": 0, "gap_total": 0})
+        self.frames = {}
+
+    def at(self, sequence):
+        return self.frames.get(sequence)
+
+
+class RealComparer(unittest.TestCase):
+    """The dashboard's own Comparer, stepped through Stream.latest() under the fence."""
+
+    def test_both_pairs_by_sequence_and_writes_the_summary(self):
+        tmp = tempfile.mkdtemp(prefix="scffb-cmp-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        clock = tl.Clock(50.0)
+        old = Reader(None)
+        shadow = Shadow()
+        s = sources.Stream(tmp, None, lambda: True, reader=old, shadow=shadow, source="both",
+                           clock=clock)
+        for seq in range(1, 6):
+            snap = {"readings": {"speed": seq}, "withheld": [], "other": {"header": {"sequence": seq}},
+                    "schema": "x"}
+            old.snap = snap
+            shadow.frames[seq] = dict(snap, schema="y") if seq != 4 else dict(snap, readings={"speed": 0})
+            shadow.answer = {"state": "streaming", "frames": seq, "gap_total": 0}
+            self.assertEqual(s.latest(), (snap, 0.02))            # the old reader's, untouched
+            clock.step(1.0)
+        s.latest()
+        got = s.compare()
+        self.assertEqual({k: got[k] for k in ("paired", "same", "differ", "missed", "errors")},
+                         {"paired": 5, "same": 4, "differ": 1, "missed": 0, "errors": 0})
+        self.assertEqual(got["diff_paths"], ["readings.speed"])
+        self.assertTrue(s.summary().startswith("stream compare: paired=5 same=4 differ=1 missed=0 "))
+        self.assertEqual(len(os.listdir(os.path.join(tmp, "compare"))), 1)   # under our data folder
+        s.close()
+
+
 if __name__ == "__main__":
     unittest.main()

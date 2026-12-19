@@ -427,21 +427,24 @@ GEAR_WORDS = {"up": ("Up", None), "down": ("Down", None), "moving": ("Moving", "
 VTOL_WORDS = {"in": ("In", None), "out": ("Out", None), "moving": ("Moving", "warn")}
 ON_OFF = {True: ("On", None), False: ("Off", None)}     # the lights and LAMP: neither is a warning
 # The master mode's words (stage M1; readouts._master has the rule): this table's own strings, so
-# nothing the stream sent is ever the text.
-MASTER_WORDS = {"SCM": "SCM", "NAV": "NAV"}
+# nothing the stream sent is ever the text. STEALTH is 5.0's own field alone (stage B2).
+MASTER_WORDS = {"SCM": "SCM", "NAV": "NAV", "STEALTH": "STEALTH"}
 # The operator mode's words (stage M3, the design's wording table; the rig's rule is
 # operatormode's): the user's own forms. Mining is MINING until the user has reported the laser's
 # start state (Q7): FRACTURE or EXTRACT only while operatormode.LASER_TRACKING is True.
 # Task T218: QTM, NAV's quantum mode (the user's choice of 2026-12-03, "NAV/QTM", the HUD's own word),
 # and "?", the rule's word for a press or a master switch whose result the game's files do not settle
-# (the user's rule: unknown shows "?", never a guess).
+# (the user's rule: unknown shows "?", never a guess). Stage B2 (plan T1009, the user's answer to plan Q4,
+# Dec 18): TURRET, REFUEL and INACTIVE, which only 5.0's stream gives (operatormode.STREAM_WORDS), in the
+# chosen design's words (T1012, D2); each is joined to the master as Guns is.
 OPERATOR_WORDS = {"GUN": "GUN", "MSL": "MSL", "SCN": "SCN", "MINE": "MINING", "SALV": "SALVAGE", "QTM": "QTM",
-                  "?": "?"}
+                  "TUR": "TURRET", "REFUEL": "REFUEL", "INACTIVE": "INACTIVE", "?": "?"}
 LASER_WORDS = {"FRACTURE": "FRACTURE", "EXTRACT": "EXTRACT"}
 # The operator modes the master joins with a slash and no spaces ("SCM/GUN", as the user wrote it);
 # Mining and Salvage stand alone, the master left out, as in the user's examples. Made once here,
 # so every text is this table's own string.
-MODE_WORDS = {(m, o): m + "/" + o for m in MASTER_WORDS.values() for o in ("GUN", "MSL", "SCN", "?")}
+MODE_WORDS = {(m, o): m + "/" + o for m in MASTER_WORDS.values()
+              for o in ("GUN", "MSL", "SCN", "TURRET", "REFUEL", "INACTIVE", "?")}
 MODE_WORDS[("NAV", "QTM")] = "NAV/QTM"     # T218: QTM is NAV's alone (the rule gives it only in NAV)
 # The ships table's kind for a vehicle that has no master mode (review T169, finding 1): in one,
 # the rule's lights and power flags would still say SCM. Read as the strip reads the table
@@ -594,9 +597,10 @@ def _mode(v, rig=None):
     cannot tell, task T218); MINING (or, while
     operatormode.LASER_TRACKING is True, FRACTURE or EXTRACT) and SALVAGE alone, the master left out;
     the master alone ("SCM", "NAV") before an operator press in this seat; the operator alone
-    ("GUN", "MSL", "SCN") with no master word; null with neither. `master` and `operator` are the
-    two parts as `text` draws them, each null when it is not drawn: so in Mining and Salvage
-    `master` is null, and the key ring then counts no master reading (`readouts.shown`). Every
+    ("GUN", "MSL", "SCN") with no master word; null with neither. Since stage B2 5.0's own words too:
+    the master "STEALTH", the operators "TURRET", "REFUEL" and "INACTIVE" ("STEALTH/TURRET").
+    `master` and `operator` are the two parts as `text` draws them, each null when it is not drawn: so
+    in Mining and Salvage `master` is null, and the key ring then counts no master reading (`readouts.shown`). Every
     string is one of this module's own tables. Always an object, so the page has one shape to draw."""
     word = MASTER_WORDS.get(v) if isinstance(v, str) else None
     op = rig.get("operator") if isinstance(rig, dict) else None
@@ -2863,7 +2867,8 @@ DESK_RULE = "auto-load at both ends"
 DESK_ASK_FIRST, DESK_ASK_AGAIN = "Find routes", "Ask again"
 DESK_NEVER = ("A press asks UEX, sc-trade.tools and SC CargoDeck for this ship's routes; "   # ruling G3
               "it goes online.")
-DESK_NO_SHIP = "Sit in a ship once: the desk needs to know the hold."
+DESK_NO_SHIP = "No ship known yet: routes for a ship are not asked. Margins and the market are."   # plan T998 M-M6
+DESK_NO_SHIP_HOW = "no ship known"               # M-M6: `for.ship_how` with no ship (`for.ship` null)
 DESK_NO_ROUTE = "No route for this ship and budget."
 DESK_CD_NO_ROW = ("CargoDeck found no route for this ship and budget; "      # the lead's ruling on review T951 F-g
                   "this is the reader's own ranking.")
@@ -2875,10 +2880,16 @@ DESK_NO_BALANCE = "none, balance not known"       # the lead's words for a press
 DESK_CD_TEXT, DESK_OWN_TEXT = "CargoDeck's ranking, checked", "The reader's own ranking"
 DESK_OWN_SUB = "minutes assumed, no fee or fuel counted"
 DESK_CD_NET, DESK_OWN_NET = "CargoDeck's, after its fees and fuel", "the reader's, minutes assumed"
+# Plan T1000 T1: the balance stays on this PC, so CargoDeck ranks for any budget and the reader cuts its rows to
+# the balance. A cut row's net and aUEC/h are worked out here; when a row was cut the order is the reader's.
+DESK_CD_NET_HERE = "worked out here for what the balance buys"
+DESK_CD_TEXT_HERE = "CargoDeck's routes, checked, ranked here for the balance"
+DESK_CD_LEFT = "%d not affordable with the balance"
 DESK_MARKET_SUB = "Sell price against UEX's average"
 DESK_MARKET_EMPTY = "No sell price is 2 % or more off its average."
 DESK_FROM_STORE = "the Guide's record"            # R-S3 step 2: the reader took the store's place
-RUN_SOURCE = {"cd": "CargoDeck's row, checked", "own": "The reader's own row"}
+RUN_SOURCE = {"cd": "CargoDeck's row, checked", "own": "The reader's own row",
+              "margins": "The reader's margins"}                 # plan T998 M-N2, M-N3: a margin row's pin
 CD_ANSWERED = ("ok", "cached", "file")            # CargoDeck answered (plan T938 R-K8, `cdcheck.ANSWERED`)
 VERDICTS = ("ok", "differs", "unconfirmed", "no stock", "unknown")      # plan T938 R-V3
 WARN_VERDICTS = ("differs", "no stock", "unconfirmed", "unknown")       # R-M2: `check.tone` "warn"
@@ -2921,6 +2932,23 @@ def _answer(t):
     """The answer in hand: the R-S6 object when it holds a `routes` object, else None."""
     a = t.get("answer")
     return a if isinstance(a, dict) and isinstance(_obj(a.get("routes")).get("obj"), dict) else None
+
+
+def _held(t):
+    """The answer in hand whichever of its children answered (plan T998 M-V4, M-V6): `_answer`'s, or one of
+    schema 3 that holds a `margins` part (an answer or a failure) when `routes` failed or was not run (no ship).
+    A schema 1 or 2 answer without `routes` reads as before (None). The desk's `state`, `asked`, `ask_word`,
+    `mismatch` and `market` follow it, so that the margins block has the desk's age (M-M1)."""
+    a = t.get("answer")
+    return a if _answer(t) is not None or (isinstance(a, dict) and isinstance(a.get("margins"), dict)) else None
+
+
+def _routes_failed(held):
+    """The reason of a failed `routes` child in the answer in hand (M-V4: `{"exit": N, "reason": ...}`), else None."""
+    r = _obj(held).get("routes") if isinstance(held, dict) else None
+    if not isinstance(r, dict) or isinstance(r.get("obj"), dict) or "exit" not in r:
+        return None
+    return _text(r.get("reason"), MAX_LINE) or "the reason is not known"
 
 
 def _desk_age(ctx, ts=None, age_h=None, asked_t=None):
@@ -3037,7 +3065,9 @@ def _desk_row(ctx, r, asked_t, balance, pin_key):
     return {"key": key, "rank": rank, "commodity": _text(r.get("commodity")) or "?", "load": _load_text(r.get("load")),
             "buy": _cd_end(ctx, buy, asked_t), "sell": _cd_end(ctx, sell, asked_t),
             "cost": _desk_money(cost), "over_balance": _over(cost, balance),
-            "net": _desk_money(r.get("net_profit")), "net_how": DESK_CD_NET, "minutes": _minutes_text(r.get("minutes")),
+            "net": _desk_money(r.get("net_profit")),
+            "net_how": DESK_CD_NET_HERE if isinstance(r.get("capped"), dict) else DESK_CD_NET,     # plan T1000 T1
+            "minutes": _minutes_text(r.get("minutes")),
             "per_hour": _desk_money(r.get("profit_per_hour")), "start": _start_text(r.get("start_minutes")),
             "jump": r.get("jump") if isinstance(r.get("jump"), bool) else None,
             "check": _desk_check(r.get("check")), "pinned": key is not None and key == pin_key}
@@ -3126,9 +3156,11 @@ def _desk_for(ctx, t, ans, robj):
             ship_how = fa["ship_how"]
     else:
         name, how = _desk_ship(ctx, t)
-        ship = name or "?"
+        ship = name                         # plan T998 M-M6: null with no ship, `ship_how` saying so
         if "ship" in t:                     # the hint says where the ship came from
             ship_how = how if how in DESK_SHIP_HOWS[1:] else None     # H-M11: "on the kiosk", "last aboard"
+        if name is None:
+            ship_how = DESK_NO_SHIP_HOW
         hold = _load_text(_grid_scu(ctx)) if name is not None or not _hold_askable(t) else "?"
         word = _here_word(ctx)
         place, from_how = (word, None) if word else (None, "?")
@@ -3173,13 +3205,16 @@ def _desk_market(ctx, ans, asked_t):
             "empty": None if rows else DESK_MARKET_EMPTY}
 
 
-def _desk_note(ctx, t, ans, robj, ship_known, best, others, own_n=0, cd_n=0):
+def _desk_note(ctx, t, ans, robj, ship_known, best, others, own_n=0, cd_n=0, held=None, rfail=None):
     """R-M1's `note`, `note_kind` and `note_tone` (rulings G2, G3): the one sentence that matters most, which
-    row of R-M1's note table it is, and that row's tone, the first row that applies; three Nones with none."""
+    row of R-M1's note table it is, and that row's tone, the first row that applies; three Nones with none.
+    Plan T998 M-M6: with no ship the sentence says what a press asks; a failed `routes` child in the answer in
+    hand (`rfail`, M-V4) is its reason, kind "failed", tone "warn"."""
     failed = _obj(t.get("failed"))
     fail_t = parse_time(failed.get("when"))
-    asked_t = parse_time(ans.get("asked")) if ans else None
-    if failed and (ans is None or fail_t is None or asked_t is None or fail_t > asked_t):
+    held = held if held is not None else ans
+    asked_t = parse_time(held.get("asked")) if held else None
+    if failed and (held is None or fail_t is None or asked_t is None or fail_t > asked_t):
         return (_cut("Could not ask at %s: %s" % (ctx.when(fail_t) or "?", _text(failed.get("reason"), MAX_LINE)
                                                    or "the reason is not known"), MAX_LINE), "failed", "warn")
     if not ship_known:
@@ -3188,6 +3223,8 @@ def _desk_note(ctx, t, ans, robj, ship_known, best, others, own_n=0, cd_n=0):
             sold = isinstance(a, dict) and a.get("routes") is None and isinstance(a.get("sell"), dict)
             return (DESK_NO_SHIP_SELL if sold else DESK_NO_SHIP_HOLD), "no_ship", None
         return DESK_NO_SHIP, "no_ship", None
+    if rfail is not None:
+        return _cut(rfail, MAX_LINE), "failed", "warn"
     if ans is None:
         return DESK_NEVER, "never", None
     if not _cd_answered(robj):
@@ -3211,14 +3248,14 @@ def _desk(ctx):
     t = _desk_hint(ctx)
     if t is None:
         return None
-    ans = _answer(t)
+    ans, held = _answer(t), _held(t)          # plan T998 M-V4: `held` also when `routes` failed or was not run
     robj = _obj(_obj(ans.get("routes")).get("obj")) if ans else {}
-    asked_t = parse_time(ans.get("asked")) if ans else None
+    asked_t = parse_time(held.get("asked")) if held else None
     since_t = parse_time(t.get("since"))
     since = t.get("since") if since_t is not None else None
     busy = {"since": since, "text": "Asking", "when": (ctx.when(since_t) or "?") if since_t is not None else "?"} \
         if t.get("state") == "asking" else None
-    state = "ok" if ans else "failed" if isinstance(t.get("failed"), dict) else "never"
+    state = "ok" if held else "failed" if isinstance(t.get("failed"), dict) else "never"
     ship_known = _desk_ship(ctx, t)[0] is not None      # the ship a press would send (review T951 F-e)
     pin_key, balance = _pin_key(t), _desk_balance(ctx)
     best = best_note = own = source = None
@@ -3241,27 +3278,30 @@ def _desk(ctx):
                    "rows": own_rows[:MAX_OWN_ROWS], "more": max(0, len(own_rows) - MAX_OWN_ROWS),
                    "empty": None if own_rows else DESK_OWN_EMPTY}
             data_t = parse_time(cd.get("updated_utc"))
-            source = {"kind": "cd", "text": DESK_CD_TEXT,
-                      "sub": _cut("patch %s · its data of %s" % (_text(cd.get("patch"), 20) or "?",
-                                                                 ctx.when(data_t) if data_t else "?"), MAX_LINE)}
+            lb = _obj(cd.get("local_budget"))                  # plan T1000 T1: what the balance did here
+            cut_n, left_n = _whole(lb.get("capped")) or 0, _whole(lb.get("left_out")) or 0
+            sub = "patch %s · its data of %s" % (_text(cd.get("patch"), 20) or "?", ctx.when(data_t) if data_t else "?")
+            source = {"kind": "cd", "text": DESK_CD_TEXT_HERE if cut_n > 0 else DESK_CD_TEXT,
+                      "sub": _cut(sub + (" · " + DESK_CD_LEFT % left_n if left_n > 0 else ""), MAX_LINE)}
         else:                                # CargoDeck did not answer, or (the lead's ruling after T954) it
             best, others = (own_rows[0], own_rows[1:]) if own_rows else (None, [])     # answered with no row
             source = {"kind": "own", "text": DESK_OWN_TEXT, "sub": DESK_OWN_SUB}       # while the reader has rows
-    note, note_kind, note_tone = _desk_note(ctx, t, ans, robj, ship_known, best, others, len(own_rows), cd_n)
-    out = {"state": state, "can_ask": busy is None and (ship_known or _hold_askable(t)),     # H-M11
+    note, note_kind, note_tone = _desk_note(ctx, t, ans, robj, ship_known, best, others, len(own_rows), cd_n,
+                                            held, _routes_failed(held))
+    out = {"state": state, "can_ask": busy is None,     # plan T998 M-M6: never false for want of a ship or a hold
             "ask_word": DESK_ASK_FIRST if state == "never" else DESK_ASK_AGAIN,
             "asked": {"text": "Asked %s" % (ctx.when(asked_t) or "?") if asked_t else "Asked ?",
                       "age": _ago(ctx, asked_t) if asked_t is not None else "?",
-                      "stale": asked_t is None or ctx.now - asked_t >= DESK_STALE_S} if ans else None,
+                      "stale": asked_t is None or ctx.now - asked_t >= DESK_STALE_S} if held else None,
             "busy": busy,
             "for": _desk_for(ctx, t, ans, robj),
-            "mismatch": _mismatch(ctx, ans) if ans else None,
+            "mismatch": _mismatch(ctx, held) if held else None,
             "note": note, "note_kind": note_kind, "note_tone": note_tone,
             "source": source,
             "best": best, "best_note": best_note,
             "rows": others[:MAX_DESK_ROWS], "more": max(0, len(others) - MAX_DESK_ROWS),
             "own": own,
-            "market": _guard(lambda: _desk_market(ctx, ans, asked_t)) if ans else None}
+            "market": _guard(lambda: _desk_market(ctx, held, asked_t)) if held else None}
     if "hold" in t:                          # plan T964 H-M1, H-M6: only with the hint's `hold`
         out["hold"] = _guard(lambda: _desk_hold(ctx, t))
     return out
@@ -3758,6 +3798,306 @@ def _hold_snapshot_notes(ctx, model):
                 g["note"] = _cut("%s Cargo's other prices are the UEX snapshot of %s." % (g["note"], day), MAX_LINE)
 
 
+# -- the best margins (plan T998 M-M1 to M-M7)
+#
+# `margins_block` turns the margins part of the answer in hand (the reader's `margins --json` as the service trims
+# it, plan T998 M-V5: two divisions, `within` then `out`, at most 3 rows each) into the block a page draws (M-M1).
+# A pure function of what it is handed: the trimmed answer (or None), the answer's `for.system`, the hint's
+# `system` (what a press now would send), the log's place now as a predicate on a place name (the desk's rule,
+# `_desk_here`), the failed child's reason, and the clock. It reads no file and no state. It is called by nothing
+# but its tests and the pinned run until the page stage (MG4) hangs it. Figures are text in the desk's forms
+# (digits grouped, "?" for a figure the answer does not hold); an optional line is null when there is nothing to
+# say. A tone is "warn" exactly where M-M2 to M-M5 say and nowhere else (M-M7): the page reads no sentence. The
+# block has no age of its own: the desk's `asked`, `busy`, `can_ask` and `ask_word` serve it.
+
+MG_DIVISIONS = ("within", "out")
+MAX_MG_ROWS = 3                 # a division's rows (the service keeps 3, M-V5)
+MAX_MG_ABOVE = 2                # M-M4: `above` names at most two, then "+N more"
+MG_ANSWERED = ("ok", "partial")     # a division's `cargodeck.state` when CargoDeck answered (M-M2's `check`)
+MG_SOURCE_CD, MG_SOURCE = "The reader's margins, checked against CargoDeck", "The reader's margins"
+MG_SUB = "sell less buy a SCU, before fees \u00b7 auto-load stations only"     # the service's standing rule (M-V3)
+MG_NEVER = "A press asks UEX, sc-trade.tools and SC CargoDeck for the best margins %s; it goes online."   # T1005 1
+MG_CD_FAILED = "CargoDeck did not answer: not cross-checked."
+MG_CD_PART = "CargoDeck answered in part: %s not cross-checked."
+MG_CD_NOT_ASKED = "CargoDeck was not asked."
+MG_FEES = "CargoDeck counts about %s a SCU in kiosk fees; not taken off"
+MG_NET_HOW = "before fees"      # M-N3: a margin pin's run, its sum line the margin a SCU
+MG_LEFT = (("illegal", "%d illegal"), ("unknown_legality", "%d of unknown legality"),
+           ("unconfirmed", "%d unconfirmed"), ("no_stock", "%d with no stock"),
+           ("manual_load", "%d with manual loading"), ("not_station", "%d at outposts"))
+MG_WHY = {"no stock": "no stock at the buy kiosk by our data", "differs": "our price differs",
+          "unconfirmed": "one source only", "unknown": "not in our data", "not station": "an outpost",
+          "manual load": "no auto-load", "illegal": "not legal everywhere", "legality ?": "not legal everywhere",
+          "no margin": "no margin by our prices"}
+MG_FULL = "the buyer was full"      # M-M4: `no stock` when the reader's detail says the sell end was full
+MG_RANKED = "#%s by our prices"     # M-M4: `not ranked`, the reader's own rank of the trade (ruling 4, section 15)
+MG_RANK = re.compile(r"ours #([1-9][0-9]{0,2})")     # that rank's `detail`, matched whole; any other draws "?"
+MG_DIFFERS, MG_DIFFERS_DETAIL = "DIFFERS", "from CargoDeck"     # M-M2: a row CargoDeck prices apart (ruling 8)
+
+
+def _mg_hours(e, now, asked_t):
+    """An end's age in hours at this build: from its report's own time, else its age when asked plus the time
+    since (R-M4); None when neither is known."""
+    t = parse_time(e.get("ts_utc"))
+    if t is None:
+        a = _num(e.get("age_h"))
+        if a is None or a < 0 or asked_t is None:
+            return None
+        t = asked_t - a * 3600
+    return max(0.0, now - t) / 3600
+
+
+def _mg_stock(e, side):
+    """M-M2's `stock` and `stock_tone` of an end."""
+    s = _obj(e.get("stock"))
+    lv = _whole(s.get("level"))
+    if side == "buy":
+        q = _num(e.get("qty"))
+        if q is not None and q >= 0:
+            return "%s SCU in stock" % scu(q), None
+        name = _text(s.get("name"), 20)
+        return ("%s stock then" % name, "warn" if lv == 2 else None) if name else (None, None)
+    d = _num(e.get("demand"))
+    if d is not None and d > 0:
+        return "takes %s SCU" % scu(d), None
+    return ("nearly full then", "warn") if lv == 6 else (None, None)
+
+
+def _mg_end(e, side, here, now, asked_t):
+    """M-M2's `buy` or `sell`."""
+    e = _obj(e)
+    place = _text(e.get("place")) or _text(e.get("terminal"))
+    h = _mg_hours(e, now, asked_t)
+    stock, tone = _mg_stock(e, side)
+    return {"place": place or "?", "where": _text(e.get("body")), "system": _text(e.get("system")) or "?",
+            "here": bool(place and callable(here) and _guard(lambda: here(place)) is True),
+            "price": _desk_money(e.get("price")), "age": _short_age(h) if h is not None else "?",
+            "age_tone": "warn" if h is not None and h > SELL_OLD_H else None,
+            "src": " + ".join(_origins(e)) or _src_word(e.get("src")), "stock": stock, "stock_tone": tone}
+
+
+def _mg_trip(r):
+    """M-M2's `trip`: the jumps and the gateways in order; "?" when the game table has no path."""
+    j, via = _whole(r.get("jumps")), r.get("via")
+    names = [_text(v) for v in via] if isinstance(via, list) else None
+    if j is None or j < 0 or names is None or None in names or len(names) != j:
+        return {"jumps": None, "text": "?"}
+    if j == 0:
+        return {"jumps": 0, "text": None}
+    return {"jumps": j, "text": _cut("%d jump%s, through the %s" % (j, "" if j == 1 else "s", ", then the ".join(names)),
+                                     MAX_LINE)}
+
+
+def _mg_check(r, answered):
+    """M-M2's `check`, the first that applies. Every row shown passed the reader's check, so `word` is "OK" unless
+    CargoDeck lists the same leg at a price more than 2 % from the reader's: then "DIFFERS" (ruling 8, section 15).
+    The flag `one scan` comes first, also on a row whose CargoDeck price differs."""
+    cd, word = r.get("cd"), "OK"
+    if "one scan" in _words(r.get("flags"), 8):
+        tone, detail = "warn", "one scan"
+    elif isinstance(cd, dict):
+        agrees = cd.get("agrees")
+        if agrees is False:
+            word, tone, detail = MG_DIFFERS, "warn", MG_DIFFERS_DETAIL
+        else:
+            tone, detail = (None, "CargoDeck agrees") if agrees is True else (None, "?")
+    else:
+        tone, detail = None, "not in CargoDeck's list" if answered else "reader only"
+    return {"word": word, "tone": tone, "detail": detail}
+
+
+def _mg_row(r, answered, here, now, asked_t, pin_key):
+    """M-M2: one trade with its best buyer."""
+    key = _row_key(r)
+    m, pct, n = _num(r.get("margin")), _num(r.get("margin_pct")), _whole(r.get("more_buyers"))
+    return {"key": key, "pinned": key is not None and key == pin_key, "commodity": _text(r.get("commodity")) or "?",
+            "margin": _signed_money(m) if m is not None else "?",
+            "margin_pct": "%d %%" % math.floor(pct + 0.5) if pct is not None else "?",
+            "buy": _mg_end(r.get("buy"), "buy", here, now, asked_t),
+            "sell": _mg_end(r.get("sell"), "sell", here, now, asked_t),
+            "trip": _mg_trip(r), "check": _mg_check(r, answered),
+            "more_buyers": "+%d other buyer%s" % (n, "" if n == 1 else "s") if n is not None and n > 0 else None}
+
+
+def _mg_heads(system):
+    """M-M3: the two divisions' heads, by the system the answer was asked in (anywhere mode with none)."""
+    if system:
+        return {"within": "In %s" % system, "out": "From %s to another system" % system}
+    return {"within": "Inside one system", "out": "Between systems"}
+
+
+def _mg_age_note(r, now, asked_t):
+    """M-M4's `age_note` from the first row's two ends."""
+    hb, hs = _mg_hours(_obj(r.get("buy")), now, asked_t), _mg_hours(_obj(r.get("sell")), now, asked_t)
+    ob, os_ = hb is not None and hb > SELL_OLD_H, hs is not None and hs > SELL_OLD_H
+    if ob and os_:
+        return "Its prices were read up to %s ago: the kiosk has the last word." % _short_age(max(hb, hs))
+    if ob or os_:
+        return "Its %s price was read %s ago: the kiosk has the last word." % (
+            "buy" if ob else "sell", _short_age(hb if ob else hs))
+    return None
+
+
+def _mg_above(cd):
+    """M-M4's `above`: at most two of CargoDeck's higher rows the list does not show, then "+N more". A `not ranked`
+    row words the reader's own rank from its `detail` ("ours #5" gives "#5 by our prices"), and "?" with any other
+    `detail`, so a cut or hostile answer never draws its own text (ruling 4, section 15)."""
+    items, more = _items(cd.get("above")), _whole(cd.get("above_more"))
+    parts = []
+    for a in items[:MAX_MG_ABOVE]:
+        why, m, detail = a.get("why"), _num(a.get("margin")), a.get("detail")
+        if why == "not ranked":
+            n = MG_RANK.fullmatch(detail) if isinstance(detail, str) else None
+            words = MG_RANKED % n.group(1) if n else "?"
+        elif why == "no stock" and isinstance(detail, str) and "full" in detail:
+            words = MG_FULL
+        else:
+            words = MG_WHY.get(why, "?") if isinstance(why, str) else "?"
+        parts.append("%s %s (%s)" % (_text(a.get("commodity")) or "?", _signed_money(m) if m is not None else "?", words))
+    rest = max(0, len(items) - MAX_MG_ABOVE) + (more if more is not None and more > 0 else 0)
+    if rest:
+        parts.append("+%d more" % rest)
+    return _cut("CargoDeck ranks higher: " + ", ".join(parts), MAX_LINE) if parts else None
+
+
+def _mg_left(lo):
+    """M-M4's `left`: the non-zero `left_out` counts in words; None when all are 0 (or none is readable)."""
+    lo = _obj(lo)
+    parts = [w % _whole(lo.get(k)) for k, w in MG_LEFT if (_whole(lo.get(k)) or 0) > 0]
+    if not parts:
+        return None
+    return _cut((parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]) + " left out", MAX_LINE)
+
+
+def _mg_division(d, key, head, here, now, asked_t, pin_key):
+    """M-M1's division: its head, rows and lines (M-M4); a division the answer lacks draws its head and nothing
+    it would have to make up (`more` and every line null)."""
+    if not isinstance(d, dict):
+        return {"key": key, "head": head, "rows": [], "more": None, "empty": None, "age_note": None,
+                "above": None, "left": None}
+    cd = _obj(d.get("cargodeck"))
+    answered = cd.get("state") in MG_ANSWERED
+    items = _items(d.get("rows"))
+    rows = _rows(lambda r, i: _mg_row(r, answered, here, now, asked_t, pin_key), items)[:MAX_MG_ROWS]
+    trades = _whole(_obj(d.get("totals")).get("trades"))
+    return {"key": key, "head": head, "rows": rows,
+            "more": max(0, trades - len(rows)) if trades is not None else None,
+            "empty": None if rows else "No margin %s passes the check." % (head[:1].lower() + head[1:]),
+            "age_note": _guard(lambda: _mg_age_note(items[0], now, asked_t)) if rows else None,
+            "above": _guard(lambda: _mg_above(cd)), "left": _guard(lambda: _mg_left(d.get("left_out")))}
+
+
+def _mg_ask_name(a):
+    f, t = _text(a.get("from")), _text(a.get("to"))
+    if f == t:
+        return "every system" if f in (None, "All") else "in %s" % f
+    return "%s to %s" % (f or "?", t or "?")
+
+
+def _mg_source(divs, heads):
+    """M-M5: `source.text`, and `note` with its tone when CargoDeck did not answer for every division."""
+    states = [_obj(_obj(divs.get(k)).get("cargodeck")).get("state") for k in MG_DIVISIONS]
+    if all(s == "ok" for s in states):
+        return MG_SOURCE_CD, None, None
+    if all(s == "not asked" for s in states):
+        return MG_SOURCE, MG_CD_NOT_ASKED, None
+    if not any(s in MG_ANSWERED for s in states):
+        return MG_SOURCE, MG_CD_FAILED, "warn"
+    names = []
+    for k, s in zip(MG_DIVISIONS, states):
+        if s == "ok":
+            continue
+        cd = _obj(_obj(divs.get(k)).get("cargodeck"))
+        missed = [_mg_ask_name(a) for a in _items(cd.get("asks")) if a.get("state") not in CD_ANSWERED]
+        names += missed or [heads[k][:1].lower() + heads[k][1:]]
+    return MG_SOURCE, _cut(MG_CD_PART % " and ".join(dict.fromkeys(names)), MAX_LINE), "warn"
+
+
+def _mg_fees(divs):
+    """M-M5's `fees`: from the shown rows' `cd.fee_per_scu`, one figure or a range; None when no row has one."""
+    fees = sorted({f for k in MG_DIVISIONS for r in _items(_obj(divs.get(k)).get("rows"), MAX_MG_ROWS)
+                   for f in [_num(_obj(r.get("cd")).get("fee_per_scu"))] if f is not None and f > 0})
+    if not fees:
+        return None
+    return MG_FEES % (money(fees[0]) if len(fees) == 1 else "%s to %s" % (money(fees[0]), money(fees[-1])))
+
+
+def _mg_moved(asked, now_sys):
+    """M-M3's `moved`."""
+    if now_sys is None:
+        return None
+    if asked is None:
+        return "Asked without a system; you are in %s now." % now_sys
+    return "Asked in %s; you are in %s now." % (asked, now_sys) if norm(asked) != norm(now_sys) else None
+
+
+def _margins_block(answer, asked_system, system_now, here, failed, now, asked_t, pin_key):
+    asked, now_sys = _text(asked_system), _text(system_now)
+    out = {"state": "never",
+           "system": {"asked": None, "now": now_sys,          # T1005 ruling 2: what a press now would send
+                      "text": "In %s, by the log's place" % now_sys if now_sys else "Current system: ?"},
+           "moved": None, "source": None, "fees": None, "note": None, "note_tone": None, "divisions": []}
+    if isinstance(answer, dict):
+        out["state"] = "ok"
+    elif failed is not None and failed is not False:
+        out["state"] = "failed"
+    else:                                   # T1005 ruling 1: state 1's line is the block's `note`
+        out["note"] = MG_NEVER % ("from %s" % now_sys if now_sys else "in every system")
+        return out
+    out["system"]["asked"] = asked
+    out["moved"] = _mg_moved(asked, now_sys)
+    if out["state"] == "failed":
+        out["note"] = _text(failed, MAX_LINE) if isinstance(failed, str) else None
+        out["note"], out["note_tone"] = out["note"] or "the reason is not known", "warn"
+        return out
+    divs = {}
+    for d in _items(answer.get("divisions")):
+        if d.get("key") in MG_DIVISIONS and d["key"] not in divs:
+            divs[d["key"]] = d
+    heads = _mg_heads(asked)
+    out["divisions"] = [_guard(lambda k=k: _mg_division(divs.get(k), k, heads[k], here, now, asked_t, pin_key)) or
+                        _mg_division(None, k, heads[k], here, now, asked_t, pin_key) for k in MG_DIVISIONS]
+    text, out["note"], out["note_tone"] = _guard(lambda: _mg_source(divs, heads), (MG_SOURCE, None, None))
+    out["source"] = {"text": text, "sub": MG_SUB}
+    out["fees"] = _guard(lambda: _mg_fees(divs))
+    return out
+
+
+def margins_block(answer, asked_system, system_now, here, failed, now, asked_t=None, pin_key=None, enabled=True):
+    """Plan T998 M-M1: the margins block, or None with the desk off (`enabled` false) or on a fault (a guard of
+    its own: a fault costs the block only).
+
+    `answer`: the trimmed `margins` object of the answer in hand (`answer["margins"]["obj"]` of an exit 0 or 4),
+    or None. `asked_system`: the answer's `for.system` (None: asked in anywhere mode). `system_now`: the hint's
+    `system`, what a press now would send (None: anywhere). `here`: a predicate, true for a place name that is
+    the log's place now (the desk's rule, `_desk_here`), or None. `failed`: the failed margins child's reason
+    (M-V4), or None. `now`: the clock (epoch seconds). `asked_t`: when the answer was asked (an end with no
+    report time is aged from it). `pin_key`: the pinned row's key, for a row's `pinned`."""
+    if not enabled:
+        return None
+    return _guard(lambda: _margins_block(answer, asked_system, system_now, here, failed, now, asked_t, pin_key))
+
+
+def _margin_in_answer(ctx, held, key, asked_t):
+    """A margin pin's row in the answer in hand (plan T998 M-N3), as (its M-M2 model, its raw dict, "margins"),
+    or None."""
+    m = _obj(_obj(held).get("margins"))
+    ex = m.get("exit")
+    obj = m.get("obj") if ex in (0, 4) and not isinstance(ex, bool) else None
+    for d in _items(_obj(obj).get("divisions")):
+        answered = _obj(d.get("cargodeck")).get("state") in MG_ANSWERED
+        for r in _items(d.get("rows")):
+            if key is not None and _row_key(r) == key:
+                return _mg_row(r, answered, lambda n: _desk_here(ctx, n), ctx.now, asked_t, key), r, "margins"
+    return None
+
+
+def _per_scu_text(x):
+    """M-N3: "+4,100 a SCU", or "?"."""
+    v = _num(x)
+    return "%s a SCU" % _signed_money(v) if v is not None else "?"
+
+
 # -- the pinned run (R-M5, R-N3)
 
 def _row_in_answer(ctx, ans, key, asked_t, balance):
@@ -3775,7 +4115,7 @@ def _row_in_answer(ctx, ans, key, asked_t, balance):
 
 def _raw_legs(raw, kind):
     """A row's legs as {"commodity", "load", "buy", "sell"} dicts, as the pin keeps them."""
-    if kind == "cd":
+    if kind in ("cd", "margins"):           # plan T998 M-N3: a margin row is one leg with no load
         return [{"commodity": raw.get("commodity"), "load": raw.get("load"), "buy": _obj(raw.get("buy")),
                  "sell": _obj(raw.get("sell"))}]
     return _items(raw.get("legs"), 2)
@@ -3807,10 +4147,19 @@ def _run(ctx):
         return _sell_run(ctx, t, pin, steps_done)
     legs = _items(pin.get("legs"), 2)
     ans, balance, key = _answer(t), _desk_balance(ctx), _row_key(pin)
-    asked_t = parse_time(ans.get("asked")) if ans else None
-    found = _row_in_answer(ctx, ans, key, asked_t, balance) if ans and key else None
     source = pin.get("source") if pin.get("source") in RUN_SOURCE else None
-    if found:
+    margin = source == "margins"            # plan T998 M-N3: no load and no net; the sum line is the margin a SCU
+    if margin:
+        ans = _held(t)
+    asked_t = parse_time(ans.get("asked")) if ans else None
+    found = (_margin_in_answer(ctx, ans, key, asked_t) if margin else _row_in_answer(ctx, ans, key, asked_t, balance)) \
+        if ans and key else None
+    if found and margin:
+        model, raw, kind = found
+        shown = [model]
+        changed = _changed(legs, _raw_legs(raw, kind), None)
+        cost, over, net, net_how, check = "?", None, _per_scu_text(raw.get("margin")), MG_NET_HOW, None
+    elif found:
         model, raw, kind = found
         shown = model.get("legs") or [model]
         changed = _changed(legs, _raw_legs(raw, kind), model["check"])
@@ -3826,8 +4175,11 @@ def _run(ctx):
                                                 MAX_LINE)
         c = _num(pin.get("cost"))
         cost, over, net = _desk_money(c), _over(c, balance), _desk_money(pin.get("net"))
-        net_how = DESK_CD_NET if source == "cd" else DESK_OWN_NET if source == "own" else None
+        net_how = (DESK_CD_NET_HERE if pin.get("here") is True else DESK_CD_NET) if source == "cd" else \
+            DESK_OWN_NET if source == "own" else None
         check = _desk_check(pin.get("check")) if source == "cd" and isinstance(pin.get("check"), dict) else None
+        if margin:
+            net, net_how = _per_scu_text(pin.get("per_scu")), MG_NET_HOW
     steps, now_given, titles = [], False, []
     for i, leg in enumerate(legs):
         what = _text(leg.get("commodity")) or "?"
@@ -5117,10 +5469,74 @@ def contracts_view(ctx):
             "history": _guard(lambda: _history(ctx))}
 
 
+# ---------------------------------------------------------------------------- the view Trade (plan T998 MG4)
+#
+# Plan T998 M-R1, M-R4 (stage MG4, placement A): the best margins in a view of their own, picked by hand or by rule
+# `kiosk`. One desk, two views: the head is Cargo's desk's own (`_desk`), and the block is `margins_block` as MG3
+# built it, from the answer in hand. With the desk off, or no hint at all (a replay), the view says so in one of
+# the two sentences below, its only wording of its own.
+
+TRADE_OFF = "The trade desk is off. Turn it on in Settings, under Trade desk."
+TRADE_NO_HINT = "A replay has no trade desk: it never goes online."
+
+
+def _trade_desk(ctx):
+    """The view's `desk`: `_desk`'s five head values and `fail`. None while the desk is off.
+
+    `fail` (ruling c of the stage's brief, as the lead ruled on T1025's finding 2, Dec 18) is the desk's own run
+    failing alone: `_desk_note`'s first row, "Could not ask at <time>: <reason>", a run that got no answer and is
+    newer than the answer in hand (or with none in hand), else None. Never the reason of a failed `routes` child
+    inside a kept answer ("the trade reader does not know this ship"), which `_desk` also words as a "failed"
+    note: Trade is about the margins, and a routes child's failure belongs to Cargo."""
+    d = _desk(ctx)
+    if d is None:
+        return None
+    out = {k: d[k] for k in ("state", "can_ask", "ask_word", "asked", "busy")}
+    t = _desk_hint(ctx)
+    failed, held = _obj(t.get("failed")), _held(t)
+    fail_t = parse_time(failed.get("when"))
+    asked_t = parse_time(held.get("asked")) if held else None
+    own = bool(failed) and (held is None or fail_t is None or asked_t is None or fail_t > asked_t)   # as `_desk_note`
+    out["fail"] = d["note"] if own and d["note_kind"] == "failed" else None
+    return out
+
+
+def _trade_margins(ctx, t):
+    """The view's `margins`: `margins_block` on the answer in hand (`_held`): its margins part's trimmed object
+    when that child answered (exit 0 or 4), else the failed child's reason (M-V4); the answer's `for.system`, the
+    hint's `system`, the desk's rule for "here", the clock, when it was asked and the pin's key."""
+    held = _held(t)
+    part = held.get("margins") if isinstance(held, dict) else None
+    answer = failed = None
+    if isinstance(part, dict):
+        ex, obj = part.get("exit"), part.get("obj")
+        if isinstance(obj, dict) and ex in (0, 4) and not isinstance(ex, bool):
+            answer = obj
+        else:
+            failed = _text(part.get("reason"), MAX_LINE) or "the reason is not known"
+    asked_t = parse_time(held.get("asked")) if isinstance(held, dict) else None
+    return margins_block(answer, _obj(_obj(held).get("for")).get("system"), t.get("system"),
+                         lambda n: _desk_here(ctx, n), failed, ctx.now, asked_t, _pin_key(t))
+
+
+def trade_view(ctx):
+    """The view Trade's model (dashboard/STATE.md "trade"): `{"view", "desk", "margins", "off"}`. With the
+    desk on, `desk` (`_trade_desk`) and `margins` (`_trade_margins`), each in a guard of its own (a fault costs
+    its key only), and `off` None; with the hint a dict whose `enabled` is not True, `desk` and `margins` None
+    and `off` TRADE_OFF; with no hint (a replay), the same with TRADE_NO_HINT."""
+    t = getattr(ctx, "trade", None)
+    if not isinstance(t, dict):
+        return {"view": "trade", "desk": None, "margins": None, "off": TRADE_NO_HINT}
+    if t.get("enabled") is not True:
+        return {"view": "trade", "desk": None, "margins": None, "off": TRADE_OFF}
+    return {"view": "trade", "desk": _guard(lambda: _trade_desk(ctx)),
+            "margins": _guard(lambda: _trade_margins(ctx, t)), "off": None}
+
+
 MODELS = {"now": now_view, "travel": travel_view, "mining": mining_view, "salvage": salvage_view,
           "combat": combat_view, "cargo": cargo_view, "mission": mission_view, "refinery": refinery_view,
           "selling": selling_view, "preflight": preflight_view, "idle": idle_view,
-          "contracts": contracts_view, "crafting": crafting_view}
+          "contracts": contracts_view, "crafting": crafting_view, "trade": trade_view}
 
 
 def model(ctx, view, chosen=None):

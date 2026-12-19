@@ -3,7 +3,7 @@
     python tools/trade.py prices <place> [--commodity C] [--all]
     python tools/trade.py find <commodity> (--buy | --sell) [--system S] [--near PLACE] [--top N]
     python tools/trade.py routes --ship SHIP [--from PLACE] [--scu N] [--max-box N] [--qt-speed MM_S]
-            [--budget AUEC] [--systems a,b|all] [--legs 1|2|both] [--sort hour|profit] [--top N]
+            [--budget AUEC | --local-budget AUEC] [--systems a,b|all] [--legs 1|2|both] [--sort hour|profit] [--top N]
             [--illegal] [--any-stock] [--unconfirmed] [--auto-load] [--stations-only] [--no-cd | --cd-file FILE]
             [--no-start]
     python tools/trade.py market [--systems a,b|all] [--auto-load] [--stations-only] [--illegal]
@@ -11,6 +11,8 @@
     python tools/trade.py sell --hold NAME=SCU [--hold NAME=SCU ...] [--ship SHIP] [--from PLACE | --no-start]
             [--systems a,b|all] [--auto-load] [--stations-only] [--illegal] [--unconfirmed] [--top N]
             [--no-cd | --cd-file FILE ...]
+    python tools/trade.py margins [--system S] [--sort scu|pct] [--top N] [--auto-load] [--stations-only]
+            [--illegal] [--unconfirmed] [--any-stock] [--no-cd | --cd-file FILE ...]
     python tools/trade.py list (places | commodities | ships) [--system S]
     python tools/trade.py status
     python tools/trade.py refresh [--full]
@@ -31,6 +33,10 @@ POST, none within 5 minutes for the same arguments, none with `--offline`), chec
 against the reader's own figures (`sctrade.cdcheck`) and prints that table first (`sctrade.render_cd`),
 then the reader's own. `--no-cd` leaves CargoDeck out (the command as before plan T938); `--cd-file FILE`
 reads a saved answer instead of asking. A CargoDeck failure never changes the reader's tables.
+`--budget N` caps every load at what N aUEC buys and is sent to CargoDeck as its `budget`; `--local-budget N`
+(plan T1000 T1, what SC Dashboard's trade desk passes the live balance as) caps the reader's own loads the same
+way but never leaves the PC: CargoDeck is asked with no cap (`cargodeck.NO_BUDGET`), and its rows are cut to
+the budget here (`cargodeck.apply_budget`), worked out again and ranked again.
 `routes --no-start` (plan T943 R-T4) ranks with no known start: not with `--from` (exit 2), the store's
 place is not read, `start` is null, no row counts a trip to its first terminal, and `--systems` defaults
 to all systems (with a start, to the start's).
@@ -44,6 +50,16 @@ retry at most per commodity, none within 5 minutes for the same arguments, none 
 request carries the commodity's name, `auto_load_only` and `limit` alone), each row checked against the
 reader's own figures, then the reader's own sell figures. At most 3 `--hold`; exit 2 for a bad one; exit 4
 when CargoDeck did not answer for a hold. `--cd-file` (once per commodity) reads saved answers.
+
+`margins` (plan T998 M-T1 to M-T9; `sctrade.margins`, `sctrade.render_margins`) ranks, with no ship, the
+best margins (sell less buy a SCU, before fees) inside `--system` and from it to the other systems (anywhere
+mode without it: inside one system, and between systems), one row a trade, from the reader's own figures;
+SC CargoDeck's route finder, asked for its margin order (`fetch.ask_margins`: one ask for the system and one
+for each other system, or one for every system; each the one POST and one retry at most, none within 5
+minutes for the same arguments, none with `--offline` or `--no-cd`; the request carries a star system's
+name and nothing else of the user's), cross-checks it beside each row and in `above`. `--cd-file` once an
+ask, in the asks' order. Exit 2 for an unknown `--system`, `--top` below 1 or a `--cd-file` too many; 4 when
+an ask that was due got no answer.
 
 Seams with the other stages (R-C3), lazily imported so that a missing module answers "not built yet":
 - stage C: `sctrade.fetch.ensure_fresh(cache_dir, now, prices=..., full=...) -> {source: state}`, the
@@ -125,7 +141,9 @@ def parse_args(argv):
     a.add_argument('--scu', type=int)
     a.add_argument('--max-box', type=int)
     a.add_argument('--qt-speed', type=float)
-    a.add_argument('--budget', type=int)
+    g = a.add_mutually_exclusive_group()
+    g.add_argument('--budget', type=int)                    # typed by the user: also sent to CargoDeck
+    g.add_argument('--local-budget', type=int)              # T1000 T1: applied here only (the desk's balance)
     a.add_argument('--systems')
     a.add_argument('--legs', choices=('1', '2', 'both'), default='both')
     a.add_argument('--sort', choices=('hour', 'profit'), default='hour')
@@ -148,6 +166,15 @@ def parse_args(argv):
     for flag in ('--auto-load', '--stations-only', '--illegal', '--unconfirmed'):
         a.add_argument(flag, action='store_true')
     a.add_argument('--top', type=int, default=6)
+    g = a.add_mutually_exclusive_group()
+    g.add_argument('--no-cd', action='store_true')
+    g.add_argument('--cd-file', action='append')
+    a = sub.add_parser('margins', parents=[common])         # T998 M-T1
+    a.add_argument('--system')
+    a.add_argument('--sort', choices=('scu', 'pct'), default='scu')
+    a.add_argument('--top', type=int, default=3)
+    for flag in ('--auto-load', '--stations-only', '--illegal', '--unconfirmed', '--any-stock'):
+        a.add_argument(flag, action='store_true')
     g = a.add_mutually_exclusive_group()
     g.add_argument('--no-cd', action='store_true')
     g.add_argument('--cd-file', action='append')
@@ -195,6 +222,8 @@ def check_options(args):
             args.holds = [sell.parse_hold(h) for h in args.hold]
         except ValueError as e:
             raise Usage(str(e))
+    if args.cmd == 'margins' and args.top < 1:              # T998 M-T1
+        raise Usage(f'--top must be 1 or more: {args.top}')
     if args.cmd == 'market':
         if not math.isfinite(args.min_change) or args.min_change < 0:
             raise Usage(f'--min-change must be a percent of 0 or more: {args.min_change:g}')
@@ -319,7 +348,7 @@ def run(args, ds, now, warnings, jargs, tz, say, cache_dir):
             for line in render.status(ds, label, tz, cd):
                 say(line)
         return 4 if warnings else 0
-    if args.cmd in ('prices', 'find', 'list', 'market', 'sell'):
+    if args.cmd in ('prices', 'find', 'list', 'market', 'sell', 'margins'):
         code = no_data(ds, cache_dir, cache.SOURCES, say)
         if code:
             return code
@@ -327,6 +356,8 @@ def run(args, ds, now, warnings, jargs, tz, say, cache_dir):
         return run_market(args, ds, warnings, tz, say)
     if args.cmd == 'sell':
         return run_sell(args, ds, warnings, tz, say, cache_dir)
+    if args.cmd == 'margins':
+        return run_margins(args, ds, warnings, tz, say, cache_dir)
     if args.cmd == 'prices':
         terms = ds.resolve_place(args.place)
         c = ds.resolve_commodity(args.commodity) if args.commodity else None
@@ -381,9 +412,20 @@ def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
     sp = ds.places[start['place']] if start else None
     every = systems_for(ds, 'all', None)
     systems = systems_for(ds, args.systems, every if sp is None else ([sp['system']] if sp['system'] else []))
-    options = {'budget': args.budget, 'systems': systems, 'legs': args.legs, 'sort': args.sort, 'top': args.top,
+    if args.local_budget is not None and args.local_budget < 1:
+        say('--local-budget must be a whole number of aUEC, 1 or more.')
+        return 2
+    # Plan T1000 T1: where the two budgets part. Both cap the reader's own loads here (`options`). A
+    # `--budget` the user typed is theirs to send, so CargoDeck gets it as its `budget` too; a
+    # `--local-budget` is the dashboard's live balance, read from the game's telemetry stream, which CIG's
+    # licence keeps on this PC (section 5): CargoDeck is asked with none (`cd_options`, so `NO_BUDGET`) and
+    # its rows are cut to it here (`cargodeck.apply_budget`, below).
+    local = args.local_budget
+    budget = args.budget if local is None else local
+    options = {'budget': budget, 'systems': systems, 'legs': args.legs, 'sort': args.sort, 'top': args.top,
                'illegal': args.illegal, 'any_stock': args.any_stock, 'unconfirmed': args.unconfirmed,
                'auto_load': args.auto_load, 'stations_only': args.stations_only}
+    cd_options = options if local is None else dict(options, budget=None)
     routes = importlib.import_module('sctrade.routes')
     render_routes = importlib.import_module('sctrade.render_routes')
     result = routes.build(ds, ship, start, options)
@@ -392,10 +434,12 @@ def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
         result[k] = base[k]
     for k in ('rows', 'left_out', 'time_model'):
         result.setdefault(k, base[k])
-    cd = None if args.no_cd else ask_cd(args, ds, ship, options, cache_dir)
+    cd = None if args.no_cd else ask_cd(args, ds, ship, cd_options, cache_dir)
     cdcheck = importlib.import_module('sctrade.cdcheck')
     render_cd = importlib.import_module('sctrade.render_cd')
-    checked = None if cd is None else cdcheck.check(ds, cd, ship, start, options)
+    if cd is not None and local is not None and cd['state'] in cdcheck.ANSWERED:
+        cd = importlib.import_module('sctrade.cargodeck').apply_budget(cd, local, args.sort)
+    checked = None if cd is None else cdcheck.check(ds, cd, ship, start, cd_options)
     failed = cd is not None and cd['state'] not in cdcheck.ANSWERED + ('skipped',)     # R-V8
     if args.json:
         doc = {k: v for k, v in result.items() if k != 'data_line'}
@@ -495,6 +539,57 @@ def run_sell(args, ds, warnings, tz, say, cache_dir):
             say(w)
         result['data_line'] = render.data_line(ds, tz)
         say(render_sell.text(result, tz, ds.now))
+    return 4 if result['warnings'] else 0
+
+
+def run_margins(args, ds, warnings, tz, say, cache_dir):
+    """T998 M-T1 to M-T9: `margins`, through `sctrade.margins` and `sctrade.render_margins`."""
+    margins = importlib.import_module('sctrade.margins')
+    render_margins = importlib.import_module('sctrade.render_margins')
+    cargodeck = importlib.import_module('sctrade.cargodeck')
+    system = None
+    if args.system is not None:
+        by_lower = {p['system'].lower(): p['system'] for p in ds.places.values() if p['system']}
+        system = by_lower.get(args.system.strip().lower())
+        if system is None:
+            say(f'unknown system {args.system}')
+            return 2
+    asks = margins.plan_asks(system)
+    if args.cd_file and len(args.cd_file) > len(asks):
+        say(f'--cd-file is given {len(args.cd_file)} times; this run makes {len(asks)} asks.')
+        return 2
+    files = [cargodeck.load_file(f) for f in args.cd_file or []]
+    fetch = None if args.no_cd or args.cd_file else optional('sctrade.fetch', 'C')
+    for i, a in enumerate(asks):
+        if args.no_cd:
+            a['answer'] = cargodeck.result('off', '--no-cd')
+        elif not a['known']:
+            a['answer'] = cargodeck.result('not asked', f"CargoDeck knows no system {a['from']}")
+        elif args.cd_file:
+            a['answer'] = files[i] if i < len(files) else cargodeck.result('not asked', 'no --cd-file for this ask')
+        elif fetch is None:
+            a['answer'] = cargodeck.result('not asked', 'fetching not built yet (stage C)')
+        else:
+            cd_args = cargodeck.margin_args(args.sort, args.auto_load, args.stations_only, args.illegal,
+                                            system=a['system'], pair=a['pair'])
+            a['answer'] = fetch.ask_margins(cache_dir, ds.now, cd_args, offline=args.offline)
+    options = {'system': system, 'sort': args.sort, 'top': args.top, 'auto_load': args.auto_load,
+               'stations_only': args.stations_only, 'illegal': args.illegal, 'unconfirmed': args.unconfirmed,
+               'any_stock': args.any_stock}
+    result = margins.build(ds, options, asks)
+    base = render.json_doc('margins', {}, ds, [], warnings)
+    lines = [f"WARNING: CargoDeck did not answer for {margins.ask_label(a)} ({a['reason']}); that list is not "
+             "cross-checked" for a in margins.failed_asks(result)]
+    result['generated_utc'] = base['generated_utc']
+    result['sources'] = base['sources']
+    result['warnings'] = lines + list(warnings)
+    if args.json:
+        say(json.dumps(result, ensure_ascii=False, indent=1))
+    else:
+        for w in result['warnings']:
+            say(w)
+        for line in render_margins.text(result, ds, tz):
+            say(line)
     return 4 if result['warnings'] else 0
 
 

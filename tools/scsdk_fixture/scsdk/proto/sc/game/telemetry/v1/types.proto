@@ -1,0 +1,39 @@
+// Invented for tools/test_scsdk.py: not Cloud Imperium Games' file.
+syntax = "proto3";
+package test.fixture.v1;
+
+option optimize_for = SPEED;
+
+// The frame's header.
+message Header {
+  uint64 seq = 1;
+  /* a block comment, { with a brace } */
+  optional double time = 2 [deprecated = true];
+}
+
+message Vehicle {
+  reserved 4;
+  optional double speed = 1;   // metres per second
+  float fuel = 2;
+  repeated string names = 3;
+  map<string, int32> counts = 5;
+  oneof where {
+    string station = 6;
+    uint32 zone = 7;
+  }
+  message Inner {
+    bool on = 1;
+  }
+  enum Gear {
+    GEAR_UNSPECIFIED = 0;
+    GEAR_UP = 1;
+    GEAR_DOWN = 2;
+  }
+  Gear gear = 8;
+}
+
+enum Mode {
+  MODE_UNSPECIFIED = 0;
+  MODE_A = 1;
+  MODE_B = 2;
+}

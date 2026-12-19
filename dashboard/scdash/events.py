@@ -96,6 +96,12 @@ class ProfileLoaded(Event):         # `%SAVEDATA%/Controls/Mappings/MOZA.xml loa
 @_event("stream_announced")
 class StreamAnnounced(Event):       # `   [sc.game.telemetry.v1.GameTelemetryService]: 127.0.0.1:2942 [Insecure]`
     port: int                       # in the start-up block when the stream is on [seen: 7 of 7 backups]
+    late_ok: bool = False           # 5.0's `Local services server is running on ...`: taken after the start-up block too
+
+
+@_event("stream_stopped")
+class StreamStopped(Event):         # 5.0's `Local services server stopped` [PTU build 13461600, provisional]
+    pass
 
 
 @_event("front_end")
@@ -628,7 +634,7 @@ class Unreadable(Event):            # a line of interest that could not be read;
 
 EVENT_TYPES = {cls.kind: cls for cls in [
     SessionStart, GameVersion, Joystick, Login, Character, ProfileLoaded, FrontEnd, Connecting,
-    StreamAnnounced, JoinServer, Spawned, Disconnected, Quit, QuantumTarget, RouteStart, RouteFuel,
+    StreamAnnounced, StreamStopped, JoinServer, Spawned, Disconnected, Quit, QuantumTarget, RouteStart, RouteFuel,
     QuantumArrived,
     InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, ShipRetrieved, SeatLeft,
     VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, BodyReceived, ItemDrawn, ItemHead,
@@ -892,6 +898,36 @@ def _h_stream(rec, base):
         port = int(m.group(1))
         if 0 < port < 65536:
             return StreamAnnounced(*base, port)
+
+
+# 5.0's own lines about the server that carries the stream [PTU build 13461600, provisional: the
+# program's strings "Local services server is running on $$", "Local services server listens on $$:
+# other computers on the network can read telemetry and trigger game actions" and "Local services
+# server stopped"]. Their tag and prefix are not known before LIVE, so the key is the phrase itself,
+# wherever the line holds it: `LocalLinesReader` below hands a line that holds it to the record layer
+# as a level-less line that starts with LOCAL_PREFIX (one bytes search per batch of lines, and per
+# line only in a batch that holds it). What follows the phrase must be "is running on " or
+# "listens on " and then the address: 127.0.0.1, localhost, 0.0.0.0, [::] or [::1] and a port, or a
+# bare port, 1024 to 65535; after it nothing, a colon and any words, or bracketed words (team tags,
+# as 4.10's line had one). Anything else (another host, words before the address, a port out of
+# range) is no event. Such an announcement is taken after the start-up block too (5.0 can start the
+# server from the game's options mid-session: state.py); "stopped" forgets it.
+LOCAL_PREFIX = "Local services server "
+LOCAL_RE = re.compile(r"(?:is running|listens) on (?:(?:127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1?\]):)?"
+                      r"([0-9]{1,5})(?::(?: [^\n]*)?| \[[^\[\]\n]{1,64}\](?:\[[^\[\]\n]{1,64}\])*)?", re.ASCII)
+LOCAL_STOPPED_RE = re.compile(r"stopped(?:[^A-Za-z0-9_\n][^\n]*)?", re.ASCII)
+LOCAL_PORTS = (1024, 65535)            # "1024 to 65535" [PTU build 13461600, provisional]
+
+
+def _h_local(rec, base):
+    m = LOCAL_RE.fullmatch(rec.text)
+    if m:
+        port = int(m.group(1))
+        if LOCAL_PORTS[0] <= port <= LOCAL_PORTS[1]:
+            return StreamAnnounced(*base, port, True)
+        return None
+    if LOCAL_STOPPED_RE.fullmatch(rec.text):
+        return StreamStopped(*base)
 
 
 def _h_front(rec, base):
@@ -1796,6 +1832,7 @@ PREFIX_HANDLERS = {                # level-less lines, matched on how they start
     "ScreenShot: ": _h_screenshot,
     "%SAVEDATA%/Controls/Mappings/": _h_profile,
     STREAM_PREFIX: _h_stream,
+    LOCAL_PREFIX: _h_local,
 }
 MULTILINE = {"SHUDEvent_OnNotification", "CEntityComponentShipListProvider::SetVehicleSpawningInformations"}
 
@@ -1805,10 +1842,30 @@ HANDLERS.update(BRACKET_HANDLERS)
 HANDLERS.update(PREFIX_HANDLERS)
 
 
+class LocalLinesReader(RecordReader):
+    """The record layer, with one addition for 5.0's server lines (LOCAL_PREFIX above): a timed
+    line that holds the phrase anywhere after its time prefix is handed on as a level-less line
+    that starts with it, `<time> Local services server ...`, which the prefix table then reads
+    like any marker of its own (never a piece of a waiting record, in file order, at its own
+    offset). The cost on a batch without the phrase is one bytes search over the joined batch."""
+
+    _PHRASE = LOCAL_PREFIX.encode("ascii")
+
+    def lines(self, lines, offsets):
+        phrase = self._PHRASE
+        if phrase in b"\n".join(lines):
+            lines = list(lines)
+            for i, line in enumerate(lines):
+                j = line.find(phrase, 27)
+                if j > 27 and len(line) >= 28:
+                    lines[i] = line[:27] + line[j:]
+        RecordReader.lines(self, lines, offsets)
+
+
 def new_record_reader():
     enc = lambda d: {k.encode("utf-8"): v for k, v in d.items()}
-    return RecordReader(enc(TAG_HANDLERS), enc(BRACKET_HANDLERS), enc(PREFIX_HANDLERS),
-                        {k.encode("utf-8") for k in MULTILINE})
+    return LocalLinesReader(enc(TAG_HANDLERS), enc(BRACKET_HANDLERS), enc(PREFIX_HANDLERS),
+                            {k.encode("utf-8") for k in MULTILINE})
 
 
 class EventParser:

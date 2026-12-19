@@ -63,7 +63,8 @@ RUN_KINDS = ("mining", "salvage", "cargo", "combat", "mission", "trade", "other"
 STATUSES = ("planned", "in_progress", "done", "blocked")
 TIMER_KINDS = ("refinery", "other")
 VIEWS = ("now", "travel", "mining", "salvage", "combat", "cargo", "mission", "contracts", "refinery",
-         "crafting", "selling", "preflight", "idle", "reference")   # `crafting` since stage AC3 part V: by hand only
+         "crafting", "trade", "selling", "preflight", "idle", "reference")   # `crafting` since stage AC3 part V: by hand only
+# `trade` since plan T998 stage MG4 (M-R1): by hand, and by rule `kiosk` at a commodity kiosk on foot
 REFERENCE = "reference"              # the rig's reference cards: only a hand pick shows them
 ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,40}$")
 

@@ -15,8 +15,11 @@ compiled against the schema read from the installed program file, so:
   leave `build()`.
 
 How each entry is known. The field paths are **[game]**: read from build 4.10.201's descriptors
-on 2026-11-27, except the ones marked 5.0, which come from CSR's notes on a 5.0 test build
-(docs/telemetry/schema-ptu-5.0.201.txt) and are absent from this build. Units, meanings and
+on 2026-11-27, except the ones in the 5.0 part of the table, which are **[CIG src]**: CIG's own
+protos at the pinned SDK (scsdk/proto/sc/game/telemetry/v1/types.proto; stage B1 of plan T1009,
+2026-12-18, whose notes quote CIG's comments), compiled against `scbridge layout` with none missing,
+and absent from 4.10's layout. Until stage B1 the five 5.0 entries then known came from CSR's notes
+on a 5.0 test build (docs/telemetry/schema-ptu-5.0.201.txt). Units, meanings and
 quirks are **[ref]** (CSR's docs/telemetry/NOTES.md, Starglance's docs/FIELDS.md),
 my own reading, or, where a note says `[seen 2026-11-27, recordings]`, what the two
 recordings of that evening show (the Golem, the pilot's seat, one quantum jump; read offline
@@ -59,6 +62,7 @@ _ACTIVE = ("reads `active`, which is not the user's setting " + _REC + ": `enabl
            "throughout while `active` was off until the engines were on and off for the whole "
            "quantum jump")
 _50 = "5.0 test builds only [ref: CSR schema-ptu-5.0.201.txt]; not in build 4.10.201"
+_CIG = "[CIG src: types.proto]; a 5.0 field, absent from build 4.10.201"
 
 # Reading names the user has compared with the cockpit and found right. A recording shows how a
 # value moves, not that it is the cockpit's (the module docstring). A name goes in here only
@@ -198,13 +202,77 @@ TABLE = [
        kind="count",
        params=("type", "amount", {"DECOY": "decoys", "NOISE": "noise"})),
     _e("weapon_preset", "weapons.preset_name", "text", ("empty_none",), ""),
-    # --- 5.0 (absent from this build: compiled away until a patch declares them) ---------
-    _e("shield_level", "vehicle.state.shields.level", "unknown", (), _50),
-    _e("shield_faces", "vehicle.state.shields.faces", "unknown", (), _50),
-    _e("hull_health", "vehicle.state.health", "unknown", (), _50),
+    # --- 5.0 (absent from 4.10's layout: compiled away there; plan T1009 5.3, stage B1) -----
+    # The notes quote CIG's own comments in scsdk/proto/sc/game/telemetry/v1/types.proto [CIG
+    # src], read 2026-12-18 at the pinned SDK; none has been compared with the cockpit (VERIFIED).
+    _e("shield_level", "vehicle.state.shields.level", "fraction", ("fraction",),
+       "'Overall shield level (0.0-1.0, clamped)'; the message 'if the vehicle has shields' " + _CIG),
+    _e("shield_faces", "vehicle.state.shields.faces", "fractions", (),
+       "'Per-face health ratio (0.0-1.0, clamped) ... in face order: Front, Back, Left, Right. Count "
+       "depends on the ship's shield layout: 1 (bubble), 2 (front/back) or 4 (quadrant)' " + _CIG +
+       "; a list, [] when the message has none; readouts.py checks the count and each face"),
+    _e("hull_health", "vehicle.state.health", "fraction", ("fraction",),
+       "'Overall health ratio over all items and Maelstrom damage (0.0-1.0, 1.0 = undamaged). Not set "
+       "when the game has no health source for the vehicle' " + _CIG),
     _e("master_mode", "vehicle.state.master_mode.mode", "state", ("unspecified_none",),
-       "NAVIGATION, SCM or STEALTH; " + _50),
-    _e("master_mode_spooled", "vehicle.state.master_mode.spooled", "bool", (), _50),
+       "NAVIGATION, SCM or STEALTH; the message 'if the vehicle supports master modes' " + _CIG),
+    _e("master_mode_spooled", "vehicle.state.master_mode.spooled", "bool", (),
+       "'False while the ship is still spooling into the current master mode' " + _CIG),
+    _e("qt_state", "vehicle.state.quantum_travel.state", "state", ("unspecified_none",),
+       "OFF, IDLE, ALIGNING, TRAVELING or COOLDOWN, 'reduced to what the HUD shows'; the message "
+       "'if the vehicle has a quantum drive' " + _CIG),
+    _e("qt_spool_frac", "vehicle.state.quantum_travel.spool_ratio", "fraction", ("fraction",),
+       "'Spool progress (0.0-1.0)' " + _CIG),
+    _e("qt_calibration_frac", "vehicle.state.quantum_travel.calibration_ratio", "fraction",
+       ("fraction",), "'Calibration progress toward the target (0.0-1.0)' " + _CIG),
+    _e("qt_eta_s", "vehicle.state.quantum_travel.eta_seconds", "s", (),
+       "'Seconds until the planned arrival, only set while traveling. Clears early if the travel "
+       "ends early' " + _CIG),
+    _e("qt_distance_m", "vehicle.state.quantum_travel.remaining_distance_m", "m", (),
+       "'Distance left along the travel path to the planned arrival, in meters. Same rules as "
+       "eta_seconds' " + _CIG + "; a double"),
+    _e("qt_destination", "vehicle.state.quantum_travel.destination.display_name", "text",
+       ("empty_none",), "'Travel target, only set while aligning or traveling to a visible named "
+       "location' " + _CIG + "; a text the game sent: readouts.py keeps it only under the model's "
+       "`texts` (plan T1009 R-B3)"),
+    _e("operator_mode", "actor.state.operator_mode", "state", ("unspecified_none",),
+       "INACTIVE, FLIGHT, COMBAT, TURRET, MISSILE, SCANNING, MINING, QUANTUM_NAVIGATION, REFUEL or "
+       "SALVAGE; 'Operator mode of the current seat (only set when seated)' " + _CIG),
+    _e("crime_stat", "actor.state.crime_stat", "count", (),
+       "'CrimeStat rating in the jurisdiction the player is in, as the HUD shows it. 0 when none' " + _CIG),
+    _e("armistice", "actor.state.location.armistice_zone", "bool", (),
+       "'True while the player is inside an armistice zone' " + _CIG + "; with the optional "
+       "`location` only"),
+    _e("jurisdiction", "actor.state.location.jurisdiction.display_name", "text", ("empty_none",),
+       "'Law jurisdiction the player is in, as the HUD names it. Not set outside any jurisdiction' " +
+       _CIG + "; a text the game sent: readouts.py keeps it only under the model's `texts` (R-B3). The "
+       "place and the system are `location.hierarchy`, a repeated message no entry can name: "
+       "readouts.py reads them from `other`"),
+    _e("game_state", "game.state", "state", ("unspecified_none",),
+       "FRONT_END ('Main menu, or no game session running'), LOADING or IN_GAME " + _CIG),
+    _e("menu_open", "game.menu_open", "bool", (), "'True while the pause menu is open' " + _CIG),
+] + [
+    # --- 5.0's debug statistics: 'Present in every frame while
+    # server.game.telemetry.debug.displayinfo is on' (the game's Debug Info option), 'refreshed about
+    # once per second' [CIG src]
+    _e(name, "game.debug." + field, unit, (), note + " " + _CIG)
+    for name, field, unit, note in (
+        ("debug_fps", "fps", "fps", "'Frames per second, from the averaged frame time'"),
+        ("debug_frame_ms", "frame_time_ms", "ms", "'Real frame time in milliseconds, averaged over "
+         "recent frames'"),
+        ("debug_main_ms", "main_thread_ms", "ms", "'Main thread time without the wait for the GPU'"),
+        ("debug_render_ms", "render_thread_ms", "ms", "'Render thread time in milliseconds'"),
+        ("debug_gpu_ms", "gpu_ms", "ms", "'GPU frame time ... Not set when the renderer reports none'"),
+        ("debug_vram_used_mb", "vram.used_mb", "MiB", "'Dedicated video memory in use ... in MiB'; "
+         "vram 'Not set when the renderer reports no video memory statistics'"),
+        ("debug_vram_budget_mb", "vram.budget_mb", "MiB", "'Video memory budget reported by the "
+         "driver, in MiB'"),
+        ("debug_ping_ms", "network.ping_ms", "ms", "'Round-trip time of the last ping'; network "
+         "'Not set while not connected to a game server'"),
+        ("debug_loss_pct", "network.packet_loss_percent", "percent", "'Lost sent packets over the "
+         "recent window, in percent'"),
+        ("debug_server_fps", "server.fps", "fps", "'Mean server frames per second'; server 'Not set "
+         "until the game server has reported its statistics'"))
 ]
 
 # The events list is read by events_of(), not by the table, and is left out of `other`.

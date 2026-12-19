@@ -726,15 +726,15 @@ channels joined before the pilot's seat); none settles its point yet.
 | `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made in every live instance since stage S4-A (`_setup_terminal`; before, only with `terminal.enabled`), the switch `term_on` and `_take_terminal` ("Stage S4-A" below), `status`'s `terminal` block, the terminal ended first at the stop; stage 4b-C, in a block of its own after the terminal's routes: the window's key (`_setup_window_key`, the `WindowKey`; `_register_window_key`: `enter`, `window.json` read, the stream's `admit`, `serve_xterm`), and `GameWindow` made after the terminal so that it gets the key's `ticket` and `drop_ticket` and the terminal's `busy` as `hold` through its constructor, `PrivateFiles.remove`; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed); T141, in a block of its own after `_server_gone`: the main loop's heartbeat (`_beat` at each turn and each read piece, the watchdog `_watchdog_run` / `_watch` and its verdict `_stalled`, `_loop_stalled` as the state Hub's `stalled`, `LOOP_STALE_SECONDS`, `LOOP_CONFIRM_SECONDS`, `WATCH_SECONDS`, `_wait`'s `WAIT_SLICE_SECONDS`, `status`'s `loop`; a start-up warning when the tests' `SCDASH_TEST_NO_GAME` fences the probe), `user_block_from_file()` (the block as stored, bounded), `ProcessProbe` with `fenced_game_name()` (T141: under the tests' `SCDASH_TEST_NO_GAME` a probe never looks for the real game's name), and with `fenced_launcher_name()` (stage L1: the RSI Launcher's name fenced the same way, `Service.launcher_process`; `ProcessProbe(launcher=)` gives its processes' ids from the game check's own snapshot, `launcher_pids`, which `Service._launcher_look`, in a block of its own after the summaries, hands to the window; T452: `Service._launcher_ended`, called by the window's wait on the launcher's processes, sets `_l_now` and `_wake`, so the main loop makes the whole process check at once, the game's change first, and the exit is never taken on a stale game state), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link); settings stage S3, in blocks of their own: the settings pop-up's write (`setting_value`, `unwritable`, `settings_text`, `replace_if_unchanged` before `Service`; `_api_settings`, `_write_setting`, `_look_now`, `_theme_block` with `fixed` in it); clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). Stage M2, in a block of its own after `_telemetry_status`: the rig's reader and the operator mode (`_setup_rig`, `_rig_model`, `_rig_at_start`, `_rig_turn`, `_rig_condition_of`, `_rig_note`, `_rig_detail`, `_rig_status`, `_stop_rig`, `_join_rig`; `RIG_JOIN_SECONDS`, `RIG_LOG_LINES`, `RIG_PRESS_WAIT_SECONDS`), with one line each in `_run`, `_tick`, `_board_inputs`, `_build_board`, `_api_view`, `_next_wait` and `status` ("The rig's inputs"). Stage R3, in a block of its own (`_setup_record` to `_rec_status`, `page_projection`, `iso_ms`, `REC_OFF_WORDS`, `REC_LOOK_SECONDS`, `REC_KEYS_SECONDS`, `REC_EVENT_WORDS`): the session recorder's wiring: the switch read at the start and live (`_rec_take_switch`), the rig reader made again to follow it (`_rec_follow_reader`), the emits, open and close by run of the game with the tail, the marks of window.py and terminal.py (`_rec_event`), the stop and join, `status.record` ("The session recorder in the service"). T207: `expected_joysticks`, from the settings at the start, handed to the reader; a list other than the MOZA pair is said once in the log at the start ("preflight: the joysticks expected are ..." or "... the joystick check is off"). Plan T277 ("The dashboard without a game plan" below): the picks routes `POST /api/picks/ores`, `/api/picks/place` and `/api/picks/show` (stage P1), `GET /api/catalog` with the catalog built once at the start (`_build_catalog`, stage P2), and `board_hints`, what the service works out beside the state and hands to `board.build` as `hints`: T277's `last_seen`, the place suggestion (`last_seen()` over at most 20 session summaries, worked out at the start and at each session start by `_refresh_last_seen`, stage PR), and `catalog_rev` (stage P2); its other keys are the FW stages'. |
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service runs it since stage 6b-B ("Stage 6 in the service" below). |
 | `scdash/actions.py` | The actions list's start-up step: `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
-| `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. Since stage M3 the rule of the payload's `verified` (the band key's ring until T221, which the page no longer draws, `DECISIONS.md` VW-10): `shown()` (the names of the readings the band shows, from `BAND`, the balance, QT's and VTOL's rows, the speed or the jump rule's six readings (`JUMP_RULE`: since T292, 2026-12-05, the limiter on and ESP off with the quantum drive's light lit, the engines powered and both shield flags off, seen to hold only in the recordings of 2026-11-27, 2026-12-04 and 2026-12-05, in three ships [seen, T292], where the short hops to a marker, which log no arrival, count as jumps by inference [inferred]; `jump` None, the speed's dash, when the pair holds and one of the other four is not sent; since T761, 2026-12-13, `Readouts` also needs the drive's mark at a spell's first snapshot: `JUMP_MARK`, `JUMP_EDGE_S` 2.5 s, `JumpMark`, the force feedback service's mark at the sampler's once a second, so Arena Commander's NAV with ESP off all flight reads no jump; `clean()`, one snapshot, stays the rule alone; over the 60 recordings with readings of Dec 4 to 13, 199 of the 200 PU spells that read a jump still do, the one not a boost with G-safe on on Dec 8, and Arena Commander's 3 none [seen, T761]), and, while the MODE cell draws a master word, `MASTER_FIELD`, or `MASTER_RULE` while `MASTER_RULE_CHECKED` is not True (True since T209, 2026-12-03: the rule's word counts as checked, its readings only where `BAND` draws them); `NEVER_SHOWN` never) and `verified()` (every shown name in `telemetry_readings.VERIFIED`, and `operatormode.CHECKED` while the cell draws an operator part). The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". Stage R3: `Readouts.readings()`, the newest snapshot's readings dict, its withheld `vtol` and (T539) its `other` tree from one `latest()`, for the recorder's `tel` line ("The session recorder in the service"). |
+| `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. Since stage M3 the rule of the payload's `verified` (the band key's ring until T221, which the page no longer draws, `DECISIONS.md` VW-10): `shown()` (the names of the readings the band shows, from `BAND`, the balance, QT's and VTOL's rows, the speed or the jump rule's six readings (`JUMP_RULE`: since T292, 2026-12-05, the limiter on and ESP off with the quantum drive's light lit, the engines powered and both shield flags off, seen to hold only in the recordings of 2026-11-27, 2026-12-04 and 2026-12-05, in three ships [seen, T292], where the short hops to a marker, which log no arrival, count as jumps by inference [inferred]; `jump` None, the speed's dash, when the pair holds and one of the other four is not sent; since T761, 2026-12-13, `Readouts` also needs the drive's mark at a spell's first snapshot: `JUMP_MARK`, `JUMP_EDGE_S` 2.5 s, `JumpMark`, the force feedback service's mark at the sampler's once a second, so Arena Commander's NAV with ESP off all flight reads no jump; `clean()`, one snapshot, stays the rule alone; over the 60 recordings with readings of Dec 4 to 13, 199 of the 200 PU spells that read a jump still do, the one not a boost with G-safe on on Dec 8, and Arena Commander's 3 none [seen, T761]), and, while the MODE cell draws a master word, `MASTER_FIELD`, or `MASTER_RULE` while `MASTER_RULE_CHECKED` is not True (True since T209, 2026-12-03: the rule's word counts as checked, its readings only where `BAND` draws them); `NEVER_SHOWN` never) and `verified()` (every shown name in `telemetry_readings.VERIFIED`, and `operatormode.CHECKED` while the cell draws an operator part). Stage B2 (plan T1009, 2026-12-18; `DECISIONS.md` TM-29): 5.0's own words first, the rules as the fallback: `_master` is `_master_field` (`MASTER_MODES`, STEALTH with them) or `_master_rule`, `_qt_jump` (`JUMP_FIELD`, `qt_state` TRAVELING) comes before the jump rule, and `JumpMark.step` follows the rule underneath; on the SDK path the ship part says which (`master_from`, `jump_from`, `master_spooling`, `operator`), and `shown()` counts `qt_state` alone for a jump the stream said. The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". Stage R3: `Readouts.readings()`, the newest snapshot's readings dict, its withheld `vtol` and (T539) its `other` tree from one `latest()`, for the recorder's `tel` line ("The session recorder in the service"). |
 | `scdash/sysstats.py` | T658 (stages S1, S2, S5; DECISIONS ST-11), the stats panel's sampler, standard library and `ctypes` only, no handle to any process: four sources, each alone (one that fails gives nulls, is closed and is tried again after 60 s): `CpuSource` (`GetSystemTimes`), `MemSource` (`GlobalMemoryStatusEx`), `GpuSource` (NVML) and `CpuPowerSource` (the Energy Meter counter); `read_settings` (the game's `attributes.xml`, through `winutil.open_shared`) and `settings_parts`; the pure `level`, `limit_pair` and `build` (the `stats` event's data, `dumps` its one line); and `Sampler`, one thread `scdash-stats` that reads nothing while no page is on the state stream and publishes the event through `server.Hub.publish_side`. Wired in `service.py` by `Service._setup_stats` and the `_st_` methods: `_st_turn` hands it a snapshot of the game each turn, under the lock and with no I/O; `_st_apply` starts or stops its thread to match `stats.enabled`, outside the lock; `_st_block` is the message's `service.stats` (the switch, the limits' rows, `custom`); `_st_status` is `status.stats`. Shapes: `STATE.md`, "The stats event". Tests: `test_sysstats.py`, `test_stats_service.py`, `test_stats_limits.py`. The page's side is "The stats panel" below. |
 | `scdash/riginput.py` | Stage M2, the rig's own buttons, read only; since stage H1 as USB HID devices (ctypes on cfgmgr32, hid and kernel32; standard library only): the backend interface `find(names)`, `buttons(key)` (a mask, `NOT_YET` or a failure), `release(key)`, `close()`, `fenced`; `HidBackend` (MOZA paths only, by the path's text; opened shared, read only; one overlapped `ReadFile` a poll, the newest report of the watched buttons' report id the state, the watched buttons' changes inside a batch handed on in order (fix round 1); the DLLs loaded at the first `find()` through its `loader` seam, every signature in `_SIGNATURES`; cancelled reads that never complete kept in `_LEAKED`, at most `MAX_LEAKED`; since stage H2 `foreground()`, the foreground window's process id through user32, loaded at the first look through the same seam), `FencedBackend` and `default_backend()` (the fenced one under the tests' `SCDASH_TEST_NO_GAME`), `RigReader` (the thread at `POLL_HZ` 20, lookups every `LOOKUP_SECONDS` while a device is missing, a baseline over `SETTLE_SECONDS` from a device's first state, rising edges of `WATCHED` into a queue of `MAX_PRESSES`, each with its poll's foreground look (stage H2: one look at a poll with an edge, none at any other), the backend closed once at its end; `start`, `stop`, `join`, `take`, `pending`, `status`, and for a measurement only `interval_stats()`) ("The rig's inputs"). `WinmmBackend` is gone (its code: `5f0e1d5`). Stage R2 (the session recorder), only with a sink (`RigReader(..., sink=, classify=, clock_ns=, say=)`): every button's press and release of both devices in report order (`HidBackend.record_all()`, `changes(key)`, `recorded(key)` giving `(words, axes, why)`, `axis_value(key, name)`; the span finder `_take_span` over one run of 128 bits, `RECORD_BUTTONS`, `_ALL_BUTTONS`; a backend without `changes` gives its masks' edges), the settle window's `held` line, `found` and `lost`, axis spans (`AXIS_QUIET_SECONDS`), `rigstat` (`RIGSTAT_SECONDS`), the mute (`MUTE_EDGES`, `MUTE_WINDOW`, `MUTE_QUIET`) and the rate bound (`RECORD_BTN_RATE`), the stamps (`REPORT_NS`), `fg` a word from `classify` (`FG_WORDS`), all in `_Recording`; the recording's three functions in `_RECORD_SIGNATURES` (looked up at the first open with a sink); `take(with_seq=True)`; `status()["record"]` and `say_once` (`LEARN_FAULT`, at most 50 kinds). Without a sink the reader runs as before ("The rig's inputs", "The recording (stage R2)"). |
-| `scdash/recorder.py` | The session recorder's writer (T220's design; stage R1, "The session recorder" below): `Recorder(data_dir, log, clock, mono_ns)` with `emit(kind, mono_ns, fields)`, `open(why, head_fields)` and `close(why)` (each only an append to a deque under its own lock: never blocks, never raises), `stop()`, `join(timeout)`, `status()` (`open`, `file`, `lines`, `bytes`, `dropped`, `errors`, `refused`, `wakeups`, and since T539 `closing_written`) and `closing()` (T539: the closing state as last written); the writer thread `scdash-record`, started at the first `open()`, the only code that touches `data/record/`: one JSON-lines file per run (`run-<UTC ms>Z[-n].jsonl`, `O_EXCL`, never through a link), every line judged by its kind (`RIG_FIELDS`; the reading whitelist `TEL_*` and `keep_readings`; the page's `_page` with `PAGE_KEYS` and `BAND_KEYS`; the service kinds' `_generic` with `KEY_RE` and `WORD_RE`; `PATH_RE` for words and page texts), `tel` and `page` as changes with a keyframe, `sync` lines, the bounds and the rotation, `index.json` through `atomic_write`; since T539 every reading of the table as a value (`TEL_BALANCE`, `TEL_STEPS` with `_stepped_moved`, `TEL_CIRCLE`, `TEL_MAX`) and the `other` tree's numbers and flags under `o.` names (`keep_other`, `OTHER_*`, `TEL_OTHER_STEPS`), and the closing state (`_start_closing`, `_take`, `_end_closing`, `_read_last`, `_save_last`, `_append_closing`, `_cut_closings`; `last.json`, `closings.jsonl`, `RECORD_LAST_SECONDS`, `LAST_MAX_BYTES`, `CLOSINGS_MAX_BYTES`, `RECORD_CLOSINGS`, `KEEP`); the constants `RECORD_TAIL_SECONDS` to `RECORD_MAX_AGE_DAYS`, `RECORD_WRITE_SECONDS` (the beat), `RECORD_FAILED_WRITES` and `RECORD_COMMANDS`. Standard library only; `service`'s helpers are imported inside the writer's functions, so that the service can import this module (it does since stage R3). Since stage RC1 (ruling U126) `PAGE_KEYS` holds 29 keys: the twelve contract and cargo keys (`held`, `pinned`, `obj`, `ended`, `tally`, `brief`, `site`, `manifest`, `trades`, `bought`, `cards`, and `run`), counts, bools and the board's own words only; `PAGE_FIELDS` (40) held. |
+| `scdash/recorder.py` | The session recorder's writer (T220's design; stage R1, "The session recorder" below): `Recorder(data_dir, log, clock, mono_ns)` with `emit(kind, mono_ns, fields)`, `open(why, head_fields)` and `close(why)` (each only an append to a deque under its own lock: never blocks, never raises), `stop()`, `join(timeout)`, `status()` (`open`, `file`, `lines`, `bytes`, `dropped`, `errors`, `refused`, `wakeups`, and since T539 `closing_written`) and `closing()` (T539: the closing state as last written); the writer thread `scdash-record`, started at the first `open()`, the only code that touches `data/record/`: one JSON-lines file per run (`run-<UTC ms>Z[-n].jsonl`, `O_EXCL`, never through a link), every line judged by its kind (`RIG_FIELDS`; the reading whitelist `TEL_*` and `keep_readings`; the page's `_page` with `PAGE_KEYS` and `BAND_KEYS`; the service kinds' `_generic` with `KEY_RE` and `WORD_RE`; `PATH_RE` for words and page texts), `tel` and `page` as changes with a keyframe, `sync` lines, the bounds and the rotation, `index.json` through `atomic_write`; since T539 every reading of the table as a value (`TEL_BALANCE`, `TEL_STEPS` with `_stepped_moved`, `TEL_CIRCLE`, `TEL_MAX`) and the `other` tree's numbers and flags under `o.` names (`keep_other`, `OTHER_*`, `TEL_OTHER_STEPS`), and the closing state (`_start_closing`, `_take`, `_end_closing`, `_read_last`, `_save_last`, `_append_closing`, `_cut_closings`; `last.json`, `closings.jsonl`, `RECORD_LAST_SECONDS`, `LAST_MAX_BYTES`, `CLOSINGS_MAX_BYTES`, `RECORD_CLOSINGS`, `KEEP`); the constants `RECORD_TAIL_SECONDS` to `RECORD_MAX_AGE_DAYS`, `RECORD_WRITE_SECONDS` (the beat), `RECORD_FAILED_WRITES` and `RECORD_COMMANDS`. Standard library only; `service`'s helpers are imported inside the writer's functions, so that the service can import this module (it does since stage R3). Since stage RC1 (ruling U126) `PAGE_KEYS` holds 29 keys: the twelve contract and cargo keys (`held`, `pinned`, `obj`, `ended`, `tally`, `brief`, `site`, `manifest`, `trades`, `bought`, `cards`, and `run`), counts, bools and the board's own words only; `PAGE_FIELDS` (40) held. Since stage B2 of plan T1009 the kept readings take in 5.0's numbers, flags and states (`qt_*`, `operator_mode`, `game_state`, `menu_open`, `armistice`, `crime_stat`, the ten `debug_*`), never a text (R-B3). |
 | `scdash/recordread.py` | The session recorder's reader (T220 stage R4, "The session recorder's reader" below): `recordings`, `find_recording` (a name or a piece of one, an exact name or stem first, the newest by default), `read_index`, `Recording` (one file read whole: its lines in `m` order, `problems` (a torn last line, unreadable lines, lines of the wrong shape (`SHAPES`), no head, no end with the index's `why` (only the writer's words, `INDEX_WHYS`, else "other"), each clock step), `steps`, `wall(m)`, `place(walls)` (a log's times in order), `to_m(wall)` (a capture), `covers(wall)`, `length_ms`, the series `tel` and `page` (band keys as `band.<k>`) that `value_at` and `changes` walk, `presses` paired with their releases, `orphans`, `axes` and `mutes` with `cut`, `rules`, `resets`, `masters`, `svcs`, `logs`, `held`, `found`, `lost`, `rigstats`, `drops`), `log_for` (the matching Game.log or backup: by the recording's `log` lines, else by time), `log_entries` (`timeline.run` cut to `LOG_FIELDS`), `captures` (Game Bar names, `CAPTURE_RE`, `TITLES`), `entries` (the merged timeline), `capture_context`, `stats`, `render_list`, `render_text`, `render_checks`, `as_json`, `command` (what `scdash.py record` prints; `tz` for the tests; `validator` for item 28), `vtol_history` (the classes whose VTOL reading went out in earlier recordings), `run_validator` and `parse_validator` (item 28: `tools/validate_actionmaps.py` as a child process, no window, 30 s, its counts line and NOTE alone kept), `SVC_WORDS`. `TEL_SHOWN` (the 44 readings a TEL line shows without `--all`: the writer's names before plan T539, fixed; `entries(..., all_names=)`). Read only. Since stage RC1 part R the log is read by `_FactReader` (the facts of `LOG_FIELDS`' new kinds, from the state before and after each event) and `SHAPES["page"]` knows RC1's keys; `PLAIN_HIDDEN` keeps "objective upserted" out of the plain printout (review T591 G1). Since stage RC2 the facts of checks K8 to K15 are `K_FIELDS`, kept only in the checks' log (`log_read`'s third value), with `TIMEOUT_REASONS`, `_log_before`, `_tracker_now`, `load_briefs` and one new printed kind, `channel_joined` ("The session recorder's reader" below). |
-| `scdash/recordcheck.py` | The checks (T220 DESIGN §7, §8; "The session recorder's reader" below): `BINDINGS` (21 controls against their readings; `confirmed` False on Flight Ready, the speed limiter and G-safe; `differed_ok` False on boost), `preconditions` and `unseen` (DESIGN §7.2's shared preconditions, the window observed whole), `guard` (T262 R10: a power-plant change or a master flip near a press, `OWN`, `GUARD_WHY`; round 3: from `SLOW_MS` before it, and `SLOW`, `SLOW_WHY`: a press of power off, Flight Ready or the NAV key that long before), `muted` (a listed control muted near a press), `evaluate` (§7.2's verdicts, on the recording's clock; a press of the same control again inside one window by T262 R5), `no_change` (what a no-change verdict needs: T262 §1, the watch to `WATCH_MS`; the rule's `nochange`), `watch_why` (T262 R9: the page fresh and the recording unbroken to `FRESH_GUARD_MS` past a moment, for every verdict that rests on a reading not changing), `Context` (one recording, its log and captures placed on its clock, `master_series` by `readouts._master`, every listed press evaluated, `taken` for item 21(a)), `CHECKS` (the 54 items: the 28, U1 to U13, M1 to M13, each `bucket` as §8), `run_checks` (with `validator` for item 28), `rollup` (a toggle agreed only both ways), `binding_verdicts` (§7.3, with `note`), `covering` (a capture of the game's window covering an ask's moment), `knob_skips`, `knob_unjudged` (`KNOB_SKIP_CONFIRMED`), `flips` (T262 R6: each master flip, judged or not, explained or not; `FLIP_NONE_MS`), `unexplained_flips`, `flips_unjudged`, `stays` (spells in one vehicle, begun inside the recording or not), `vtol_went_out` (the classes whose VTOL reading made an outgoing move, the ship powered at both values: `_vtol_moves`, `_outgoing`), `vtol_stats`, `stats_extra`, `moment_after`, `word_after` and `page_why` (a page word is read only when page lines exist and the page was fresh with the band drawn then: M1, U3). Since stages RC1 and RC2 `CHECKS` has 69 rows: the checks K1 to K15 after M13 (`k1` to `k15`, bucket "Auto"), each reading the page within `K_MS` of its log moment, asking `unseen` first and then `k_why`, and `not yet` on a recording without RC1's keys (`_rc1`); K7 reads the pin on the pinned contract's own block (`_pin_read`, `LEAD_VIEWS`, `OWN_VIEWS`). A K name is a check, not plan T539's stage (ruling U117). |
+| `scdash/recordcheck.py` | The checks (T220 DESIGN §7, §8; "The session recorder's reader" below): `BINDINGS` (21 controls against their readings; `confirmed` False on Flight Ready, the speed limiter and G-safe; `differed_ok` False on boost), `preconditions` and `unseen` (DESIGN §7.2's shared preconditions, the window observed whole), `guard` (T262 R10: a power-plant change or a master flip near a press, `OWN`, `GUARD_WHY`; round 3: from `SLOW_MS` before it, and `SLOW`, `SLOW_WHY`: a press of power off, Flight Ready or the NAV key that long before), `muted` (a listed control muted near a press), `evaluate` (§7.2's verdicts, on the recording's clock; a press of the same control again inside one window by T262 R5), `no_change` (what a no-change verdict needs: T262 §1, the watch to `WATCH_MS`; the rule's `nochange`), `watch_why` (T262 R9: the page fresh and the recording unbroken to `FRESH_GUARD_MS` past a moment, for every verdict that rests on a reading not changing), `Context` (one recording, its log and captures placed on its clock, `master_series` by `readouts._master`, every listed press evaluated, `taken` for item 21(a)), `CHECKS` (the 54 items: the 28, U1 to U13, M1 to M13, each `bucket` as §8), `run_checks` (with `validator` for item 28), `rollup` (a toggle agreed only both ways), `binding_verdicts` (§7.3, with `note`), `covering` (a capture of the game's window covering an ask's moment), `knob_skips`, `knob_unjudged` (`KNOB_SKIP_CONFIRMED`), `flips` (T262 R6: each master flip, judged or not, explained or not; `FLIP_NONE_MS`), `unexplained_flips`, `flips_unjudged`, `stays` (spells in one vehicle, begun inside the recording or not), `vtol_went_out` (the classes whose VTOL reading made an outgoing move, the ship powered at both values: `_vtol_moves`, `_outgoing`), `vtol_stats`, `stats_extra`, `moment_after`, `word_after` and `page_why` (a page word is read only when page lines exist and the page was fresh with the band drawn then: M1, U3). Since stages RC1 and RC2 `CHECKS` has 69 rows: the checks K1 to K15 after M13 (`k1` to `k15`, bucket "Auto"), each reading the page within `K_MS` of its log moment, asking `unseen` first and then `k_why`, and `not yet` on a recording without RC1's keys (`_rc1`); K7 reads the pin on the pinned contract's own block (`_pin_read`, `LEAD_VIEWS`, `OWN_VIEWS`). A K name is a check, not plan T539's stage (ruling U117). Stage B2 (plan T1009, DECISIONS TM-29): `not_ours(ctx, rule)`, the changes of a rule's reading with no rig press in the `WINDOW_MS` before them (a Stream Deck key, the keyboard, a game default): evidence lines after the rule's press lines and `Context.not_ours`, never a verdict. |
 | `scdash/closing.py` | The closing state's fold (plan T539 §5.4), pure, standard library only (`math`, `re`), importing nothing of the service: `Closing(base)` with `take(line)` (the eight rules in its docstring: `head`, `tel` while running, `page`'s `PAGE_ITEMS` as `page.<key>` while running, `svc` "game gone" stopping all and the fold, "game appeared" / "service started" running it again, `end`; never raises), `items(at=None)` (`{name: {"v", "t", "s"}}`: a stopped item with the time it stopped, a held one with `at`, by default the last line's `t`; since stage K2 `s`, since when the value holds), `glance(items, recording)` (stage K2: the page's few figures, or None; "The closing state on the page"), `recording()` (`name`, `start`, `tz`, `game_gone`, `end`, `why`), `set_name`, `as_dict(written_ms)` (the object of `last.json`, items in name order) and `changed`; `load(obj)` (a parsed `last.json` judged, each bad part dropped alone; `({}, None)` for anything else), `merge(a, b)` (per name the newer `t`, equal: b's), `fold(lines, base, name)`. Bounds: `MAX_ITEMS` 1024 names (a new name past it replaces the oldest carried name not seen, review K1 F1), `MAX_TEXT` 120, `NAME_MAX` 160, times and int values within 2**53; `full` counts only as the int 1, a bool is never a count or a time. `NAME_RE` is a copy of `recorder.NAME_RE`'s pattern (a test holds them equal). The writer (`recorder.py`) and the readers (`lastread.py`) share it, so `last.json` and a fold of the recording agree by construction. Tests: `tests/test_closing.py`. |
 | `scdash/lastread.py` | `scdash.py last`, the closing state's reader (plan T539 §5.6; "The closing state's reader" below): `read_last` (`last.json` through `closing.load`: missing, a link or a second name, unreadable), `read_closings` (`closings.jsonl`, the last line of a name winning), `find_summary` (the session summary in `data/sessions/` whose `start` is within 60 s of one of the recording's `log` lines' `first`, the newest first, and that did not end more than 60 s before the recording began), `summary_part` (the log's part, texts cleaned), `gather` (the data: `recording`, `items`, `summary`, `problems`, and since T555 `vtol_moved`), `vtol_moved` (T555: the classes whose VTOL word changed within one stay of the lines read), `render` (the text), `list_rows` and `render_list` (`--list`), `command` (`(text, exit code)`; `tz` and `now_ms` for the tests). Read only; console only. Tests: `tests/test_lastread.py`. |
-| `scdash/operatormode.py` | Stage M2, the operator rule, pure; master- and seat-aware since T218 and its fix round T252: worlds per open point (`LIST`, `KEEP_ON_SWITCH`, `TOGGLE_BACK`, `SCM_RETURN`, `TOGGLE_ENTERS`, each None until settled), per seat record and per master while it is not known, "?" where they disagree: `step()` and `master()` (the events in its docstring), `Tracker` (`press`, `master`, `reset`, `outside` (stage H2: a press made while another window is in front, as `reset`, the master word kept), `seat`, `state` (the rule's whole model), `model` (the board's part, `{"operator", "laser"}`)), `CHECKED` (True since T209: the user's flight of 2026-12-03, the mode knob; the missile toggle not settled, task T216), `TOGGLE_REPORTED` (False: the toggle's GUN/MSL flip not yet reported; `test_readouts` fails when MAIN enters `VERIFIED` while it is False, review T212), `LASER_TRACKING` (False, Q7) and `LASER_START` (unset). Named so because `operator.py` shadowed the standard library's `operator` for any Python started in `scdash/` (seen 2026-12-02). |
+| `scdash/operatormode.py` | Stage M2, the operator rule, pure; master- and seat-aware since T218 and its fix round T252: worlds per open point (`LIST`, `KEEP_ON_SWITCH`, `TOGGLE_BACK`, `SCM_RETURN`, `TOGGLE_ENTERS`, each None until settled), per seat record and per master while it is not known, "?" where they disagree: `step()` and `master()` (the events in its docstring), `Tracker` (`press`, `master`, `reset`, `outside` (stage H2: a press made while another window is in front, as `reset`, the master word kept), `seat`, `state` (the rule's whole model), `model` (the board's part, `{"operator", "laser"}`)), `CHECKED` (True since T209: the user's flight of 2026-12-03, the mode knob; the missile toggle not settled, task T216), `TOGGLE_REPORTED` (False: the toggle's GUN/MSL flip not yet reported; `test_readouts` fails when MAIN enters `VERIFIED` while it is False, review T212), `LASER_TRACKING` (False, Q7) and `LASER_START` (unset). Stage B2 (plan T1009): `STREAM_WORDS` and `stream_word` (5.0's operator modes in the dashboard's words; FLIGHT and COMBAT both GUN until a 5.0 recording says [verify]) and `Tracker.stream(word)`, called each turn by `_rig_turn`: the game's word is the model's while it is sent, the rule runs underneath (`state`), `source` says "stream" or "rule". Named so because `operator.py` shadowed the standard library's `operator` for any Python started in `scdash/` (seen 2026-12-02). |
 | `web/` | The page: `index.html` (the frame `.stage` around `.app`, the regions, the icon sprite, the switcher and the settings gear in the strip's last cell, the desk panel, the fit note and the settings `<dialog>` outside the frame; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`, the frame's `applyPage`, `writeFitNote` and `drawnScale()`, the settings pop-up's block: `openSettings`, `renderSettings`, `fillSettings`, `sendSetting`, `windowWords`), `style.css` (the design system, every view's arrangement and the rig section's, every page-level query a container query on the frame `page`, and the fit of a forced layout; its `:root` colors are the default base's and the fixed tokens; since plan T277 the design's `picks.css`, taken in whole). Since plan T277 `app.js` also holds the ore table (one component, `otab*`, fed by a column list, `ORE_TABLE`), its two homes and its draft (`pk`), since stage CB2 part B1 the contract table (the same component over `CONTRACT_TABLE`, its state `ct`), since stage CG2 part B1 the goods table (the same component over `GOODS_TABLE`, its state `gt`: a layer, kind "goods", opened by `gtOpenTable()` from "Picked"'s button "Goods table"; the catalog `GET /api/catalog/goods` held by `picks.catalog_revs.goods`; the here line and the filters "Sold here" and "Bought here" by `picks.goods.here`; no door and no table without a `picks.goods` group or a `goods` key in `picks.catalog_revs`; since part B2 its other ways in, Cargo's quiet "Goods table" in the head with nothing else on the view (no contract, no trade, no card, no buy-here) and the same control in buy-here's head, both through `gtFromView` and only while `picks.catalog_revs.goods` is not null (`gtCatalogNamed`; the service sends it null before the catalogs are built and when the goods catalog could not be), and "Picked"'s GOODS group whole (`goodsGroup`: the keys, `text`, the left-out line, "Goods table", Clear as the group sent with `[]`, and part A2's switch through `cgSwitchFor` while `can_switch`)), since stage AC3 part T the blueprint table (the same component over `BLUEPRINT_TABLE`, its state `bt`: a layer, kind "blueprints", opened by `btOpenTable()` from "Picked"'s button "Blueprint table"; the catalog `GET /api/catalog/blueprints` held by `picks.catalog_revs.blueprints`, fetched when the table is shown and the page holds none or the rev names another, never again after a failure but by "Try again"; the filters the kind (All, the four kinds some row has, Other), the name search (one input an opening, `bt.find`: a draw keeps its focus, text and caret, its keys reach no other handler, a letter redraws the heads and rows only, `btRows`) and "Has a contract family", all on all at every opening; at most `picks.crafts.max` (4), the fifth refused in its row with the spec's word `most: "Four"` (a spec without `most` reads "Six"); no door, no group and no table without a `picks.crafts` object) and "Picked"'s BLUEPRINTS group (`blueprintsGroup()`, after the goods group: the names, `text`, "Not in the blueprint table" with `left_out`, "Blueprint table" and "Clear"), since stage AC3 part V the Crafting view (`vCrafting` and its `crf*` helpers; picked by hand only: `crafting` is in `VIEW_LIST` and `plan.VIEWS`, and no rule chooses it; the model is `views.crafting_view`'s, every word and figure drawn as sent: the cards, full with one or two and half cards exactly from three (`.bpcs--half`), each its head, its needs (a need with `alt` true drawn as a choice: the ring, the tag "A choice" and its title), FOUND and REFINE, "Quality moves", FROM and the two actions; a kind of line leaves every card at once at `CRF_CUT`'s levels (REFINE 2.9, FOUND 2.8, "Quality moves" 2.7, FROM's rows past the first 2.6, the whole FROM 2.55, a card after the first 2.1, counted on "+N more picked"); `table_missing` the empty block; `nothing_picked` the blueprint table in the view's place (`bt.viewRoot`, `btViewOpening`, `v--table`, no Back: `btTop(inView)`; the desk panel's door then opens no second table, `btFromPanel`); "Pick its ores" (`POST /api/picks/ores`: the message's own `picks.ores`, then the card's `pick_ores` not among them, while that stays within `max_ores`; past it the words "Pick its ores in place of yours" and the card's alone; disabled when every ore of the card is picked) and "Start a timer" (`POST /api/timers/add` with the card's name and `timer_min`; its words carry `time`); a FROM row opens the contract table with its family's row first (`ctOpenTable(view, family)`, below); the head's quiet "Blueprint table" opens the blueprint table as a layer (`headBlock`'s tool "blueprints", only with a `picks.crafts` group); `writeMoreOne` counts, in a `data-more-scope` that holds others, only the rows whose nearest scope it is, as a card's FROM and needs sit inside the cards'), since stage AC3 part L Now's `health` and `crafts` and Idle's `fleet`, each drawn only when its key is there (an older service's views draw as before): the injury line is Combat's own (`healthLine`, which `vCombat` calls too), on Now a block of its own right after the top row (`.now__health`, `data-cut` 3.1); the craft lines (`nowCrafts`, `craftLines`, `craftKind`) are lines of the "Picked" block (the icon `doc`, one line, whole in the title, then "+N more" with the model's `more` alone), one kind (`data-group` "crafts") at 6.7 that is also `data-fresh`, so it comes back only when nothing more important stays dropped; with no ore or place picked the block holds them alone, with no "as of", and is the kind itself, so it never stands as an empty head; the fleet block (`fleetOf`, `drawFleet`, `.fleet`) between "Last known" and the bottom row: a row's mark by `state` (check, x, ship; the titles "Retrieved", "Destroyed", "Seen"), the ship on one line, the text on at most two (never cut: the time is its end), no row toned, rows past the third (`FLEET_FOLD`) at 3.5 and rows 2 and 3 at 2.5, under "Last session" (the user's choice of Dec 10, 7:36 PM), the last first, counted on "+N more" with `more`, the head and the first row (`FLEET_KEEP`) never; while it is drawn "Last session" leaves out its "Ships" entry (the user's answer of Dec 10), the place chooser (`placesDraw`), the desk panel's Picked (`renderPicked`), the picked-ore cards (`oreCard`) and the other views' new blocks, and since plan T539 stage K2 the idle view's "Last known" block (`lastKnown`, `drawLastKnown`) and the strip's hand-over (`roHandOver`, `roBalKey`), and since T552 the cards' and the open row's MODULES line (`modWords`, `modValue`, `oreMods`) ("The page", "The dashboard without a game plan on the page"). No framework, nothing from outside. |
 | `config.example.json` | Every setting with its default and an explanation; copied to `data/config.json` to change one. |
 | `scdash/tail.py` | `Follower`: each poll opens the log, compares its first line, reads past the saved offset in pieces of at most 1 MB, closes it. Holds a partial last line; cuts lines over 64 KB. Part adapted from CSR. |
@@ -794,8 +794,12 @@ later. Until it succeeds no estimate shows: one fetched for another build is nev
 
 Then `python dashboard/reference/site_places.py --check` (the place reader behind `briefs.hand.json`
 `sites`, about 30 s): when it fails, run it without `--check`, read what it says changed (a word, a new
-place, a new folder in `_meta.open_folders`), and correct its vocabulary or the hand file's `sites`
-entries before committing `reference/site_places.json`.
+place, a new folder in `_meta.open_folders`), and correct its vocabulary, its `TWINS`, or the hand file's
+`sites` entries (with each entry's `n` and `expect.counts`' four site figures) and the pins in
+`tests/test_site_places.py`, before committing `reference/site_places.json`. A changed `briefs.hand.json`
+moves the reference tables' input hash, so run `build_reference.py` again after it. For 5.0 (T988, Dec 18) the
+`TWINS` part is done on `main`, and `.claude/scbot/notes/T988/live_day_hand.py` makes the hand-file part,
+checking LIVE's new tables first and writing nothing if they differ from the PTU's.
 
 | Table | The caveat |
 | --- | --- |
@@ -830,7 +834,30 @@ python dashboard/scdash.py timeline                     # the current Game.log
 python dashboard/scdash.py timeline "26 Nov 26 (15 11 12)"   # a session by a piece of its name: a backup, or Game.log until the next launch
 python dashboard/scdash.py timeline <log> --json        # the same as data; --all adds minor lines
 python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: local start, length, how it ended
+python dashboard/scdash.py telemetry-facts [--log PATH] [--live DIR] [--data DIR]   # the game's telemetry facts, files only
 ```
+
+**`telemetry-facts`** (plan T981 stage A7, `scdash/telemetry_facts.py`; plan R15) is what tells the lead, after
+a session, whether the game's telemetry stream worked and why not, with no question to the user: run it once
+after the user's first 5.0 session, and read the result against the plan's LIVE-day table (plan T981 section 6,
+`.claude/scbot/notes/T981/PLAN.md`, git-ignored). It reads files only and is light enough to run while the game
+runs. It prints four parts: the session (the log's size, write time, first and last line times, and its
+start-up block's build and branch lines); every log line holding one of its phrases (`Local services`,
+`GameTelemetryService`, `telemetry passphrase`, `New telemetry passphrase`, `SERVER_GAME_TELEMETRY`, `GRPC_CLIENT_SERVER`,
+`server.game.telemetry`, `grpc.client.server`, case ignored; at most 200, each cut at 240 characters), with its
+line number and the phrases no line holds; the game's side as `telemetry_auth.read_game_side` gives it (the
+switches, the port, the profile's state and each file's write time, the profile's against the session's
+times: "written before / during / after the session"), and the passphrase per source as found or not, its
+length and `shape: generated` or `other`, never a character of it; and our side, `service.log`'s `telemetry:`
+lines since the log's first line (its rotated copy first) and `status`'s telemetry line, or "The service is
+not running". A line holding `passphrase` and then `=` or `:` loses everything after that mark to `<masked>`,
+and one holding `Bearer ` is cut there, before the cut to 240. It connects to nothing but the dashboard's own
+status call (`cmd_telemetry_facts`, to the dashboard's port), and as a `telemetry*.py` file it is under
+`tests/test_telemetry_path.py`'s fences (no socket write or connect, no forbidden parameter name); `scdash.py`
+may import it beside its `getattr()` calls because that test lets `telemetry_facts` alone through
+(`ImportExemption`). Exit 0, or 2 with no log. Tests: `python -m unittest discover -s dashboard/tests -p
+"test_telemetry_facts.py"`. It also lists plan F3's "Client disconnected: the passphrase changed" (the phrase
+`Client disconnected`), which shows a Regenerate in the game's Options.
 
 **The routine (the user, 2026-11-30):** for a small change, run the test files it touches; the
 whole suite, through `tests/run_parallel.py`, before any stage or fix round goes onto `main`.
@@ -4921,12 +4948,15 @@ true (the default; `config.example.json` explains it) and a log is followed. Its
 `<the followed log's folder>/Bin64/<the name of game_process>` (LIVE\Bin64\StarCitizen.exe for the
 real service; `_ro_exe`), never `settings["live"]` or `config.default_live()`, so it never opens
 the real program file. A test instance has no such file, and **the gate asks that it exists**
-(one stat; below): the reader falls back to a layout cached in the data folder when the program
-file is missing (`telemetry_proto.load_schema`'s "stale-cache"), so before the fix round an
-instance whose data folder held `telemetry/schema.json` connected with no program file at all (the
-review T077, D, shown with a copy of a data folder and a fake server). A program file that exists
-but cannot be scanned still gets the cache; for the real service the file is the running game's
-own, there whenever the game runs [by reasoning].
+(one stat; below): before that gate, an instance whose data folder held `telemetry/schema.json`
+connected with no program file at all (the review T077, D, shown with a copy of a data folder and a
+fake server). One difference from before, on purpose (A3, `c915ed1`): a layout is used only while it
+is known to be the present program file's. A cached layout that `telemetry_proto.load_schema` hands
+back as `stale-cache` (the program file is missing, cannot be read, or gave the scan no layout) is not
+used, and a loaded layout is dropped once the program file is gone. The reader is then `no-schema` and
+loads the layout by itself once the file can be read. Before, it connected with the cached layout.
+With the program file in place and readable, nothing differs. For the real service the file is the
+running game's own, there whenever the game runs [by reasoning].
 **The switch fails closed** (`config.telemetry_setting`, the user's decision of 2026-11-29): a
 `telemetry` that is not an object, a key in it other than `enabled` (a misspelling), an `enabled`
 that is not true or false, or a `config.json` that cannot be read or is damaged at the start gives
@@ -4960,6 +4990,35 @@ None):
    appears. Shut, `allow(False, None)`: `Readouts.allow` keeps an earlier port, so
    `allow(True, ...)` is never called without this session's port. Shut for want of the program
    file, the condition is `no layout`, with the detail "no program file beside the game's log".
+   **5.0's second way in** (plan T981 stage A4, every 5.0 fact here [PTU build 13461600,
+   provisional] until seen on LIVE): with no announcement this run, the gate also opens when the
+   game's side as last read (`_ro_side`, from `Readouts.game_side()`, below) says Game Telemetry is
+   not off (`enabled` not False) and found a passphrase (`found` 1 or more: the game makes one when
+   telemetry is switched on; a 4.10 install has none, so 4.10 never takes this way), and the
+   program file exists (`_ro_side_port`); the port is the game's side's own (`user.cfg`'s
+   `grpc.client.server.port` or the environment's `GRPC_CLIENT_SERVER_PORT`), else 2942
+   (`READOUTS_DEFAULT_PORT`). With no announcement and `enabled` False the gate is shut with the
+   condition `off in game` (detail "the game's side says Game Telemetry is off"). The game's side
+   is read by `_ro_side_turn` before the gate, only while the game runs and the gate was shut on
+   the last turn, at most every `READOUTS_SIDE_SECONDS` (5 s); with no game it is dropped. Each
+   value is checked again (`_side_words`: flags True, False or None, the port 1024 to 65535, the
+   profile one of three words, `found` a count), so nothing else can reach `status` or the log.
+   The reader is made with the log's folder as the game's folder (`Readouts(live_dir=...,
+   data_dir=...)`), never `config.default_live()`, and asks the same files before each attempt
+   (`telemetry.py`'s `auth`); `telemetry_auth` opens a file only when `os.stat` shows it changed since
+   its last kept read in this process (R16, plan T981 section 15); a stand-in reader without
+   `game_side()` gives today's gate.
+   **5.0's log lines** [PTU build 13461600, provisional]: `events.py` reads "Local services server
+   is running on <address>" and "... listens on <address>: other computers ..." wherever a timed
+   line holds the phrase (their tag and prefix are not known: `LocalLinesReader` hands such a line
+   to the record layer as a level-less line that starts with `LOCAL_PREFIX`; one bytes search over
+   each batch of lines); the address is 127.0.0.1, localhost, 0.0.0.0, `[::]` or `[::1]` and a
+   port, or a bare port, 1024 to 65535, then nothing, a colon and words, or bracketed words. It
+   makes `stream_announced` with `late_ok` true, which `state.py` takes after the start-up block
+   too (the newest wins); "Local services server stopped" makes `stream_stopped`, which clears
+   `state.stream`. 4.10's line keeps its start-up-only rule. The `timeline` over the largest log
+   backup (8.8 MB) took 0.277 s against 0.272 s before (median of 10 runs each, A4, Dec 18); the
+   line reader alone about 6 ms more on that file.
 2. `nudge()` on the turn the log first says `in_game` (the stream is said to be silent until the
    spawn [ref], and the reader may be on its once-a-minute step).
 3. `sample()`, every turn. The model is kept in `_ro_model`, replaced, never changed in place;
@@ -4971,7 +5030,13 @@ None):
    the gate stayed open (`lost`).
 5. The condition (`_ro_condition_of`, from the gate and the model, never from the socket's own
    state): `off`, `idle`, `not announced`, `no layout` (no program file, or the reader's state
-   `no-schema`), `streaming` (a model, stale included), `waiting`. A change is one INFO line in
+   `no-schema`), `streaming` (a model, stale included), `refused` (the gate open and the reader's
+   state `refused`: the game refused the passphrase, wants one and none was found, or asked to slow
+   down; plan T981 A3), `off in game` (the reader's state `off in game`, or the gate's own, above),
+   `waiting`. The cautions (plan T981 5.6, `_ro_caution_turn`): one WARNING line each per run of
+   the game, `telemetry: caution: the game's Trigger Actions option is on` (`triggers` True) and
+   `telemetry: caution: the game's local services accept other computers` (`external` True), from
+   the reader's `game_side` while the gate is open, else the gate's own read. A change is one INFO line in
    `service.log` (`telemetry: <word> (port N; <the service's detail or the reader's own reason>)`),
    at most `READOUTS_LOG_LINES` (20) for one run of the game (counted afresh in `_game_appeared`),
    then one line saying no more are logged. Never a reading value; the reason is the reader's own
@@ -4989,8 +5054,9 @@ no longer makes `state.json` be written every `state_save_seconds`. A change of 
 asks for its save itself (`_change_user`).
 
 **`status`'s `telemetry` block** (`{enabled, why_off, announced, port, condition, detail,
-stale_turns, lost, reader}`; [`STATE.md`](STATE.md), the `GET /api/status` row): `port` is the one
-this session's log announced, `reader` the reader's own status nested whole (its own `port` is
+stale_turns, lost, reader}`, and since plan T981 A4 `game_side` and `found` once the game's side
+is known; [`STATE.md`](STATE.md), the `GET /api/status` row): `port` is the one
+this session's log announced (or, opened by the game's side, the gate's), `reader` the reader's own status nested whole (its own `port` is
 None until set, so merged flat it would hide the log's). `detail` is the service's own fixed words
 on why, else null (`_ro_detail`): a refused setting; "the log's announcement is from before this
 run of the game" (`not announced` also covers that case, which otherwise read as if the launcher
@@ -4999,7 +5065,15 @@ it as one line (`_telemetry_words`): `Telemetry streaming on port 2942`, `waitin
 port 2942 (refused or timed out)`, `waiting on port 2942: connected, nothing received yet` (only
 with no message received; with some, how many: T077, F3), `not announced by the game this
 session[: <detail>]`, `off in config.json (telemetry.enabled is false)`, `off: <detail>`, `not in
-a replay`, `no layout to read the stream with: <detail or reason>`.
+a replay`, `no layout to read the stream with: <detail or reason>`, and since plan T981 A4
+`Telemetry refused on port N: <the reader's reason>`, `Telemetry off in the game's options`, and
+under the line one `  Caution   <words>` line for each caution the block's `game_side` holds.
+`game_side` is the reader's own (`{enabled, port, external, triggers, debug, profile}`, fixed
+words) while the gate is open, else the gate's last read of the same six; `found`, how many
+passphrases the gate's last read found (a count, never a text; null before one). Both are absent
+until the game's side is known (a stand-in reader, a replay, no game yet). The passphrase itself
+is in no part of it, nor in `service.log` or any data file: `CanaryRun` in
+`tests/test_readouts_service.py` runs a whole instance with an invented one and looks.
 
 **The gate's residuals**, as they are: a service started in the moment between the game
 process's creation and its emptying the log reads the old log from the top and takes its
@@ -5088,6 +5162,86 @@ beside them) [seen 2026-11-29]:
 | `telemetry.enabled` false: `off`, no connection in 8 s, no `data/telemetry` | 8 s | 0 connections |
 | Fix round: a good layout cached in `data/telemetry`, no program file: `no layout` ("no program file beside the game's log"), no connection in 8 s | 8 s | 0 connections (before the fix: connected, `stale-cache`, T077's probe) |
 | Fix round: `config.json` damaged at the start: `off` with the reason, one log line, no connection in 3 s | 3 s | 0 connections |
+
+### Which reader: `own`, `both` or `sdk` (plan T1009 stage S4a, 2026-12-18)
+
+`telemetry.source` (`config.telemetry_source(block)`; `TELEMETRY_SOURCES`) chooses the reader the
+service's `readouts.Readouts` holds, and `telemetry.capture` (`config.telemetry_capture`) whether CIG's
+bridge records. `config.telemetry_setting` refuses a wrong `source` or `capture` as it refuses a wrong
+`enabled` (off, fixed words), and puts the two keys in the block only when `config.json` names them,
+so a file that names neither gives today's block (`DEFAULTS["telemetry"]` holds all three; the default
+source stays `own` until plan T1009's stage S6). The plan is `.claude/scbot/notes/T1009/PLAN.md` 4.3
+to 4.6 (git-ignored); `telemetry_sdk.py` (`SdkReader`, `Comparer`) is stage S3's.
+
+- **`own`**: everything above, byte for byte (R-S10): the same constructor calls, the same status keys
+  (no `source` in `status`'s block or the reader's), the same log lines.
+- **`sdk`**: the reader is an `SdkReader` (the bridge `scsdk/bin/scbridge.exe` as a child, started only
+  while the gate is open) and Python reads no passphrase (R-P7): `game_side()` reads the switches
+  through `telemetry_auth.read_switches` (R16's rule, a store of its own that keeps no `Secret`), its
+  `found` None ("not known": every reader of it treats None so, no caution and no wording from it),
+  and its `built` whether the bridge passes `telemetry_sdk.check_program` (`Readouts.bridge_built`,
+  made again when the program's, `build.json`'s or the manifest's size or write time moves). No
+  `read_game_side` and no `TelemetryReader` in this mode, and no fallback to them (R-P9).
+- **`both`**: the old reader feeds the page as in `own`; an `SdkReader` (the shadow) runs beside it
+  with a gate of its own (`Readouts.allow(on, port, bridge=)`, `shadow_allowed`), and a `Comparer`
+  is stepped after each `sample()` (a raise counted in `compare_errors`, never reaching the model;
+  differing pairs written to `<data>/telemetry/compare/`). The model, the page, the records and the
+  log are `own`'s for the same input but for the comparer's lines and the status blocks (R-P8,
+  `test_readouts_source.SameModel`).
+- **The gate's second way in for the bridge** (the lead's ruling of 2026-12-18; `_ro_bridge_port`,
+  called by `_ro_side_port` in `sdk` and by `_ro_shadow_gate` for the shadow in `both`): with no
+  announcement in the log, the gate opens when the game runs, the program file is there, the switches
+  do not say Game Telemetry is off and the bridge is built; the port is the switches' own, else 2942.
+  No passphrase count is asked for: the bridge reads the profile itself, and its `no-passphrase` state
+  is the condition `refused`. In `sdk` with the bridge not built the gate stays shut, its detail
+  "CIG's bridge is not built". `own`'s second way is unchanged (a passphrase found).
+- **The condition `no bridge`**: the `SdkReader`'s state of that name (`not built`, `hash differs`,
+  `pin differs`, `no layout`, `exits`) is the condition in `sdk` (`_ro_condition_of`), with its reason
+  in the log line and in `status`'s words ("no bridge: CIG's bridge cannot run: not built"). In `both`
+  the shadow's is one WARNING line per run of the game ("telemetry: no bridge beside the reader (...)")
+  and the comparer's `no_bridge` count; the condition is the old reader's.
+- **Lines** (`_ro_bridge_turn`): one INFO line per bridge start and exit (its `starts` and `exits`
+  moving), at most `READOUTS_BRIDGE_LINES` (20) per run of the game; in `both` one WARNING the first
+  time the comparer counts a difference (the first differing path's name only) and the comparer's
+  summary (`telemetry: stream compare: paired=... first_s=...`) as an INFO line at the game's exit
+  and at the stop (`_ro_summary`). Counts, fixed words and field names only.
+- **The capture**: with `capture` true and a source other than `own`, the bridge records to
+  `<data>/telemetry/capture/<UTC yyyymmdd-hhmmss>.sctlm`, one name per run of the service, the folder
+  made by `_ro_capture_file` (no link on the way); the service deletes nothing there.
+- **`status`**: the block gains `source` (not in `own`), the reader's status `telemetry_source`,
+  `bridge` (the `SdkReader`'s own status: state, reason, the hello line's `bridge` with `sdk_tag`,
+  `frames`, `gap_total`, `starts`, `exits`, `bridge_lines`, `bridge_log`, ...), and in `both` `shadow_allowed` and `compare`
+  (`paired`, `same`, `differ`, `missed`, `no_bridge`, `files`, `diff_paths`, `errors`). `scdash.py
+  status` prints `Source`, `Bridge` and (in `both`) `Compare` lines under `Telemetry`
+  (`_telemetry_source_words`); none in `own`. `telemetry-facts` prints `Source:` under its title; in
+  `sdk` its part 3 reads the switches only and says the passphrase facts are the bridge's
+  (`scbridge facts`), which no function of `telemetry_sdk.py` runs yet (R-P10 keeps the start there).
+- **Stage B's** `Readouts.contract()` and `fields()` pass through to the `SdkReader` in `sdk`, else None.
+- **The `SdkReader`'s lifetime and its stderr** (review T1022, built as T1028). R-P3: after a fresh
+  check and `layout` call (up to 5 s) the run loop goes round again, so a `stop()` or a gate shut
+  during that call starts no `run`; a `start()` right after a `stop()` joins the old run thread
+  before its first start, so two bridges of ours are never alive; `_spawn` refuses a command outside
+  `BRIDGE_COMMANDS` (behind the static test). The lead's ruling on F4: of each stderr line the
+  bridge prints, `status()` keeps only `telemetry_sdk.log_word`'s words, its level, its target and
+  the gRPC code's name when the line carries one (`WARN sc_telemetry_client::stream
+  Unauthenticated`), each from a closed set (`LOG_LEVELS`, `LOG_TARGETS`, `GRPC_CODES`; `other` for
+  a line of no such shape), the last 5 in `bridge_log`, and counts the lines in `bridge_lines`;
+  never the message, whose text can be the game's. The service's status gets the same words.
+- **The tests' fence**: under `SCDASH_TEST_NO_GAME` a `both` or `sdk` reader the service makes gets
+  `FENCED_BRIDGE` (a name in the data folder's `telemetry/` that nothing makes) as its program, so it
+  sits at `no bridge` / `not built` and starts nothing, with one start-up WARNING ("... the stream's
+  bridge is never started (the tests' fence)"). Tests that need a bridge hand a `Readouts` in, with
+  S3's fake bridge through `bridge=` (`program`, `build`, `manifest`, `popen`, `waiter`).
+
+Tests: `python -m unittest discover -s dashboard/tests -p "test_readouts_source.py"` (19, about 10 s:
+what each source makes, R-P7, R-P8, `no bridge`, the summary, the capture, the refusals, `found` None,
+the second way in, the fence in process and in a spawned instance), and `test_telemetry_auth.py`'s
+`Switches_Only`, `test_telemetry_facts.py`'s `SourceSdk`. The `SdkReader` itself:
+`test_telemetry_sdk.py` (27, about 15 s, the fake bridge; T1028's `Lifetime`, `Spawn` and `BridgeLog`
+among them), and `test_telemetry_bridge_dump.py` (1, under a second): R-P2 through the real
+`scbridge dump`, 313 frames encoded once and printed by the bridge against the old decoder, 0
+differences; it skips, saying why, unless `scsdk/bin/scbridge.exe` passes `check_program`, and
+starts the bridge only through `SdkReader._spawn`.
 
 ### Measured (stage 6b-B, 2026-11-29) [seen]
 
@@ -6156,7 +6310,9 @@ right since [seen, the game closed]):
     readouts' jump rule (`readouts._jump` over `readouts.JUMP_RULE`, the rule the page's speed dash
     follows: `jump_spells`), with the drive's mark at its start since T761 (`readouts.JumpMark`,
     walked over the readings at each change and a turn, `recordcheck.TURN_MS` 1 s, before it, the
-    class as the vehicle's key: Arena Commander's NAV with ESP off all flight is no jump), reads true, with or without a quantum arrival in the log. FOLLOW_MS into
+    class as the vehicle's key: Arena Commander's NAV with ESP off all flight is no jump), reads true, with or without a quantum arrival in the log.
+    Since stage B2 (DECISIONS TM-29) a recording that holds 5.0's `qt_state` takes that word instead
+    (TRAVELING to its end), as the page does. FOLLOW_MS into
     the spell the page must show the speed dash and MODE NAV (`agreed`, else `differed`; its stale
     mark and QT given), the band drawn and the spell longer than FOLLOW_MS (else `seen`). A quantum
     arrival in the log of the ship the readings say the pilot is in, within `JUMP_NEAR_MS` (10 s) of
@@ -6773,9 +6929,25 @@ its rules stay in it.
   from (four steps since T964, below); `hints["trade"]` carries both (`ship`,
   `ship_how`), so the model's `for.ship` and `can_ask` match a press (review T951 F-e). The budget is the newest balance a fresh reading of the game's
   stream gave this run (`_td_balance`, set in `_td_turn`), a whole number above 0 or nothing: the user's answer
-  to the plan's Q3 (Dec 17) made the balance the route budget, so it goes to CargoDeck's route finder through
-  the reader and into `desk.json`'s `for.budget` (the budget the run used, with `for.budget_read`), and nowhere
-  else (`service.trade` and `status.trade` never carry it).
+  to the plan's Q3 (Dec 17) made the balance the route budget. **It stays on this PC** (plan T1000 stage T1,
+  `.claude/scbot/notes/T1000/PLAN.md` section 6 change 1; the user's yes of Dec 18 to its Q4; CIG's Star Citizen
+  Developer Terms and Licence, section 5: "Keep telemetry on the player's device and connected local peripherals
+  unless the documentation expressly permits a specific transfer and the player enables it"): `tradedesk.commands`
+  passes it to the reader as `routes --local-budget N`, never `--budget`, and the reader asks SC CargoDeck's route
+  finder with no cap (`cargodeck.NO_BUDGET`, the body the same as with no balance) and cuts CargoDeck's rows to the
+  balance itself (`cargodeck.apply_budget`: `floor(balance / buy price)` SCU, a row it cannot buy one SCU of left out
+  and counted, a cut row's net and aUEC/h worked out again from CargoDeck's figures, the rows ranked again; the
+  reader's own loads are capped as before). The figure is in no request body and no cache file; it is in
+  `desk.json`'s `for.budget` (the budget the run used, with `for.budget_read`) and nowhere else (`service.trade`
+  and `status.trade` never carry it; the trimmed answer keeps `cargodeck.local_budget`'s two counts only). So
+  CargoDeck's order is its order for any budget, and the desk shows the reader's: a cut row carries `cd_rank`
+  (CargoDeck's place) and `capped` (CargoDeck's own figures), its `net_how` reads "worked out here for what the
+  balance buys" (`views.DESK_CD_NET_HERE`, also on a pinned run copied from such a row: the pin's `here`), and the
+  source line reads "CargoDeck's routes, checked, ranked here for the balance" when a row was cut, with "N not
+  affordable with the balance" on its sub-line when rows were left out. Log-derived facts (ship, place, the hold)
+  may still go (the user's answer to plan T998 Q3); only stream-derived data stays here. Tests:
+  `test_tradedesk.BalanceHereT1000` and `Commands.test_t1000_*`, `test_views_desk.BalanceHereTest`,
+  `test_tradedesk_service.test_t1000_*`, and in `tools/test_trade_cd.py` `ApplyBudget` and `LocalBudget`.
 - **The run is on a thread of its own** (`Desk._run`), never under the main loop's lock; the handler answers at
   once and the thread wakes the loop at its end. One at a time (409), none within 30 s of the last one's end
   (`"started": false`), each child ended at its limit (180 s routes, 60 s sell, 30 s market). The service ends no other
@@ -6804,23 +6976,100 @@ its rules stay in it.
     kiosk lists, lost ships and vehicles, the ledger hint's carried `lots` and the user block's `trade_gone`.
   - **The ship a press sends** (H-V9, `_td_ship`, the first that gives a name): aboard; the ship selected on a
     commodity kiosk within 15 minutes ("on the kiosk": at a terminal, the ship the cargo goes into); this
-    session's last ship ("last aboard"); the closing state's ("last flown"). Mid-session that last hint is
-    usually null: `_last_after_build` clears `board_hints["last"]` once a build draws a live balance and keeps
-    it so until the game is gone (and it is null with the recorder's switch off), so on foot in a session with
-    the stream on, steps 1 to 3 are what count.
+    session's last ship ("last aboard"); the closing state's ("last flown"). Mid-session `_last_after_build`
+    clears `board_hints["last"]` for the page once a build draws a live balance, until the game is gone; the
+    desk keeps the glance it cleared (`Service._td_last`, T997: until Dec 18 a press on foot before boarding
+    found no ship and Ask was disabled), so step 4 still answers then. With the recorder's switch off there is
+    no closing state and no step 4.
   - **The third child** (H-V2, H-V3): `hold_groups` groups the open lots with a named commodity by resource, the
     largest paid first; `commands(..., holds)` asks about the first 3 by `asked_holds` (a name by `safe_name`
     and no "=", an amount only as `scu_arg`'s text) and builds `sell` for each start `routes` may end up with,
-    so the sell sends the same `--ship` and start. It runs after `routes` and before `market`, 60 s limit, and
+    so the sell sends the same `--ship` and start (after a `routes` that ended on exit 2, the ship-less sell
+    instead: plan T998 M-V9, below). It runs after `routes` and before `market`, 60 s limit a try, and
     never fails the run (`Desk._sell_end`: the answer, or `sell` with a reason). With no ship and a group the
-    run is `sell` (no `--ship`; `--from` the log's place, else `--no-start`) and `market`; that run fails when
+    run is `sell` (no `--ship`; `--from` the log's place, else `--no-start`; since M-V9 the one, then the other
+    on exit 2) and `market`; that run fails when
     `sell` gives nothing, since it has nothing else to show (a choice: it keeps a good `desk.json`). No ship
-    and no group: 409.
+    and no group: 409, until plan T998 stage MG2 (below), which removed it.
   - **`desk.json` schema 2** (`for.holds`, `for.ship_how`, `sell`; `routes` null with no ship), a schema 1
     file still read (`clean_answer`); `trim_sell` keeps the sell answer by name (H-V4; `stock` by `stock`,
     null from a reader older than stage SW1b; the best confirmed and best single rows kept past 6).
   - **The log line and `service.trade`'s `last`** (H-V7) add how the ship was known, the groups asked, the
     children that ran and the sell exit; never a commodity's name, an amount or a price.
+- **"The best margins", the service's half** (plan T998 stage MG2, Dec 18; `.claude/scbot/notes/T998/PLAN.md`,
+  git-ignored; M-V1 to M-V8, M-N1, M-N2). Nothing new is drawn by it (MG3 is the model, MG4 the page).
+  - **A run needs no ship** (M-V2). Its children by what the press knows: a ship: `routes`, `sell` with a hold
+    group, `margins`, `market`; no ship and a group: `sell`, `margins`, `market`; neither: `margins`,
+    `market`. The 409 "no ship known yet" is gone (`tradedesk.NO_SHIP_ERROR` with it); an ask is refused only
+    with the switch off or no desk (503), while a run is under way (409) and in the 30 s burst (200,
+    `started` false). `tradedesk.commands` never returns None now.
+  - **The margins child** (M-V1, M-V3): `trade.py margins [--system <S>] --sort scu --auto-load
+    --stations-only --top 3 [--no-cd] --json`, built by `commands` alone from `MARGIN_SORT` ("scu"),
+    `MARGIN_TOP` (3) and `MARGIN_CD` (True), the user's answers of Dec 18; 90 s limit. `<S>` is
+    `Service._td_system()`: the system the location table gives `State.location["code"]`, the place left or
+    not, only through `safe_name`, else none (the reader's anywhere mode); the service keeps no list of
+    systems. On the reader's exit 2 the child runs once more without `--system`. `hints["trade"]["system"]`
+    is what a press now would send. Never the balance (CIG's licence section 5, plan T1000).
+  - **When a run fails (M-V4).** Each of `routes`, `sell` and `margins` ends as an answer (exit 0 or 4 with an
+    object its trim reads) or as `{"exit", "reason"}` (`sell` keeps its `{"exit", "obj": null, "reason"}`).
+    The run fails, and leaves the answer in hand and `desk.json` alone, only when none of the three answered;
+    its reason is the first failed child's, in that order; `market` runs only in a run that is kept. Until MG2 a
+    failed `routes` failed the run. The table, with `test_tradedesk.MarginRun.test_p9_the_mv4_table` over
+    every row:
+
+    | routes | sell | margins | the run | desk.json after |
+    | --- | --- | --- | --- | --- |
+    | answered | any | any | kept | the new answer, a failed child with its reason |
+    | failed | answered | any | kept | new; `routes` `{"exit", "reason"}` |
+    | failed | failed or not run | answered | kept | new; `routes` `{"exit", "reason"}` |
+    | failed | failed or not run | failed | failed, `routes`' reason | unchanged |
+    | not run (no ship) | answered | any | kept | new; `routes` null |
+    | not run | not run (no group) | answered | kept | new; `routes` and `sell` null |
+    | not run | failed | answered | kept | new |
+    | not run | failed | failed | failed, `sell`'s reason | unchanged |
+    | not run | not run | failed | failed, `margins`' reason | unchanged |
+    | failed by exit 2, the ship refused (M-V9) | the ship-less `sell` answered | any | kept | new; `routes` `{"exit": 2, "reason"}`, `for.ship` the ship |
+    | failed by exit 2, the ship refused (M-V9) | the ship-less `sell` failed | failed | failed, `routes`' reason | unchanged |
+    | a fault in the run | | | failed ("exit ?") | unchanged |
+
+  - **The `sell` child never fails for the ship or the start alone** (M-V9, ruling 5 of plan T998, Dec 18).
+    `commands` also returns `sell_no_ship`: `[(start_how, argv), ...]` in the order tried, `"log"` (`--from`
+    the log's place, when it passes `safe_name`) then `None` (`--no-start`), `[]` with no group, never
+    `--ship`, a budget or `--system`; `sell` keeps its shape (with no ship its one list is
+    `sell_no_ship[0][1]`). `Desk._run` sends `sell_no_ship` with no ship, and after a `routes` whose last try
+    (`--no-start`, where only the ship can fail) ended on exit 2; in every other case with a ship (`routes`
+    answered, timed out, did not start, exit 3 or another code, an unreadable answer) the one `sell` with
+    `--ship` and the start `routes` ended on, as before. The walk moves to the next start only after an exit 2
+    with no timeout and no start error (60 s a try); each try's exit is in the log line's `exits` and its
+    request lines counted, `sell` is named once in `children`, and `_sell_end` words the last try.
+    `for.ship` and `for.ship_how` stay what the desk knew at the press; `for.start_how` and `for.place` (and the
+    log line's `start`) are the last sell try's start. That the reader answers `sell --from <a place it does
+    not know>` with exit 2 was read in `tools/trade.py` (`ds.resolve_place` raises `names.Unresolved`, which
+    `main` turns into 2) and seen on Dec 18 with `--offline` on the reader's fixture ('no place matches ...');
+    an unknown ship given to `sell` exits 2 the same way ('no ship matches ...'). Tests:
+    `test_tradedesk.SellCommands.test_mv9_the_ship_less_sell_lists`, the class `SellWalkMV9`, two rows of
+    `MarginRun.test_p9_the_mv4_table`, and `test_views_hold.RefusedShipMV9Test` (the model draws "To sell"
+    from such an answer, the desk's note `routes`' reason, tone "warn"). The stand-in answers a `sell` with
+    `--from` from `sell:log` and one with `--no-start` from `sell:none`, each falling back to `sell`.
+
+  - **`desk.json` schema 3** (M-V6): `for.system` (the `--system` of the margins child that ran last, null
+    after the retry or with none) and `margins`; `routes` may be a failed child's `{"exit", "reason"}`;
+    `clean_answer` reads schema 1, 2 and 3 (`margins` and `for.system` null in 1 and 2; schema 1 and 2 keep
+    their own rules for what makes an answer). `trim_margins` keeps the reader's answer by name (M-V5:
+    exactly two divisions, `within` then `out`, else "unreadable"; 3 rows a division, 4 asks, 3 `above` with
+    `above_more` counting the cut; `STATE.md`, "The trade desk", has every key).
+  - **A margin row's key and pin** (M-N1, M-N2): `margin_key` (kind "margin", the commodity, the two ends'
+    `terminal`, which in the reader's `margins --json` is the terminal's name, not a key, with its system: Pyro
+    and Nyx each have a Stanton Gateway); `pin_record` falls to `margin_pin` for one: `source` "margins", one leg with `load` null,
+    `net`, `minutes`, `per_hour`, `cost` null, `per_scu` the margin; `clean_pin` takes `source` "margins" and
+    `per_scu`; `mark_done` unchanged.
+  - **The log line and `last`** (M-V7) add ", margins exit <code>, system <S>" (a retry "2>0", "Pyro>-") and
+    `last.margins_exit`, `last.system`; never a commodity, an amount or a price.
+  - **The tests' fence** (M-V8): the stand-in answers `margins` from `tests/tradedesk_fixture/margins.json`, a copy
+    of MG1's `tools/trade_fixture/expected/margins.json` (since T1019; `FenceMV8` checks the copy, line endings aside),
+    by the keys `margins:system`, `margins:any`, else `margins`; the tests take their expected figures from the file.
+    Tests: `test_tradedesk.py` (`FenceMV8`, `MarginCommands`, `MarginTrim`, `MarginPin`, `MarginRun`) and
+    `test_tradedesk_service.py` (`MarginsService`, and `Ask.test_mv2_no_ship_and_no_hold_starts_margins_and_market`).
   - **`POST /api/trade/gone`** (H-V6, `CHANGE`, exactly `{"lot", "gone"}`): "Not carrying" on one lot takes
     off the whole group of its resource (ids into `trade_gone`, at most 30), and `false` puts it back; 409 for
     an id not on the desk, 409 in a replay, 503 off. Kept across a restart in `state.json`.
@@ -6898,6 +7147,23 @@ row, `best_note`, `ship_note`, a warning check or note, `gone` with Undo. While 
 and there is no haul the desk is not cut whole; under a haul with nothing pinned the contract wins and the desk
 leaves whole at 4.25 (R-G7). The rules are `style.css`'s block "the hold" (built tokens only; the classes
 `.thold`, `.thl`, `.thsell`, `.thb`, `.ths`, `.th__*`, `.tdroute`, `.tdb__empty`). Tests: `test_page_hold.py`.
+
+**The view Trade (plan T998 stage MG4 part P; placement A of the design T1001, the user's pick of Dec 18; DECISIONS
+VW-61 to VW-64).** `app.js`'s block before `tdBlocks`: `vTrade` (the view's head, then one desk frame `.td.mgv`:
+`mgHead`, tdHead's first line and the one Ask without the `for` line; `desk.fail` as one warning line, M-G10; then
+`mgBlock`), `mgDiv`, `mgRow`, `mgEnd` and `mgCheck` (the model's `word` and `detail` as given, amber with the warning
+icon exactly when `tone` is "warn"). The model is `views.trade_view`'s (part R; the contract is the MG4 brief's):
+`desk` (six keys: `_desk`'s `state`, `can_ask`, `ask_word`, `asked`, `busy`, and `fail`), `margins` (`margins_block`'s
+own return) and `off` (a string: the view's empty block "No trade desk" with it, alone; `off` and `desk` null: the same
+block with "?"; `margins` null: the head alone). `VIEW_LIST` lists Trade after Crafting with the coin; `SHORT_FEED` and
+`HANDS_FOOT_VIEWS` hold it, so the on-foot hands block goes before anything of the view's (KY-V20). What gives way is
+`MG_LV`, one flat table (M-G6, M-G7): 3.9 / 3.85 the third rows (out, within), 3.7 the sub-lines of rows 2 and 3, 3.5 /
+3.45 the second rows, 3.35 a note with no tone (state "ok"), 3.3 `left`, 3.2 `above`, 3.1 the fee line, 2.9 `age_note`,
+2.8 row 1's sub-lines, 2.6 the source line's sub, 2.4 the source line, 2.2 the caption line (state "ok"); a sub-line with
+a "warn" stock never. The rules are `style.css`'s block "the view Trade" (`.mg*`, tokens only; the two divisions side by
+side at `@container view (width >= 1500px)`). The rule `kiosk` (part R, `rules.py`) brings the view up by itself on foot
+within 15 minutes of a commodity kiosk's line. Tests: `test_page_trade.py` (with `TRADE_CAPTURES` the frames' captures,
+with `TRADE_MEASURED` one JSON line a frame in the design's probe's shape).
 
 ## The base color (2026-11-28)
 

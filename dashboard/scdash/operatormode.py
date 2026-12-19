@@ -59,7 +59,28 @@ not known [verify: dashboard/CLAUDE.md, "Only the user can check"], so the mode 
 knob detent the seat allows sets a mode again, while the missile toggle (or the rocker center in
 Mining) from unknown stays unknown. The service decides which presses were made outside the game;
 this only takes them.
+
+Stage B2 (plan T1009 5.5 and R-B4; the user's answer to plan Q4, Dec 18: "the game's word first"): 5.0's
+stream sends the seat's operator mode (`actor.state.operator_mode`, "only set when seated" [CIG src]).
+When it gives a word of STREAM_WORDS, that word is the cell's at once (`Tracker.stream`, `Tracker.source`
+"stream"): no blending, no hold. With none (4.10, the own reader, UNSPECIFIED, a word the table lacks)
+the rule above decides, as before; it runs underneath all along, so it is right the moment the word goes.
 """
+
+# The stream's operator modes in the dashboard's words (stage B2, plan T1009 5.5; the readouts model's
+# `ship.operator.word`): the knob's and NAV's words above, and three the rule never gives: TUR, as
+# reference/ships.json names Turret (the cell says TURRET), REFUEL and INACTIVE (`views.OPERATOR_WORDS`). Two are open until B0's recording (plan 5.6 item 3) [verify]: which word Guns mode sends
+# (FLIGHT, COMBAT or either: both read GUN here) and what the Golem OX's tractor view sends.
+STREAM_WORDS = {"FLIGHT": "GUN", "COMBAT": "GUN", "MISSILE": "MSL", "SCANNING": "SCN", "MINING": "MINE",
+                "SALVAGE": "SALV", "QUANTUM_NAVIGATION": "QTM", "TURRET": "TUR", "REFUEL": "REFUEL",
+                "INACTIVE": "INACTIVE"}
+
+
+def stream_word(value):
+    """The dashboard's word for the stream's operator mode `value`, or None: not a string, UNSPECIFIED
+    (None after the readings table) or a word STREAM_WORDS lacks. Pure."""
+    return STREAM_WORDS.get(value) if isinstance(value, str) else None
+
 
 # True once the user has checked the rule in a ship (as telemetry_readings.VERIFIED is for the
 # stream; `readouts.verified` reads it for the band's key ring while the MODE cell draws an operator
@@ -395,16 +416,36 @@ class Tracker:
         self.state = dict(EMPTY)                # the rule's whole model (`step`, `master`)
         self.model = {"operator": None, "laser": None}   # what the board gets: the operator and the laser
         self.seat = None
+        self.word = None                        # stage B2: the stream's word this turn (`stream`), or None
+        self.source = None                      # "stream" while that word is shown, "rule" while the rule's
+                                                # word is, None with neither
 
     def _take(self, new):
         """Keep the rule's new model; True when the board's part (`model`) changed, which is then a
-        new dict (a master word or a before_* alone moves nothing the page draws)."""
+        new dict (a master word or a before_* alone moves nothing the page draws). Stage B2: while the
+        stream gives a word (`stream`), the board's operator is that word and the rule's laser is kept
+        only when the rule is in the same mode; the rule's model is kept underneath as it is."""
         self.state = new
-        shown = {"operator": new["operator"], "laser": new["laser"]}
+        if self.word is not None:
+            shown = {"operator": self.word, "laser": new["laser"] if new["operator"] == self.word else None}
+            self.source = "stream"
+        else:
+            shown = {"operator": new["operator"], "laser": new["laser"]}
+            self.source = "rule" if new["operator"] is not None else None
         if shown == self.model:
             return False
         self.model = shown
         return True
+
+    def stream(self, value):
+        """Stage B2: the stream's operator mode this turn, either the readouts model's word (a value of
+        STREAM_WORDS) or the stream's own name (FLIGHT, MINING, ...); anything else (None included) hands
+        the cell back to the rule. Call it each turn after `master` and before the presses. True when the
+        model changed."""
+        if isinstance(value, str) and value in STREAM_WORDS:
+            value = STREAM_WORDS[value]
+        self.word = value if isinstance(value, str) and value in STREAM_WORDS.values() else None
+        return self._take(self.state)
 
     def press(self, device, button):
         """One rising edge. True when the model changed."""
@@ -416,8 +457,9 @@ class Tracker:
         return self._take(master(self.state, word, self.seat))
 
     def reset(self):
-        """Unknown again, the master too (a seat entry, a seat or ship change, the game gone). True
-        when it changed."""
+        """Unknown again, the master too (a seat entry, a seat or ship change, the game gone), and the
+        stream's word dropped until the next `stream` call. True when it changed."""
+        self.word = None
         return self._take(dict(EMPTY))
 
     def outside(self):

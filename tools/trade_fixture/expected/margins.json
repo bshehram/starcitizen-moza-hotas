@@ -1,0 +1,665 @@
+{
+ "command": "margins",
+ "generated_utc": "2026-12-16T03:00:00Z",
+ "system": "Stanton",
+ "options": {
+  "system": "Stanton",
+  "sort": "scu",
+  "top": 3,
+  "auto_load": false,
+  "stations_only": false,
+  "illegal": false,
+  "unconfirmed": false,
+  "any_stock": false
+ },
+ "divisions": [
+  {
+   "key": "within",
+   "from": [
+    "Stanton"
+   ],
+   "to": [
+    "Stanton"
+   ],
+   "rows": [
+    {
+     "commodity": "Laranite (Raw)",
+     "margin": 850.0,
+     "margin_pct": 36.2,
+     "buy": {
+      "terminal": "ArcCorp Mining Area 045",
+      "place": "ArcCorp Mining Area 045",
+      "body": "Wala",
+      "system": "Stanton",
+      "demand": null,
+      "price": 2350.0,
+      "qty": 200,
+      "level": 4,
+      "level_name": "medium",
+      "boxes": [
+       1,
+       2,
+       4,
+       8,
+       16
+      ],
+      "ts_utc": "2026-12-15T19:00:00Z",
+      "age_h": 8.0,
+      "age_mark": "fresh",
+      "src": "UEX",
+      "flags": [],
+      "others": [
+       {
+        "src": "SCTT",
+        "price": 2380.0,
+        "ts_utc": "2026-12-15T07:00:00Z",
+        "unconfirmed": false
+       }
+      ],
+      "origins": [
+       "UEX",
+       "SCTT"
+      ],
+      "stock": {
+       "level": 4,
+       "name": "medium",
+       "src": "UEX",
+       "age_h": 8.0
+      }
+     },
+     "sell": {
+      "terminal": "Area18 / TDD",
+      "place": "Area18",
+      "body": "ArcCorp",
+      "system": "Stanton",
+      "demand": 400,
+      "price": 3200.0,
+      "qty": 60,
+      "level": 3,
+      "level_name": "low",
+      "boxes": [
+       1,
+       2,
+       4,
+       8,
+       16,
+       32
+      ],
+      "ts_utc": "2026-12-16T01:00:00Z",
+      "age_h": 2.0,
+      "age_mark": "fresh",
+      "src": "UEX",
+      "flags": [],
+      "others": [
+       {
+        "src": "SCTT",
+        "price": 3150.0,
+        "ts_utc": "2026-12-15T22:00:00Z",
+        "unconfirmed": false
+       }
+      ],
+      "origins": [
+       "UEX",
+       "SCTT"
+      ],
+      "stock": {
+       "level": 3,
+       "name": "low",
+       "src": "UEX",
+       "age_h": 2.0
+      }
+     },
+     "jumps": 0,
+     "via": [],
+     "flags": [
+      "manual load"
+     ],
+     "more_buyers": 0,
+     "cd": {
+      "rank": 4,
+      "agrees": true,
+      "fee_per_scu": 64
+     }
+    },
+    {
+     "commodity": "Laranite (Raw)",
+     "margin": 800.0,
+     "margin_pct": 33.3,
+     "buy": {
+      "terminal": "Port Tressler",
+      "place": "Port Tressler",
+      "body": "microTech",
+      "system": "Stanton",
+      "demand": null,
+      "price": 2400.0,
+      "qty": 900,
+      "level": 5,
+      "level_name": "high",
+      "boxes": [
+       1,
+       2,
+       4,
+       8,
+       16
+      ],
+      "ts_utc": "2026-12-16T01:00:00Z",
+      "age_h": 2.0,
+      "age_mark": "fresh",
+      "src": "UEX",
+      "flags": [],
+      "others": [
+       {
+        "src": "SCTT",
+        "price": 2420.0,
+        "ts_utc": "2026-12-15T20:00:00Z",
+        "unconfirmed": false
+       }
+      ],
+      "origins": [
+       "UEX",
+       "SCTT"
+      ],
+      "stock": {
+       "level": 5,
+       "name": "high",
+       "src": "UEX",
+       "age_h": 2.0
+      }
+     },
+     "sell": {
+      "terminal": "Area18 / TDD",
+      "place": "Area18",
+      "body": "ArcCorp",
+      "system": "Stanton",
+      "demand": 400,
+      "price": 3200.0,
+      "qty": 60,
+      "level": 3,
+      "level_name": "low",
+      "boxes": [
+       1,
+       2,
+       4,
+       8,
+       16,
+       32
+      ],
+      "ts_utc": "2026-12-16T01:00:00Z",
+      "age_h": 2.0,
+      "age_mark": "fresh",
+      "src": "UEX",
+      "flags": [],
+      "others": [
+       {
+        "src": "SCTT",
+        "price": 3150.0,
+        "ts_utc": "2026-12-15T22:00:00Z",
+        "unconfirmed": false
+       }
+      ],
+      "origins": [
+       "UEX",
+       "SCTT"
+      ],
+      "stock": {
+       "level": 3,
+       "name": "low",
+       "src": "UEX",
+       "age_h": 2.0
+      }
+     },
+     "jumps": 0,
+     "via": [],
+     "flags": [
+      "manual load"
+     ],
+     "more_buyers": 0,
+     "cd": {
+      "rank": 6,
+      "agrees": true,
+      "fee_per_scu": 60
+     }
+    },
+    {
+     "commodity": "Stims",
+     "margin": 70.0,
+     "margin_pct": 25.9,
+     "buy": {
+      "terminal": "Area18 / TDD",
+      "place": "Area18",
+      "body": "ArcCorp",
+      "system": "Stanton",
+      "demand": null,
+      "price": 270.0,
+      "qty": 2000,
+      "level": 6,
+      "level_name": "very high",
+      "boxes": [
+       1,
+       2,
+       4,
+       8,
+       16,
+       32
+      ],
+      "ts_utc": "2026-12-16T00:00:00Z",
+      "age_h": 3.0,
+      "age_mark": "fresh",
+      "src": "UEX",
+      "flags": [],
+      "others": [],
+      "origins": [
+       "UEX"
+      ],
+      "stock": {
+       "level": 6,
+       "name": "very high",
+       "src": "UEX",
+       "age_h": 3.0
+      }
+     },
+     "sell": {
+      "terminal": "Lorville",
+      "place": "Lorville",
+      "body": "Hurston",
+      "system": "Stanton",
+      "demand": 500,
+      "price": 340.0,
+      "qty": 100,
+      "level": 4,
+      "level_name": "medium",
+      "boxes": [
+       1,
+       2,
+       4,
+       8,
+       16,
+       32
+      ],
+      "ts_utc": "2026-12-15T02:00:00Z",
+      "age_h": 25.0,
+      "age_mark": null,
+      "src": "UEX",
+      "flags": [],
+      "others": [],
+      "origins": [
+       "UEX"
+      ],
+      "stock": {
+       "level": 4,
+       "name": "medium",
+       "src": "UEX",
+       "age_h": 25.0
+      }
+     },
+     "jumps": 0,
+     "via": [],
+     "flags": [
+      "manual load"
+     ],
+     "more_buyers": 0,
+     "cd": {
+      "rank": 10,
+      "agrees": false,
+      "fee_per_scu": null
+     }
+    }
+   ],
+   "totals": {
+    "trades": 3,
+    "legs": 3
+   },
+   "left_out": {
+    "illegal": 1,
+    "unknown_legality": 0,
+    "unconfirmed": 9,
+    "no_stock": 0,
+    "manual_load": 0,
+    "not_station": 0
+   },
+   "cargodeck": {
+    "state": "ok",
+    "asks": [
+     {
+      "from": "Stanton",
+      "to": "Stanton",
+      "state": "file",
+      "reason": null,
+      "asked_utc": null,
+      "age_min": null,
+      "patch": "4.10.3",
+      "updated_utc": "2026-12-16T02:40:00.000Z",
+      "rows": 10
+     }
+    ],
+    "above": [
+     {
+      "rank": 1,
+      "commodity": "Widow",
+      "buy": "Port Tressler",
+      "sell": "Area18",
+      "margin": 3200,
+      "why": "illegal",
+      "detail": null
+     },
+     {
+      "rank": 2,
+      "commodity": "Gold",
+      "buy": "Lorville",
+      "sell": "Area18",
+      "margin": 2200,
+      "why": "unconfirmed",
+      "detail": null
+     },
+     {
+      "rank": 3,
+      "commodity": "Agricium",
+      "buy": "Baijini Point",
+      "sell": "Port Tressler",
+      "margin": 850,
+      "why": "unknown",
+      "detail": "buy end not in our data"
+     },
+     {
+      "rank": 8,
+      "commodity": "Medical Supplies",
+      "buy": "Seraphim Station",
+      "sell": "Area18",
+      "margin": 650,
+      "why": "unconfirmed",
+      "detail": null
+     },
+     {
+      "rank": 9,
+      "commodity": "Agricium",
+      "buy": "Area18",
+      "sell": "Port Tressler",
+      "margin": 300,
+      "why": "unconfirmed",
+      "detail": null
+     }
+    ],
+    "above_more": 0
+   }
+  },
+  {
+   "key": "out",
+   "from": [
+    "Stanton"
+   ],
+   "to": [
+    "Pyro"
+   ],
+   "rows": [
+    {
+     "commodity": "Laranite (Raw)",
+     "margin": 1250.0,
+     "margin_pct": 53.2,
+     "buy": {
+      "terminal": "ArcCorp Mining Area 045",
+      "place": "ArcCorp Mining Area 045",
+      "body": "Wala",
+      "system": "Stanton",
+      "demand": null,
+      "price": 2350.0,
+      "qty": 200,
+      "level": 4,
+      "level_name": "medium",
+      "boxes": [
+       1,
+       2,
+       4,
+       8,
+       16
+      ],
+      "ts_utc": "2026-12-15T19:00:00Z",
+      "age_h": 8.0,
+      "age_mark": "fresh",
+      "src": "UEX",
+      "flags": [],
+      "others": [
+       {
+        "src": "SCTT",
+        "price": 2380.0,
+        "ts_utc": "2026-12-15T07:00:00Z",
+        "unconfirmed": false
+       }
+      ],
+      "origins": [
+       "UEX",
+       "SCTT"
+      ],
+      "stock": {
+       "level": 4,
+       "name": "medium",
+       "src": "UEX",
+       "age_h": 8.0
+      }
+     },
+     "sell": {
+      "terminal": "Checkmate",
+      "place": "Checkmate",
+      "body": "Monox",
+      "system": "Pyro",
+      "demand": 600,
+      "price": 3600.0,
+      "qty": 20,
+      "level": 2,
+      "level_name": "very low",
+      "boxes": [
+       1,
+       2,
+       4,
+       8,
+       16,
+       32
+      ],
+      "ts_utc": "2026-12-16T00:00:00Z",
+      "age_h": 3.0,
+      "age_mark": "fresh",
+      "src": "UEX",
+      "flags": [],
+      "others": [],
+      "origins": [
+       "UEX"
+      ],
+      "stock": {
+       "level": 2,
+       "name": "very low",
+       "src": "UEX",
+       "age_h": 3.0
+      }
+     },
+     "jumps": 1,
+     "via": [
+      "Pyro Gateway"
+     ],
+     "flags": [
+      "manual load"
+     ],
+     "more_buyers": 0,
+     "cd": {
+      "rank": 1,
+      "agrees": true,
+      "fee_per_scu": 70
+     }
+    },
+    {
+     "commodity": "Laranite (Raw)",
+     "margin": 1200.0,
+     "margin_pct": 50.0,
+     "buy": {
+      "terminal": "Port Tressler",
+      "place": "Port Tressler",
+      "body": "microTech",
+      "system": "Stanton",
+      "demand": null,
+      "price": 2400.0,
+      "qty": 900,
+      "level": 5,
+      "level_name": "high",
+      "boxes": [
+       1,
+       2,
+       4,
+       8,
+       16
+      ],
+      "ts_utc": "2026-12-16T01:00:00Z",
+      "age_h": 2.0,
+      "age_mark": "fresh",
+      "src": "UEX",
+      "flags": [],
+      "others": [
+       {
+        "src": "SCTT",
+        "price": 2420.0,
+        "ts_utc": "2026-12-15T20:00:00Z",
+        "unconfirmed": false
+       }
+      ],
+      "origins": [
+       "UEX",
+       "SCTT"
+      ],
+      "stock": {
+       "level": 5,
+       "name": "high",
+       "src": "UEX",
+       "age_h": 2.0
+      }
+     },
+     "sell": {
+      "terminal": "Checkmate",
+      "place": "Checkmate",
+      "body": "Monox",
+      "system": "Pyro",
+      "demand": 600,
+      "price": 3600.0,
+      "qty": 20,
+      "level": 2,
+      "level_name": "very low",
+      "boxes": [
+       1,
+       2,
+       4,
+       8,
+       16,
+       32
+      ],
+      "ts_utc": "2026-12-16T00:00:00Z",
+      "age_h": 3.0,
+      "age_mark": "fresh",
+      "src": "UEX",
+      "flags": [],
+      "others": [],
+      "origins": [
+       "UEX"
+      ],
+      "stock": {
+       "level": 2,
+       "name": "very low",
+       "src": "UEX",
+       "age_h": 3.0
+      }
+     },
+     "jumps": 1,
+     "via": [
+      "Pyro Gateway"
+     ],
+     "flags": [],
+     "more_buyers": 0,
+     "cd": {
+      "rank": 2,
+      "agrees": true,
+      "fee_per_scu": 65
+     }
+    }
+   ],
+   "totals": {
+    "trades": 2,
+    "legs": 2
+   },
+   "left_out": {
+    "illegal": 0,
+    "unknown_legality": 0,
+    "unconfirmed": 1,
+    "no_stock": 0,
+    "manual_load": 0,
+    "not_station": 0
+   },
+   "cargodeck": {
+    "state": "ok",
+    "asks": [
+     {
+      "from": "Stanton",
+      "to": "Pyro",
+      "state": "file",
+      "reason": null,
+      "asked_utc": null,
+      "age_min": null,
+      "patch": "4.10.3",
+      "updated_utc": "2026-12-16T02:40:00.000Z",
+      "rows": 5
+     },
+     {
+      "from": "Stanton",
+      "to": "Nyx",
+      "state": "file",
+      "reason": null,
+      "asked_utc": null,
+      "age_min": null,
+      "patch": "4.10.3",
+      "updated_utc": "2026-12-16T02:40:00.000Z",
+      "rows": 0
+     }
+    ],
+    "above": [
+     {
+      "rank": 5,
+      "commodity": "Hydrogen",
+      "buy": "Everus Harbor",
+      "sell": "Ruin Station",
+      "margin": 190,
+      "why": "unknown",
+      "detail": "sell end not in our data"
+     },
+     {
+      "rank": 4,
+      "commodity": "Stims",
+      "buy": "Area18",
+      "sell": "Checkmate",
+      "margin": 130,
+      "why": "unconfirmed",
+      "detail": null
+     }
+    ],
+    "above_more": 0
+   }
+  }
+ ],
+ "sources": {
+  "SCTT": {
+   "fetched_utc": "2026-12-16T02:30:00Z",
+   "reports": 18,
+   "newest_utc": "2026-12-16T02:30:00Z",
+   "state": "cached",
+   "error": null
+  },
+  "UEX": {
+   "fetched_utc": "2026-12-16T02:50:00Z",
+   "reports": 16,
+   "newest_utc": "2026-12-16T01:00:00Z",
+   "state": "cached",
+   "error": null
+  },
+  "CD": {
+   "fetched_utc": "2026-12-16T02:57:00Z",
+   "reports": 5,
+   "newest_utc": "2026-12-16T02:30:00Z",
+   "state": "cached",
+   "error": null
+  }
+ },
+ "warnings": []
+}

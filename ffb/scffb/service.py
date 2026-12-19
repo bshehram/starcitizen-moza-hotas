@@ -37,8 +37,28 @@ is not known, which closes the gate; the loop never ends by an exception.
 for the process's life: a second `run` exits with 3, R10), `stop` (the `stop` command's request),
 `status.json` (section 5.7, R29, written whole through a temporary file at each state change and
 every 2 s, removed when the service ends), `settings.json` (section 5.6, R31), `learned.json`
-(touchdown's rest heights), `schema.json` (the stream reader's cache), `log/scffb-YYYYMMDD.log`
+(touchdown's rest heights), `schema.json` (the stream reader's cache), `compare/` (`stream_source`
+`both`: the comparer's difference files), `log/scffb-YYYYMMDD.log`
 and `log/effects-YYYYMMDD.jsonl` (R30, trimmed to 14 days and 20 MB), `trace/` (`--trace`, R33).
+
+**Why there is no stream** (plan T981 stage A5): while the state is `waiting` / `stream`, the
+stream's `why()` is asked at most every WHY_S, and its word (`refused` or `off in game`, the reader's
+state, `sources.STREAM_WHYS`, and since plan T1009 stage S4b `no bridge`: `sources.WHY_WORDS`) is
+status.json's `sources.stream_why`, null in every other state and for every other reader state; a
+change of the word is written at once and logged (`stream why=refused`, `stream why=no_bridge`,
+`stream why=-`). It is words only: no state, gate or effect follows it, and nothing of the game's
+side but the word reaches a file.
+
+**Which reader** (plan T1009 stage S4b): the settings' `stream_source` (`own`, `both`, `sdk`) is
+handed to `sources.Stream` when the stream is made. A changed `stream_source` is logged (`stream
+source=both`) at the settings' read that sees it, and a stream that is open is closed then, and made
+again with the new word at the same step's tick. `own` is the service of before the stage: no line,
+no key and no file differ. Outside `own`, status.json's `sources` gains `stream_source`, and in
+`both` `stream_compare` (`Stream.compare()`, or null while no stream is open); absent means `own`.
+In `both`, whenever the stream is closed (the game gone, the service's stop, a changed
+`stream_source`), the comparer's one line (`stream compare: paired=...`, plan 4.4) is logged first.
+In `sdk` a stream with no bridge is no stream (no fallback, plan R-S11): the state waits on `stream`
+with `stream_why` `no bridge`.
 
 **The trace's files** (T767): with `--trace`, one file per game launch,
 `trace/trace-YYYYMMDD-HHMMSS.jsonl` named by the UTC time the service saw the game start. It is
@@ -117,6 +137,7 @@ IDLE_WAKE_S = 1.0               # idle: the stop file looked at this often
 STOP_CHECK_S = 0.5              # running: the stop file looked at this often
 SETTINGS_S = 2.0                # the settings' stamp looked at this often (R31)
 STATUS_S = 2.0                  # status.json at least this often (R29)
+WHY_S = 1.0                     # while waiting for the stream, its why asked at most this often (T981 A5)
 LOG_DAYS = 14
 LOG_MAX_BYTES = 20 * 1024 * 1024
 TRACE_DAYS = 14                 # trace files of this many UTC days kept (by the date in the name)
@@ -593,7 +614,9 @@ def inputs_from_trace(obj):
 
 class Service:
     """The loop. Every seam a test needs is an argument: the clocks, the sleep, the process look
-    (`game`), the makers of the rig, the stream and the base."""
+    (`game`), the makers of the rig, the stream and the base. `make_stream(port, running)` is
+    called with the settings in force; the default one hands `sources.Stream` their
+    `stream_source` too."""
 
     def __init__(self, data_dir, dry=False, trace=False, clock=time.monotonic, wall=time.time,
                  sleep=time.sleep, cpu=time.process_time, game=None, make_rig=None,
@@ -604,7 +627,8 @@ class Service:
         self.game = game if game is not None else sources.Game()
         self._make_rig = make_rig if make_rig is not None else (lambda: sources.Rig(clock=clock))
         self._make_stream = make_stream if make_stream is not None else (
-            lambda port, running: sources.Stream(self.data, port, running))
+            lambda port, running: sources.Stream(self.data, port, running,
+                                                 source=self.settings.stream_source))
         if make_base is None:
             make_base = (lambda: FakeBase(clock, info=DRY_INFO)) if self.dry else live_base
         self.paths = {name: self.data / name for name in (LOCK, STOP, STATUS, SETTINGS, LEARNED)}
@@ -627,6 +651,7 @@ class Service:
         self.sdk_latched = False
         self.result = None
         self.state, self.why = None, None
+        self.stream_why, self._next_why = None, None    # the stream's why while waiting for it (T981 A5)
         self.looks = {}
         self._error_name = None
         self._called = False
@@ -736,6 +761,7 @@ class Service:
                 self._to_idle()
             self.looks = {}
             self.result = None
+            self.stream_why, self._next_why = None, None
             self._set_state("idle", "")
             delay = min(IDLE_WAKE_S, limits.IDLE_S)
         if now >= self._next_status:
@@ -763,7 +789,13 @@ class Service:
             self.logs.line("settings %s" % word)
         if self.sdk_latched and new.enabled is not True:
             self.sdk_latched = False              # the switch seen off leaves the latch
+        remake = new.stream_source != self.settings.stream_source
+        if remake:
+            self.logs.line("stream source=%s" % new.stream_source)
         self.settings, self.settings_word = new, word
+        if remake and self.stream is not None:   # close now; the tick makes it again (S4b)
+            self._close_stream()
+            self._next_make = None
         if self.stream is not None:
             try:
                 self.stream.set_port(new.stream_port)
@@ -927,6 +959,31 @@ class Service:
                     self._after(result, flags, None, now)
                 except Exception:
                     pass
+        try:
+            self._look_why(now)
+        except Exception:
+            pass
+
+    def _look_why(self, now):
+        """`stream_why` (plan T981 stage A5): while the state is waiting for the stream, the stream's
+        why() at most every WHY_S; None in every other state. Words only: a changed word is logged
+        and written at once, and nothing else follows from it."""
+        word = None
+        if (self.state, self.why) == ("waiting", "stream") and self.stream is not None:
+            if self._next_why is not None and now < self._next_why:
+                return
+            self._next_why = now + WHY_S
+            try:
+                got = self.stream.why()
+            except Exception:
+                got = None
+            word = got if isinstance(got, str) and got in sources.WHY_WORDS else None
+        else:
+            self._next_why = None
+        if word != self.stream_why:
+            self.stream_why = word
+            self.logs.line("stream why=%s" % (word.replace(" ", "_") if word else "-"))
+            self._write_status()
 
     def _after(self, result, flags, inputs, now, looks=None):
         self.result = result
@@ -1064,9 +1121,36 @@ class Service:
         except OSError as exc:
             self.logs.line("learned write failed %s" % type(exc).__name__)
 
+    def _close_stream(self):
+        """The stream closed: in `both` its comparer's line logged first (plan T1009 4.4); a stream
+        with no `summary`, or whose summary is not a line, logs nothing. Never raises."""
+        stream, self.stream = self.stream, None
+        if stream is None:
+            return
+        try:
+            summary = getattr(stream, "summary", None)
+            line = summary() if callable(summary) else None
+        except Exception:
+            line = None
+        if isinstance(line, str) and line:
+            self.logs.line(line)
+        try:
+            stream.close()
+        except Exception:
+            pass
+
+    def _stream_compare(self):
+        """`both`'s status block: the open stream's `compare()` when it is a dict, else None."""
+        try:
+            got = self.stream.compare() if self.stream is not None else None
+        except Exception:
+            return None
+        return got if isinstance(got, dict) else None
+
     def _to_idle(self):
         if self.base_open or self.rig is not None or self.stream is not None:
             self._close_base()
+        self._close_stream()
         for name in ("stream", "rig"):
             src = getattr(self, name)
             setattr(self, name, None)
@@ -1106,7 +1190,7 @@ class Service:
             last = lasts.get(name)
             effs[name] = {"on": es.on, "strength": _plain(es.strength), "playing": name in playing,
                           "last": _iso(last) if last is not None else None}
-        return {
+        st = {
             "schema": 1, "version": __version__, "written": _iso(self.wall()),
             "state": self.state, "why": self.why, "dry": self.dry,
             "switch": r.switch if r is not None and r.switch in ("on", "off") else None,
@@ -1114,6 +1198,8 @@ class Service:
             "muted": r.muted if r is not None and isinstance(r.muted, bool) else None,
             "sources": {"game": bool(self.game.running), "stream": bool(looks.get("stream")),
                         "stream_age_ms": int(age * 1000) if isinstance(age, (int, float)) else None,
+                        "stream_why": self.stream_why if (self.state, self.why) == ("waiting", "stream")
+                        and self.stream_why in sources.WHY_WORDS else None,
                         "rig": bool(looks.get("rig")), "ab6": bool(looks.get("ab6")),
                         "cockpit": bool(self.game.cockpit),
                         "sdk_file": self.sdk_word, "base": "open" if self.base_open else "closed",
@@ -1124,6 +1210,12 @@ class Service:
             "counts": {k: int(counts.get(k, 0)) for k in
                        ("commands", "refused", "faults", "lapsed", "errors")},
             "game_ffb_frames": int(self.model.ffb_frames)}
+        source = self.settings.stream_source
+        if source != settings_mod.DEFAULTS.stream_source:   # absent means `own` (plan T1009 S4b)
+            st["sources"]["stream_source"] = source
+            if source == sources.BOTH:
+                st["sources"]["stream_compare"] = self._stream_compare()
+        return st
 
     def _write_status(self):
         if self.state is None:                   # nothing worked out yet: no file with no state

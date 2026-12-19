@@ -60,6 +60,9 @@ TRACKER_ON = True
 # How long, in event time, rule `bought` holds Cargo after a commodity buy: two hours [user].
 # A buy exactly this old still fits; one second older does not.
 BOUGHT_HOLD_S = 7200
+# Plan T998 M-R2 (stage MG4): how long, in event time, rule `kiosk` holds Trade after a commodity kiosk's newest
+# line (`State.kiosk_t`): 15 minutes [user, Dec 18]. A line exactly this old still fits; one second older does not.
+KIOSK_VIEW_S = 900
 # The operator words of the rig's model (operatormode.py) that rule `operator` follows, and its view.
 OPERATOR_VIEWS = {"MINE": ("mining", "Mining"), "SALV": ("salvage", "Salvage")}
 
@@ -73,6 +76,9 @@ class Facts:
         # Plan T943 R-N6: the trade desk's pinned run while the desk is on and a step of it is open, else
         # None (`trade_pin` of the service's `hints["trade"]`, as given). Read by rule `trade_pin` only.
         self.trade_pin = trade_pin(trade)
+        # Plan T998 M-R2: the trade desk on (the hint a dict whose `enabled` is True, as `trade_pin` reads it).
+        # Read by rule `kiosk` only.
+        self.trade_on = isinstance(trade, dict) and trade.get("enabled") is True
         self.tz = tz                # the build's zone, for the times in a `why` (NP-R50); None: this computer's
         # Stage FW6: the rig's model (operatormode's {"operator", "laser"}, or None) and the pinned
         # mission id (or None), as given. Read by rules `operator`, `contracts` and `contract`; never
@@ -483,6 +489,19 @@ def _bought(f):
     return b if last - b["t"] <= BOUGHT_HOLD_S else None
 
 
+def _kiosk(f):
+    """Rule `kiosk` (plan T998 M-R2): the time of the commodity kiosk's newest line when the rule fits, else None.
+    In the game world, on foot, the trade desk on, no plan run current, no active contract, and the session's last
+    event at most KIOSK_VIEW_S after the kiosk's newest line (`State.kiosk_t`; event time, never the clock)."""
+    if f.game != "in_game" or not f.on_foot or not f.trade_on or f.run is not None or f.active:
+        return None
+    t = getattr(f.state, "kiosk_t", None)
+    last = f.state.session["last_t"]
+    if not isinstance(t, (int, float)) or isinstance(t, bool) or last is None:
+        return None
+    return t if 0 <= last - t <= KIOSK_VIEW_S else None
+
+
 def _bought_why(f):
     b = _bought(f)
     # The commodity's name from the reference table; never the resource's id, which is a GUID.
@@ -524,6 +543,10 @@ RULES = [
     # Plan T943 R-N6: directly after `bought`, the trade desk's pinned run while a step of it is open
     # (the desk on), with Now's key (`_context`'s last line), so a view picked by hand outlives it.
     ("trade_pin", lambda f: f.trade_pin is not None, "cargo", lambda f: "A pinned trade run"),
+    # Plan T998 M-R2 (stage MG4): directly after `trade_pin`, Trade at a commodity kiosk on foot for 15 minutes of
+    # event time (the desk on), with Now's key (`_context`'s last line), so a view picked by hand outlives it.
+    ("kiosk", lambda f: _kiosk(f) is not None, "trade",
+     lambda f: "Used a commodity kiosk at %s" % _why_time(f, _kiosk(f))),
     ("else", lambda f: True, "now",
      lambda f: "Nothing more specific in the log"),
 ]
@@ -557,7 +580,8 @@ def _context(rule, f):
     # `refinery_here` come here too, on purpose (PLAN T277 §4.9): they are Now's variants at one
     # place, so a pick made under Now survives a sale logged here, and one made while they show
     # survives their time running out. Stage FW6's `bought` too, for the same reason, and plan T943's
-    # `trade_pin`: so `pick()` makes the same key with or without the trade hint, and needs none.
+    # `trade_pin` and plan T998's `kiosk`: so `pick()` makes the same key with or without the trade hint, and
+    # needs none.
     return "now:%s" % f.here
 
 

@@ -19,3 +19,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Files under scsdk/proto/, scsdk/fields.toml and scsdk/bridge/src/profile.rs are Cloud Imperium Games' or adapted from theirs, under the Star Citizen Developer Terms and Licence in scsdk/LICENSE-CIG.txt; the MIT licence does not cover them.

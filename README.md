@@ -369,13 +369,14 @@ tools/              regeneration and validation scripts (run from the project ro
 dashboard/          SC Dashboard: a side-screen companion that reads the game's log (Windows, Python 3)
 prompts/            the role prompts and settings behind the Claude crew setup
 cockpit/            the AB6 base's "Star Citizen" preset from MOZA Cockpit, and how to check and install it
+scsdk/              Cloud Imperium Games' Star Citizen SDK, pinned: its telemetry layout and field catalog, under its own licence
 ```
 
 Each folder above has its own README with the details:
 [`diagrams/`](diagrams/README.md) · [`cards/`](cards/README.md) ·
 [`reference/`](reference/README.md) · [`tools/`](tools/README.md) ·
 [`dashboard/`](dashboard/README.md) · [`prompts/`](prompts/README.md) ·
-[`cockpit/`](cockpit/README.md). (You'll also see `CLAUDE.md`
+[`cockpit/`](cockpit/README.md) · [`scsdk/`](scsdk/README.md). (You'll also see `CLAUDE.md`
 files scattered through the repo, and a `SCBOT.md` at the root — those are working notes
 and my session brief for the Claude AI assistant, and aren't needed by human readers.)
 
@@ -500,6 +501,30 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
 
 ---
 
+## Privacy, limits and support
+
+This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space
+Industries or Cloud Imperium Games.
+
+- **Game data stays on your PC.** The tools here read the game's own files, its log and (when you
+  switch it on) its local telemetry stream, on this PC only. Telemetry never leaves the PC: the
+  dashboard and the force-feedback service use it where they run, and what they keep (settings,
+  session summaries, recordings) stays in git-ignored folders such as `dashboard/data/` and
+  `ffb/data/`. Nothing here presses game actions through the telemetry service.
+- **What goes online, and only when you ask for it:** trade lookups (`tools/trade.py` and the
+  dashboard's trade desk) send commodity names, your ship, a place and a star system to the
+  community trade sites they read (sc-trade.tools, UEX and SC CargoDeck), and never your balance:
+  a budget is applied on this PC. Downloads (MOZA's SDK, Cloud Imperium Games' SDK releases from
+  GitHub, SCMDB's pay estimates) send nothing of yours beyond the request itself. The optional
+  Claude terminal is Claude Code, under Anthropic's terms.
+- **Limits:** the tools show only what the game writes to its log and sends on its stream, and
+  Cloud Imperium Games say the telemetry service may change between game releases. The dashboard
+  and the force-feedback service run on Windows, and the profile and the cards are made for a MOZA
+  MHG grip, AB6 base and MTQ throttle.
+- **Support and privacy:** report problems and ask privacy questions in the repo's
+  [issue tracker](https://github.com/bshehram/starcitizen-moza-hotas/issues). Don't post your
+  telemetry passphrase or other private details in an issue.
+
 ## Contributing
 
 I maintain this solo, but **PRs are welcome and I'll review them** — corrections, bindings for
@@ -539,6 +564,8 @@ These third-party *inputs* are **not** covered by the MIT license and remain the
   shops and more), read from the same game data; and
 - the **refinery yield rows** in `dashboard/reference/refineries.json`, from
   [UEX](https://uexcorp.space/)'s player-reported data.
+- **Cloud Imperium Games' SDK files** in `scsdk/`. Files under `scsdk/proto/`, `scsdk/fields.toml` and `scsdk/bridge/src/profile.rs` are Cloud Imperium Games' or adapted from theirs, under the Star Citizen Developer Terms and Licence in `scsdk/LICENSE-CIG.txt`; the MIT licence does not cover them (CIG's notice is beside it, in
+  `scsdk/NOTICE-CIG.txt`).
 
 Star Citizen is a trademark of Cloud Imperium Games. This is an unofficial, fan-made config and
 is not affiliated with or endorsed by CIG or MOZA.

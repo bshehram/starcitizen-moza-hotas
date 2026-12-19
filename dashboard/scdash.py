@@ -2,6 +2,7 @@
 
     python dashboard/scdash.py start                    # the background service; waits until it answers
     python dashboard/scdash.py status [--json]          # running or not, port, game, memory, last event
+    python dashboard/scdash.py telemetry-facts          # the game's telemetry facts this session, from files only
     python dashboard/scdash.py stop                     # stops it, and it stays stopped until `start`
     python dashboard/scdash.py run                      # the service in the foreground, until Ctrl+C
     python dashboard/scdash.py replay "26 Nov 26 (15 11 12)"   # a past log, at speed, on port 47827
@@ -143,6 +144,14 @@ def main(argv=None):
     ss.add_argument("--port", type=_port_arg, help="the port, when there is no run.json")
     ss.add_argument("--json", action="store_true", help="the same as data, for scripts")
 
+    tf = sub.add_parser("telemetry-facts", help="what the game's files say about its telemetry this session: the log's "
+                                                "lines (a passphrase masked), the game's switches, the service's "
+                                                "lines; reads files only and connects to nothing but the dashboard")
+    tf.add_argument("--log", help="the game's log (default: LIVE\\Game.log)")
+    tf.add_argument("--live", help="the game's LIVE folder, for its profile and user.cfg (%s; with --log alone, "
+                                   "the log's folder)" % LIVE_DEFAULT)
+    tf.add_argument("--data", help="the dashboard's data folder, for service.log (default dashboard/data)")
+
     rp = sub.add_parser("replay", help="serve the dashboard from a past log, at speed, on a port of its own")
     rp.add_argument("log", help="a log file, or a piece of a session's name (a backup's, or the current "
                                 "Game.log's) such as \"26 Nov 26 (15 11 12)\"")
@@ -189,7 +198,7 @@ def main(argv=None):
 
     args = ap.parse_args(argv)
     return {"timeline": cmd_timeline, "record": cmd_record, "last": cmd_last, "frames": cmd_frames, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
-            "status": cmd_status, "replay": cmd_replay, "open": cmd_open,
+            "status": cmd_status, "telemetry-facts": cmd_telemetry_facts, "replay": cmd_replay, "open": cmd_open,
             "shortcut": cmd_shortcut, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
 
 
@@ -644,7 +653,95 @@ def cmd_status(args):
 def _telemetry_words(t):
     """`status`'s one line about the game's telemetry stream (the `telemetry` block, stage 6b-B):
     the condition in words, the port the game's log announced, the reader's own reason when it
-    waits. No reading value is in the block, so none can be here."""
+    waits. No reading value is in the block, so none can be here.
+
+    5.0 (plan T981 stage A4): "refused" and "off in game" have words of their own, and the two
+    cautions of the game's side (its Trigger Actions option on, its local services open to other
+    computers) each add a line of their own under it, so the one string may hold three lines."""
+    text = _telemetry_condition_words(t)
+    side = t.get("game_side") if isinstance(t.get("game_side"), dict) else {}
+    for key, words in (("triggers", "the game's Trigger Actions option is on"),
+                       ("external", "the game's local services accept other computers")):
+        if side.get(key) is True:
+            text += "\n  Caution   %s" % words
+    return text + _telemetry_source_words(t)
+
+
+def _telemetry_source_words(t):
+    """Plan T1009 stage S4a: the reader's source and the bridge, as lines under the condition, only
+    when the block names a source other than "own" (an "own" block is today's, and so are its
+    lines): `Source`, then `Bridge` (its state, reason, SDK tag, frames, gaps and exits), and in
+    "both" `Compare` (the comparer's counters). Counters and fixed words only."""
+    source = t.get("source")
+    if source not in ("both", "sdk"):
+        return ""
+    num = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else 0      # noqa: E731
+    word = lambda v: v if isinstance(v, str) and v else "?"                          # noqa: E731
+    text = "\n  Source    %s" % {"both": "both (the dashboard's own reader feeds the page; CIG's bridge "
+                                          "runs beside it, compared)",
+                                  "sdk": "sdk (CIG's bridge feeds the page)"}[source]
+    reader = t.get("reader") if isinstance(t.get("reader"), dict) else {}
+    br = reader.get("bridge") if isinstance(reader.get("bridge"), dict) else None
+    if br is None:
+        text += "\n  Bridge    none made"
+    else:
+        hello = br.get("bridge") if isinstance(br.get("bridge"), dict) else {}
+        reason = br.get("reason") if isinstance(br.get("reason"), str) and br.get("reason") else ""
+        text += "\n  Bridge    %s%s; sdk %s; frames %d; gaps %d; exits %d" % (
+            word(br.get("state")), " (%s)" % reason if reason else "", word(hello.get("sdk_tag")),
+            num(br.get("frames")), num(br.get("gap_total")), num(br.get("exits")))
+    cmp_ = reader.get("compare") if isinstance(reader.get("compare"), dict) else None
+    if source == "both" and cmp_ is not None:
+        text += "\n  Compare   paired %d, same %d, differ %d, missed %d, no bridge %d" % tuple(
+            num(cmp_.get(k)) for k in ("paired", "same", "differ", "missed", "no_bridge"))
+    return text
+
+
+def cmd_telemetry_facts(args):
+    """`telemetry-facts` (plan T981 stage A7): `telemetry_facts.facts` over the followed log, the game's
+    LIVE folder and the data folder, with the dashboard's own status's telemetry line(s). The one
+    request made is the status call `status` makes, to the dashboard's own port (never the game's).
+    With --log alone, the game's side is read from the log's folder, as the service reads it."""
+    from scdash import service, telemetry_facts
+    from scdash.words import clean_all
+    paths, settings, notes, log = _resolve(args)
+    if log is None:
+        print(_live_unknown(True), file=sys.stderr)
+        return 2
+    if not log.is_file():
+        print("No log at %s" % log, file=sys.stderr)
+        return 2
+    live = Path(args.live).resolve() if args.live else log.parent
+    lines = []
+    try:
+        info = service.instance_info(paths, settings["port"])
+        st = service.instance_status(info) if info["healthy"] else None
+    except Exception as e:                         # a failure to ask is not a failure of the facts
+        info, st = None, None
+        lines.append("The service could not be asked (%s): the service is not running, as far as this "
+                     "command can tell" % e.__class__.__name__)
+    if info is not None:
+        if info["hung"]:
+            lines.append("The service runs but does not answer (pid %s)" % info["run"]["pid"])
+        elif not info["healthy"]:
+            lines.append("The service is not running (data %s)" % paths.data)
+        elif not isinstance(st, dict):
+            lines.append("The service runs on port %d but did not answer its status call" % info["port"])
+        elif isinstance(st.get("telemetry"), dict) and st["telemetry"]:
+            lines += ("Status: Telemetry %s" % _telemetry_words(clean_all(st["telemetry"]))).split("\n")
+        else:
+            lines.append("The service runs on port %d; its status has no telemetry block" % info["port"])
+    from scdash import config as configlib
+    source = configlib.telemetry_source(settings.get("telemetry"))
+    code, out = telemetry_facts.facts(log, live, paths.data, service_lines=[x.strip() for x in lines],
+                                      source=source)
+    for line in out:
+        print(line)
+    return code
+
+
+def _telemetry_condition_words(t):
+    """`_telemetry_words`' first line: the condition."""
     cond = t.get("condition")
     reader = t.get("reader") if isinstance(t.get("reader"), dict) else {}
     reason = reader.get("reason") if isinstance(reader.get("reason"), str) else ""
@@ -659,11 +756,17 @@ def _telemetry_words(t):
                 "no log": "off: no log is followed"}.get(t.get("why_off"), "off")
     if cond == "idle":
         return "idle: the game is not running"
+    if cond == "refused":
+        return "Telemetry refused on port %s%s" % (port, ": %s" % reason if reason else "")
+    if cond == "off in game":
+        return "Telemetry off in the game's options"
     if cond == "not announced":
         return "not announced by the game this session%s" % (": %s" % detail if detail else "")
     if cond == "no layout":
         why = detail or reason
         return "no layout to read the stream with%s" % (": %s" % why if why else "")
+    if cond == "no bridge":                        # plan T1009 S4a: CIG's bridge cannot run (source sdk)
+        return "no bridge: CIG's bridge cannot run%s" % (": %s" % reason if reason else "")
     if cond == "streaming":
         text = "streaming on port %s%s" % (port, " (no new readings)" if reader.get("stale") else "")
     elif cond == "waiting":

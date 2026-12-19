@@ -18,6 +18,7 @@ import scdash_testlib as lib
 from scdash import events as E, pipeline
 from scdash import state as S
 from scdash.state import State
+from scdash.words import iso
 
 SAMPLE = "kiosk/kiosk_hold.log"
 K = "CEntityComponentCommodityUIProvider"
@@ -361,9 +362,72 @@ class KioskSampleTest(unittest.TestCase):
         self.assertEqual(a.bought, b.bought)
         self.assertEqual(list(a.feed), list(b.feed))
         da, db = a.to_dict(), b.to_dict()
-        for k in ("kiosk", "kiosk_lists", "lost", "trade", "session"):
+        for k in ("kiosk", "kiosk_t", "kiosk_lists", "lost", "trade", "session"):
             da.pop(k), db.pop(k)
         self.assertEqual(da, db)
+
+
+
+class KioskTimeTest(unittest.TestCase):
+    """Plan T998 M-R3 (stage MG4): `State.kiosk_t`, the event time of the newest commodity-kiosk line of any of
+    four kinds, for the view rule `kiosk`; None at the start and wherever `kiosk` is reset; in the state's dict
+    as `kiosk_t`. Invented lines and ids."""
+
+    OFFER = ("[Notice] <%s::LoadShopInventoryData::<lambda_1>::operator ()> AddingCommodityBox - playerId[1] "
+             "shopId[2] shopName[SCShop_X] commodityName[ResourceType.Waste] Available Box Sizes:  boxSize[1] "
+             "boxSize[2] [Team_CoreGameplayFeatures][Shops][UI]" % K)
+
+    def test_none_at_the_start(self):
+        self.assertIsNone(State(lib.NAMES).kiosk_t)
+        self.assertIsNone(run().kiosk_t)
+        self.assertIsNone(run().to_dict()["kiosk_t"])
+
+    def test_each_of_the_four_kinds_sets_it_to_its_own_time(self):
+        for ev in (E.KioskShip("s", 10, 100.0, V), E.KioskItem("s", 10, 100.0, "x", None, ((2.0, 3),)),
+                   E.KioskLocation("s", 10, 100.0, V), E.ShopOffer("s", 10, 100.0, "SCShop_X", "ResourceType.Waste")):
+            with self.subTest(ev.kind):
+                st = run(E.KioskShip("s", 9, 50.0, W), ev)
+                self.assertEqual(st.kiosk_t, 100.0)
+                st.apply(E.GameVersion("s", 11, 130.0, "4.10"))          # a later line of another kind
+                self.assertEqual(st.kiosk_t, 100.0, "only a kiosk line moves it")
+
+    def test_the_newest_wins_whatever_its_kind(self):
+        st = run(E.KioskShip("s", 10, 100.0, V), E.KioskItem("s", 11, 100.5, "x", None, ((2.0, 1),)),
+                 E.KioskLocation("s", 12, 101.0, V), E.ShopOffer("s", 13, 140.0, "SCShop_X", "ResourceType.Waste"))
+        self.assertEqual(st.kiosk_t, 140.0)
+        st.apply(E.KioskItem("s", 14, 150.0, "x", None, ((1.0, 1),)))
+        self.assertEqual(st.kiosk_t, 150.0)
+
+    def test_an_offer_list_with_no_ship_line_sets_it_and_makes_no_feed_line(self):
+        """The Dec 7 shape (ruling d of the stage's brief): the offer list loads, and no ship line follows."""
+        offer = one(self.OFFER)
+        self.assertEqual(offer.kind, "shop_offer")
+        st = run()
+        before = len(st.feed)
+        lines = st.apply(dataclasses.replace(offer, session="s", offset=20, t=200.0))
+        self.assertEqual(st.kiosk_t, 200.0)
+        self.assertEqual(lines, [])
+        self.assertEqual(len(st.feed), before)
+        self.assertIsNone(st.kiosk["ship"], "the kiosk's ship is not touched")
+
+    def test_a_respawn_and_leaving_the_world_clear_it(self):
+        st = run(E.ShopOffer("s", 10, 100.0, "SCShop_X", "ResourceType.Waste"))
+        st.apply(E.Spawned("s", 11, 120.0))                                       # a respawn
+        self.assertIsNone(st.kiosk_t)
+        st = run(E.KioskShip("s", 10, 100.0, V), E.FrontEnd("s", 11, 110.0, "x"))  # back to the menu
+        self.assertEqual(st.session["game"], "menu")
+        self.assertIsNone(st.kiosk_t)
+        st = run(E.KioskLocation("s", 10, 100.0, V))
+        st.apply(E.SessionStart("t", 0, 200.0, "t", None, None))                  # a new launch
+        self.assertIsNone(st.kiosk_t)
+
+    def test_the_dict_carries_it(self):
+        st = run(E.KioskItem("s", 10, 100.0, "x", None, ((2.0, 3),)))
+        d = st.to_dict()
+        self.assertEqual(d["kiosk_t"], iso(100.0))
+        self.assertIsInstance(d["kiosk_t"], str)
+        self.assertEqual(list(d).index("kiosk_t"), list(d).index("kiosk") + 1, "beside `kiosk`")
+        json.dumps(d)
 
 
 if __name__ == "__main__":

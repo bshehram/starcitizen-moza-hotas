@@ -82,7 +82,7 @@
   // part, the head, the name and the first group's first CTL_KEEP rows, carries the block's level.
   const HANDS_CONTEXTS = ["ground", "tool", "foot"];
   const HANDS_STRIP_VIEWS = new Set(["travel", "mining", "salvage", "combat", "cargo"]);
-  const HANDS_FOOT_VIEWS = new Set(["now", "mission", "contracts", "refinery", "crafting", "selling"]);
+  const HANDS_FOOT_VIEWS = new Set(["now", "mission", "contracts", "refinery", "crafting", "selling", "trade"]);
   const HANDS_LATER_AT = 7.5;          // in the strip's place: a row of a group after the first (after the type steps)
   const HANDS_BAND = Object.freeze({   // on HANDS_FOOT_VIEWS, highest first (KY-V20)
     steps: 9.8,                        // its type steps (the block's own data-shrink)
@@ -107,7 +107,7 @@
   const VIEW_LIST = [
     ["now", "Now", "dot"], ["travel", "Travel", "jump"], ["mining", "Mining", "pick"],
     ["salvage", "Salvage", "salv"], ["combat", "Combat", "target"], ["cargo", "Cargo", "box"],
-    ["mission", "Mission", "doc"], ["contracts", "Contracts", "flag"], ["refinery", "Refinery", "flask"], ["crafting", "Crafting", "doc"],
+    ["mission", "Mission", "doc"], ["contracts", "Contracts", "flag"], ["refinery", "Refinery", "flask"], ["crafting", "Crafting", "doc"], ["trade", "Trade", "coin"],
     ["selling", "Selling", "sell"],
     ["preflight", "Preflight", "stick"], ["idle", "Idle", "moon"], ["reference", "Rig reference", "stick"],
   ];
@@ -115,7 +115,7 @@
   const VIEW_ICON = Object.fromEntries(VIEW_LIST.map((v) => [v[0], v[2]]));
   // Views drawn as an activity (a head, a hero, the controls): their feed is 3 lines in landscape.
   const SHORT_FEED = new Set(["travel", "mining", "salvage", "combat", "cargo", "mission", "refinery",
-                              "crafting", "selling", "preflight", "idle"]);
+                              "crafting", "selling", "preflight", "idle", "trade"]);
 
   const $ = (id) => document.getElementById(id);
   const ui = {
@@ -3542,6 +3542,133 @@
       lots.length ? groups : null,
       cbList(hd.notes).map((x) => tdCut(tdLine(tdQ(x.text), x.tone === "warn", "dot"), x.tone === "warn" ? null : lv.notes))),
       pinned && lots.length ? lv.firstPinned : null);
+  }
+  /* Plan T998 stage MG4 part P (M-G1 to M-G10; the design T1001 drew as placement A, the user's pick of Dec 18): the
+     view Trade, the best margins for a trade bought here and sold within the system, and from it to another. One desk
+     frame: the desk's head line as tdHead draws it, without the `for` line (mgHead: the coin, "Trade desk", the asked
+     or busy line, the one Ask button), `desk.fail` (ruling c) as one warning line, then the margins block (`margins`,
+     views.margins_block's own return). Every text is a key's value in a text node of its own, "?" for a null; the page's
+     only words are the captions "Trade", "Trade desk", "Asking", "since", "old answer", "Best margins", "Buy", "Sell",
+     "a SCU", "here", "Pin", "Pinned", "+N more" and "No trade desk". The looks by key only (M-M7): the warning look
+     where `tone`, `age_tone`, `stock_tone` or `note_tone` is "warn" and for `fail` and `moved`; "here" where `here`
+     is true; the pinned look where `pinned` is true; the old look where `asked.stale` is true; the find icon where
+     `state` is "never". No sentence is read. Presses (M-G2), each through change() once: Ask `POST /api/trade/ask`
+     {} (disabled exactly when `can_ask` is false or `busy` is set, reading "Asking" while busy; an answer with
+     `started` false shows TD_STARTED), a row's Pin `POST /api/trade/pin` {"key": <its key>}, a pinned row's {"key":
+     null} (tdPin). What gives way is MG_LV, highest first (M-G6, M-G7). Never: the view's head, the desk's head line
+     and its button, `fail`, `moved`, a "warn" note, the "never" note, a division's head, its `empty`, its first row,
+     and in any row the commodity, the margin, the percent, the check tag, the Pin, each end's word, place, system,
+     price, age and source, a "warn" stock. The on-foot hands block goes before all of it (HANDS_FOOT_VIEWS, KY-V20). */
+  const MG_LV = Object.freeze({
+    row3out: 3.9, row3in: 3.85,          // the third row of the out list, of the within list
+    sub23: 3.7,                          // the sub-lines of rows 2 and 3 (never a "warn" stock)
+    row2out: 3.5, row2in: 3.45,          // the second row of the out list, of the within list
+    note: 3.35,                          // a note with no tone, `state` "ok" only
+    left: 3.3, above: 3.2, fees: 3.1,    // a division's `left` and `above`, the block's fee line
+    age: 2.9,                            // a division's `age_note`
+    sub1: 2.8,                           // row 1's sub-lines (never a "warn" stock)
+    srcSub: 2.6,                         // the source line's `sub`
+    src: 2.4,                            // the source line whole (M-G7, ruling e)
+    cap: 2.2,                            // the block's caption line with `system.text`, `state` "ok" only (M-G7, ruling e)
+  });
+  // the check tag: boxed, amber, the warning icon exactly when `tone` is "warn"; the model's `word` and `detail` as given
+  function mgCheck(c) {
+    const k = cbObj(c);
+    if (!k) return h("span", "tdck tdck--none", "?");
+    const warn = k.tone === "warn";
+    return h("span", "tdck mgck" + (warn ? " tdck--warn" : ""), warn ? icon("warn") : null, tdQ(k.word),
+      cbStr(k.detail) ? h("span", "tdck__d", k.detail) : null);
+  }
+  // one end: its word, the place (two lines, then an ellipsis) with its `where`, system and "here", the price, age and
+  // source (never shrink); under it the stock (amber by `stock_tone`, then never giving way) and, on the sell end, the
+  // other buyers
+  function mgEnd(word, e, others, subAt) {
+    const x = cbObj(e) || {};
+    const swarn = x.stock_tone === "warn";
+    const bits = [cbStr(x.stock) ? h("span", "mge__stock" + (swarn ? " mge__stock--warn" : ""), swarn ? icon("warn") : null, x.stock) : null,
+      cbStr(others) ? h("span", "mge__others", others) : null].filter((n) => n);
+    const sub = bits.length ? h("div", "mge__sub", bits) : null;
+    return h("div", "mge",
+      h("span", "tde__w", word),
+      tdTitled(h("span", "mge__at clamp2", h("span", "mge__place", tdQ(x.place)),
+        h("span", "mge__sys", " · ", cbStr(x.where) ? [x.where, " · "] : null, tdQ(x.system)),
+        x.here === true ? h("span", "gc__here", "here") : null), x.place),
+      h("span", "mge__keep", h("b", "mge__p num", tdQ(x.price)),
+        h("span", "mge__age num" + (x.age_tone === "warn" ? " mge__age--old" : ""), tdQ(x.age)), h("span", "mge__src", tdQ(x.src))),
+      sub && !swarn ? tdCut(sub, subAt) : sub);
+  }
+  // a row: the commodity (two lines, then an ellipsis) and the trip; the percent, the check tag and the pin; the margin,
+  // the row's largest figure, with "a SCU"; the two ends. `at` its level (null: it never gives way), counted on its
+  // list's "+N more"
+  function mgRow(r, at, subAt) {
+    const ck = cbObj(r.check), trip = cbObj(r.trip);
+    const tripLine = trip && (trip.jumps !== 0 || cbStr(trip.text))
+      ? h("div", "mgr__trip", icon("jump"), h("span", "", tdQ(trip.text))) : null;
+    const n = h("div", "mgr" + (ck && ck.tone === "warn" ? " mgr--warn" : "") + (r.pinned === true ? " mgr--pinned" : ""),
+      h("div", "mgr__what", tdTitled(h("span", "mgr__c clamp2", tdQ(r.commodity)), r.commodity), tripLine),
+      h("div", "mgr__act", h("span", "mgr__pct num", tdQ(r.margin_pct)), mgCheck(ck), tdPin(r, false)),
+      h("div", "mgr__money", h("b", "mgr__m num", tdQ(r.margin)), h("span", "mgr__u", "a SCU")),
+      h("div", "mgr__ends", mgEnd("Buy", r.buy, null, subAt), mgEnd("Sell", r.sell, r.more_buyers, subAt)));
+    return at === null || at === undefined ? n : countRow(n, at);
+  }
+  // a division: its head on a hairline, `empty`, the rows (the first never gives way), "+N more", its small lines
+  function mgDiv(dv) {
+    const rows = cbList(dv.rows);
+    const out = dv.key === "out";
+    const lv = (k) => (k === 0 ? null : k === 1 ? (out ? MG_LV.row2out : MG_LV.row2in) : (out ? MG_LV.row3out : MG_LV.row3in));
+    const list = h("div", "mgl", rows.map((r, k) => mgRow(r, lv(k), k === 0 ? MG_LV.sub1 : MG_LV.sub23)),
+      cgMore("td-more", num(dv.more) ? dv.more : 0, ""));
+    list.dataset.moreScope = "";
+    return h("div", "mgd",
+      h("div", "tdlist__h mgd__h", tdCap(tdQ(dv.head))),
+      cbStr(dv.empty) ? h("p", "mgd__empty", dv.empty) : null,
+      rows.length || (num(dv.more) && dv.more > 0) ? list : null,
+      cbStr(dv.age_note) ? tdCut(tdLine(dv.age_note, false, "clock"), MG_LV.age) : null,
+      cbStr(dv.above) ? tdCut(tdLine(dv.above, false, "dot"), MG_LV.above) : null,
+      cbStr(dv.left) ? tdCut(h("p", "mgd__left", dv.left), MG_LV.left) : null);
+  }
+  // the block: its caption and the system line, the source line, `moved`, the note, the two divisions, the fee line
+  function mgBlock(mg) {
+    const st = mg.state, sys = cbObj(mg.system) || {}, src = cbObj(mg.source);
+    const warn = mg.note_tone === "warn";
+    return h("div", "mg",
+      tdCut(h("div", "tdlist__h mg__h", tdCap([icon("sell"), "Best margins"], "mg__cap"), h("span", "mg__sys", tdQ(sys.text))),
+        st === "ok" ? MG_LV.cap : null),
+      st === "ok" && src ? tdCut(h("p", "tdh__src mg__src", h("b", "", tdQ(src.text)), cbStr(src.sub) ? cut(h("span", "", src.sub), MG_LV.srcSub) : null),
+        MG_LV.src) : null,
+      cbStr(mg.moved) ? tdLine(mg.moved, true) : null,
+      cbStr(mg.note) ? tdCut(tdLine(mg.note, warn, st === "never" ? "find" : "dot"), warn || st !== "ok" ? null : MG_LV.note) : null,
+      st === "ok" ? h("div", "mg__divs", cbList(mg.divisions).map(mgDiv)) : null,
+      st === "ok" && cbStr(mg.fees) ? tdCut(h("p", "mg__fees", mg.fees), MG_LV.fees) : null);
+  }
+  // the head: tdHead's first line (the coin, "Trade desk", the asked or busy line) and the one button; no `for` line
+  function mgHead(d) {
+    const busy = d.busy !== null && d.busy !== undefined;
+    const bz = cbObj(d.busy) || {}, asked = cbObj(d.asked);
+    const old = !!asked && asked.stale === true;
+    const when = busy ? h("span", "tdh__asked tdh__asked--busy", icon("clock"), tdQ(bz.text), " since ", tdQ(bz.when))
+      : asked ? h("span", "tdh__asked" + (old ? " tdh__asked--old" : ""), icon("clock"), tdQ(asked.text), " · ", tdQ(asked.age),
+                  old ? [" · ", tdCap("old answer")] : null)
+      : null;
+    const btn = h("button", "pbtn tdh__btn", icon("find"), busy ? "Asking" : tdQ(d.ask_word));
+    btn.type = "button";
+    btn.dataset.td = "ask";
+    btn.disabled = d.can_ask === false || busy;
+    btn.addEventListener("click", (e) => change("/api/trade/ask", {}, e.currentTarget, "The trade desk",
+      (a) => { if (a && a.started === false) toast(TD_STARTED); }, e));
+    return h("div", "tdh", h("div", "tdh__k", icon("coin"), tdCap("Trade desk"), when), btn);
+  }
+  /* The view Trade (M-R1, M-G9): its head, then one desk frame with mgHead, `desk.fail` and the margins; `off` a string
+     (the desk off, or a replay) draws the view's empty block "No trade desk" with that sentence and nothing else, and
+     `off` null with `desk` null the same block with "?". `margins` null draws the head alone. */
+  function vTrade(m, b) {
+    const out = [headBlock("trade", null, b)];
+    if (cbStr(m.off)) { out.push(emptyBlock("No trade desk", m.off)); return out; }
+    const d = cbObj(m.desk), mg = cbObj(m.margins);
+    if (!d) { out.push(emptyBlock("No trade desk", "?")); return out; }
+    out.push(B("desk", "frame td mgv", { desk: d, mg: mg }, (x) => h("div", "", mgHead(x.desk),
+      cbStr(x.desk.fail) ? tdLine(x.desk.fail, true) : null, x.mg ? mgBlock(x.mg) : null)));
+    return out;
   }
   function tdBlocks(m, haul) {               // the pinned run, then the desk; none without the keys (R-G1, R-G3)
     const out = [];
@@ -8334,7 +8461,7 @@
 
   const RENDERERS = {
     now: vNow, travel: vTravel, mining: vMining, salvage: vSalvage, combat: vCombat, cargo: vCargo,
-    mission: vMission, contracts: vContracts, refinery: vRefinery, crafting: vCrafting, selling: vSelling, preflight: vPreflight, idle: vIdle,
+    mission: vMission, contracts: vContracts, refinery: vRefinery, crafting: vCrafting, trade: vTrade, selling: vSelling, preflight: vPreflight, idle: vIdle,
     reference: vReference,
   };
 
@@ -8792,8 +8919,11 @@
   };
   // The trade desk's help line (plan T943 R-G9: the sentence the user kept, Dec 17; plan T964 H-G7 adds the commodities'
   // names, the user's yes of Dec 17), the same in a replay, where the switch is disabled as System stats' is.
-  const SET_TD_HELP = "On: Cargo has a trade desk. Only a press of its button goes online, to UEX, sc-trade.tools and SC CargoDeck; " +
-    "it sends your ship, its hold, your balance as the budget and the names of the commodities you carry, nothing else about you.";
+  // Plan T1000 T1 (Dec 18): the balance no longer goes out; the reader applies it here (DECISIONS ST-20). Plan T998
+  // M-G5 (Dec 18): Trade has the desk too, and a press sends the star system (DECISIONS ST-21).
+  const SET_TD_HELP = "On: Cargo and Trade have a trade desk. Only a press of its button goes online, to UEX, sc-trade.tools and " +
+    "SC CargoDeck; it sends your ship, its hold, the names of the commodities you carry and the star system you are in, " +
+    "nothing else about you; your balance stays on this PC.";
   const SET_BASE = /^\d{1,3},\d{1,3},\d{1,3}$/;
   // The page's own reading of the color field, for the swatch alone: Apply always sends what was
   // typed, and the service decides (theme.parse_base).

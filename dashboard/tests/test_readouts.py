@@ -51,9 +51,11 @@ CHECKED = frozenset({"decoys", "noise",
 # What readouts.USED holds that the user has not compared: QT fuel, the main power lamp, the seat
 # and the vehicle's class, the jump rule's two flags, since stage M1 the master mode's
 # quantum-drive light and 5.0's master mode field (`warn_shld` is not used: T166 F5), and since
-# T761 the drive mark's G-safe (readouts.JUMP_MARK), and since T787 the vehicle's type (`ship.type`).
+# T761 the drive mark's G-safe (readouts.JUMP_MARK), and since T787 the vehicle's type (`ship.type`),
+# and since stage B2 5.0's own word for the jump (readouts.JUMP_FIELD).
 NOT_CHECKED = {"fuel_quantum_frac", "power_powerplants", "locomotion", "in_vehicle", "crew_role",
-               "vehicle_class", "vehicle_type", "speed_limiter", "esp", "warn_qdrv", "master_mode", "g_safe"}
+               "vehicle_class", "vehicle_type", "speed_limiter", "esp", "warn_qdrv", "master_mode", "g_safe",
+               "qt_state"}
 
 
 # --------------------------------------------------------------------------- synthetic stream
@@ -416,7 +418,8 @@ class CleanTest(unittest.TestCase):
         self.assertEqual(set(ro.USED) - tr.VERIFIED, NOT_CHECKED)
         # The shown set's parts are all readings the model uses, and cover it but for nothing.
         self.assertEqual(set(ro.BAND) | set(ro.MASTER_RULE) | set(ro.MASTER_FIELD) | set(ro.NEVER_SHOWN)
-                         | {"balance_auec", "fuel_quantum_frac", "speed_mps", "speed_limiter", "esp", "g_safe", "vtol"},
+                         | {"balance_auec", "fuel_quantum_frac", "speed_mps", "speed_limiter", "esp", "g_safe", "vtol",
+                            ro.JUMP_FIELD},
                          set(ro.USED))
         with mock.patch.object(tr, "VERIFIED", frozenset({"speed_mps"})):
             info = tr.Readings(SCHEMA, fake.RESPONSE).info
@@ -663,10 +666,12 @@ class MasterModeTest(unittest.TestCase):
         for obj in (rule_scm, rule_nav, rule_none, seated(annun=None)):
             self.assertEqual(self.master(obj, "NAVIGATION", True), "NAV")
             self.assertEqual(self.master(obj, "SCM", True), "SCM")
-            # STEALTH, nothing sent (UNSPECIFIED is None after the table), or anything else: not known,
-            # never the rule's guess.
-            for v in ("STEALTH", None, "NAV", "scm", "Navigation", 1, True, "", "SCM ", ["SCM"], {"mode": "SCM"}):
-                self.assertIsNone(self.master(obj, v, True), repr(v))
+            # Stage B2 (plan T1009 R-B4, T1029; until then each of these was None, never the rule's guess):
+            # STEALTH is the field's own word; nothing sent (UNSPECIFIED is None after the table) or
+            # anything else is absent, and the rule decides.
+            self.assertEqual(self.master(obj, "STEALTH", True), "STEALTH")
+            for v in (None, "NAV", "scm", "Navigation", 1, True, "", "SCM ", ["SCM"], {"mode": "SCM"}):
+                self.assertEqual(self.master(obj, v, True), self.master(obj), repr(v))
         # 5.0 NAVIGATION over a quantum drive light that is OFF with the shields on.
         self.assertEqual(self.master(rule_scm, "NAVIGATION", True), "NAV")
         # On 4.10 the field is not declared: the name is not in the readings, and the rule decides.
@@ -696,9 +701,10 @@ class MasterModeTest(unittest.TestCase):
         self.assertEqual(master(rule_nav), "NAV")
         self.assertEqual(master(rule_scm, {"mode": "NAVIGATION"}), "NAV")
         self.assertEqual(master(rule_nav, {"mode": "SCM"}), "SCM")
-        self.assertIsNone(master(rule_scm, {"mode": "STEALTH"}))
-        self.assertIsNone(master(rule_scm, {"spooled": True}))        # the message, no mode: None
-        self.assertIsNone(master(rule_nav, {"spooled": True}))
+        # stage B2 (T1029): STEALTH is the field's word; the message without its mode is absent: the rule
+        self.assertEqual(master(rule_scm, {"mode": "STEALTH"}), "STEALTH")
+        self.assertEqual(master(rule_scm, {"spooled": True}), "SCM")
+        self.assertEqual(master(rule_nav, {"spooled": True}), "NAV")
 
     def test_recording_1s_change_points_in_order(self):
         """Recording 1's change points (capdiff.txt, the Golem, 2026-11-27) as synthetic snapshots,
@@ -1800,7 +1806,8 @@ class PayloadTest(unittest.TestCase):
             return self.ro_of(model("pilot", master=master))["ship"]["mode"]
         self.assertEqual(mode("SCM"), {"text": "SCM", "master": "SCM", "operator": None})
         self.assertEqual(mode("NAV"), {"text": "NAV", "master": "NAV", "operator": None})
-        for v in (None, "NAVIGATION", "STEALTH", "scm", "SCM ", "", 1, True, ["SCM"], {"SCM": 1}):
+        self.assertEqual(mode("STEALTH"), {"text": "STEALTH", "master": "STEALTH", "operator": None})   # stage B2
+        for v in (None, "NAVIGATION", "stealth", "scm", "SCM ", "", 1, True, ["SCM"], {"SCM": 1}):
             self.assertEqual(mode(v), {"text": None, "master": None, "operator": None}, repr(v))
         self.assertEqual(self.ro_of(model("seat", master="NAV"))["ship"]["mode"]["text"], "NAV")
         self.assertIsNone(self.ro_of(model("foot"))["ship"])          # no ship part, no mode
@@ -1899,7 +1906,7 @@ class PayloadTest(unittest.TestCase):
 
     def test_only_its_own_words(self):
         allowed = {"m/s", "Up", "Down", "Moving", "In", "Out", "Coupled", "Decoupled", "On", "Off", "Main",
-                   "Wpn", "Thr", "Shd", "warn", "bad", "SCM", "NAV"}
+                   "Wpn", "Thr", "Shd", "warn", "bad", "SCM", "NAV", "STEALTH"}
         import re
         figure = re.compile(r"\d{1,3}(,\d{3})*%?")
         rnd = random.Random(3)
@@ -3003,6 +3010,122 @@ def _strings(x):
     elif isinstance(x, list):
         for v in x:
             yield from _strings(v)
+
+
+
+# ---------------------------------------------------------------------------- 5.0's server lines (plan T981 A4)
+
+LOCAL = "Local services server "
+
+
+def ts(minute, second=0):
+    return "<2026-11-28T17:%02d:%02d.000Z>" % (minute, second)
+
+
+class LocalServicesLinesTest(unittest.TestCase):
+    """5.0's "Local services server ..." lines [PTU build 13461600, provisional]: their tag and
+    prefix are not known, so the phrase is matched wherever a timed line holds it."""
+
+    def test_each_accepted_line(self):
+        for tail, port in (("is running on 127.0.0.1:2942", 2942),
+                           ("listens on 0.0.0.0:2950: other computers on the network can read telemetry and "
+                            "trigger game actions", 2950),
+                           ("is running on 2942", 2942),
+                           ("is running on localhost:3000", 3000),
+                           ("is running on [::1]:1024", 1024),
+                           ("listens on [::]:65535", 65535),
+                           ("is running on 127.0.0.1:2942 [Team_GameServices][Telemetry]", 2942),
+                           ("is running on 127.0.0.1:2942:", 2942)):
+            for head in ("", "[Notice] <CLocalServicesServer::Start> ", "[Notice] ", "    ",
+                         "[SPAM 3][Info] <Telemetry> some words: "):
+                evs = [e for e in parse([FIRST, ts(27) + " " + head + LOCAL + tail]) if e.kind == "stream_announced"]
+                self.assertEqual([(e.port, e.late_ok) for e in evs], [(port, True)], head + tail)
+
+    def test_each_refused_line(self):
+        for tail in ("is running on 192.168.1.20:2942",          # another host
+                     "is running on 127.0.0.2:2942",
+                     "is running on 127.0.0.1:1023",             # under 1024
+                     "is running on 80",
+                     "is running on 127.0.0.1:65536",            # over 65535
+                     "is running on 127.0.0.1:294299",
+                     "is running on port 2942",                  # words between the phrase and the address
+                     "is running at last on 127.0.0.1:2942",
+                     "is running on  127.0.0.1:2942",
+                     "is running on 127.0.0.1:2942 ",            # a space and nothing
+                     "is running on 127.0.0.1:2942 and more",    # words after, no colon
+                     "is running on 127.0.0.1:２９４２",            # not ASCII digits
+                     "is listening on 127.0.0.1:2942",
+                     "starting"):
+            evs = parse([FIRST, ts(27) + " " + LOCAL + tail])
+            self.assertEqual([e for e in evs if e.kind in ("stream_announced", "stream_stopped")], [], tail)
+        # Without a time prefix the line is no record at all.
+        self.assertEqual(announced([FIRST, LOCAL + "is running on 127.0.0.1:2942"]), [])
+
+    def test_stopped(self):
+        for line in (LOCAL + "stopped", LOCAL + "stopped.", "[Notice] <X> " + LOCAL + "stopped [Team_x]"):
+            self.assertEqual([e.kind for e in parse([FIRST, ts(27) + " " + line]) if e.kind != "session_start"],
+                             ["stream_stopped"], line)
+        self.assertEqual([e.kind for e in parse([FIRST, ts(27) + " " + LOCAL + "stoppedx"])], ["session_start"])
+
+    def test_the_events_round_trip_and_an_old_dict_still_reads(self):
+        late = next(e for e in parse([FIRST, ts(27) + " " + LOCAL + "is running on 2942"]) if e.kind == "stream_announced")
+        self.assertEqual(events.event_from_dict(late.to_dict()), late)
+        stop = next(e for e in parse([FIRST, ts(27) + " " + LOCAL + "stopped"]) if e.kind == "stream_stopped")
+        self.assertEqual(events.event_from_dict(stop.to_dict()), stop)
+        old = next(e for e in parse([FIRST, REAL]) if e.kind == "stream_announced")
+        self.assertIs(old.late_ok, False, "4.10's line is not late_ok")
+        d = old.to_dict()
+        del d["late_ok"]                                        # a dict written before the field existed
+        self.assertEqual(events.event_from_dict(d), old)
+
+    def test_in_file_order_and_never_a_piece_of_a_waiting_notice(self):
+        notice = ts(27) + ' [Notice] <SHUDEvent_OnNotification> Added notification "Two lines'
+        lines = [FIRST, notice, ts(27, 1) + " " + LOCAL + "is running on 2950",
+                 ts(27, 2) + "  closing\" [13] to queue. [Team_x]", REAL]
+        evs = parse(lines)
+        kinds = [e.kind for e in evs if e.kind != "session_start"]
+        self.assertIn("stream_announced", kinds)
+        self.assertEqual([e.port for e in evs if e.kind == "stream_announced"], [2950, 2942])
+        offs = [e.offset for e in evs]
+        self.assertEqual(offs, sorted(offs), "file order")
+
+    def state_of(self, lines):
+        return AnnouncementTest.state_of(self, lines)
+
+    BLOCK = AnnouncementTest.BLOCK
+
+    def test_a_late_announcement_is_taken_and_stopped_clears_it(self):
+        late = ts(29) + " [Notice] <LocalServices> " + LOCAL + "is running on 127.0.0.1:3001"
+        stop = ts(30) + " " + LOCAL + "stopped"
+        again = ts(31) + " " + LOCAL + "listens on 0.0.0.0:3002: other computers on the network can read telemetry"
+        base = self.BLOCK[:2] + self.BLOCK[3:]                  # no 4.10 line: past the start-up block
+        st = self.state_of(base + [late])
+        self.assertEqual(st.stream, {"port": 3001, "t": st.stream["t"]})
+        self.assertEqual(st.to_dict()["stream"], {"port": 3001, "t": "2026-11-28T17:29:00.000Z"})
+        self.assertNotIn("stream_announced", [x["kind"] for x in st.to_dict()["feed"]])
+        st = self.state_of(base + [late, stop])
+        self.assertIsNone(st.stream)
+        self.assertNotIn("stream_stopped", [x["kind"] for x in st.to_dict()["feed"]], "no feed line")
+        st = self.state_of(base + [late, stop, again])
+        self.assertEqual(st.stream["port"], 3002, "the newest wins")
+        # A stop clears 4.10's announcement too.
+        st = self.state_of(self.BLOCK + [stop])
+        self.assertIsNone(st.stream)
+
+    def test_a_4_10_line_after_the_start_up_block_is_still_ignored(self):
+        after = ts(29) + "    " + SVC + "127.0.0.1:3000 [Insecure]"
+        st = self.state_of(self.BLOCK[:2] + self.BLOCK[3:] + [after])
+        self.assertIsNone(st.stream)
+        stop = ts(29, 30) + " " + LOCAL + "stopped"
+        st = self.state_of(self.BLOCK + [stop, after])
+        self.assertIsNone(st.stream, "a stop and then 4.10's line late: still ignored")
+
+    def test_the_reader_finds_the_phrase_only_where_it_is(self):
+        r = events.new_record_reader()
+        self.assertIsInstance(r, events.LocalLinesReader)
+        data = [x.encode() for x in (FIRST, ts(27) + " [Notice] <X> nothing here", REAL)]
+        r.lines(data, [0, 100, 200])
+        self.assertEqual([x.key for x in r.take()], ["BackupNameAttachment=", events.STREAM_PREFIX])
 
 
 if __name__ == "__main__":

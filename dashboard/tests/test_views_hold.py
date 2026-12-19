@@ -352,7 +352,7 @@ class StatesTest(Case):
                          {"state": "never", "can_ask": True, "ask_word": "Find routes",
                           "note": "No ship known yet: a press asks where your load sells.", "note_kind": "no_ship",
                           "note_tone": None, "best": None, "rows": [], "own": None, "market": None})
-        self.assertEqual((d["for"]["ship"], d["for"]["hold"]), ("?", "?"))
+        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"], d["for"]["hold"]), (None, "no ship known", "?"))  # M-M6
         rows = [dict(r, minutes=None) for r in cd_rows()]
         d = self.cargo(hint(hold(lot()), answer([part(rows)], routes=False), ship=None, ship_how=None),
                        seated=False)["desk"]
@@ -361,7 +361,22 @@ class StatesTest(Case):
         g = d["hold"]["lots"][0]
         self.assertEqual((g["state"], g["best"]["trip"], g["best"]["jump"]), ("ok", "?", False))
         bare = self.cargo(hint(hold(), None, ship=None, ship_how=None), seated=False)["desk"]
-        self.assertEqual((bare["can_ask"], bare["note"]), (False, "Sit in a ship once: the desk needs to know the hold."))
+        self.assertEqual((bare["can_ask"], bare["note"]), (True, TD.NO_SHIP))   # plan T998 M-M6 (False and
+                                                                                # "Sit in a ship once: ..." until MG3)
+
+    def test_19_no_ship_and_a_hold_with_a_margins_answer(self):
+        """Plan T998 M-M6 with a hold: the answer of a press with no ship (sell, margins and market, no `routes`)
+        is in hand, the hold's sentence stays (H-M11), and the hold's rows are drawn as before."""
+        a = answer(routes=False)
+        a.update(schema=3, margins=TD.margins_part(), market=TD.answer()["market"])
+        a["for"].update(ship=None, system="Pyro")
+        d = self.cargo(hint(hold(lot()), a, ship=None, ship_how=None), seated=False)["desk"]
+        self.assertEqual((d["state"], d["can_ask"], d["ask_word"], d["asked"]["text"], d["note"], d["note_tone"]),
+                         ("ok", True, "Ask again", "Asked 7:01 AM",
+                          "No ship known yet: routes need one; this answer is where your load sells.", None))
+        self.assertEqual((d["best"], d["rows"], d["own"], d["for"]["ship"], d["for"]["ship_how"]),
+                         (None, [], None, None, "no ship known"))
+        self.assertEqual(d["hold"]["lots"][0]["state"], "ok")
 
     def test_19_how_the_ship_was_found(self):
         for how in ("on the kiosk", "last aboard", "last flown"):
@@ -514,10 +529,12 @@ class NotAskedTest(Case):
                                  ("not_asked", self.NAME, "not_asked", None, None, []), (name, ans is None))
 
     def test_no_ship_and_only_such_a_load_offers_no_press(self):
+        """Since plan T998 M-M6 a press is offered all the same (it asks margins and the market); until MG3 this
+        case offered none and said "Sit in a ship once: ..."."""
         d = self.cargo(hint(hold(lot(commodity="E'tam", res=RES2)), None, ship=None, ship_how=None),
                        seated=False)["desk"]
-        self.assertEqual((d["can_ask"], d["note"], d["note_kind"]),
-                         (False, "Sit in a ship once: the desk needs to know the hold.", "no_ship"))
+        self.assertEqual((d["can_ask"], d["note"], d["note_kind"]), (True, TD.NO_SHIP, "no_ship"))
+        self.assertEqual(d["hold"]["lots"][0]["state"], "not_asked")
         d = self.cargo(hint(hold(lot(commodity="E'tam", res=RES2), lot(2)), None, ship=None, ship_how=None),
                        seated=False)["desk"]               # beside a load the service sends, the press is offered
         self.assertEqual((d["can_ask"], d["note"], [g["state"] for g in d["hold"]["lots"]]),
@@ -539,7 +556,7 @@ class NotAskedTest(Case):
                             None))
         self.assertEqual((g["amount"], g["state"], g["note"]), ("?", "not_asked", self.AMOUNT))
         d = self.cargo(hint(hold(lot(left=0.0, sure=False)), None, ship=None, ship_how=None), seated=False)["desk"]
-        self.assertFalse(d["can_ask"])
+        self.assertEqual((d["can_ask"], d["note"]), (True, TD.NO_SHIP))      # M-M6 (False until MG3)
 
     def test_the_same_answer_as_the_service_for_every_name(self):
         for name in self.REFUSED + ("Beryl", "Laranite (Raw)", "-x", " Beryl", "a" * 60, "a" * 61, "Be\\ryl",
@@ -548,7 +565,8 @@ class NotAskedTest(Case):
             sent = bool(tradedesk.asked_holds(tradedesk.hold_groups(h)))
             self.assertEqual(self.group(hint(h, None))["state"] == "ask", sent, name)
             d = self.cargo(hint(h, None, ship=None, ship_how=None), seated=False)["desk"]
-            self.assertEqual(d["can_ask"], sent, name)
+            self.assertTrue(d["can_ask"], name)               # plan T998 M-M6: `sent` until MG3
+            self.assertEqual(d["note"], views.DESK_NO_SHIP_HOLD if sent else TD.NO_SHIP, name)
 
     def test_the_model_asks_the_services_function(self):
         """No copy of the rule in the views: what `tradedesk.asked_holds` keeps is what reads "ask"."""
@@ -597,6 +615,30 @@ class GuardTest(Case):
         text = repr(self.cargo(hint(hold(lot(), lot(2, "Tin", RES2)), answer()))["desk"]["hold"]).casefold()
         for w in ("aboard", "in your hold", "you have"):
             self.assertNotIn(w, text)
+
+
+class RefusedShipMV9Test(Case):
+    """Plan T998 M-V9 (ruling 5): the answer of a press whose `routes` refused the ship. The ship stays in `for`,
+    `routes` is the failed child with its reason (M-V4), and `sell` is the ship-less answer (no `ship` in it, no
+    trip minutes, its start the log's place): "To sell" is drawn from it, and the desk's note is that reason."""
+
+    def test_to_sell_is_drawn_and_the_note_is_routes_reason(self):
+        reason = 'no ship matches "Drake Golem OX"'
+        rows = [dict(r, minutes=None) for r in cd_rows()]
+        a = answer([part(rows)], ship_how="aboard")
+        a.update(schema=3, routes={"exit": 2, "reason": reason}, margins=TD.margins_part())
+        a["for"].update(system="Stanton", start_how="log", place="Area18")
+        a["sell"]["obj"].update(ship=None, start={"place": "stanton/area18", "key": "area18", "how": "--from"})
+        d = self.cargo(hint(hold(lot()), a))["desk"]
+        self.assertEqual({k: d[k] for k in ("state", "note", "note_kind", "note_tone", "best", "rows", "own")},
+                         {"state": "ok", "note": reason, "note_kind": "failed", "note_tone": "warn", "best": None,
+                          "rows": [], "own": None})
+        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"]), ("Drake Golem OX", None))   # "aboard": no words
+        g = d["hold"]["lots"][0]
+        self.assertEqual((g["state"], g["source"], g["note"], g["best"]["rank"], g["best"]["trip"]), ("ok", SRC_CD, None, 2, "?"))
+        self.assertEqual([r["rank"] for r in g["rows"]], [1, 3, 4])
+        self.assertEqual({k: g["best"][k] for k in ("place", "price", "gain")},
+                         {"place": "Everus Harbor", "price": "18,900", "gain": "+551,800"})
 
 
 if __name__ == "__main__":

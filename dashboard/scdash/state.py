@@ -398,8 +398,11 @@ class State:
         # Plan T964 H-S1 / H-S3 (stage SW2a): the commodity kiosk now (`kiosk`: the ship it loads
         # into, that line's time, the list lines read since), the newest list of each ship
         # (`kiosk_lists`: vehicle id -> {"t", "stacks"}), and the user's ships logged destroyed
-        # (`lost`). `kiosk` is also reset on leaving the world and at a respawn.
+        # (`lost`). `kiosk` is also reset on leaving the world and at a respawn. Plan T998 M-R3 (stage MG4):
+        # `kiosk_t`, the event time of the newest commodity-kiosk line of any kind (`kiosk_ship`, `kiosk_item`,
+        # `kiosk_location` or `shop_offer`), for the view rule `kiosk`; None where `kiosk` is reset.
         self.kiosk = {"ship": None, "ship_t": None, "items": []}
+        self.kiosk_t = None
         self.kiosk_lists = {}
         self.lost = []
         self._others = {}                                     # other players' names: never shown;
@@ -1066,8 +1069,20 @@ class State:
         # before the front-end request in every backup [seen 2026-11-28]. The first one wins: a
         # line of that shape later in the log is not the game's announcement. (`session["game"]`
         # cannot say it: the session's first line already sets it to "menu".)
-        if self._startup and self.stream is None:
+        #
+        # 5.0's "Local services server is running on ..." lines (`late_ok`) are taken whenever they
+        # come, and the newest wins: 5.0 can start the server from its options mid-session, and a
+        # stop and a start can move the port [PTU build 13461600, provisional; events.py LOCAL_RE].
+        if getattr(ev, "late_ok", False) is True:
             self.stream = {"port": ev.port, "t": ev.t}
+        elif self._startup and self.stream is None:
+            self.stream = {"port": ev.port, "t": ev.t}
+        return None                                # no feed line
+
+    def _on_stream_stopped(self, ev):
+        # 5.0's "Local services server stopped": the stream's announcement is forgotten, whichever
+        # line made it, so the service's gate shuts until another one comes (plan T981 5.6).
+        self.stream = None
         return None                                # no feed line
 
     def _on_connecting(self, ev):
@@ -2387,6 +2402,7 @@ class State:
     # Plan T964 H-S1 (stage SW2a): the commodity kiosk's lines. None makes a feed line.
     def _kiosk_reset(self):
         self.kiosk = {"ship": None, "ship_t": None, "items": []}
+        self.kiosk_t = None                        # plan T998 M-R3
 
     def _kiosk_ship(self, t):
         """The kiosk's ship for a trade at `t`: its id when its line was at most KIOSK_HOLD_S before
@@ -2398,8 +2414,10 @@ class State:
 
     def _on_kiosk_ship(self, ev):
         self.kiosk = {"ship": ev.vehicle_id, "ship_t": ev.t, "items": []}
+        self.kiosk_t = ev.t                        # plan T998 M-R3
 
     def _on_kiosk_item(self, ev):
+        self.kiosk_t = ev.t                        # plan T998 M-R3
         items = self.kiosk["items"]
         if len(items) < MAX_KIOSK_ITEMS:
             items.append(round(sum(b * n for b, n in ev.boxes), 3))
@@ -2408,6 +2426,7 @@ class State:
         """The list read since the ship line is that ship's newest list when the place is the
         kiosk's ship; another place (`LocationId[0]` [seen]) records none. The lines are used up in
         every case; the kiosk's ship stays."""
+        self.kiosk_t = ev.t                        # plan T998 M-R3
         k = self.kiosk
         if k["ship"] is not None and ev.location_id == k["ship"]:
             self.kiosk_lists.pop(ev.location_id, None)
@@ -2415,6 +2434,12 @@ class State:
             while len(self.kiosk_lists) > MAX_KIOSK_LISTS:
                 del self.kiosk_lists[next(iter(self.kiosk_lists))]
         k["items"] = []
+
+    def _on_shop_offer(self, ev):
+        """Plan T998 M-R3: a commodity kiosk's offer list (`LoadShopInventoryData`) sets `kiosk_t` and makes no
+        feed line. It is the one kiosk line logged on every opening seen: 3 of 15 openings in the user's logs had no
+        ship line (ruling d of the stage's brief, counts only)."""
+        self.kiosk_t = ev.t
 
     def _on_refinery_sell(self, ev):
         # The line is made here, not returned, so that the kiosk's answer can change it in place
@@ -2621,6 +2646,7 @@ class State:
             # Plan T964 H-S1 / H-S3 (stage SW2a)
             "kiosk": {"ship": self.kiosk["ship"], "ship_t": iso(self.kiosk["ship_t"]),
                       "items": list(self.kiosk["items"])},
+            "kiosk_t": iso(self.kiosk_t),              # plan T998 M-R3
             "kiosk_lists": {vid: {"t": iso(x["t"]), "stacks": list(x["stacks"])}
                             for vid, x in self.kiosk_lists.items()},
             "lost": [_times(x) for x in self.lost],

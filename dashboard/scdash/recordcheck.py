@@ -150,6 +150,7 @@ class Context:
         self.vtol_before = set(vtol_before)
         self.master = master_series(rec)
         self.results = [evaluate(self, r, p) for r in BINDINGS for p in rec.presses if (p["d"], p["b"]) == (r["d"], r["b"])]
+        self.not_ours = [x for r in BINDINGS for x in not_ours(self, r)]     # plan T1009 B2 (`not_ours`)
         self.taken = [evaluate(self, r, p, fg=("dash", "other")) for r in BINDINGS for p in rec.presses
                       if (p["d"], p["b"]) == (r["d"], r["b"]) and p["fg"] in ("dash", "other")]
 
@@ -525,6 +526,39 @@ def no_change(ctx, rule, p, live):
 
 # ---------------------------------------------------------------------------- the checks' helpers
 
+NOT_OURS = "not ours"
+
+
+def not_ours(ctx, rule):
+    """Plan T1009 stage B2 (5.5; T1000 section 9): the changes of a rule's readings that a press of its
+    control would make (`_is_after`, from one of the rule's before-states), with no rig press of any
+    control from WINDOW_MS before the change to it: made by something the rig did not touch (a Stream
+    Deck key, the keyboard, a game default). Each is a result with the verdict `not ours`, never
+    `differed`: it says nothing about the control, so it is kept apart (`Ctx.not_ours`), never rolled
+    into a rule's or an item's verdict, and shown as an evidence line after a rule's press lines
+    (`_rules`). A rule of kind `none` has none. [{"control", "name", "m", "time", "verdict", "why",
+    "evidence", "before"}], in order."""
+    if rule["kind"] == "none":
+        return []
+    out = []
+    for alt in rule["alts"]:
+        series = ctx.series(alt[0]) or []
+        for i in range(1, len(series)):
+            cm, v = series[i]
+            before = series[i - 1][1]
+            live = isinstance(before, int) and not isinstance(before, bool) if rule["kind"] == "count" else before in alt[1]
+            if not live or v == before or not _is_after(rule, alt, before, v):
+                continue
+            if any(cm - WINDOW_MS <= q["m"] <= cm for q in ctx.rec.presses):
+                continue
+            out.append({"control": rule["control"], "name": rule["name"], "m": cm, "time": ctx.at(cm),
+                        "verdict": NOT_OURS, "why": "no rig press in the %d s before" % (WINDOW_MS // 1000),
+                        "evidence": ["%s %s: %s from %s to %s with no rig press" % (ctx.at(cm), rule["control"], alt[0],
+                                                                                  _txt(before), _txt(v))],
+                        "before": before})
+    return sorted(out, key=lambda x: x["m"])
+
+
 def R(verdict, evidence=(), ask=None, parts=None, at=None):
     """A check's result; `at` is the moment its ask names (a capture covering it drops the ask)."""
     return {"verdict": verdict, "evidence": list(evidence), "ask": ask, "parts": parts, "at": at}
@@ -563,9 +597,13 @@ RULE_OF = {r["control"]: r for r in BINDINGS}
 
 def _rules(ctx, *controls):
     rs = [r for r in ctx.results if r["control"] in controls]
+    # B2 (`not_ours`): the changes no rig press made, as evidence lines after the presses' only; they are
+    # never a verdict of the item (no press: the item has not come up, as before)
+    theirs = [r for r in ctx.not_ours if r["control"] in controls]
     if not rs:
         return NOT_YET
     ev = ["%s %s: %s%s" % (r["time"], r["control"], r["verdict"], (" (%s)" % r["why"]) if r["why"] else "") for r in rs]
+    ev += [e for r in theirs for e in r["evidence"]]
     vs = []
     for c in controls:
         mine = [r for r in rs if r["control"] == c]
@@ -1052,7 +1090,7 @@ TURN_MS = 1000
 # What jump_spells reads: the jump rule's readings, the drive mark's, and the stay's (the recording
 # keeps no entity name: the vehicle's class is its key).
 JUMP_NAMES = readouts.JUMP_RULE + tuple(n for n in readouts.JUMP_MARK if n not in readouts.JUMP_RULE) \
-    + ("in_vehicle", "vehicle_class")
+    + ("in_vehicle", "vehicle_class", readouts.JUMP_FIELD)
 
 
 def jump_spells(ctx):
@@ -1066,6 +1104,8 @@ def jump_spells(ctx):
     turn (TURN_MS) before it with the readings then held, each at its own time; the stay's key is the
     vehicle's class. A spell of the rule without the mark is no spell here (Arena Commander's NAV, ESP
     off for a whole flight [seen, T761]). Until T761 (2026-12-13) every spell of the rule counted.
+    Stage B2 (plan T1009, 2026-12-18): where the recording holds 5.0's `qt_state` (`readouts._qt_jump`),
+    that word is the spell, TRAVELING to its end, as it is the page's jump; the rule is not asked then.
     Until T317 (2026-12-05) this read the limiter-ESP pair alone, which also held in a ship seated
     powered off, powering up or down, and landing in SCM with the gear down: 23 of its 36 spells in
     the recordings of 2026-12-04 and 05 were no jump [seen, T292]."""
@@ -1078,9 +1118,11 @@ def jump_spells(ctx):
             r = {n: ctx.reading(n, t) for n in names}
             marked = mark.follow(r, t / 1000.0, r["vehicle_class"] if r["in_vehicle"] is True else None)
         fed = m
-        now = readouts._jump(r)
-        if now is not False and not marked:
-            now = False
+        now = readouts._qt_jump(r)                  # the game's own word, else the rule and its mark
+        if now is None:
+            now = readouts._jump(r)
+            if now is not False and not marked:
+                now = False
         if now is cur:
             continue
         if cur is not False:

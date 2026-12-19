@@ -15,7 +15,10 @@ The rules this module keeps (plan T943, R-S1 to R-S9, R-N1, R-N2, R-N4):
 - One function builds every list of arguments, `commands`. Nothing a request carries is in it: the ship and
   the place come from the log's state (a name passes only by `safe_name`), the budget is the live balance the
   service read from the game's stream (a whole number above 0 only, `budget_arg`; the user's answer to Q3 of
-  the plan, Dec 17: the balance is the route budget, sent to CargoDeck's route finder by the reader).
+  the plan, Dec 17: the balance is the route budget). It goes to the reader as `--local-budget`, never
+  `--budget` (plan T1000 T1, the user's yes of Dec 18 to its Q4; CIG's licence section 5: telemetry stays on
+  the player's PC): the reader asks SC CargoDeck with no cap and cuts CargoDeck's rows to the balance itself,
+  so the balance is in no request. A row it cut carries `capped` (CargoDeck's own figures) and `cd_rank`.
 - The child runs with no shell, its stdin closed, no window, below normal priority, its stdout read to at
   most 2 MB, its stderr read only to count its request lines. It is ended at its time limit.
 - A failed run never replaces a good answer; it is kept in memory as `failed` ({"when", "reason"}).
@@ -24,11 +27,21 @@ The rules this module keeps (plan T943, R-S1 to R-S9, R-N1, R-N2, R-N4):
 "Sell what you carry" (plan T964 stage SW3, H-V1 to H-V9, H-N1 to H-N3): the service hands the hold
 (`hold.build`) to a press, `hold_groups` groups its open lots by resource, and a run gains a third child, the
 reader's `sell` for the first MAX_HOLDS groups (`asked_holds`: a name only by `safe_name`, an amount only as
-`scu_arg`'s text), run after `routes` and before `market`, never failing the run (a run with no ship, which
-has no `routes`, fails only when `sell` gives no answer: it has nothing else to show). `trim_sell` keeps the
+`scu_arg`'s text), run after `routes` and before `market`, never failing the run (when a run fails since plan T998: the paragraph below). `trim_sell` keeps the
 sell answer's keys by name; desk.json is schema 2 (`for.holds`, `for.ship_how`, `sell`; a schema 1 file
 is still read). A sell row has a key (`sell_key`), and a pin of one is the pinned run with its buy step
 already done (`sell_pin`). Every "paid" here is the log's price, before the kiosk's loading fee.
+
+"The best margins" (plan T998 stage MG2, M-V1 to M-V8, M-N1, M-N2): a run needs no ship. Its children, by what
+the press knows: `routes` (with a ship), `sell` (with a hold group; without `--ship`, walking its starts, `--from`
+then `--no-start`, on the reader's exit 2, when there is no ship or `routes` ended on exit 2: M-V9, so a ship or a
+place the reader does not know costs the routes, not where the load sells), then always the reader's `margins` for the
+star system the log places the user in (`--system`, a name only by `safe_name`, from the service; on the reader's
+exit 2 once more without it, anywhere mode), then `market`. The run fails, and leaves the good desk.json alone,
+only when none of `routes`, `sell` and `margins` gave an answer; a child that failed is kept as its exit and
+reason. `trim_margins` keeps the margins answer's keys by name; desk.json is schema 3 (`for.system`, `margins`,
+and `routes` may be a failed child's {"exit", "reason"}; schema 1 and 2 files are still read). A margin row has
+a key (`margin_key`), and a pin of one (`margin_pin`) is a run with no amount: the hold gives it once bought.
 """
 import hashlib
 import json
@@ -49,11 +62,16 @@ TEST_ENV = "SCDASH_TEST_TRADE"         # under the tests' fence, the stand-in sc
 SCRIPT = Path("tools") / "trade.py"    # under the repo root: the one script a desk run starts
 FOLDER = "trade"                       # under the data folder
 DESK_NAME = "desk.json"
-SCHEMA = 2                             # plan T964 H-V5; a file of schema 1 is still read (`clean_answer`)
+SCHEMA = 3                             # plan T998 M-V6; files of schema 1 and 2 are still read (`clean_answer`)
 
 ROUTES_TIMEOUT = 180.0                 # R-S2: a weekly full sync of sc-trade.tools is about 90 s
 MARKET_TIMEOUT = 30.0
 SELL_TIMEOUT = 60.0                    # plan T964 H-V3
+MARGINS_TIMEOUT = 90.0                 # plan T998 M-V3
+MARGIN_TOP = 3                         # M-V3 (D9): the rows a division
+MARGIN_SORT = "scu"                    # M-V3, Q2: the user's answer of Dec 18, "aUEC per SCU" ("pct": by percent)
+MARGIN_CD = True                       # M-V3, Q3: the user's yes of Dec 18 (False adds --no-cd: no CargoDeck ask)
+MAX_SPAN, MAX_VIA, MAX_ASKS, MAX_ABOVE = 4, 3, 4, 3    # M-V5: a division's systems, a row's gateways, asks, above
 GAP_SECONDS = 30.0                     # R-S4: an ask within this of the last run's end starts nothing
 MAX_OUT = 2 * 1024 * 1024              # stdout read to at most this; past it the answer is not read
 MAX_FILE = 4 * 1024 * 1024             # desk.json larger than this is not read at the start
@@ -81,11 +99,11 @@ FAILED = "the trade reader failed (exit %s)"
 NOT_STARTED = "the trade reader could not be started"
 UNREADABLE = "the trade reader's answer could not be read"
 SELL_TIMED_OUT = "the trade reader did not finish in 1 minute"     # plan T964 section 5.8
+MARGINS_TIMED_OUT = "the trade reader did not finish in 90 seconds"  # plan T998 M-V3
 
 # The answers of the two routes (R-S1, R-S3, R-S4, R-N2).
 OFF_ERROR = "the trade desk is off"
 BUSY_ERROR = "a desk run is under way"
-NO_SHIP_ERROR = "no ship known yet"
 STALE_KEY_ERROR = "that row is not in the desk's answer: ask again"
 GONE_ERROR = "that load is not on the desk"                       # plan T964 H-V6
 REPLAY_ERROR = "a replay has no trade desk"                        # as the settings route's
@@ -154,37 +172,51 @@ def asked_holds(holds):
     return out
 
 
-def commands(ship, place, balance, script, python=None, holds=None):
-    """Every list of arguments a desk run may start (R-S2, R-S3; plan T964 H-V3, H-V9), or None when there is
-    nothing to ask: no ship that can go on a command line and no group to ask about. {"routes": [(start_how,
-    argv), ...] in the order they are tried ([] with no ship), "sell": {start_how: argv} ({} with no group),
-    "market": argv, "holds": `asked_holds(holds)`}. `start_how` is "log" (`--from <place>`, only with a safe
+def commands(ship, place, balance, script, python=None, holds=None, system=None):
+    """Every list of arguments a desk run may start (R-S2, R-S3; plan T964 H-V3, H-V9; plan T998 M-V1 to M-V3,
+    M-V9). {"routes": [(start_how, argv), ...] in the order they are tried ([] with no ship), "sell":
+    {start_how: argv} ({} with no group), "sell_no_ship": [(start_how, argv), ...] in the order they are tried
+    ("log" then None, or None alone with no safe place; [] with no group; never `--ship`: the sell a run sends
+    after a `routes` that ended on exit 2, and with no ship), "margins": [(system, argv), ...] in the order they
+    are tried (with a `system` that passes `safe_name` first `--system <it>`, then the same without it,
+    anywhere mode, for the reader's exit 2; else the one without), "market": argv, "holds":
+    `asked_holds(holds)`}. Never None: a run needs no ship (M-V2), so `margins` and `market` are always there.
+    `start_how` is "log" (`--from <place>`, only with a safe
     place), "store" (no start: the reader takes the ship's place from the Guide's store), None
     (`--no-start`); `sell` has one list for each start `routes` may end up with, so that the run sends the
-    same start (with no ship only one: "log" with a safe place, else None, since the store needs a ship).
+    same start (with no ship only one: "log" with a safe place, else None, since the store needs a ship; it
+    equals `sell_no_ship[0][1]` then).
     The one place a list of arguments is made; nothing of a request is in it."""
     asked = asked_holds(holds)
     has_ship = safe_name(ship)
-    if not has_ship and not asked:
-        return None
     base = [python or sys.executable, "-B", str(script)]
     budget = budget_arg(balance)
-    tail = (["--budget", budget] if budget is not None else []) + ["--auto-load", "--stations-only", "--systems", "all",
-                                                                      "--top", "10", "--json"]
+    # Plan T1000 T1: the balance comes from the game's telemetry stream, so it stays on this PC: the reader's
+    # --local-budget caps its own loads and CargoDeck's rows here and sends CargoDeck no budget. (--budget, which
+    # the reader also sends to CargoDeck, is for a number the user types; the desk never passes it.)
+    tail = (["--local-budget", budget] if budget is not None else []) + ["--auto-load", "--stations-only",
+                                                                        "--systems", "all", "--top", "10", "--json"]
     starts = ([("log", ["--from", place])] if safe_name(place) else []) + [("store", []), (None, ["--no-start"])]
-    out = {"routes": [], "sell": {}, "holds": asked,
+    # M-V3: the margins child; the system's name only through safe_name (the reader judges whether it knows it)
+    mtail = ["--sort", MARGIN_SORT, "--auto-load", "--stations-only", "--top", "%d" % MARGIN_TOP] + \
+        ([] if MARGIN_CD else ["--no-cd"]) + ["--json"]
+    tries = ([system] if safe_name(system) else []) + [None]
+    free = [s for s in starts if s[0] != "store"]     # M-V9 b: the starts a ship-less `sell` walks, in order
+    out = {"routes": [], "sell": {}, "sell_no_ship": [], "holds": asked,
+           "margins": [(s, base + ["margins"] + (["--system", s] if s else []) + mtail) for s in tries],
            "market": base + ["market", "--auto-load", "--stations-only", "--systems", "all", "--top", "12",
                              "--json", "--offline"]}
     if has_ship:
         out["routes"] = [(how, base + ["routes", "--ship", ship] + start + tail) for how, start in starts]
     else:
-        starts = [s for s in starts if s[0] != "store"][:1]
+        starts = free[:1]
     if asked:
         pairs = [x for g in asked for x in ("--hold", "%s=%s" % (g["commodity"], g["scu"]))]
         own = ["--ship", ship] if has_ship else []
-        out["sell"] = {how: base + ["sell"] + own + start + pairs + ["--auto-load", "--stations-only", "--systems",
-                                                                     "all", "--top", "6", "--json"]
-                       for how, start in starts}
+        stail = ["--auto-load", "--stations-only", "--systems", "all", "--top", "6", "--json"]
+        out["sell"] = {how: base + ["sell"] + own + start + pairs + stail for how, start in starts}
+        # M-V9: never `--ship`; the run sends these after a `routes` that ended on exit 2, and with no ship
+        out["sell_no_ship"] = [(how, base + ["sell"] + start + pairs + stail) for how, start in free]
     return out
 
 
@@ -340,9 +372,15 @@ _END_CD = {"name": text, "system": text, "price": number, "source": text, "stock
 _ROW_CD = {"rank": number, "commodity": text, "load": number, "net_profit": number, "fees": number, "fuel": number,
            "minutes": number, "profit_per_hour": number, "jump": flag, "start_minutes": number,
            "buy": _END_CD, "sell": _END_CD,
-           "check": {"verdict": text, "detail": text, "notes": ("list", text, MAX_NOTES)}}
+           "check": {"verdict": text, "detail": text, "notes": ("list", text, MAX_NOTES)},
+           # plan T1000 T1: the row's place in CargoDeck's answer, and CargoDeck's own figures when the balance
+           # cut its load here (null when it did not)
+           "cd_rank": number,
+           "capped": {"scu": number, "fees": number, "net_profit": number, "profit_per_hour": number}}
 _CARGODECK = {"state": text, "reason": text, "asked_utc": text, "age_min": number, "patch": text,
-              "updated_utc": text, "note": text, "outside_systems": number, "best_confirmed": number}
+              "updated_utc": text, "note": text, "outside_systems": number, "best_confirmed": number,
+              # plan T1000 T1: what the balance did to CargoDeck's rows (counts only: the balance is `for.budget`)
+              "local_budget": {"capped": number, "left_out": number}}
 _ROUTES = {"command": text, "generated_utc": text, "warnings": ("list", text, MAX_WARNINGS),
            "ship": {"name": text, "cargo_scu": number, "cargo_how": text, "at": text, "at_how": text},
            "start": {"place": text, "name": text, "system": text, "how": text}}
@@ -527,6 +565,85 @@ def trim_market(obj):
     return out
 
 
+# Plan T998 M-V5: the margins answer (M-T8), kept by name.
+_MARGIN_END = {"terminal": text, "place": text, "body": text, "system": text, "price": number, "qty": number,
+               "demand": number, "ts_utc": text, "age_h": number, "age_mark": text, "src": text,
+               "flags": ("list", text, MAX_FLAGS), "origins": ("list", text, MAX_ORIGINS), "stock": stock}
+_MARGIN_ROW = {"commodity": text, "margin": number, "margin_pct": number, "buy": _MARGIN_END, "sell": _MARGIN_END,
+               "jumps": number, "via": ("list", text, MAX_VIA), "flags": ("list", text, MAX_FLAGS),
+               "more_buyers": number, "cd": {"rank": number, "agrees": flag, "fee_per_scu": number}}
+_MARGIN_ASK = {"from": text, "to": text, "state": text, "reason": text, "asked_utc": text, "age_min": number,
+               "patch": text, "updated_utc": text, "rows": number}
+_MARGIN_ABOVE = {"rank": number, "commodity": text, "buy": text, "sell": text, "margin": number, "why": text,
+                 "detail": text}
+_MARGIN_DIV = {"key": text, "from": ("list", text, MAX_SPAN), "to": ("list", text, MAX_SPAN),
+               "totals": {"trades": number, "legs": number},
+               "left_out": {k: number for k in ("illegal", "unknown_legality", "unconfirmed", "no_stock",
+                                                "manual_load", "not_station")}}
+_MARGINS = {"command": text, "generated_utc": text, "system": text, "warnings": ("list", text, MAX_WARNINGS),
+            "options": {"sort": text, "top": number}}
+DIVISIONS = ("within", "out")
+
+
+def margin_key(row):
+    """M-N1: a margin row's key, "r" and 24 hex digits: R-N1's digest with the kind "margin" over the commodity
+    and the two ends (each its `terminal` where it has one, else its cleaned place; and its system). In the
+    reader's `margins --json` an end's `terminal` is the terminal's name ("Area18 / TDD", `sctrade.margins`), not a
+    key as on a CargoDeck route row's leg, and a name is not unique: Pyro and Nyx each have a Stanton Gateway, so
+    the system is part of the end (T1023's finding, Dec 18). The same trade to the same buyer
+    has the same key in a later answer, and never a route's or a sell row's."""
+    row = row if isinstance(row, dict) else {}
+
+    def end(e):
+        e = e if isinstance(e, dict) else {}
+        system = (e.get("system") or "").casefold()
+        if isinstance(e.get("terminal"), str) and e["terminal"]:
+            return ["t", e["terminal"], system]
+        return ["n", (e.get("place") or "").casefold(), system]
+    name = row.get("commodity")
+    parts = ["margin", [name.casefold() if isinstance(name, str) else "", end(row.get("buy")), end(row.get("sell"))]]
+    return "r" + hashlib.sha256(json.dumps(parts, ensure_ascii=True).encode("ascii")).hexdigest()[:24]
+
+
+def trim_margins(obj):
+    """M-V5: the `margins --json` object trimmed, or None when it is not an object with exactly two divisions
+    keyed `within` then `out` (the child is then "unreadable"). Each division keeps `key`, `from` and `to` (at
+    most MAX_SPAN names), at most MARGIN_TOP rows (an end's flags MAX_FLAGS, origins MAX_ORIGINS, `stock` by
+    `stock`, `others` dropped; a row's `via` MAX_VIA, null kept null), `totals`, the six `left_out` counts and
+    `cargodeck` (`state`, at most MAX_ASKS asks, at most MAX_ABOVE `above`, `above_more` the reader's count plus
+    what the trim cut). Every row gets its `key` (M-N1). Strings scrubbed and cut to MAX_TEXT, numbers finite
+    and not bools, unknown keys dropped."""
+    if not isinstance(obj, dict) or not isinstance(obj.get("divisions"), list):
+        return None
+    divs = obj["divisions"]
+    if len(divs) != 2 or not all(isinstance(d, dict) for d in divs) \
+            or tuple(d.get("key") for d in divs) != DIVISIONS:
+        return None
+    out = _keep(obj, _MARGINS)
+    out["divisions"] = []
+    for d in divs:
+        k = _keep(d, _MARGIN_DIV)
+        k["rows"] = []
+        for r in _rows(d.get("rows"), _MARGIN_ROW, MARGIN_TOP):
+            for side in ("buy", "sell"):
+                if isinstance(r.get(side), dict):
+                    r[side].setdefault("stock", None)
+            r["key"] = margin_key(r)
+            k["rows"].append(r)
+        cd = d.get("cargodeck")
+        if isinstance(cd, dict):
+            above = [x for x in cd.get("above") if isinstance(x, dict)] if isinstance(cd.get("above"), list) else []
+            more, cut = number(cd.get("above_more")), max(0, len(above) - MAX_ABOVE)
+            k["cargodeck"] = {"state": text(cd.get("state")),
+                              "asks": _rows(cd.get("asks"), _MARGIN_ASK, MAX_ASKS),
+                              "above": _rows(above, _MARGIN_ABOVE, MAX_ABOVE),
+                              "above_more": (more + cut) if more is not None else (cut or None)}
+        else:
+            k["cargodeck"] = None
+        out["divisions"].append(k)
+    return out
+
+
 def parse(out):
     """The child's stdout as one JSON object, or None (not UTF-8, not JSON, not an object, over MAX_OUT).
     A NaN or an infinity in it reads as a number, which the trim then turns to None."""
@@ -582,20 +699,48 @@ def clean_sell(given):
     return out
 
 
+def clean_failed(given):
+    """M-V4: a failed child as desk.json keeps it, {"exit", "reason"}, or None when it is not a dict."""
+    if not isinstance(given, dict):
+        return None
+    return {"exit": number(given.get("exit")), "reason": text(given.get("reason"), REASON_MAX)}
+
+
+def clean_margins(given):
+    """M-V6: the answer's `margins`: {"exit", "obj"} with a readable answer, {"exit", "reason"} without one,
+    or None (not of the shape)."""
+    if not isinstance(given, dict):
+        return None
+    obj = trim_margins(given.get("obj"))
+    return {"exit": number(given.get("exit")), "obj": obj} if obj is not None else clean_failed(given)
+
+
 def clean_answer(obj):
     """A whole desk answer (as written to desk.json, or read back) in its shape, every part trimmed again,
-    or None when it does not fit: `schema` 1 or 2 (plan T964 H-V5), `asked` an ISO time, and `routes.obj` a
-    routes object, or (schema 2, a run with no ship) `routes` null and `sell.obj` a sell answer. A schema 1
-    file is read as an answer that asked about no group: `holds` empty, `sell` null, `ship_how` null."""
-    if not isinstance(obj, dict) or type(obj.get("schema")) is not int or obj["schema"] not in (1, SCHEMA) \
+    or None when it does not fit: `schema` 1, 2 or 3, `asked` an ISO time, and:
+    schema 1: `routes.obj` a routes object; schema 2 (plan T964 H-V5): that, or `routes` null and `sell.obj`
+    a sell answer; schema 3 (plan T998 M-V4, M-V6): at least one of `routes.obj`, `sell.obj` and `margins.obj`
+    an answer, a failed `routes` or `margins` kept as {"exit", "reason"}. A schema 1 file is read as an answer
+    that asked about no group: `holds` empty, `sell` null, `ship_how` null; schema 1 and 2 as asking about no
+    system: `for.system` null, `margins` null."""
+    if not isinstance(obj, dict) or type(obj.get("schema")) is not int or obj["schema"] not in (1, 2, SCHEMA) \
             or _epoch(obj.get("asked")) is None:
         return None
-    two = obj["schema"] == SCHEMA
+    schema = obj["schema"]
+    two = schema >= 2
     r = obj.get("routes") if isinstance(obj.get("routes"), dict) else {}
     routes = trim_routes(r.get("obj"))
     sell = clean_sell(obj.get("sell")) if two else None
-    if routes is None and (not two or obj.get("routes") is not None or sell is None or sell["obj"] is None):
-        return None
+    margins = clean_margins(obj.get("margins")) if schema == SCHEMA else None
+    if schema == SCHEMA:
+        if routes is None and (sell is None or sell["obj"] is None) and (margins is None or not margins.get("obj")):
+            return None
+        routes_part = {"exit": number(r.get("exit")), "obj": routes} if routes is not None else \
+            clean_failed(obj.get("routes"))
+    else:
+        if routes is None and (not two or obj.get("routes") is not None or sell is None or sell["obj"] is None):
+            return None
+        routes_part = {"exit": number(r.get("exit")), "obj": routes} if routes is not None else None
     m = obj.get("market") if isinstance(obj.get("market"), dict) else {}
     f = obj.get("for") if isinstance(obj.get("for"), dict) else {}
     how, ship_how = f.get("start_how"), f.get("ship_how") if two else None
@@ -606,9 +751,11 @@ def clean_answer(obj):
                     "budget": f.get("budget") if budget_arg(f.get("budget")) is not None else None,
                     "budget_read": text(f.get("budget_read")) if _epoch(f.get("budget_read")) else None,
                     "ship_how": ship_how if ship_how in SHIP_HOWS else None,
-                    "holds": clean_for_holds(f.get("holds")) if two else []},
-            "routes": {"exit": number(r.get("exit")), "obj": routes} if routes is not None else None,
+                    "holds": clean_for_holds(f.get("holds")) if two else [],
+                    "system": text(f.get("system")) if schema == SCHEMA and safe_name(f.get("system")) else None},
+            "routes": routes_part,
             "sell": sell,
+            "margins": margins,
             "market": {"exit": number(m.get("exit")), "obj": trim_market(m.get("obj"))}}
 
 
@@ -708,14 +855,48 @@ def sell_pin(answer, key, now, groups):
             "per_hour": None, "cost": paid, "check": check, "done": {"buy": _iso_local(t), "sell": None}}
 
 
+def find_margin_row(answer, key):
+    """The margins answer's row whose `key` is `key` (M-N1), either division, or None."""
+    obj = ((answer or {}).get("margins") or {}).get("obj") or {}
+    for d in obj.get("divisions") or []:
+        for r in (d.get("rows") or []) if isinstance(d, dict) else []:
+            if isinstance(r, dict) and r.get("key") == key:
+                return r
+    return None
+
+
+def margin_pin(answer, key, now):
+    """M-N2: a margin row pinned: R-N2's record with `source` "margins" and one leg (`load` null: the user picks
+    the amount, and the hold lists it once bought), `buy` and `sell` the row's two ends (the place, its system,
+    the terminal as the reader names it, the price, its time, its source), `net`, `minutes`, `per_hour` and
+    `cost` null, and `per_scu` the margin. None when no margin row has the key. `mark_done` marks its two steps
+    as any pin's."""
+    row = find_margin_row(answer, key)
+    if row is None:
+        return None
+
+    def end(e):
+        e = e if isinstance(e, dict) else {}
+        return {"place": e.get("place"), "system": e.get("system"), "terminal": e.get("terminal"),
+                "price": e.get("price"), "ts": e.get("ts_utc"), "src": e.get("src")}
+    return {"key": key, "at": _iso_local(now), "source": "margins", "asked": answer.get("asked"),
+            "legs": [{"commodity": row.get("commodity"), "load": None, "buy": end(row.get("buy")),
+                      "sell": end(row.get("sell"))}],
+            "net": None, "minutes": None, "per_hour": None, "cost": None, "check": None,
+            "per_scu": number(row.get("margin")), "done": {"buy": None, "sell": None}}
+
+
 def pin_record(answer, key, now, groups=None):
     """R-N2: the row of `answer` with `key` copied as the user block's `trade_pin`, or None when no row has
     it. `now`: seconds since the epoch (the service's clock). A sell row's key (plan T964 H-N2) gives
-    `sell_pin`'s record, for which `groups` is the hold now (`hold_groups`)."""
+    `sell_pin`'s record, for which `groups` is the hold now (`hold_groups`); a margin row's (plan T998 M-N2)
+    `margin_pin`'s."""
     if not isinstance(key, str) or KEY_RE.fullmatch(key) is None:
         return None
     row, source = find_row(answer, key)
     if row is None:
+        if find_margin_row(answer, key) is not None:
+            return margin_pin(answer, key, now)
         return sell_pin(answer, key, now, groups)
     own = source == "own"
     given = (row.get("legs") or []) if own else [row]
@@ -727,17 +908,21 @@ def pin_record(answer, key, now, groups=None):
     done = {"buy": None, "sell": None}
     if len(legs) > 1:
         done.update(buy2=None, sell2=None)
-    return {"key": key, "at": _iso_local(now), "source": source, "asked": answer.get("asked"), "legs": legs,
-            "net": row.get("profit") if own else row.get("net_profit"), "minutes": row.get("minutes"),
-            "per_hour": row.get("profit_per_hour"), "cost": number(cost),
-            "check": None if own else row.get("check"), "done": done}
+    out = {"key": key, "at": _iso_local(now), "source": source, "asked": answer.get("asked"), "legs": legs,
+           "net": row.get("profit") if own else row.get("net_profit"), "minutes": row.get("minutes"),
+           "per_hour": row.get("profit_per_hour"), "cost": number(cost),
+           "check": None if own else row.get("check"), "done": done}
+    if not own and isinstance(row.get("capped"), dict):    # plan T1000 T1: CargoDeck's row, its figures worked
+        out["here"] = True                                   # out here for the load the balance buys
+    return out
 
 
 _PIN_END = {"place": text, "system": text, "terminal": text, "price": number, "ts": text, "src": text}
 _PIN_LEG = {"commodity": text, "load": number, "buy": _PIN_END, "sell": _PIN_END}
 _PIN = {"key": text, "at": text, "source": text, "asked": text, "legs": ("list", _PIN_LEG, MAX_LEGS), "net": number,
         "minutes": number, "per_hour": number, "cost": number,
-        "check": {"verdict": text, "detail": text, "notes": ("list", text, MAX_NOTES)}}
+        "check": {"verdict": text, "detail": text, "notes": ("list", text, MAX_NOTES)}, "here": flag,
+        "per_scu": number}                     # plan T998 M-N2: a margin pin's margin a SCU
 STEPS = ("buy", "sell", "buy2", "sell2")
 
 
@@ -748,7 +933,7 @@ def clean_pin(raw):
         if not isinstance(raw, dict) or not isinstance(raw.get("key"), str) or KEY_RE.fullmatch(raw["key"]) is None:
             return None
         out = _keep(raw, _PIN)
-        if _epoch(out.get("at")) is None or out.get("source") not in ("cd", "own", "sell"):
+        if _epoch(out.get("at")) is None or out.get("source") not in ("cd", "own", "sell", "margins"):
             return None
         out["legs"] = [x for x in out.get("legs") or [] if isinstance(x, dict)]
         if not out["legs"]:
@@ -809,7 +994,7 @@ class Desk:
     `log(text)`: one INFO line in the service's log a run (R-S8). `writer`: the service's `write_json`."""
 
     def __init__(self, script, folder, writer, root=None, on_done=None, log=None, mono=time.monotonic,
-                 wall=time.time, timeouts=(ROUTES_TIMEOUT, MARKET_TIMEOUT, SELL_TIMEOUT), python=None,
+                 wall=time.time, timeouts=(ROUTES_TIMEOUT, MARKET_TIMEOUT, SELL_TIMEOUT, MARGINS_TIMEOUT), python=None,
                  popen=subprocess.Popen):
         self.script, self.folder = Path(script), Path(folder)
         self.root = Path(root) if root is not None else config.REPO_ROOT
@@ -825,20 +1010,19 @@ class Desk:
         self.thread = None
         self.runs = 0                          # children started, ever (the tests count them)
 
-    def ask(self, ship, place, balance, balance_read=None, holds=None, ship_how=None):
-        """"started", "busy" (a run under way), "soon" (within GAP_SECONDS of the last run's end) or
-        "no_ship" (no ship that can go on a command line and no group to ask about: `commands` gives None).
-        `holds`: the hold's groups (`hold_groups`), of which the first MAX_HOLDS are asked about (plan T964
-        H-V2); `ship_how`: how the ship was known (SHIP_HOWS, H-V9)."""
+    def ask(self, ship, place, balance, balance_read=None, holds=None, ship_how=None, system=None):
+        """"started", "busy" (a run under way) or "soon" (within GAP_SECONDS of the last run's end). A run
+        needs no ship (plan T998 M-V2): with none and no group it runs `margins` and `market`. `holds`: the
+        hold's groups (`hold_groups`), of which the first MAX_HOLDS are asked about (plan T964 H-V2);
+        `ship_how`: how the ship was known (SHIP_HOWS, H-V9); `system`: the star system the log places the user
+        in (M-V1), sent only when it passes `safe_name`."""
         with self._lock:
             if self.state == "asking":
                 return "busy"
             if self._ended is not None and self._mono() - self._ended < GAP_SECONDS:
                 return "soon"
             cmds = commands(ship, place, balance, self.root / self.script if not self.script.is_absolute()
-                            else self.script, self._python, holds)
-            if cmds is None:
-                return "no_ship"
+                            else self.script, self._python, holds, system)
             self.state, self.since = "asking", _iso_local(self._wall())
         has_ship = safe_name(ship)
         info = {"ship": ship if has_ship else None, "place": place if safe_name(place) else None,
@@ -847,6 +1031,7 @@ class Desk:
                 "ship_how": ship_how if has_ship and ship_how in SHIP_HOWS else None,
                 "holds": [{"resource": g["resource"], "commodity": g["commodity"], "scu": float(g["scu"])}
                           for g in cmds["holds"]]}
+        info["system"] = system if safe_name(system) else None
         self.thread = threading.Thread(target=self._run, args=(cmds, info), daemon=True, name="scdash-trade-desk")
         self.thread.start()
         return "started"
@@ -878,12 +1063,40 @@ class Desk:
             reason = UNREADABLE
         return {"exit": s["exit"], "obj": None, "reason": reason}
 
+    @staticmethod
+    def _margins_end(m):
+        """M-V3, M-V4: the margins child's end as the answer's `margins`: exit 0 or 4 with an object
+        `trim_margins` reads is the answer, {"exit", "obj"}; anything else {"exit", "reason"} with R-S7's
+        sentences (exit 2 the reader's own first line)."""
+        if m["error"]:
+            reason = NOT_STARTED
+        elif m["timed_out"]:
+            reason = MARGINS_TIMED_OUT
+        elif m["exit"] == 2:
+            reason = reader_reason(m["out"]) or FAILED % 2
+        elif m["exit"] == 3:
+            reason = NO_DATA
+        elif m["exit"] not in (0, 4):
+            reason = FAILED % m["exit"]
+        else:
+            obj = trim_margins(parse(m["out"]))
+            if obj is not None:
+                return {"exit": m["exit"], "obj": obj}
+            reason = UNREADABLE
+        return {"exit": m["exit"], "reason": reason}
+
     def _run(self, cmds, info):
+        """One desk run (plan T998 M-V2 to M-V4, M-V9): `routes` (with a ship), `sell` (with a group), `margins`,
+        each ending as an answer or a reason; then, when one of the three answered, `market` and the answer
+        written. When none answered the run fails and the answer in hand (and desk.json) stays; its reason is the
+        first failed child's, in that order. A `sell` with no ship, or after a `routes` that ended on exit 2, is
+        the ship-less one and walks its starts as `routes` does (M-V9); `for.start_how` and `for.place` are then
+        the start of its last try. The table of cases is in dashboard/CLAUDE.md, "The trade desk"."""
         t0, asked = self._mono(), _iso_local(self._wall())
-        requests, exits, step_how, reason, answer = 0, [], "?", None, None
-        ran, sell = [], None
+        requests, exits, step_how, reason, answer = 0, [], None, None, None
+        ran, sell, margins, m_sent, m_exits = [], None, None, [], []
         try:
-            got, routes = None, None
+            got, routes, routes_failed = None, None, None
             if cmds["routes"]:
                 for how, argv in cmds["routes"]:
                     got = self._child(argv, self._timeouts[0])
@@ -893,32 +1106,56 @@ class Desk:
                     if got["exit"] != 2 or got["timed_out"] or got["error"]:
                         break
                 ran.append("routes")
+                why = None
                 if got["error"]:
-                    reason = NOT_STARTED
+                    why = NOT_STARTED
                 elif got["timed_out"]:
-                    reason = TIMED_OUT
+                    why = TIMED_OUT
                 elif got["exit"] == 2:         # the reader's own words; UNKNOWN_SHIP only with none readable
-                    reason = reader_reason(got["out"]) or UNKNOWN_SHIP
+                    why = reader_reason(got["out"]) or UNKNOWN_SHIP
                 elif got["exit"] == 3:
-                    reason = NO_DATA
+                    why = NO_DATA
                 elif got["exit"] not in (0, 4):
-                    reason = FAILED % got["exit"]
+                    why = FAILED % got["exit"]
                 else:
                     routes = trim_routes(parse(got["out"]))
                     if routes is None:
-                        reason = UNREADABLE
-            else:                              # H-V9: no ship, no `routes`; the sell's one start
-                step_how = next(iter(cmds["sell"]))
-            if reason is None and cmds["sell"]:
-                s = self._child(cmds["sell"][step_how],
-                                self._timeouts[2] if len(self._timeouts) > 2 else SELL_TIMEOUT)
+                        why = UNREADABLE
+                if why is not None:
+                    routes_failed = {"exit": got["exit"], "reason": why}
+            # M-V9: with no ship, and after a `routes` whose last try (`--no-start`, where only the ship can fail)
+            # ended on exit 2, the ship-less `sell` walks its starts; else, as plan T964 H-V3 has it, the one
+            # `sell` with `--ship` and the start `routes` ended on (also after a timeout or another failure).
+            refused = bool(cmds["routes"]) and got["exit"] == 2 and not got["timed_out"] and not got["error"]
+            if not cmds["routes"] or refused:
+                tries = cmds["sell_no_ship"]
+            else:
+                tries = [(step_how, cmds["sell"][step_how])] if cmds["sell"] else []
+            for how, argv in tries:            # the next start only after an exit 2, never after a timeout or a
+                # child that did not start; SELL_TIMEOUT is each try's own limit
+                s = self._child(argv, self._timeouts[2] if len(self._timeouts) > 2 else SELL_TIMEOUT)
                 requests += s["requests"]
                 exits.append(s["exit"])
+                step_how = how
+                if s["exit"] != 2 or s["timed_out"] or s["error"]:
+                    break
+            if tries:
                 ran.append("sell")
-                sell = self._sell_end(s)
-                if routes is None and sell["obj"] is None:
-                    reason = sell["reason"]    # a run with no ship has nothing else to show: a failed run
-            if reason is None:
+                sell = self._sell_end(s)       # the last try's end
+            for sent, argv in cmds["margins"]:  # M-V3: with the system first; on exit 2 once more without it
+                mg = self._child(argv, self._timeouts[3] if len(self._timeouts) > 3 else MARGINS_TIMEOUT)
+                requests += mg["requests"]
+                exits.append(mg["exit"])
+                m_sent.append(sent)
+                m_exits.append(mg["exit"])
+                if mg["exit"] != 2 or mg["timed_out"] or mg["error"]:
+                    break
+            ran.append("margins")
+            margins = self._margins_end(mg)
+            if routes is None and (sell is None or sell["obj"] is None) and "obj" not in margins:
+                # M-V4: no child answered: a failed run, the first failed child's reason
+                reason = next(x["reason"] for x in (routes_failed, sell, margins) if x is not None)
+            else:
                 m = self._child(cmds["market"], self._timeouts[1])
                 requests += m["requests"]
                 exits.append(m["exit"])
@@ -930,9 +1167,11 @@ class Desk:
                           "requests": requests,
                           "for": {"ship": text(info["ship"]), "place": text(place), "start_how": step_how,
                                   "budget": info["budget"], "budget_read": info["budget_read"],
-                                  "ship_how": info["ship_how"], "holds": info["holds"]},
-                          "routes": {"exit": got["exit"], "obj": routes} if routes is not None else None,
+                                  "ship_how": info["ship_how"], "holds": info["holds"],
+                                  "system": m_sent[-1]},
+                          "routes": {"exit": got["exit"], "obj": routes} if routes is not None else routes_failed,
                           "sell": sell,
+                          "margins": margins,
                           "market": {"exit": m["exit"], "obj": market}}
                 try:
                     write_answer(self.folder, answer, self._writer)
@@ -951,18 +1190,22 @@ class Desk:
                 self.answer, self.failed = answer, None
             else:
                 self.failed = {"when": when, "reason": reason}
-            # H-V7: the sell child's exit, the groups asked, how the ship was known, the children that ran;
-            # never a commodity's name, an amount or a price.
+            # H-V7, M-V7: the sell and margins children's exits, the groups asked, how the ship was known, the
+            # system sent, the children that ran; never a commodity's name, an amount or a price.
             self.last = {"when": when, "ok": answer is not None, "took_s": took, "requests": requests,
                          "sell_exit": sell["exit"] if sell else None, "groups": len(info["holds"]),
-                         "ship_how": info["ship_how"] or "none", "children": list(ran)}
+                         "ship_how": info["ship_how"] or "none", "children": list(ran),
+                         "margins_exit": m_exits[-1] if m_exits else None,
+                         "system": m_sent[-1] if m_sent else None}
             self.state, self.since, self._ended = "idle", None, self._mono()
         if self._log:
             self._log("trade desk: a run for %s, start %s, exits %s, %.1f s, %d request line(s); ship %s, %d group(s), "
-                      "children %s, sell exit %s%s"
+                      "children %s, sell exit %s, margins exit %s, system %s%s"
                       % (text(info["ship"]) or "no ship", step_how or "none", ",".join("%s" % x for x in exits), took,
                          requests, info["ship_how"] or "none", len(info["holds"]), "+".join(ran) or "none",
                          "none" if sell is None else sell["exit"],
+                         ">".join("%s" % x for x in m_exits) or "none",
+                         ">".join(text(x) or "-" for x in m_sent) or "-",
                          "" if answer is not None else ": failed, %s" % reason))
         if self._on_done:
             try:
@@ -978,12 +1221,13 @@ class Desk:
             return {"enabled": True, "state": self.state, "since": self.since,
                     "last": dict(self.last) if self.last else None}
 
-    def hint(self, enabled, pin, budget, budget_read, ship=None, ship_how=None, hold=None):
+    def hint(self, enabled, pin, budget, budget_read, ship=None, ship_how=None, hold=None, system=None):
         """`hints["trade"]`, the one shape TD2 fills and the views read (plan T943 section 6), with what a
         press now would send: the balance (`budget`, `budget_read`) and the ship (`ship`, `ship_how`: one of
         SHIP_HOWS, plan T964 H-V9; review T951 F-e, so that the model and the service agree on the ship). A
         ship that cannot go on a command line (`safe_name`) is None, as `ask` refuses it. `hold`: the hold
-        now (`hold.build`'s answer, or None), plan T964 H-V1."""
+        now (`hold.build`'s answer, or None), plan T964 H-V1. `system`: the star system a press now would send
+        (plan T998 M-V1), None when none passes `safe_name` (a press then asks in anywhere mode)."""
         ship = ship if safe_name(ship) else None
         with self._lock:
             return {"enabled": bool(enabled), "state": self.state, "since": self.since, "answer": self.answer,
@@ -991,4 +1235,4 @@ class Desk:
                     "budget": budget if budget_arg(budget) is not None else None,
                     "budget_read": budget_read if budget_arg(budget) is not None else None,
                     "ship": ship, "ship_how": ship_how if ship is not None and ship_how in SHIP_HOWS else None,
-                    "hold": hold}
+                    "hold": hold, "system": system if safe_name(system) else None}

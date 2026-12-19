@@ -194,11 +194,11 @@ class PrivatePathsTest(unittest.TestCase):
         out = r.build(decoded)
         self.assertNoPrivateValue(out)
         flat = rd.flatten(out["other"])                     # a neighbor of each is still there
-        self.assertEqual(flat["actor.state.crime_stat"], 2)
+        self.assertEqual(out["readings"]["crime_stat"], 2)  # a reading since stage B1, so not in `other`
         self.assertEqual(flat["actor.state.tracked_contract.details.title"], "TEST_Contract")
         self.assertEqual(flat["actor.state.tracked_contract.revision"], 3)
-        self.assertEqual(flat["game.debug.fps"], 60.0)
-        self.assertIs(flat["game.menu_open"], True)
+        self.assertEqual(out["readings"]["debug_fps"], 60.0)   # as crime_stat
+        self.assertIs(out["readings"]["menu_open"], True)    # as crime_stat
         self.assertEqual((out["readings"]["balance_auec"], out["readings"]["seat"]), (4321, "TEST_Seat"))
         self.assertEqual(json.dumps(decoded, sort_keys=True), before)   # the decoded tree is not changed
         for p in rd.PRIVATE_PATHS:                          # the layout declares all four

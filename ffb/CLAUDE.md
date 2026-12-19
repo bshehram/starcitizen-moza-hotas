@@ -271,6 +271,104 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   start and stop in the middle of a hold. At today's 40 % `grip` starts and sends as before
   (BENCH.md, the `grip` section).
 
+## The stream on 5.0: its port, the passphrase, and why it is missing (plan T981 stage A5, Dec 18)
+
+Built on the fakes, not reviewed, not yet run against a 5.0 game.
+
+- **The passphrase.** 5.0's stream wants a passphrase that the game keeps in its own files
+  `[PTU build 13461600, provisional]`, and is switched on in the game's Options ("Game Telemetry",
+  the user's choice of switch for LIVE day `[told, Dec 18]`). `sources.Stream` makes the reader with
+  `auth=sources.game_auth()`: a callable that calls `telemetry_auth.read_game_side(live, data)` at each
+  call (a file is opened only when `os.stat` shows it changed since this process's last kept read of
+  it, R16), `live` being the LIVE folder `config.live_folder()` gives (the one
+  `telemetry.default_exe` uses) and `data` the dashboard's data folder `config.DATA_DIR` (its rescue
+  file `telemetry/passphrase.txt`, plan T981 5.5, so one file serves both); no LIVE folder, no
+  `auth`: today's request. The reader (`dashboard/scdash/telemetry.py`) alone uses the text, inside
+  the one request's header. `sources.py` hands the callable on and reads only a GameSide's `port`:
+  it never looks at a candidate or calls `reveal()`, and nothing of the game's side but the word
+  below reaches `status.json`, the logs, the trace or a replay (`test_service.StreamWhy.
+  test_R3_the_passphrase_reaches_no_file`, a canary through a whole fake run). Under the fence no
+  real reader and no `game_auth` are made. `test_sources.FreshProcess`, the one test that makes a
+  real reader (in a child process, the game gate closed), now also reads the game's side once for
+  the port: read only, nothing printed.
+- **The port:** the settings' `stream_port` when set, else the game side's `port` (1024 to 65535,
+  from `user.cfg` or the environment `[PTU build 13461600, provisional]`), else 2942. The game's side
+  is asked when the stream is made (at each game launch, after `_to_idle`) and when the settings are
+  read again (`Stream.set_port`), not every tick; the reader is told only when the port in use
+  changes.
+- **`status.json`'s `sources.stream_why`:** `refused` or `off in game` (the reader's own state,
+  `sources.STREAM_WHYS`: the game refused the passphrase, or asked to slow down; its telemetry
+  service is off), else null. Asked of `Stream.why()` (one `status()` call, never raising) at most
+  every `service.WHY_S` (1 s) and only while the state is `waiting` / `stream`; null in every other
+  state. A changed word is written at once and logged (`stream why=refused`, `stream why=-`).
+  **No new state, no gate, nothing that mutes or scales an effect:** the state stays `waiting`,
+  `why` stays `stream`, and force feedback stays on (the user, Dec 14). `python ffb/scffb.py status`
+  prints it on the line under `stream_age_ms`. The dashboard (`dashboard/scdash/ffb.py`,
+  `STREAM_WHY_TEXTS`) words `waiting` / `stream` by it: "The game refused the telemetry
+  passphrase.", "Game Telemetry is off in the game's options.", else (null, an unknown value, or a
+  status without the key, from a service older than this) "Waiting for the game's telemetry
+  stream."; the word stays "No stream".
+- **A cached layout of another build** (A3's gate in the reader, `c915ed1`): `ffb/data/schema.json`
+  written under 4.10 is not used to connect once the program file changed; the reader is then
+  `no-schema` ("the cached layout is not known to be this program file's") until it has read the new
+  file, which shows here as `waiting` / `stream` with `stream_why` null, today's sentence. No word
+  of its own: only the two above have one (plan T981 5.7).
+
+## Which reader: `stream_source` (plan T1009 stage S4b, Dec 18)
+
+Built and tested on stand-ins, not reviewed, never run against a bridge or a game. The plan is
+`.claude/scbot/notes/T1009/PLAN.md` (4.3 to 4.7; R-S10, R-S11 in T1000's 7.6).
+
+- **The setting:** `stream_source` in `data/settings.json`, one of `settings.STREAM_SOURCES`:
+  `own` (the default, and the reader of every section above), `both`, `sdk`. Missing, or any other
+  value (another case, a number, null), is `own`, as a wrong `stream_port` is null: not counted as
+  unknown, and the file stays "ok". `to_obj` writes the key only when it is not `own`, so a default
+  file is the file of before the stage, and `python ffb/scffb.py set` (the dashboard's settings
+  page runs it, `dashboard/scdash/ffb.py` `Writer.set`) keeps a `both` or `sdk` through its rewrite
+  (`test_settings.StreamSource`). An unknown top key does not survive that rewrite, as before. `set`
+  does not take `stream_source` itself (nor `stream_port`): edit the file by hand, at the lead's
+  step S6 of plan T1009.
+- **`own`:** `sources.Stream` as in the sections above, byte for byte: no SDK module imported, no
+  key in `status.json`, no log line of the stage. The existing tests run unedited.
+- **`sdk`:** one `SdkReader` of the dashboard's (`dashboard/scdash/telemetry_sdk.py`: CIG's client,
+  run as `scsdk/bin/scbridge.exe`, which reads the passphrase itself) feeds `latest()`, made with the
+  LIVE folder `config.live_folder()` gives, `fields=False` and the port rule's port. The port rule
+  is the one above, but the game's side is `telemetry_auth.read_switches(live)` (plan T1000 stage
+  S4a: the switches and the port, never a passphrase), through `sources.switches_side`. Nothing in
+  this mode calls `read_game_side` or `game_auth`, and no `TelemetryReader` is made (plan R-P7;
+  `test_sources.StreamSource` patches both to raise). With no LIVE folder known no reader is made: a
+  `sources.NoBridge` stands in (no process, no thread, no reading, state `no bridge`).
+- **`no bridge`** (plan R-S11, R-P9): the SDK reader's state when the bridge is not built, its hash
+  or its SDK pin differs from `scsdk/bin/build.json`, its layout fails, or it exits three times in a
+  minute. `sources.WHY_WORDS` (`STREAM_WHYS` and `NO_BRIDGE`, so `STREAM_WHYS` itself stays as it
+  was) are the words `Stream.why()` passes on, so `status.json`'s `stream_why` can be `no bridge`
+  and the log says `stream why=no_bridge`. **No fallback:** in `sdk` such a reader gives no
+  snapshot, the service waits on `stream` and nothing older plays. The dashboard's force feedback
+  block has no sentence for the word yet (it shows today's "Waiting for the game's telemetry
+  stream."): `dashboard/scdash/ffb.py`'s `STREAM_WHY_TEXTS` is not this folder's.
+- **`both`:** today's reader feeds `latest()` exactly as in `own` (with its `auth`, its port rule
+  and its cache); an `SdkReader` runs beside it at the same port (a `NoBridge` without a LIVE
+  folder), and `set_port` and `close` reach both. The dashboard's `Comparer` is stepped from
+  `latest()` at most every `sources.COMPARE_S` (1 s), after the snapshot is taken, inside a guard:
+  an exception counts in `compare()["errors"]` and is never raised. Its difference files go to
+  `data/compare/` (this service's data folder, never the dashboard's: R20). `why()` is the old
+  reader's word only. `status.json`'s `sources` gains `stream_source` (outside `own`) and in `both`
+  `stream_compare` (`paired`, `same`, `differ`, `missed`, `no_bridge`, `diff_paths`, `errors`; null
+  while no stream is open); absent means `own`. Each time the stream is closed (the game gone, the
+  service's stop, a changed `stream_source`) the comparer's line is logged first:
+  `stream compare: paired=... same=... differ=... missed=... bridge_frames=... bridge_gap=...
+  no_bridge=... first_s=...` (plan 4.4), which step S6 reads.
+- **A changed `stream_source`** is logged (`stream source=sdk`) at the settings' read that sees it
+  (every 2 s); an open stream is closed then and made again with the new word in the same step's
+  tick. With the game closed nothing is made until it runs.
+- **The fence:** under `SCFFB_TEST` a real `SdkReader` is refused (`Fenced`) as a real reader is;
+  in `both` a test hands in a `shadow` stand-in beside the `reader` one, and `Stream(clock=...)`
+  paces the comparer. `test_sources.RealComparer` runs the dashboard's own `Comparer` through
+  `Stream.latest()` on stand-ins.
+- **Not done here:** no test starts a bridge (every reader is a stand-in), `both` has not run
+  beside the old reader against a game, and `read_switches` is stage S4a's: until S4a is on `main`
+  the tests create a stand-in for it.
+
 ## Module map
 
 | File | What it does | Pure? |
@@ -281,11 +379,11 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 | `scffb/moza.py` | The only module that loads MOZA's DLL (`ctypes`): `MozaBase` (the service's), `BenchBase` (the bench's, the one class with a constant push and a damper, R4), `raw()` (each field's raw ceiling), the reads (`info()`, `torque()`), the gates `UNITS_CONFIRMED` and `SPRING_CONFIRMED`. | no |
 | `scffb/hold.py` | The machine's one hold for a sending base (`%LOCALAPPDATA%\scffb\hold.lock`, or `SCFFB_HOLD`). | no |
 | `scffb/sdkfile.py` | The pinned manifest, the hash check through the handle that is loaded, `sdk fetch` and `sdk verify`. | no |
-| `scffb/model.py` | A stream snapshot to the `Inputs` the effects and the gate read. | yes |
+| `scffb/model.py` | A stream snapshot to the `Inputs` the effects and the gate read. Since stage B2 of plan T1009 (Dec 18) 5.0's own master mode and quantum state decide `master` and `jump` when the stream sends them (`master_field`, `jump_field`; `master_from` and `jump_from` say "stream" or "rule"), the rules when it does not, as in the dashboard (`../dashboard/DECISIONS.md` TM-29). | yes |
 | `scffb/effects.py` | Inputs, the rig's state and the settings to the wanted commands, one function per effect; the rig stand-ins (gunfire, missile launch, mining and salvage beliefs, the ping), the cues' chooser. Sends nothing, keeps no clock. | yes |
 | `scffb/governor.py` | The gate, the caps, the per-axis stacking by rank, the refresh, the call budget, the fault latch; the only caller of a `Base` (bench aside). | yes |
-| `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of both devices), the telemetry stream. | no |
-| `scffb/settings.py` | `data/settings.json`: defaults, validation, clamping, the whole-file write. | no |
+| `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of both devices), the telemetry stream (`stream_source`: today's reader, the SDK reader, or both with a comparer). | no |
+| `scffb/settings.py` | `data/settings.json`: defaults, validation, clamping, the whole-file write; `stream_source`. | no |
 | `scffb/service.py` | The loop and its states, the lock, `status.json`, the logs, the trace, the replay; `run`, `status`, `stop`, `set`, `replay`. | no |
 | `scffb/task.py` | The logon task (`install`, `uninstall`), `schtasks` by full path, the account by its SID. | no |
 | `scffb/probe.py` | Reads the SDK's devices, the base's settings and the rig once; refuses while the game runs. | no |
@@ -393,7 +491,9 @@ nothing of them is read from a file, and settings can only lower a strength.
 `lock` (held for the process's life), `stop` (the `stop` command's request), `status.json` (written
 whole every 2 s and at each change, removed at the end; the dashboard reads it), `settings.json`
 (written by `set`, which the dashboard runs), `learned.json` (touchdown's rest heights per ship
-class), `schema.json` (the stream reader's cache), `log/scffb-YYYYMMDD.log` and
+class), `schema.json` (the stream reader's cache), `compare/` (with `stream_source` `both`: the
+comparer's first 20 differing frame pairs, `<UTC stamp>-<sequence>.json`: each side's `readings`,
+`withheld` and `other`, after `Readings.build()`'s privacy drop; local only), `log/scffb-YYYYMMDD.log` and
 `log/effects-YYYYMMDD.jsonl` (UTC dates, kept 14 days and 20 MB), `trace/` (with `run --trace`,
 which the logon task passes since Dec 14: since T767 one file per game launch,
 `trace-YYYYMMDD-HHMMSS.jsonl` by the UTC time the service saw the game start, opened at the log's

@@ -112,6 +112,30 @@ class TheHint(Case):
             self.assertEqual(svc.board["last"]["balance"]["text"], "{:,}".format(BALANCE_FIGURE))
             self.assertIsNotNone(svc.recorder.closing()["recording"]["game_gone"])
 
+    def test_t997_the_trade_desk_keeps_the_closing_states_ship_through_the_session(self):
+        """T997: once a build draws a live balance the hint is None for the page, and the trade desk still has
+        the closing state's ship for a press on foot before boarding ("last flown", plan T964 H-V9 step 4); the
+        recorder's switch off takes it away with the hint."""
+        self.put_last()
+        svc = self.svc(running=False)
+        self.turn(svc, 2)
+        self.stream.r = readings()
+        svc.probe.on = True
+        self.turn(svc, 3)
+        self.stream.model = rd.model("pilot")
+        self.turn(svc, 3)
+        self.assertIsNotNone(svc.board["readouts"]["balance"])
+        self.assertIsNone(svc.board_hints["last"])
+        svc.reader.state.ship = None                  # on foot, not aboard yet this session
+        self.assertEqual(svc._td_ship(), ("Drake Golem", "last flown"))
+        self.turn(svc, 2)                             # it stays while the session runs
+        svc.reader.state.ship = None
+        self.assertEqual(svc._td_ship(), ("Drake Golem", "last flown"))
+        svc._rec_take_switch({"record": {"enabled": False}})
+        self.turn(svc, 2)
+        svc.reader.state.ship = None
+        self.assertEqual(svc._td_ship(), (None, None))
+
     def test_an_open_recordings_object_is_never_taken(self):
         self.put_last()
         svc = self.svc(running=True)

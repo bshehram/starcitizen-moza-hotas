@@ -104,6 +104,17 @@ def reaches_private_socket(text):
 
 INTERNAL_ATTRS = {"h2", "_stream", "_connecting", "__closure__", "cell_contents"}
 INTROSPECTION = {"vars", "setattr", "getattr", "delattr"}
+# The one telemetry module a file may import and still call getattr() and its kin: telemetry_facts
+# (plan T981 stage A7) reads files only and holds no reader, stream or socket, and scdash.py, which
+# reads its arguments with getattr(), imports it for the `telemetry-facts` command. That one name,
+# as the last part of a module path, and no other (`ImportExemption` below).
+FACTS_ONLY = "telemetry_facts"
+
+
+def counts_as_telemetry(name):
+    """Does an imported name make its file a telemetry user, for `touches_telemetry_internals`? Every
+    name holding "telemetry" but FACTS_ONLY itself (`telemetry_facts`, `scdash.telemetry_facts`)."""
+    return "telemetry" in name and name.rsplit(".", 1)[-1] != FACTS_ONLY
 
 
 def touches_telemetry_internals(text):
@@ -112,9 +123,9 @@ def touches_telemetry_internals(text):
     file that imports a telemetry module, use vars(), setattr(), getattr(), delattr() or
     `__dict__` at all (strict on purpose: such a file has no reason to)."""
     tree = ast.parse(text)
-    uses = any((isinstance(n, ast.Import) and any("telemetry" in a.name for a in n.names))
-               or (isinstance(n, ast.ImportFrom) and ("telemetry" in (n.module or "")
-                                                      or any("telemetry" in a.name for a in n.names)))
+    uses = any((isinstance(n, ast.Import) and any(counts_as_telemetry(a.name) for a in n.names))
+               or (isinstance(n, ast.ImportFrom) and (counts_as_telemetry(n.module or "")
+                                                      or any(counts_as_telemetry(a.name) for a in n.names)))
                for n in ast.walk(tree))
     hits = []
     for n in ast.walk(tree):
@@ -226,6 +237,40 @@ class SourceTest(unittest.TestCase):
                  and n.func.attr == "sendall"]
         self.assertEqual(len(sends), 1)
         self.assertTrue(any(s is sends[0] for s in ast.walk(methods["_write"])))
+
+
+class ImportExemption(unittest.TestCase):
+    """The exemption for telemetry_facts covers that one module and nothing else (plan T981 A7)."""
+
+    CALLS = "getattr(a, 'b')\nsetattr(a, 'b', 1)\nvars(a)\n"
+
+    def test_the_facts_module_alone_is_let_through(self):
+        for imp in ("from scdash import telemetry_facts", "import scdash.telemetry_facts as tf",
+                    "from scdash.telemetry_facts import facts", "from . import telemetry_facts",
+                    "import telemetry_facts"):
+            self.assertEqual(touches_telemetry_internals(imp + "\n" + self.CALLS), [], imp)
+
+    def test_every_other_telemetry_module_still_fails(self):
+        stems = [p.stem for p in TELEMETRY if p.stem != FACTS_ONLY]
+        self.assertIn("telemetry", stems)
+        self.assertIn("telemetry_auth", stems)
+        names = stems + ["telemetry_facts2", "my_telemetry_facts", "telemetry_facts_x"]
+        for stem in names:
+            for imp in ("from scdash import %s" % stem, "import scdash.%s as m" % stem,
+                        "from scdash.%s import x" % stem, "from scdash import telemetry_facts, %s" % stem,
+                        "from scdash.telemetry_facts import %s" % stem):
+                self.assertEqual(touches_telemetry_internals(imp + "\n" + self.CALLS),
+                                 ["getattr(", "setattr(", "vars("], imp)
+
+    def test_internals_are_still_refused_with_the_facts_module(self):
+        text = "from scdash import telemetry_facts\nx = r._stream\ny = r.h2\n"
+        self.assertEqual(sorted(touches_telemetry_internals(text)), ["._stream", ".h2"])
+
+    def test_scdash_py_imports_it_and_passes(self):
+        text = (DASH / "scdash.py").read_text(encoding="utf-8")
+        self.assertIn("telemetry_facts", text)
+        self.assertIn("getattr(", text)
+        self.assertEqual(touches_telemetry_internals(text), [])
 
 
 class MutationTest(unittest.TestCase):

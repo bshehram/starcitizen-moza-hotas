@@ -47,7 +47,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
-10. [Telemetry](#10-telemetry): TM-1 to TM-27
+10. [Telemetry](#10-telemetry): TM-1 to TM-29
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-14
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-16
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -1069,6 +1069,51 @@ design's `TD_HOLD_LV`, value for value (plan T964 H-G8: no haul 7.3, 5.18, 5.15,
 2.8, 2.78, 2.65, 2.62, 2.35, 2.33, 2.32, 2.3, with a pin 3.35; under a haul 7.3, then 4.345 down to 4.26 inside the
 desk's 4.25). *Source:* plan T964 §6.1 H-G8 and §8 Q-H1, Q-H2; `design/trade-hold/DESIGN.md`, "What gives way".
 
+**VW-61. The best margins live in a view of their own, Trade (Dec 18, about 10:41 AM; plan T998 Q1, stage MG4).**
+The margins block (`views.margins_block`) is drawn on a view of its own, Trade (the coin, after Crafting in the views
+menu): the desk's head line (the coin, "Trade desk", when it was asked, the one Ask button), a failed run's line, then
+the block. Cargo's desk is unchanged: one Ask and one answer serve both views. *Why:* in the Designer's measures (T1001,
+240 frames of 15 states) Trade kept both lists' first rows whole, at the larger size, in every frame but two; in Cargo's
+desk (placement B) the margins' first rows gave way exactly when the user is seated or in landscape, the margins left
+whole while a load was held or a run pinned, and the best route's net out-shouted every margin (plan 6.1; placement C
+was not drawn). Three of the Designer's choices stand: the out list gives way before the within list at each rank (the
+in-system trade is the one the user can act on from where they stand), the system is drawn on every end, and a pinned
+row has an accent bar. What gives way (`MG_LV`, highest first): the third rows 3.9 / 3.85 (out, within), the sub-lines of
+rows 2 and 3 3.7, the second rows 3.5 / 3.45, a note with no tone 3.35, `left` 3.3, `above` 3.2, the fee line 3.1,
+`age_note` 2.9, row 1's sub-lines 2.8, the source line's sub 2.6, and two levels the Architect added (ruling e of the
+stage's brief) for the two frames the design found 35 px over (`moved` and `nocd`, seated, landscape with the band on
+and the hand-pick bar): the source line whole 2.4 and the block's caption line 2.2 (state "ok" only). Never: the view's
+head, the desk's head line and its button, the failed run's line, `moved`, a warning note, the "never" note, a
+division's head, its empty line and its first row, and in a row the commodity, the margin, the percent, the check tag,
+the Pin and each end's word, place, system, price, age and source, and a warning stock. *Who:* the user's pick of
+placement A from T1001's captures (Dec 18, about 10:41 AM) [told]; the levels are the design's and the Architect's
+(T1005). *Source:* plan T998 §6.1, §6.4 (M-G1 to M-G7) and §14 Q1; `data/design/trade-margins/DESIGN.md`
+(git-ignored); `tests/test_page_trade.py`.
+
+**VW-62. What the margins are (Dec 18, about 10:17 AM; plan T998 Q2, Q5, D3, D4, D9).** A margin is the sell price less
+the buy price of one SCU, before fees, and the rows are ranked by it in aUEC a SCU, the percent beside it. The trade
+reader ranks; SC CargoDeck cross-checks each row (the check tag: "OK" with its detail, or "DIFFERS from CargoDeck" where
+CargoDeck lists the same leg at another price), for this list only: Cargo's routes keep CargoDeck's ranking. The fees are
+named in one line and never taken off. One row is one trade (a commodity, where to buy it, where to sell it); a division
+has at most three rows, one division inside the current system and one from it to another. *Who:* the user's answers
+of Dec 18, about 10:17 AM [told]. *Source:* plan T998 §5.4 (M-M1, M-M2) and §14 (Q2, Q5); `STATE.md`, `margins`.
+
+**VW-63. Trade comes up by itself at a commodity kiosk on foot (Dec 18; plan T998 Q4).** The view rule `kiosk`
+(`rules.py`, below every other rule but `else`) chooses Trade while the user is in the game and on foot, the desk is on,
+no plan run is current and no contract active, and the newest commodity-kiosk line of the log (a ship chosen, an item, a
+location, or the kiosk's offer list loaded: `State.kiosk_t`) is at most 15 minutes old by the log's own time
+(`KIOSK_VIEW_S`, 900 s). Its context is Now's, so a view picked by hand outlives it. *Why:* of 15 times a kiosk's offer
+list loaded in the 116 kept logs, 12 had a ship line within 10 s and 3 had none (Nov 29, Dec 7, Dec 14) [seen, T1005,
+counts only], so the rule reads all four kinds of line, not the ship line alone; a kiosk opened by a character with no
+ship anywhere is in no log [verify]. A replay has no trade hint, so no replay chooses Trade. *Who:* the user's yes to
+plan Q4, with 15 minutes [told]. *Source:* plan T998 §6.3 (M-R2, M-R3) and §14 Q4; the MG4 brief's ruling d.
+
+**VW-64. Ask needs no ship (Dec 18, 9:52 AM; plan T998 M-V2, M-M6).** The desk's Ask can be pressed with no ship
+known: routes for a ship are then not asked, and the margins and the market are (the desk's note "No ship known yet:
+routes for a ship are not asked. Margins and the market are."); `can_ask` is false only while a run is under way.
+*Who:* the user's words of Dec 18, 9:52 AM (the plan's section 1) [told]. *Source:* plan T998 M-V2 and M-M6;
+`STATE.md`, `desk`.
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
@@ -1771,6 +1816,22 @@ as the budget and the names of the commodities you carry, nothing else about you
 CargoDeck where each carried commodity sells, by its name alone: not the amount, not what was paid. *Who:* the
 user's yes to sending CargoDeck a commodity's name (Dec 17, about 6:41 PM, plan T964 Q3, the recommendation); the
 words are the plan's. *Source:* plan T964 §6.1 H-G7 and §8 Q3; `test_page_desk.py`'s `HELP`.
+**Changed Dec 18 (about 10:42 AM; plan T1000 stage T1, built as T1004):** the balance stays on the PC, so the sentence
+now reads: "On: Cargo has a trade desk. Only a press of its button goes online, to UEX, sc-trade.tools and SC
+CargoDeck; it sends your ship, its hold and the names of the commodities you carry, nothing else about you; your
+balance stays on this PC." The reader asks SC CargoDeck with no budget and applies the balance to its rows here.
+*Why:* CIG's Star Citizen Developer Terms and Licence, section 5: telemetry (the balance is read from the game's
+stream) stays on the player's device. *Who:* the user's yes to plan T1000 Q4 (Dec 18, about 10:25 AM, the
+recommendation); the words are the builder's, approved by the lead. *Source:* plan T1000 §6 change 1 and §12 Q4.
+
+**ST-21. The help sentence names Trade and the star system (Dec 18; plan T998 Q3, M-G5).** The "Trade desk" part's
+sentence now reads: "On: Cargo and Trade have a trade desk. Only a press of its button goes online, to UEX,
+sc-trade.tools and SC CargoDeck; it sends your ship, its hold, the names of the commodities you carry and the star
+system you are in, nothing else about you; your balance stays on this PC." A press sends the star system the margins
+are asked from. *Who:* the user: "you are free to send it whatever in game info you want including the system etc"
+[told]; the limit is the lead's: what is read from the game's telemetry stream stays on the PC (CIG's Developer Terms,
+section 5; plan T1000 Q4), and the star system is read from the log's place. *Source:* plan T998 §6.4 M-G5 and §14 Q3;
+`HELP` in `test_page_trade.py`, `test_page_desk.py` and `test_page_hold.py`.
 
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the
@@ -2394,6 +2455,34 @@ height with the suite's longest band values and "Not in front" (`test_page_ffb` 
 the terminal on). *Who:* the user (form A, the words, "Dry run" only in place of "Live", nothing when not
 installed: Dec 13, about 6:19 PM; no rig mute: about 6:26 PM); the Designer's looks and words (T717). Built in
 T737 and T739. *Source:* `design/ffb/DESIGN.md`, Part 1; the plan's §7.
+
+**TM-28. The stream's reader is chosen by `telemetry.source`: `own`, `both` or `sdk` (Dec 18; plan T1009
+stage S4a).** `own` (the default until the plan's stage S6) is the dashboard's own decoder, unchanged;
+`both` runs CIG's bridge beside it and compares, the page still fed by `own`; `sdk` is the bridge alone,
+with no passphrase in Python (the switches read alone, `telemetry_auth.read_switches`) and no fallback.
+`telemetry.capture` has the bridge record in `both` and `sdk`. A wrong value means off, as for `enabled`.
+In `sdk`, and for the shadow in `both`, the gate's second way in opens with no log announcement when the
+game runs, the program file is there, the switches do not say telemetry is off and the bridge passes its
+check, on the switches' port or 2942: no passphrase count is asked for, since the bridge reads the profile
+and reports its own `no-passphrase`. Under the tests' fence a reader the service makes points at a program
+that does not exist. *Who:* the plan (Architect, T1009) and the lead's rulings of Dec 18, about 12:20 to
+12:25 PM (the fence path, the block's keys, the second way in). Built in T1017. *Source:* T1009's PLAN.md
+4.3 to 4.6; this file's CLAUDE.md, "Which reader".
+
+**TM-29. The game's own word first: master mode, jump, operator mode (Dec 18; plan T1009 stage B2).** Where
+5.0's stream says what a rule of ours works out, its word wins at once, with no blending and no hold: the
+master mode (`master_mode`: NAV, SCM, and STEALTH, a word the rule never gives), the jump (`qt_state`
+TRAVELING, every other state none, so the speed shows while the drive aligns) and the MODE cell's operator
+(`operator_mode`, with TURRET, REFUEL and INACTIVE beside the rig's words). With nothing sent, UNSPECIFIED or
+a word we do not know, today's rule decides; each rule runs underneath all along, so it is right the moment
+the word goes. The force feedback's master and jump follow the same words. A reading that changes with no rig
+press in the 3 s before it (a Stream Deck key, the keyboard) is `not ours` in the recording checks: an
+evidence line, never a verdict. Quantum mode under an SCM word still reads `SCM/?`. *Open until a 5.0
+recording (B0):* which word Guns mode sends (FLIGHT and COMBAT both read GUN) and what the Golem OX's tractor
+view sends **[verify]**; the rig reference has no mode of its own for TURRET, REFUEL, INACTIVE or STEALTH.
+*Who:* the user (plan Q4, Dec 18, about 11:46 AM: "the game's own mode first, the rig-press rule as
+fallback"); the plan's R-B4 (Architect, T1009); the words TURRET, REFUEL, INACTIVE the Designer's (T1012).
+Built in T1029. *Source:* PLAN.md 5.2 and 5.5.
 
 ## 11. The Claude terminal
 

@@ -2,7 +2,9 @@
 
 It does what the control file named by SCDASH_TRADE_STANDIN says, for the command it is run as:
 `routes` with --from (key "routes:log"), with no start ("routes:store"), with --no-start ("routes:none"),
-or `market` ("market"). A key's value: {"exit": int, "out": "<a file name in tradedesk_fixture/>" or
+`sell` with --from ("sell:log", else "sell"), with --no-start ("sell:none", else "sell") or with neither ("sell";
+plan T998 M-V9), `margins` with --system ("margins:system", else "margins") or without it ("margins:any", else
+"margins"; plan T998 M-V8), or `market` ("market"). A key's value: {"exit": int, "out": "<a file name in tradedesk_fixture/>" or
 "raw": "<text>" or "bytes": n (that many "x"), "sleep": seconds, "requests": n (stderr lines with " GET "),
 "err": "<text>" (written to stderr after the request lines)}.
 A key not given: exit 2 with nothing printed. Every run appends its argument list as one JSON line to the
@@ -24,6 +26,14 @@ def main(argv):
     control = json.loads(Path(os.environ["SCDASH_TRADE_STANDIN"]).read_text(encoding="utf-8"))
     if argv and argv[0] == "routes":
         key = "routes:log" if "--from" in argv else "routes:none" if "--no-start" in argv else "routes:store"
+    elif argv and argv[0] == "margins":
+        key = "margins:system" if "--system" in argv else "margins:any"
+        if key not in control:
+            key = "margins"
+    elif argv and argv[0] == "sell":           # plan T998 M-V9: a sell's start, each key falling back to "sell"
+        key = "sell:log" if "--from" in argv else "sell:none" if "--no-start" in argv else "sell"
+        if key not in control:
+            key = "sell"
     else:
         key = argv[0] if argv else ""
     step = control.get(key)

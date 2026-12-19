@@ -440,6 +440,13 @@ yours when that would pass six), and **Start a timer** adds a quick timer for th
 contract family's row opens the contract table on it. With nothing picked, the view shows the
 blueprint table itself.
 
+**Trade**, by hand (the desk panel), and by itself for 15 minutes after you use a commodity kiosk on foot, while the
+trade desk is on and nothing more important claims the screen: the best margins for one SCU, the best three trades
+inside the star system you are in and the best three from it to another. Each row gives the margin a SCU, the largest
+figure, with the percent; where to buy and where to sell, each price with its age and source; the buy kiosk's stock; and
+whether SC CargoDeck agrees. The trade desk's one button asks for Cargo's routes and these margins together, and **Pin**
+makes a trade Cargo's pinned run. With the trade desk off, the view says so.
+
 **Selling**, at a place your plan has a sell list for, or after a sale (rule 11): the list, and what you sold there this
 session. The log gives a commodity sale's quantity as a bare number with no unit, so the view
 shows it "as logged" ("Sold Quantanium (12 as logged) for 104,300 aUEC").
@@ -1019,6 +1026,15 @@ start (`Select-String -Path "<your LIVE folder>\Game.log" -Pattern GameTelemetry
 `Telemetry` line says `streaming on port 2942` (or `waiting: ...`). `not announced by the game this
 session` means the launcher was started without the variable; `off: ...` names the setting that
 turned it off. *Again:* `setx` writes the same value again.
+
+**Which reader reads the stream** (`telemetry.source` in `data/config.json`): `"own"` (the default) is
+the dashboard's own reader. `"both"` keeps that reader on the page and runs CIG's own client, the bridge
+built in `scsdk/` (see `scsdk/README.md`), beside it, comparing the two and writing one line of counts to
+`data/service.log` when the game exits; `"sdk"` puts the bridge alone on the page. Any other word turns
+the stream off, as a wrong `enabled` does. With `"both"` or `"sdk"`, `"capture": true` has the bridge
+record the stream to `data/telemetry/capture/` (one file per start of the dashboard, at most 512 MB;
+it holds everything the stream sends, your handle too, and stays on this PC); delete the files you no
+longer need. `status` shows `Source` and `Bridge` lines under `Telemetry` for either.
 
 ## Optional: the rig reader (MOZA only)
 

@@ -442,5 +442,59 @@ class Writing(unittest.TestCase):
         self.assertEqual(self.w.runs, 0)
 
 
+# ------------------------------------------------------------------- why there is no stream (T981 A5)
+
+OLD_STREAM = (True, "No stream", "rest", "Waiting for the game's telemetry stream.")
+
+
+class StreamWhy(unittest.TestCase):
+    """Plan T981 stage A5: `waiting` / `stream` worded by the status's `sources.stream_why`."""
+
+    def words(self, **kw):
+        b = ffb.block(True, status(state="waiting", why="stream", **kw), "ok", {})
+        return (b["known"], b["word"], b["kind"], b["text"])
+
+    def test_the_two_words_have_their_sentences(self):
+        self.assertEqual(self.words(sources={"stream": False, "stream_why": "refused"}),
+                         (True, "No stream", "rest", "The game refused the telemetry passphrase."))
+        self.assertEqual(self.words(sources={"stream": False, "stream_why": "off in game"}),
+                         (True, "No stream", "rest", "Game Telemetry is off in the game's options."))
+
+    def test_null_a_missing_key_and_an_older_status_read_as_today(self):
+        self.assertEqual(self.words(sources={"stream": False, "stream_why": None}), OLD_STREAM)
+        self.assertEqual(self.words(sources={"stream": False}), OLD_STREAM)       # an older service
+        self.assertEqual(self.words(), OLD_STREAM)                                # no sources at all
+        for sources in (None, [], "refused", 5, ["refused"]):
+            with self.subTest(sources=sources):
+                self.assertEqual(self.words(sources=sources), OLD_STREAM)
+
+    def test_an_unknown_value_reads_as_null(self):
+        for value in ("Refused", "refused ", "slow down", "waiting", "no-schema", "", 1, True, ["refused"],
+                      {"state": "refused"}):
+            with self.subTest(value=value):
+                self.assertEqual(self.words(sources={"stream_why": value}), OLD_STREAM)
+                self.assertIsNone(ffb.stream_why(status(sources={"stream_why": value})))
+
+    def test_only_waiting_stream_takes_the_word(self):
+        for state, why in (("waiting", "rig"), ("ready", "no fresh data"), ("idle", ""), ("active", "")):
+            with self.subTest(state=state, why=why):
+                plain = ffb.block(True, status(state=state, why=why), "ok", {})
+                worded = ffb.block(True, status(state=state, why=why, sources={"stream_why": "refused"}),
+                                   "ok", {})
+                self.assertEqual(plain, worded)
+
+    def test_no_new_sentence_is_longer_than_the_tables_longest(self):
+        old = [row[2] for row in ffb.ROWS.values()] + [row[2] for row in
+                                                       (ffb.NOT_KNOWN, ffb.LIVE, ffb.DRY, ffb.OFF,
+                                                        ffb.BAD_SETTINGS)]
+        longest = max(len(t) for t in old)
+        self.assertEqual(longest, 73)          # "Stopped after repeated faults of the base. ..." today
+        for text in ffb.STREAM_WHY_TEXTS.values():
+            with self.subTest(text=text):
+                self.assertLessEqual(len(text), longest)
+                self.assertTrue(ffb.WORDS_RE.fullmatch(text))
+        self.assertEqual(set(ffb.STREAM_WHY_TEXTS), {"refused", "off in game", "no bridge"})
+
+
 if __name__ == "__main__":
     unittest.main()

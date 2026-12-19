@@ -58,6 +58,14 @@ CELLAR_OUTPOSTS = ('Outpost_Col_M_Pyro_CFP_hmstd_Pyro3_NarenasRest', 'Outpost_Co
 CAVE_RUINS = ('Outpost_Colonial_Ruin_Medium_Pyro_Occupied_Pyro2', 'Outpost_Colonial_Ruin_Medium_Pyro_Occupied_Pyro4',
               'Outpost_Colonial_Ruin_Medium_Pyro_Unoccupied_Pyro1')
 READ = ('open', 'mixed', 'indoors')
+# 5.0's refinery wings (T988, [PTU 5.0 build 13461600, provisional]): its contracts name four centers' refinery wings
+# and Magnolia's, and none of the placed wing templates, so the outer-wing class had no member and all five read "?".
+# The four read the placed generic wing through TWINS; Magnolia's, a site key on 4.10 too, keeps the class reading.
+DC_WINGS_5_0 = ('DC_Stan_Aban_S1_Dupree_ManuF_RefineryWing', 'DC_Stan_Greycat_S1_ComplexB_RefineryWing',
+                'DC_Stan_Hurston_S1_Cassillo_RefineryWing', 'DC_Stan_Hurston_S1_Farnesway_RefineryWing')
+MAGNOLIA_WING = 'DC_Stan_SakuraSun_S1_Magnolia_RefineryWing'
+GENERIC_WING = 'DC_Stan_Sublocation_RefinaryWing'          # the record's own spelling
+BUILD_4_10 = '4.10.201.48085'
 
 
 def load(path):
@@ -178,6 +186,17 @@ class TheTable(unittest.TestCase):
             if s['tagged']:
                 self.assertNotIn('open', [p['word'] for p in s['places']], k)
                 self.assertNotEqual(s['word'], 'open', k)
+
+    def test_the_5_0_wing_twins_leave_4_10_alone(self):
+        """On 4.10 no contract names the four refinery wings TWINS gives a twin (so its table does not change), and
+        Magnolia's reads the class; on another build each of the four that is a site key reads the generic wing."""
+        sites = self.doc['sites']
+        if self.doc['_meta']['build'] == BUILD_4_10:
+            self.assertEqual([k for k in DC_WINGS_5_0 if k in sites], [])
+            self.assertEqual(sites[MAGNOLIA_WING]['source'], 'class')
+        for k in DC_WINGS_5_0:
+            if k in sites:
+                self.assertEqual((sites[k]['source'], sites[k]['from']), ('instances', [GENERIC_WING]), k)
 
     def test_the_reviews_finds_read_mixed(self):
         for keys, kind in ((CELLAR_OUTPOSTS, 'under:cellar'), (CAVE_RUINS, 'under:cave')):
@@ -380,6 +399,21 @@ class TheSiblingRules(unittest.TestCase):
         comp[x + 'b'] = [place('?')]                                                 # a member reads "?"
         r = self.words(comp, [x + 'a', x + 'b', x + '_Occupied'])
         self.assertEqual(r[x + '_Occupied']['word'], '?')
+
+    def test_the_5_0_refinery_wings(self):
+        """The four 5.0 refinery wings read the placed generic wing through TWINS (no placed template of their own,
+        and the placed center wings are no site key); Magnolia's, no twin, takes the class's reading from the four."""
+        for k in DC_WINGS_5_0:
+            self.assertEqual(sp.TWINS[k][0], (GENERIC_WING,), k)
+            self.assertEqual(sp.class_of(k), 'DC outer wings', k)
+        self.assertNotIn(MAGNOLIA_WING, sp.TWINS)
+        wing = {'pak': 'pu\\x\\wing.socpak', 'entity': 'E_wing', 'n': 1, 'paths': [ROW_PATHS[7]]}   # complex:dc-wing
+        comp = {GENERIC_WING: [wing], 'DC_Stan_Hurston_S1_Cassillo_CombinedMarkupWing': [wing]}
+        r = self.words(comp, DC_WINGS_5_0 + (MAGNOLIA_WING,))
+        for k in DC_WINGS_5_0:
+            self.assertEqual((r[k]['source'], r[k]['from'], r[k]['word']), ('instances', [GENERIC_WING], 'mixed'), k)
+        self.assertEqual((r[MAGNOLIA_WING]['source'], r[MAGNOLIA_WING]['from'], r[MAGNOLIA_WING]['word']),
+                         ('class', sorted(DC_WINGS_5_0), 'mixed'))
 
     def test_the_order_of_the_sites_does_not_matter(self):
         comp = {M + 'CFP_frm_Pyro1': [place('open')], M + 'HH_mng_Pyro2_Mine': [place('indoors')]}

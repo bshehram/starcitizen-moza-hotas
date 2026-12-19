@@ -177,6 +177,10 @@ at `LIVE\user\client\0\controls\mappings`.
   projects. If someone's tool would do a job, it has to be open source and we build or run it
   from source ourselves; a project with no license doesn't count as open source. Otherwise we
   build our own.
+- **CIG's own Star Citizen SDK is primary for telemetry** (my word of 2026-12-18): it comes from
+  the game's makers and is better than ours, so the dashboard and the force feedback use it, and our
+  own stream reader steps aside once the SDK path works. It is first-party, not a community tool;
+  still prefer its source where CIG publishes it.
 - **Subagents: four roles, each on one model, all at xhigh** (my split of 2026-12-04; *Which
   model* above, the roles in *Running a crew*). Choose per task, by what the task needs.
 - **Look deeper by default** (my word of 2026-12-14). When I raise an idea, or one comes up, that
@@ -220,7 +224,10 @@ Go ahead with these without asking:
 - editing this repo's files as a change needs, then committing and pushing to `main`;
 - updating memory, and writing SC Guide's store (`guide/data/user/`) and running `python tools/guide.py
   build`;
-- installing ordinary dev tools such as pip packages (tell me what you installed);
+- installing ordinary dev tools such as pip packages (tell me what you installed), through my
+  system-refresh kit (memory `system-refresh-kit` says where it is), which is how packages are managed on this PC
+  (my word of 2026-12-18): add the tool there under that repo's own `CLAUDE.md` rules, then install
+  it the kit's way;
 - searching the web, reading public pages, and fetching game data from the sources memory lists
   as scriptable;
 - starting crew members, up to eight running at once (*Running a crew*);
@@ -631,7 +638,11 @@ when they differ. **No manual loading, my standing rule since 2026-12-17:** ever
 me buys and sells at auto-loading station or city kiosks, with the ship stored in a hangar at both
 ends, so no outpost and no boxes moved by hand (CargoDeck's `auto_load_only` and `stations_only`; in
 `trade.py`, the auto-load flag UEX gives each terminal); show an outpost run only when I ask.
-**For a route, run `python tools/trade.py routes --ship ox --auto-load --stations-only --budget N`** (add `--from
+**For the best margins with no ship** (my word of 2026-12-18), **run `python tools/trade.py margins --system
+<system> --auto-load --stations-only`**: for this list only our reader ranks, by aUEC a SCU, and CargoDeck
+cross-checks it (its own order once put an empty buy terminal on top). **For a route, run `python tools/trade.py
+routes --ship ox --auto-load --stations-only --local-budget N`**, my balance applied on this PC and never sent
+(CIG's Developer Terms keep telemetry on my PC; `--budget` sends the number) (add `--from
 <place>` when I say where I am, `--systems`): it asks CargoDeck's route finder
 once and prints its ranking first, each row checked against the reader's own figures (`ok`,
 `differs`, `unconfirmed`, `no stock`, `unknown`, notes such as `one scan`) with both prices' ages and

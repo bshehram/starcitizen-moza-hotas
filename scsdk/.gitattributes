@@ -1,0 +1,5 @@
+# CIG's files in this folder are kept byte for byte, as Cloud Imperium Games publish them (LF):
+# tools/scsdk.py check compares each with its SHA-256 in sdk_manifest.json.
+proto/** -text
+fields.toml -text
+*-CIG.txt -text

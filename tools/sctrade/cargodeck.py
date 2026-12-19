@@ -16,6 +16,13 @@ goes through `fetch.ask_cargodeck`, behind `fetch.py`'s allowlist (R-K1) and pol
   writes it, `auto_load_only` and `limit` 20; nothing of the user (no amount, price, ship, place or
   budget). `body_for(args, tool)` picks the builder; any other tool name is a `ValueError`. No `initialize`, no session id, no client name:
   nothing of the user, the PC or the repo.
+- `margin_body(args)` (plan T998 M-T4, for `trade.py margins`) is the second builder of a route finder's
+  body, for a ship-less margin ranking: exactly `scu` 100 and `budget` `NO_BUDGET` (two constants), then
+  `system` or `from_system` and `to_system` (two different names of `SYSTEMS[1:]`), the three booleans,
+  `sort_by` `margin_per_scu` or `roi` (`MARGIN_SORTS`), `limit` 20 (`check_margin_args`). `body_for` hands a
+  `TOOL` ask to it when its `sort_by` is one of `MARGIN_SORTS`' (the only sorts `check_args` refuses), else
+  to `request_body` as before; `check_args` itself is not widened. A saved entry's `args` are read back
+  through the same two (`check_saved_args`).
 - `args_for(ship, options)` makes the arguments from what `routes` knows: `ship` is
   `Dataset.ship(...)`'s dict, `options` the routes options (`budget`, `systems`, `sort`, `illegal`,
   and the flags `auto_load` and `stations_only`).
@@ -27,6 +34,9 @@ goes through `fetch.ask_cargodeck`, behind `fetch.py`'s allowlist (R-K1) and pol
   outside is `Shape` like a wrong type, never an exception of another kind. Nothing from an answer
   is used as a path, a URL or a command.
 - `parse_saved(entry)` reads an entry of `fetch.CD_ROUTES` back through the same check (review T942 F5).
+- `apply_budget(answer, budget, sort)` (plan T1000 T1) caps a parsed answer's rows to a budget kept on
+  this PC (`trade.py routes --local-budget`, which SC Dashboard's trade desk passes the live balance as):
+  the request then carries `NO_BUDGET`, and the budget is applied here, never sent.
 """
 import json
 import math
@@ -48,6 +58,10 @@ SORTS = {'hour': 'profit_per_hour', 'profit': 'profit_per_trip'}   # R-K3: --sor
 NO_BUDGET = 500_000_000
 BOOLS = ('auto_load_only', 'stations_only', 'include_illegal')
 ORDER = ('ship', 'scu', 'budget', 'system') + BOOLS + ('sort_by', 'limit')   # the body's key order
+MARGIN_SORTS = {'scu': 'margin_per_scu', 'pct': 'roi'}   # plan T998 M-T4: margins' --sort -> sort_by
+MARGIN_SCU = 100                # M-T4: the load asked for, a constant (no ship)
+MARGIN_ORDER = ('scu', 'budget', 'system', 'from_system', 'to_system') + BOOLS + ('sort_by', 'limit')
+MARGIN_PAIR = ('from_system', 'to_system')
 SHIP = re.compile(r'[\x20-\x7e]{1,60}\Z')   # R-K2: 1 to 60 printable ASCII characters
 MAX_BODY = 1_000_000            # R-K6: an answer of at most 1 MB
 MAX_ROWS = 20                   # R-K6: rows past the twentieth are dropped
@@ -193,10 +207,72 @@ def prices_body(args):
 BUILDERS = {TOOL: request_body, PRICES_TOOL: prices_body}   # the two tools and their one builder each
 
 
+def check_margin_args(args):
+    """Plan T998 M-T4: `margins`' arguments for `TOOL` as a new dict in `MARGIN_ORDER`, or `ValueError`:
+    exactly `scu` (the int `MARGIN_SCU`), `budget` (the int `NO_BUDGET`), then either `system` (one of
+    `SYSTEMS`) or `from_system` and `to_system` (two different names of `SYSTEMS[1:]`), the three
+    booleans of `BOOLS`, `sort_by` (one of `MARGIN_SORTS`' values) and `limit` (the int 20). Nothing of the
+    user can be in it: no ship, place, budget or commodity."""
+    if type(args) is not dict:
+        raise ValueError(f'CargoDeck arguments must be a dict, not {type(args).__name__}')
+    keys = set(args)
+    base = {'scu', 'budget', 'sort_by', 'limit', *BOOLS}
+    if keys not in (base | {'system'}, base | set(MARGIN_PAIR)):
+        raise ValueError(f'CargoDeck margin arguments must be exactly {sorted(base)} and either "system" or '
+                         f'"from_system" and "to_system": got {sorted(map(str, keys))}')
+    if type(args['scu']) is not int or args['scu'] != MARGIN_SCU:
+        raise ValueError(f'"scu" must be {MARGIN_SCU}')
+    if type(args['budget']) is not int or args['budget'] != NO_BUDGET:
+        raise ValueError(f'"budget" must be {NO_BUDGET}')
+    if 'system' in keys:
+        if type(args['system']) is not str or args['system'] not in SYSTEMS:
+            raise ValueError(f'"system" must be one of {", ".join(SYSTEMS)}')
+    else:
+        for k in MARGIN_PAIR:
+            if type(args[k]) is not str or args[k] not in SYSTEMS[1:]:
+                raise ValueError(f'"{k}" must be one of {", ".join(SYSTEMS[1:])}')
+        if args['from_system'] == args['to_system']:
+            raise ValueError('"from_system" and "to_system" must be two different systems')
+    for k in BOOLS:
+        if type(args[k]) is not bool:
+            raise ValueError(f'"{k}" must be true or false')
+    if type(args['sort_by']) is not str or args['sort_by'] not in MARGIN_SORTS.values():
+        raise ValueError(f'"sort_by" must be one of {", ".join(MARGIN_SORTS.values())}')
+    if type(args['limit']) is not int or args['limit'] != LIMIT:
+        raise ValueError(f'"limit" must be {LIMIT}')
+    return {k: args[k] for k in MARGIN_ORDER if k in args}
+
+
+def margin_args(sort, auto_load, stations_only, illegal, system=None, pair=None):
+    """M-T4: the checked arguments of one margins ask: `system` (one of `SYSTEMS`) or `pair` (from, to)."""
+    where = {'system': system} if pair is None else dict(zip(MARGIN_PAIR, pair))
+    return check_margin_args({'scu': MARGIN_SCU, 'budget': NO_BUDGET, **where, 'auto_load_only': bool(auto_load),
+                              'stations_only': bool(stations_only), 'include_illegal': bool(illegal),
+                              'sort_by': MARGIN_SORTS.get(sort), 'limit': LIMIT})
+
+
+def margin_body(args):
+    """M-T4: a margins ask's body (`TOOL`), as bytes (compact ASCII JSON): exactly `check_margin_args`'."""
+    return _body(TOOL, check_margin_args(args))
+
+
+def is_margin_args(args):
+    """True when `args` ask for a margin sort (the only sorts `check_args` refuses): `margin_body`'s."""
+    return type(args) is dict and type(args.get('sort_by')) is str and args['sort_by'] in MARGIN_SORTS.values()
+
+
+def check_saved_args(args):
+    """A saved route-finder entry's `args`: `check_margin_args` for a margin sort, else `check_args`."""
+    return check_margin_args(args) if is_margin_args(args) else check_args(args)
+
+
 def body_for(args, tool=TOOL):
-    """The body for `tool`, by its builder; `ValueError` for a tool not in `TOOLS`."""
+    """The body for `tool`, by its builder; `ValueError` for a tool not in `TOOLS`. A `TOOL` ask with a
+    margin sort goes to `margin_body` (plan T998 M-T4), any other to `request_body`."""
     if tool not in BUILDERS:
         raise ValueError(f'not a CargoDeck tool this reader calls: {tool!r}')
+    if tool == TOOL and is_margin_args(args):
+        return margin_body(args)
     return BUILDERS[tool](args)
 
 
@@ -245,6 +321,67 @@ def by_cargo(args, scu):
     out = {k: v for k, v in args.items() if k != 'ship'}
     out['scu'] = scu
     return check_args(out)
+
+
+# --- a budget applied on this PC (plan T1000 stage T1) ---------------------------------------------
+
+def apply_budget(answer, budget, sort='hour'):
+    """Plan T1000 T1 (the user's yes to its Q4, Dec 18; CIG's licence section 5: telemetry stays on the
+    player's PC): R-K8's `answer` with `budget` applied here. The budget never went out: CargoDeck was asked
+    with no cap (`NO_BUDGET`), so its rows are its best for any budget, and this caps them.
+
+    - Each row's load is cut to what the budget buys at the row's buy price, `floor(budget / price)` SCU,
+      the rule `routes.py` uses for the reader's own legs; a row the budget cannot buy one SCU of is left
+      out and counted (`left_out`).
+    - A row the cut changed gets its net profit and profit an hour worked out again from CargoDeck's own
+      figures: each SCU not bought takes its margin (sell price less buy price) out of CargoDeck's net and
+      gives back its share of the fees, which are taken to go with the load (plan T938 G2: they fit 60 aUEC
+      an SCU plus 100 a box of 16 [inferred]); the fuel, a trip's cost, stays whole. Profit an hour is that
+      net over CargoDeck's minutes (G2's formula); the minutes are CargoDeck's, for its own load [verify:
+      whether a smaller load moves them]. Such a row keeps CargoDeck's own figures under `capped`
+      ({"scu", "fees", "net_profit", "profit_per_hour"}); a row the budget covers is as given, `capped`
+      None. Every row gets `cd_rank`, its place in CargoDeck's answer (1 for the first).
+    - When a row was cut, the rows are ranked again by `sort` ("hour": profit an hour, a row with none
+      last; "profit": net profit), ties in CargoDeck's order; else CargoDeck's order stands.
+    - The answer gets `local_budget`: {"budget", "capped", "left_out"} (the counts are of every row of the
+      answer, before `cdcheck` leaves out the rows outside the chosen systems).
+
+    An answer with no `routes` list (not answered) gets `local_budget` with both counts 0. `budget` None
+    gives the answer back unchanged. Pure: the answer given is not changed, and nothing here is sent or
+    cached (`fetch.ask_cargodeck` cached the answer as CargoDeck gave it)."""
+    if budget is None:
+        return answer
+    out = dict(answer)
+    rows = answer.get('routes') if isinstance(answer.get('routes'), list) else None
+    kept, capped, left = [], 0, 0
+    for i, r in enumerate(rows or []):
+        price, scu = r['from']['price'], r['scu']
+        load = min(scu, math.floor(budget / price))
+        if load < 1:
+            left += 1
+            continue
+        row = dict(r, cd_rank=i + 1, capped=None)
+        if load < scu:
+            capped += 1
+            gone = scu - load
+            net = r['net_profit'] - gone * (r['to']['price'] - price)
+            if r['fees'] is not None:
+                net += r['fees'] * gone / scu
+            minutes = r['minutes']
+            row.update(scu=load, net_profit=round(net),
+                       fees=None if r['fees'] is None else round(r['fees'] * load / scu),
+                       profit_per_hour=round(net * 60 / minutes) if minutes else None,
+                       capped={k: r[k] for k in ('scu', 'fees', 'net_profit', 'profit_per_hour')})
+        kept.append(row)
+    if capped:
+        if sort == 'profit':
+            kept.sort(key=lambda x: -x['net_profit'])
+        else:
+            kept.sort(key=lambda x: (1, 0) if x['profit_per_hour'] is None else (0, -x['profit_per_hour']))
+    if rows is not None:
+        out['routes'] = kept
+    out['local_budget'] = {'budget': budget, 'capped': capped, 'left_out': left}
+    return out
 
 
 def args_key(args):
@@ -415,7 +552,8 @@ def parse_answer(body, content_type):
 def parse_saved(entry):
     """R-K7's entry as read back from `fetch.CD_ROUTES`, through the same check and cleaning as a fresh
     answer (review T942 F5: the file can be edited by hand, or written by another version): a new entry
-    with `args` (and `asked_as`, when there) passed through `check_args`, `patch` and `updated_utc`
+    with `args` (and `asked_as`, when there) passed through `check_args` (a margins entry's `args` through
+    `check_margin_args`: `check_saved_args`, plan T998 M-T4), `patch` and `updated_utc`
     cleaned, and each row through `_row` with R-K7's keys; else `Shape` naming the first fault, its key
     as the entry spells it. `asked_utc` is left to the caller, which reads times."""
     if type(entry) is not dict:
@@ -425,7 +563,7 @@ def parse_saved(entry):
         if k == 'asked_as' and k not in entry:
             continue
         try:
-            out[k] = check_args(entry.get(k))
+            out[k] = check_saved_args(entry.get(k)) if k == 'args' else check_args(entry.get(k))
         except ValueError:
             raise Shape(k)
     for k in ('patch', 'updated_utc'):
