@@ -229,7 +229,7 @@ STATS_LIMIT_ROWS = (("fps", "Frame rate", "fps", 1, 1000),
 # service adds them to `service.stats.limits`, and takes them at the settings endpoint, only with
 # `telemetry.source` "sdk" (`Service._st_rows`).
 STATS_SERVER_ROWS = (("server_fps", "Server frame rate", "fps", 1, 1000),
-                     ("ping", "Ping", "ms", 1, 10000),
+                     ("ping", "Ping", "ms", 1, 9999),
                      ("loss", "Packet loss", "%", 1, 100))
 _STATS_ROWS = {row[0]: row for row in STATS_LIMIT_ROWS + STATS_SERVER_ROWS}
 

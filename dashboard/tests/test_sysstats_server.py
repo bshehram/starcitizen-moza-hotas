@@ -266,7 +266,7 @@ class TheSetting(unittest.TestCase):
                           "loss": {"warn": 2, "bad": 10}})
         self.assertEqual(list(lim)[-3:], ["server_fps", "ping", "loss"])
         self.assertEqual(config.STATS_SERVER_ROWS, (("server_fps", "Server frame rate", "fps", 1, 1000),
-                                                    ("ping", "Ping", "ms", 1, 10000), ("loss", "Packet loss", "%", 1, 100)))
+                                                    ("ping", "Ping", "ms", 1, 9999), ("loss", "Packet loss", "%", 1, 100)))
         self.assertEqual(len(config.STATS_LIMIT_ROWS), 6, "today's six")
         keys = [key for key, _low, _words in sysstats.LEVELS.values()]
         self.assertEqual(sorted(keys), sorted(r[0] for r in config.STATS_LIMIT_ROWS + config.STATS_SERVER_ROWS))
@@ -277,7 +277,7 @@ class TheSetting(unittest.TestCase):
 
     def test_the_pair_check(self):
         fault = config.stats_pair_fault
-        for name, warn, bad in (("server_fps", 20, 10), ("ping", 150, 300), ("loss", 2, 10), ("ping", 9999, 10000),
+        for name, warn, bad in (("server_fps", 20, 10), ("ping", 150, 300), ("loss", 2, 10), ("ping", 9998, 9999),
                                 ("server_fps", 1000, 1), ("loss", 1, 100)):
             self.assertIsNone(fault(name, warn, bad), name)
         for name, warn, bad, words in (
@@ -285,7 +285,7 @@ class TheSetting(unittest.TestCase):
                 ("server_fps", 20, 20, "Server frame rate: amber must be above red"),
                 ("server_fps", 1001, 10, "Server frame rate: whole numbers from 1 to 1000"),
                 ("ping", 300, 150, "Ping: amber must be below red"),
-                ("ping", 150, 10001, "Ping: whole numbers from 1 to 10000"),
+                ("ping", 150, 10000, "Ping: whole numbers from 1 to 9999"),
                 ("loss", 10, 2, "Packet loss: amber must be below red"),
                 ("loss", 0, 10, "Packet loss: whole numbers from 1 to 100"),
                 ("loss", 0.5, 10, "Packet loss: whole numbers from 1 to 100")):
@@ -426,7 +426,7 @@ class TheLimitRows(ServerCase):
     THREE = [{"key": "server_fps", "label": "Server frame rate", "unit": "fps", "low": True, "warn": 20, "bad": 10,
               "rec": {"warn": 20, "bad": 10}, "min": 1, "max": 1000},
              {"key": "ping", "label": "Ping", "unit": "ms", "low": False, "warn": 150, "bad": 300,
-              "rec": {"warn": 150, "bad": 300}, "min": 1, "max": 10000},
+              "rec": {"warn": 150, "bad": 300}, "min": 1, "max": 9999},
              {"key": "loss", "label": "Packet loss", "unit": "%", "low": False, "warn": 2, "bad": 10,
               "rec": {"warn": 2, "bad": 10}, "min": 1, "max": 100}]
 
