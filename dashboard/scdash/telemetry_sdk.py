@@ -1,25 +1,31 @@
-"""The game's telemetry stream through the bridge on CIG's SDK (plan T1009 4.3 and 4.4).
+"""The game's telemetry stream through the bridge on CIG's SDK (plan T1009 4.3): the one reader of
+the stream since stage S7 (Dec 19, 2026) took our own out (git tag `own-telemetry-reader`).
 
 `SdkReader` runs `scsdk/bin/scbridge.exe` (CIG's own client, `sc-telemetry-client`, at the pinned
-commit) as a child process and reads the lines it prints (plan T1000 7.3). It has the interface of
-`telemetry.TelemetryReader`, so `Readouts` and the force feedback service's `Stream` take it as
-they are: `start()`, `stop()`, `join()`, `wake()`, `set_port()`, `connected`, `latest()`,
-`take_events()`, `status()`; and three more for stage B: `contract()`, `fields()`, `at(sequence)`.
-`Comparer` runs it beside the old reader (mode `both`) and counts where the two agree.
+commit) as a child process and reads the lines it prints (plan T1000 7.3). `Readouts` and the force
+feedback service's `Stream` hold one each: `start()`, `stop()`, `join()`, `wake()`, `set_port()`,
+`connected`, `latest()`, `take_events()`, `status()`; and three more for stage B: `contract()`,
+`fields()`, `at(sequence)`.
 
-Python opens no socket here and never sees the passphrase: the bridge reads it from the game's
+**`gap_total` counts frames the game built and did not send, not frames lost.** A frame's `sequence`
+rises by 1 for each frame the game builds (CIG's proto, `FrameHeader.sequence`), and the stream sends
+one about every 50 ms [seen 2026-12-19: 57,253 frames in one capture, 50 ms apart at the median,
+never more than 5 built frames from one sent to the next]. The bridge's `gap` is that step less one:
+normal sampling, and two clients get different frames. Whether the events of a frame that was not
+sent come with a later one is not known.
+
+Python opens no connection here and never sees the passphrase: the bridge reads it from the game's
 own files under the LIVE folder it is handed (`--live`), and nothing else about it crosses.
 The program is started in one place (`_spawn`), with an argument list whose first word is one
 of `BRIDGE_COMMANDS`, no shell and no window, and only after its file passed the check against
 `scsdk/bin/build.json` and `scsdk/sdk_manifest.json` (R-S2). The stdout thread only parses a line
-and swaps the newest frame in under the lock; the frame is put in the old decoder's form
+and swaps the newest frame in under the lock; the frame is put in the sparse form
 (`Layout.sparse`) and through `Readings.build()` in the caller's thread, once per new frame.
 Standard library only.
 """
 import collections
 import hashlib
 import json
-import math
 import os
 import re
 import subprocess
@@ -202,7 +208,7 @@ def check_program(program, build, manifest):
 
 
 class SdkReader:
-    """The stream through the bridge, in the old reader's interface (module docstring).
+    """The stream through the bridge (module docstring).
 
     `game_running`: called from the run thread; None is always True. `default_port`: the port
     before `set_port()` gives one; None means no process until then. `fields`: ask the bridge
@@ -309,7 +315,7 @@ class SdkReader:
             return self._streaming
 
     def latest(self, allow_stale=False):
-        """(snapshot, age) as `TelemetryReader.latest()` gives it: the snapshot None with no frame,
+        """(snapshot, age): the snapshot None with no frame,
         or one older than `stale_s` (also while the bridge still says `connected`: a frozen stream
         prints nothing, D4); `allow_stale=True` hands an old one out marked `"stale": True`."""
         with self._lock:
@@ -356,8 +362,8 @@ class SdkReader:
         return out
 
     def take_events(self):
-        """Events since the last call, as `TelemetryReader.take_events()` gives them. Frames the
-        bridge lost (its `gap`) took their events with them: counted, never guessed."""
+        """Events since the last call: [{"source", "kind", "name", "t" (epoch seconds)}], the name in
+        its short form. Only what the sent frames carried (the module docstring's last line on `gap`)."""
         with self._lock:
             items = list(self._events)
             self._events.clear()
@@ -783,149 +789,3 @@ class SdkReader:
                 self._contract = None
             else:
                 self._contract = (revision, details)
-
-
-# --------------------------------------------------------------------------- the comparer
-
-def _norm(x, depth=0):
-    """Floats to 6 significant digits, through dicts and lists, for equality."""
-    if depth > 40:
-        return None
-    if isinstance(x, float):
-        return float("%.6g" % x) if math.isfinite(x) else repr(x)
-    if isinstance(x, dict):
-        return {k: _norm(v, depth + 1) for k, v in x.items()}
-    if isinstance(x, list):
-        return [_norm(v, depth + 1) for v in x]
-    return x
-
-
-def _same(a, b):
-    if isinstance(a, float) and isinstance(b, float) and math.isfinite(a) and math.isfinite(b):
-        return math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-12) or _norm(a) == _norm(b)
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
-    if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
-    if isinstance(a, bool) or isinstance(b, bool):
-        return a is b
-    return a == b
-
-
-def diff_paths(a, b, prefix="", out=None, depth=0):
-    """The dotted paths where two trees differ (names only, list items as `[]`)."""
-    out = [] if out is None else out
-    if depth > 40 or len(out) >= 64:
-        return out
-    if isinstance(a, dict) and isinstance(b, dict):
-        for k in sorted(set(a) | set(b), key=str):
-            p = "%s.%s" % (prefix, k) if prefix else str(k)
-            if k not in a or k not in b:
-                out.append(p)
-            else:
-                diff_paths(a[k], b[k], p, out, depth + 1)
-    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
-        for x, y in zip(a, b):
-            diff_paths(x, y, prefix + "[]", out, depth + 1)
-    elif not _same(a, b):
-        out.append(prefix or ".")
-    return out
-
-
-COMPARED = ("readings", "withheld", "other")
-MAX_DIFF_PATHS = 20
-MAX_DIFF_FILES = 20
-
-
-class Comparer:
-    """The old reader (`primary`) beside an SdkReader (`shadow`), plan 4.4. `step()` once a second:
-    the primary's newest snapshot is noted by its `other.header.sequence`, and one step later the
-    shadow is asked for the same frame (`at()`). Equal: `readings`, `withheld` and `other` equal,
-    floats to 6 significant digits. The first MAX_DIFF_FILES differing pairs are written to
-    `out_dir` (None: `<data>/telemetry/compare`). Never raises."""
-
-    def __init__(self, primary, shadow, clock=time.monotonic, out_dir=None, wall=time.time):
-        self.primary, self.shadow = primary, shadow
-        self.clock, self.wall = clock, wall
-        if out_dir is None:
-            from . import config
-            out_dir = config.DATA_DIR / "telemetry" / "compare"
-        self.out_dir = Path(out_dir)
-        self.paired = self.same = self.differ = self.missed = 0
-        self.no_bridge = 0
-        self.files = 0
-        self.diff_paths = []
-        self._pending = None
-        self._last_seq = None
-        self._first_primary = None
-        self._first_shadow = None
-        self._shadow_state = None
-
-    def step(self):
-        try:
-            self._step()
-        except Exception:                          # noqa: BLE001 - a comparison never takes the loop down
-            pass
-
-    def _step(self):
-        now = self.clock()
-        st = self.shadow.status()
-        state = st.get("state")
-        if state == "no bridge" and self._shadow_state != "no bridge":
-            self.no_bridge += 1
-        self._shadow_state = state
-        if self._first_shadow is None and (st.get("frames") or 0) > 0:
-            self._first_shadow = now
-        if self._pending is not None:
-            seq, snap = self._pending
-            self._pending = None
-            other = self.shadow.at(seq)
-            if other is None:
-                self.missed += 1
-            else:
-                self.paired += 1
-                a = {k: snap.get(k) for k in COMPARED}
-                b = {k: other.get(k) for k in COMPARED}
-                if _same(_norm(a), _norm(b)) or _same(a, b):
-                    self.same += 1
-                else:
-                    self.differ += 1
-                    for p in diff_paths(a, b):
-                        if p not in self.diff_paths and len(self.diff_paths) < MAX_DIFF_PATHS:
-                            self.diff_paths.append(p)
-                    if self.files < MAX_DIFF_FILES:
-                        self._write(seq, a, b)
-        snap, _ = self.primary.latest()
-        if snap is None:
-            return
-        if self._first_primary is None:
-            self._first_primary = now
-        header = snap.get("other", {}).get("header") if isinstance(snap.get("other"), dict) else None
-        seq = header.get("sequence") if isinstance(header, dict) else None
-        if isinstance(seq, int) and not isinstance(seq, bool) and seq != self._last_seq:
-            self._last_seq = seq
-            self._pending = (seq, snap)
-
-    def _write(self, seq, a, b):
-        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(self.wall()))
-        dest = self.out_dir / ("%s-%d.json" % (stamp, seq))
-        try:
-            self.out_dir.mkdir(parents=True, exist_ok=True)
-            tmp = dest.with_name(dest.name + ".tmp")
-            tmp.write_text(json.dumps({"sequence": seq, "own": a, "sdk": b}, indent=1, default=repr),
-                           encoding="utf-8")
-            os.replace(tmp, dest)
-            self.files += 1
-        except OSError:
-            pass
-
-    def summary(self):
-        """The one line stage S6 reads."""
-        st = self.shadow.status()
-        first = "none"
-        if self._first_primary is not None and self._first_shadow is not None:
-            first = "%.1f" % max(0.0, self._first_shadow - self._first_primary)
-        return ("stream compare: paired=%d same=%d differ=%d missed=%d bridge_frames=%d bridge_gap=%d "
-                "no_bridge=%d first_s=%s" % (self.paired, self.same, self.differ, self.missed,
-                                             st.get("frames") or 0, st.get("gap_total") or 0,
-                                             self.no_bridge, first))

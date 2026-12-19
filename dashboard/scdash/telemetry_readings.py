@@ -39,7 +39,7 @@ left out of `readings` when its message is missing; it is None when a rule says 
 import math
 from collections import namedtuple
 
-from .telemetry_proto import LEN_TYPES, T_BOOL, T_DOUBLE, T_ENUM, T_FLOAT, T_MESSAGE, T_STRING
+from .telemetry_layout import LEN_TYPES, T_BOOL, T_DOUBLE, T_ENUM, T_FLOAT, T_MESSAGE, T_STRING
 
 # From CSR sc_telemetry.py line 455 (FLOAT_SENTINEL): the game sends about 3.4e38 (FLT_MAX)
 # for "no value" [ref]. Unchanged.
@@ -287,7 +287,7 @@ SOURCE = "telemetry"             # the tag on everything this source produces
 # its descriptors]; 4.10's declares none, so a 4.10 snapshot is what it was before. The stream
 # itself still sends them, so a raw capture (telemetry.capture) holds them, as it holds the
 # balance. Matched by name: a field the layout does not declare reaches `other` as `#<number>`
-# under its message (telemetry_proto keeps unknown fields so), and is not matched here.
+# under its message (the sparse form keeps unknown keys so), and is not matched here.
 PRIVATE_PATHS = (
     "actor.state.player_name",                             # the player's name (their handle)
     "actor.state.tracked_contract.details.contract_id",

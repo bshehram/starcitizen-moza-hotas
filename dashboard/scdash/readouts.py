@@ -3,10 +3,10 @@
 
 This project's own. It is the one module outside `telemetry*.py` that imports a telemetry
 module, so that the service, which has its own reasons to call `getattr`, can import this one
-instead (`tests/test_telemetry_path.py` decides what a file that imports telemetry may do).
+instead (`tests/test_telemetry_static.py` decides what a file that imports telemetry may do).
 
-    ro = Readouts(exe_path, cache_path, cache_write, live_dir=..., data_dir=...)   # one TelemetryReader; connects to nothing
-    ro.game_side()                # 5.0: the game's switches and how many passphrases were found (no text)
+    ro = Readouts(live_dir=...)   # one telemetry_sdk.SdkReader (CIG's bridge); starts and connects nothing
+    ro.game_side()                # 5.0: the game's switches, and whether the bridge may run
     ro.start()                    # the reader's thread, idle until the gate opens
     ro.allow(on, port)            # every turn: the gate (the game runs and its log announced the stream)
     ro.nudge()                    # the log says the character spawned: try now
@@ -17,12 +17,12 @@ instead (`tests/test_telemetry_path.py` decides what a file that imports telemet
 
 **The model is a whitelist.** `clean()` reads the reader's readings by name, checks each for
 type and range, and builds a small fixed dict of numbers, booleans and words from fixed sets.
-No text the game sent reaches it but the seven cut texts under `texts` (stage B, the SDK path
-only, plan T1009 R-B3: below): the ship's class is kept only when it has the shape of a class
+No text the game sent reaches it but the seven cut texts under `texts` (stage B,
+plan T1009 R-B3: below): the ship's class is kept only when it has the shape of a class
 name, as a key for the reference table (and, in `Readouts`, for the VTOL row's memory, MAX_VTOL_CLASSES
 below), and is never shown as it is. Of the `other` tree, where a
-later build's new fields land (a 5.0 build may add some that name players), only `_stage_b` reads, on the
-SDK path: the place's names, the frame's game clock and the tracked contract's revision, each by its path.
+later build's new fields land (a 5.0 build may add some that name players), only `_stage_b` reads:
+the place's names, the frame's game clock and the tracked contract's revision, each by its path.
 
 **The readings never enter the state.** The model goes to `board.build` beside the state; it is
 never in `State`, `to_dict()`, `state.json` or a session summary, so it cannot move the
@@ -39,7 +39,6 @@ import re
 import time
 
 from . import operatormode
-from . import telemetry
 from . import telemetry_auth
 from . import telemetry_readings
 from . import telemetry_sdk
@@ -129,7 +128,7 @@ QDRV_LIT = ("NOMINAL", "MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON
 # field, and for a snapshot with no `master_mode` message (the table drops a reading whose parent message is
 # missing). Until B2 (T1029, 2026-12-18) a snapshot carrying the reading let it decide alone, so such a
 # value was not known (None), never the rule's guess. `master_mode_spooled` False, with the field's word, is the model's
-# `master_spooling` (the SDK path only).
+# `master_spooling` (with `sdk` only).
 MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM", "STEALTH": "STEALTH"}
 # "In a quantum jump" (the ship part's `jump`, which hides the speed behind the band's dash: the stream
 # freezes the speed at its value when the drive engaged). This build's stream has no field for it [game:
@@ -208,7 +207,7 @@ SEAT_EVENT = "ACTOR_ENTER_SEAT"
 # it is hidden, the jump rule outside a jump) cannot keep the ring up. This list stays as the record
 # of what the model reads; the tests pin which of it the user has not compared with the cockpit.
 # `warn_shld` is not used: the shield power flags say the same, and the rule reads them. Stage B's
-# readings (5.0, the SDK path only) are STAGE_B below. The band's payload words some of them since stage BM
+# readings (5.0) are STAGE_B below. The band's payload words some of them since stage BM
 # (`views._fight`, `views._law_marks`), and `shown()` does not count those yet: it must (shield_level,
 # shield_faces, hull_health, crime_stat, armistice) before telemetry_readings.VERIFIED is widened so far that
 # the key ring can go (plan T1009 P.8).
@@ -251,16 +250,16 @@ MASTER_RULE_CHECKED = True
 # `vehicle_type` too: the model's `ship.type`, which no cell of the band draws.
 NEVER_SHOWN = ("locomotion", "in_vehicle", "crew_role", "vehicle_class", "vehicle_type")
 
-# Stage B (plan T1009 5.3 and 5.4, stage B1): 5.0's new fields, in the model on the SDK path only
-# (`Readouts` with source "sdk": `clean(..., sdk=...)`). On "own" and "both", and from `clean()`
-# without `sdk`, none of the keys below is in the model, which is today's (R-B5's "absent"). The
+# Stage B (plan T1009 5.3 and 5.4, stage B1): 5.0's new fields, in every model `Readouts` gives
+# (`clean(..., sdk=...)`). From `clean()` without `sdk` (one snapshot, with no bridge beside it) none of
+# the keys below is in the model (R-B5's "absent"). The
 # readings' paths, units and CIG's comments are telemetry_readings.TABLE's; none has been compared
 # with the cockpit. Every value is range-checked here as `clean()` checks today's: a number out of
-# its range is None, a word outside its set is None. Stage B2 (5.5) adds to the ship part, on the SDK path
+# its range is None, a word outside its set is None. Stage B2 (5.5) adds to the ship part, with `sdk`
 # only: `master_from` and `jump_from` ("stream" or "rule": which gave `master` and `jump`), `master_spooling`
 # (True while 5.0's master word is still spooling) and `operator` ({"word", "from"}: 5.0's operator word,
 # operatormode.STREAM_WORDS, or None and "rule"). `master` and `jump` take 5.0's words on every path
-# (MASTER_MODES, JUMP_FIELD): on own and both the stream has them only from a 5.0 layout.
+# (MASTER_MODES, JUMP_FIELD), with or without `sdk`.
 STAGE_B = ("qt_state", "qt_spool_frac", "qt_calibration_frac", "qt_eta_s", "qt_distance_m",
            "qt_destination", "shield_level", "shield_faces", "hull_health", "crime_stat", "armistice",
            "jurisdiction", "game_state", "menu_open", "debug_fps", "debug_frame_ms", "debug_main_ms",
@@ -754,45 +753,30 @@ class JumpMark:
 
 # --------------------------------------------------------------------------- the reader held
 
-SOURCES = ("own", "both", "sdk")          # telemetry.source (config.TELEMETRY_SOURCES)
-
-
 class Readouts:
-    """One TelemetryReader, its gate, and the model it gives once a second.
+    """One `telemetry_sdk.SdkReader` (CIG's bridge as a child process, started only while the gate is
+    open), its gate, and the model it gives once a second.
 
     `reader` is for tests: anything with `start`, `stop`, `join`, `wake`, `set_port`, `latest`,
-    `take_events`, `status` and `connected`. Without it a TelemetryReader is made here, with
-    `allowed()` as its `game_running` and no default port, so it connects to nothing until
-    `allow(True, port)` has given it the port the log announced.
+    `take_events`, `status` and `connected`. Without it an SdkReader is made here, with
+    `allowed()` as its `game_running` and no default port, so it starts and connects nothing until
+    `allow(True, port)` has given it a port.
 
     `sample()`, `allow()` and `nudge()` are called from the service's loop; `allowed()` from the
     reader's thread; `status()` from any thread. `model` is never changed in place, so a caller
     can hold it.
 
     `live_dir` (plan T981 stage A4) is the folder of the log the service follows (LIVE for the real
-    service; never `config.default_live()`), `data_dir` the dashboard's data folder. With
-    `live_dir`, the reader made here asks `telemetry_auth.read_game_side(live_dir, data_dir)` before
-    each attempt (5.0's passphrase: telemetry.py) and `game_side()` reads the same files for the
-    service's gate; without it (None) nothing of the game's side is read, the reader sends no
-    passphrase, and `game_side()` gives None: today's reader.
+    service; never `config.default_live()`): the bridge reads the passphrase under it, and
+    `game_side()` the game's switches (`telemetry_auth.read_switches`: no passphrase in this process,
+    R-P7). Without it (None) nothing of the game's side is read and `game_side()` gives None.
 
-    `source` (plan T1009 stage S4a, the setting `telemetry.source`): "own" is all of the above,
-    unchanged. "sdk": the reader is a `telemetry_sdk.SdkReader` (CIG's bridge as a child process,
-    started only while the gate is open), and `game_side()` reads the switches only
-    (`telemetry_auth.read_switches`: no passphrase in this process, R-P7), its `found` None ("not
-    known here": the bridge says `no-passphrase` itself). "both": the reader is "own"'s, and an
-    SdkReader runs beside it (the shadow) with a `telemetry_sdk.Comparer` stepped after each
-    `sample()`; the model is the old reader's alone (R-P8). The shadow has a gate of its own
-    (`allow(..., bridge=)`), which follows the reader's unless the caller gives one.
-    `capture_file`: in "both" and "sdk", the bridge records the stream there (CIG's capture).
-    `bridge`: keyword arguments added to the SdkReader's (tests: `program`, `build`, `manifest`,
-    `popen`, `waiter`), `compare_dir` the comparer's folder for differing pairs (None: the
-    Comparer's own default, the dashboard's data folder). `texts` (stage B1, the setting
-    `telemetry.texts`, config.telemetry_texts): with "sdk", whether the model carries the game's
-    texts (`texts`); anything but True leaves them out."""
+    `capture_file`: the bridge records the stream there (CIG's capture). `bridge`: keyword
+    arguments added to the SdkReader's (tests: `program`, `build`, `manifest`, `popen`, `waiter`).
+    `texts` (stage B1, the setting `telemetry.texts`, config.telemetry_texts): whether the model
+    carries the game's texts (`texts`); anything but True leaves them out."""
 
-    def __init__(self, exe_path, cache_path, cache_write=None, reader=None, clock=time.monotonic,
-                 live_dir=None, data_dir=None, source="own", capture_file=None, bridge=None, compare_dir=None,
+    def __init__(self, live_dir=None, reader=None, clock=time.monotonic, capture_file=None, bridge=None,
                  texts=True):
         self._on = False
         self.texts = texts is True    # stage B1, `telemetry.texts`: False leaves the model's `texts` out
@@ -809,82 +793,33 @@ class Readouts:
         self._jumps = JumpMark()      # the drive's mark over the fresh snapshots (JUMP_MARK, T761)
         self._events = 0              # stream events taken (counted, not used)
         self._seat_entries = 0        # of them, ACTOR_ENTER_SEAT: the model's `seat_entries` (stage M1)
-        self.source = source if source in SOURCES else "own"
-        self._shadow = None           # "both": the SdkReader beside the reader
-        self._compare = None          # "both": its Comparer
-        self._sdk = None              # the SdkReader of "both" or "sdk" (the shadow, or the reader)
-        self._shadow_on = False       # "both": the shadow's gate
-        self._shadow_port = None
         self._built_key = None        # bridge_built(): the files' stats its answer was made for
         self._built = None
-        self.compare_errors = 0       # "both": comparer steps that raised (never reach the model)
-        self._auth = None
-        if self.source == "sdk":
-            if live_dir is not None:
-                self._auth = lambda: telemetry_auth.read_switches(live_dir)   # noqa: E731
-            if reader is None:
-                reader = self._new_sdk(live_dir, self.allowed, capture_file, bridge)
-            self._sdk = reader
-        else:
-            if live_dir is not None:
-                self._auth = lambda: telemetry_auth.read_game_side(live_dir, data_dir)   # noqa: E731
-            if reader is None:
-                reader = telemetry.TelemetryReader(exe_path=exe_path, cache_path=cache_path,
-                                                   game_running=self.allowed, cache_write=cache_write,
-                                                   default_port=None, auth=self._auth)
-            if self.source == "both":
-                self._shadow = self._sdk = self._new_sdk(live_dir, self.shadow_allowed, capture_file, bridge)
-                self._compare = telemetry_sdk.Comparer(reader, self._shadow, clock, out_dir=compare_dir)
+        self._live_dir = live_dir
+        if reader is None:
+            reader = telemetry_sdk.SdkReader(live_dir, game_running=self.allowed, default_port=None,
+                                             fields=True, capture_file=capture_file, **dict(bridge or {}))
         self._reader = reader
-
-    @staticmethod
-    def _new_sdk(live_dir, gate, capture_file, bridge):
-        kw = dict(bridge or {})
-        return telemetry_sdk.SdkReader(live_dir, game_running=gate, default_port=None, fields=True,
-                                       capture_file=capture_file, **kw)
 
     # -- the reader's life -------------------------------------------------
 
     def start(self):
         self._reader.start()
-        if self._shadow is not None:
-            self._shadow.start()
 
     def stop(self):
         """Never blocks: the reader's thread ends within about a second (`join` waits)."""
         self._reader.stop()
-        if self._shadow is not None:
-            self._shadow.stop()
 
     def join(self, timeout=None):
-        if self._shadow is None:
-            return self._reader.join(timeout)
-        end = None if timeout is None else time.monotonic() + timeout
-        a = self._reader.join(timeout)
-        b = self._shadow.join(None if end is None else max(0.0, end - time.monotonic()))
-        return a and b
+        return self._reader.join(timeout)
 
     # -- the gate ------------------------------------------------------------
 
-    def allow(self, on, port=None, bridge=None):
+    def allow(self, on, port=None):
         """The gate, set every turn. It opens only when `on` is True (the game runs and this
         session's log announced the stream) and a valid port is known (this call's or an earlier
         one's), so no announcement means no connection. Closed, the reader idles and connects
-        to nothing, and `sample()` gives None. A valid `port` that differs goes to the reader.
-        "both": the shadow's gate is `bridge`, an (on, port) pair, or, with None, this call's
-        `on` and `port`; it opens and takes its port by the same rule."""
-        if self._shadow is not None:
-            b_on, b_port = (on, port) if bridge is None else bridge
-            b_new = _port(b_port) and b_port != self._shadow_port
-            if b_new:
-                self._shadow_port = b_port
-            b_on = b_on is True and self._shadow_port is not None
-            b_was = self._shadow_on
-            self._shadow_on = b_on
-            if b_new:
-                self._shadow.set_port(b_port)
-            if b_on and not b_was:
-                self._shadow.wake()
+        to nothing, and `sample()` gives None. A valid `port` that differs goes to the reader."""
         new = _port(port) and port != self._port
         if new:
             self._port = port
@@ -900,15 +835,9 @@ class Readouts:
         """The gate's value (from the reader's thread: one attribute, nothing more)."""
         return self._on
 
-    def shadow_allowed(self):
-        """"both": the shadow's gate (from its thread: one attribute)."""
-        return self._shadow_on
-
     def nudge(self):
         """Try to connect now (the log says the character spawned)."""
         self._reader.wake()
-        if self._shadow is not None:
-            self._shadow.wake()
 
     # -- the model -----------------------------------------------------------
 
@@ -940,11 +869,6 @@ class Readouts:
         if m != self.model:
             self.model = m
             self.version += 1
-        if self._compare is not None:
-            try:
-                self._compare.step()
-            except Exception:             # noqa: BLE001 - a comparison never reaches the model
-                self.compare_errors += 1
         return self.model
 
     def readings(self):
@@ -1003,10 +927,8 @@ class Readouts:
             return None
 
     def _sdk_inputs(self):
-        """Stage B1: `_clean`'s `sdk` on the SDK path ("sdk"), else None (today's model). A reader
-        whose `contract()` or `fields()` raises gives None for that one."""
-        if self.source != "sdk":
-            return None
+        """Stage B1: `_clean`'s `sdk`. A reader whose `contract()` or `fields()` raises gives None
+        for that one."""
         out = {"texts": self.texts, "contract": None, "fields": None}
         try:
             out["contract"] = self._reader.contract()
@@ -1040,32 +962,23 @@ class Readouts:
     def game_side(self):
         """The game's side of 5.0's telemetry for the service's gate (plan T981 5.6 b), read now
         from the game's files: None when this object was made without `live_dir`, else a dict of
-        fixed words and numbers only, the reader's own `game_side` keys (`enabled`, `port`,
-        `external`, `triggers`, `debug`, `profile`) and `found`, how many passphrases were found
-        (a count: no text, no source, never a `Secret`). A read that fails is "nothing found":
-        `found` 0 and every switch None. It reads a few small files: the service calls it at most
-        every 5 s, only while the game runs and the gate is shut."""
-        if self._auth is None:
+        fixed words and numbers only: the switches (`enabled`, `port`, `external`, `triggers`,
+        `debug`, `profile`; `telemetry_auth.read_switches`, which keeps nothing of the passphrase
+        beside them) and `built`, whether the bridge may run (`bridge_built`). A read that fails
+        gives every switch None. It reads a few small files: the service calls it at most every 5 s,
+        only while the game runs and the gate is shut."""
+        if self._live_dir is None:
             return None
-        side = telemetry._ask(self._auth)
-        words = telemetry._game_side_words(side) or {
-            "enabled": None, "port": None, "external": None, "triggers": None, "debug": None, "profile": None}
-        out = dict(words)
-        if self.source == "sdk":
-            out["found"] = None           # not known here: Python reads no passphrase (R-P7)
-        else:
-            out["found"] = len(telemetry._candidates(side)) if side is not None else 0
-        if self._sdk is not None:
-            out["built"] = self.bridge_built()
-        return out
+        side = telemetry_auth.read_switches(self._live_dir)
+        return {"enabled": side.enabled, "port": side.port, "external": side.external,
+                "triggers": side.triggers, "debug": side.debug, "profile": side.profile,
+                "built": self.bridge_built()}
 
     def bridge_built(self):
-        """"both" and "sdk": whether the bridge's program passes its check
-        (`telemetry_sdk.check_program`: built, its hash, its pin), made again only when the
-        program's, build.json's or the manifest's size or write time moved; None in "own"."""
-        r = self._sdk
-        if r is None:
-            return None
+        """Whether the bridge's program passes its check (`telemetry_sdk.check_program`: built, its
+        hash, its pin), made again only when the program's, build.json's or the manifest's size or
+        write time moved."""
+        r = self._reader
         try:
             key = tuple((st.st_size, st.st_mtime_ns) for st in
                         (os.stat(f) for f in (r.program, r.build_file, r.manifest_file)))
@@ -1080,35 +993,20 @@ class Readouts:
             self._built_key, self._built = key, ok
         return self._built
 
-    # -- the bridge (plan T1009: "both" and "sdk") -------------------------
+    # -- the bridge (plan T1009) ---------------------------------------------
 
     def bridge_status(self):
-        """The SdkReader's own status (its counters and fixed words), or None in "own"."""
-        if self._sdk is None:
-            return None
-        st = self._sdk.status()
+        """The SdkReader's own status: its counters and fixed words."""
+        st = self._reader.status()
         return dict(st) if isinstance(st, dict) else None
 
-    def compare_status(self):
-        """"both": the comparer's counters and the first differing paths (names only); else None."""
-        c = self._compare
-        if c is None:
-            return None
-        return {"paired": c.paired, "same": c.same, "differ": c.differ, "missed": c.missed,
-                "no_bridge": c.no_bridge, "files": c.files, "diff_paths": list(c.diff_paths),
-                "errors": self.compare_errors}
-
-    def compare_summary(self):
-        """"both": the comparer's one line (plan T1009 4.4), or None."""
-        return self._compare.summary() if self._compare is not None else None
-
     def contract(self):
-        """Stage B: the bridge's contract (`SdkReader.contract()`) when the source is "sdk", else None."""
-        return self._reader.contract() if self.source == "sdk" else None
+        """Stage B: the bridge's contract (`SdkReader.contract()`)."""
+        return self._reader.contract()
 
     def fields(self):
-        """Stage B: the bridge's catalog fields (`SdkReader.fields()`) when the source is "sdk", else None."""
-        return self._reader.fields() if self.source == "sdk" else None
+        """Stage B: the bridge's catalog fields (`SdkReader.fields()`)."""
+        return self._reader.fields()
 
     # -- status --------------------------------------------------------------
 
@@ -1122,12 +1020,6 @@ class Readouts:
         out.update(allowed=self._on, seat=m["seat"] if m else None,
                    ship_shown=bool(m and m["ship"]), stale=bool(m and m["stale"]),
                    version=self.version, events_seen=self._events)
-        if self.source != "own":          # "own" gives today's keys alone (R-S10); the reader has a "source" of its own
-            out["telemetry_source"] = self.source
-        if self._sdk is not None:         # plan T1009 4.3: the SdkReader's own keys, nested
-            out["bridge"] = st if self._sdk is self._reader and isinstance(st, dict) else self.bridge_status()
-            if self._shadow is not None:
-                out["shadow_allowed"] = self._shadow_on
-        if self._compare is not None:
-            out["compare"] = self.compare_status()
+        out["telemetry_source"] = "sdk"   # the one reader there is (the key stays from when there were two)
+        out["bridge"] = st if isinstance(st, dict) else None     # plan T1009 4.3: the SdkReader's own keys, nested
         return out

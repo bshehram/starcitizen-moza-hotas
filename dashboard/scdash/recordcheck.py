@@ -35,7 +35,7 @@ verdict.
 """
 import re
 
-from . import readouts, refdata, rules, telemetry
+from . import readouts, refdata, rules, telemetry_sdk
 from .alerts import MAX_ALERTS
 from .recordread import CAPTURE_PRESSES_S, LAW_KINDS, VALIDATOR_COUNTS, _txt, changes, fmt_clock, fmt_day, value_at
 from .state import ACCEPT_BURST_S
@@ -46,8 +46,8 @@ WINDOW_MS = 3000                    # one second of sampling plus the stream's d
 DROP_SLACK_MS = 2000                # a `drop` line comes at the writer's next flush (a 1 s beat), after
                                     # the lines it counts: one this long after a window may count its lines [inferred]
 # A verdict that rests on nothing changing needs the readings watched past the window (T262 §1): a
-# silence of the stream turns the page stale only after telemetry.STALE_S, plus a turn of the loop.
-FRESH_GUARD_MS = int((telemetry.STALE_S + 2.0) * 1000)
+# silence of the stream turns the page stale only after telemetry_sdk.STALE_S, plus a turn of the loop.
+FRESH_GUARD_MS = int((telemetry_sdk.STALE_S + 2.0) * 1000)
 WATCH_MS = WINDOW_MS + FRESH_GUARD_MS
 COVER_MS = CAPTURE_PRESSES_S * 1000  # a capture named from the moment to 10 s after it covers it (DESIGN §7);
                                     # its name is to the second, so one named before the moment does not
@@ -358,7 +358,7 @@ def preconditions(ctx, m, end, fg, fgs=("game",)):
 def watch_why(ctx, m0, m1):
     """What a verdict resting on a reading not changing needs (T262 R9): the page fresh (not stale, the
     band drawn) and the recording unbroken from `m0` to FRESH_GUARD_MS after `m1` (a silence of the
-    stream shows on the page only after telemetry.STALE_S and a turn of the loop). None, or the why."""
+    stream shows on the page only after telemetry_sdk.STALE_S and a turn of the loop). None, or the why."""
     hi = m1 + FRESH_GUARD_MS
     stale_s, band_s = ctx.rec.page.get("stale"), ctx.rec.page.get("band")
     if not stale_s and not band_s:

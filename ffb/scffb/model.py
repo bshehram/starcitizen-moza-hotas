@@ -1,6 +1,6 @@
 """Pure: a reader snapshot -> Inputs, the fields the effects and the gate use (plan T693 section 5.5).
 
-The snapshot is what `dashboard/scdash/telemetry.py`'s `TelemetryReader.latest()` hands out:
+The snapshot is what `dashboard/scdash/telemetry_sdk.py`'s `SdkReader.latest()` hands out:
 {"source", "stale", "readings", "withheld", "other", "schema"}. In `readings` a name is left out
 when its message is missing, and holds the proto default when the message is there and the field
 was not sent (F1: absent means zero, but only inside a message that is present) [seen 2026-12-13,
