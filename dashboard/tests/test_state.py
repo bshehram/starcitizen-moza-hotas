@@ -593,7 +593,7 @@ class TallyRecentTest(unittest.TestCase):
                     "held", "joysticks", "jumps", "kiosk", "kiosk_lists", "kiosk_t", "law", "left_server", "location", "lost",
                     "mined_t", "notable", "places", "plan",
                     "preflight", "profile", "quantum", "recoveries", "refinery", "rewards", "schema", "screenshots",
-                    "server", "session", "ship", "ship_left", "ships_lost", "stay", "storage", "stream", "tally",
+                    "server", "session", "ship", "ship_left", "ships_lost", "stay", "storage", "stream", "surface", "tally",
                     "timers", "trade", "unknown_states", "unmapped", "unmapped_contracts", "vehicles", "view", "zone"]
 
     def run_events(self, *evs):

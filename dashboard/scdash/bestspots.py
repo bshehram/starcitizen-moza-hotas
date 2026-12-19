@@ -191,6 +191,9 @@ def grade_text(bands, draw):
     return "%d-%d" % (int(round(_snap(bands, draw[0]))), int(round(_snap(bands, draw[1]))))
 
 
+GROUND_CHARS = 120               # a ground spot's words in the place of its body (`ground_text`)
+
+
 def _nearest(ref, spot, system):
     """The refinery nearest a spot within its system (`RefData.refinery_places`): (place, name,
     meters), the nearer first and on equal distances the place's key A to Z; None when the spot has no
@@ -233,6 +236,52 @@ def _body(info, name):
     return None
 
 
+def ground_text(ref, spot, ore, most=3):
+    """Where an ore stands on a spot listed by its ground (Nyx I, T1074), in words: "arid ground: Planters Claim
+    (Amity Gables, Green Ward, ...)", the region and at most `most` towns that are nearly all that ground (0: the
+    region alone); None on any other spot."""
+    g = ref.spot_ground(spot)
+    keys = (g or {"ores": {}})["ores"].get(ore) or []
+    if not keys:
+        return None
+    named = [g["grounds"][k] for k in keys if g["grounds"][k].get("kind") != "tag"]
+    if not named:
+        return "among %s" % " or ".join(str(g["grounds"][k].get("name") or k) for k in keys)
+    words = [str(x.get("name") or "?") for x in named]
+    if len(words) > 1 and len({w.rpartition(" ")[0] for w in words}) == 1 and all(w[-1:].isdigit() for w in words):
+        words = words[:1] + [w.rpartition(" ")[2] for w in words[1:]]        # "granite 1 or 2"
+    head = " or ".join(words) + " ground"
+    towns = [t for t in named[0].get("towns") or [] if isinstance(t, dict) and t.get("name")]
+    if not towns:
+        return head
+    region = towns[0].get("region")
+    near = [t["name"] for t in towns if t.get("region") == region and t["name"] != region]
+    words = ", ".join(near[:most]) + (", \u2026" if len(near) > most else "")
+    return "%s: %s" % (head, region or "?") + (" (%s)" % words if most and words else "")
+
+
+def ground_towns(ref, spot, ores, least=0.02):
+    """The towns of a ground spot where every one of `ores` stands: [(the town's name, [(the ground's name, its share of
+    the land near the town), ...])], one pair per ground in the ores' order, the town whose scarcest of them is largest
+    first. An ore's ground there is the largest of its own; one with no mapped ground (loose rock, grass, water) is left
+    out, and with no mapped ore, or a ground with less than `least` near a town, nothing is said."""
+    g = ref.spot_ground(spot)
+    if g is None:
+        return []
+    need = []
+    for o in ores:
+        keys = tuple(k for k in g["ores"].get(o) or () if g["grounds"][k].get("kind") != "tag")
+        if keys and keys not in need:
+            need.append(keys)
+    rows = []
+    for name, t in g["towns"].items():
+        best = [max(((t["ground"].get(k, 0.0), k) for k in keys)) for keys in need]
+        if best and min(best)[0] >= least:
+            rows.append((-min(best)[0], -sum(s for s, _ in best), name, best))
+    rows.sort(key=lambda r: r[:3])
+    return [(name, [(g["grounds"][k].get("name"), s) for s, k in dict.fromkeys(best)]) for _, _, name, best in rows]
+
+
 def block(ref, ore, floor=None, system=None):
     """An ore's best spots: {"floor", "floor_text", "system", "in_system", "grade", "count", "shown",
     "total", "spots"}, or None for an ore with no spawn record (or a table that judges nothing).
@@ -264,7 +313,8 @@ def block(ref, ore, floor=None, system=None):
         order = (later, -round(weight, WEIGHT_DIGITS), near is None, near[2] if near else 0.0,
                  name.casefold(), spot)
         rows.append((order, {
-            "spot": spot, "name": name, "body": _body(info, name),
+            "spot": spot, "name": name,
+            "body": catalog.cut(ground_text(ref, spot, key, 2), GROUND_CHARS) or _body(info, name),
             "system": info["system"],
             "share": catalog.share_text(share),
             "odds": odds_text(*o) if o else None,

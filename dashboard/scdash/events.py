@@ -190,6 +190,22 @@ class TerrainLoaded(Event):         # `<InvalidateAllTerrainCells> Planet <body>
 
 
 # Ships
+@_event("planet_seen")
+class PlanetSeen(Event):            # `<Planet CPU Maps Loaded> Planet '<name>' (entity <id>) ...`: at sign-in too, so
+    name: str                       # it says which planet a number is, never that the user is there (T1074)
+    entity: str
+
+
+@_event("site_loaded")
+class SiteLoaded(Event):            # `<InitializeSlotMetadata_..> Harvestable Slot Host [location_... (<name>)][<id>]`:
+    site: str                       # the game loads a site of a planet's ground around the player (T1074)
+
+
+@_event("town_zone")
+class TownZone(Event):              # `... in zone cluster_... (<name>)`: somebody or something in a town of the
+    town: str                       # planet's ground, near enough to be simulated here; who it is is not kept (T1074)
+
+
 @_event("ship_retrieved")
 class ShipRetrieved(Event):         # `SetVehicleSpawningInformations - VehicleEntityId: [<id>], LandingArea: ...`
     vehicle_id: str
@@ -636,7 +652,7 @@ EVENT_TYPES = {cls.kind: cls for cls in [
     SessionStart, GameVersion, Joystick, Login, Character, ProfileLoaded, FrontEnd, Connecting,
     StreamAnnounced, StreamStopped, JoinServer, Spawned, Disconnected, Quit, QuantumTarget, RouteStart, RouteFuel,
     QuantumArrived,
-    InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, ShipRetrieved, SeatLeft,
+    InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, PlanetSeen, SiteLoaded, TownZone, ShipRetrieved, SeatLeft,
     VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, BodyReceived, ItemDrawn, ItemHead,
     ItemStowed, MissionEnded,
     ObjectiveUpserted, MissionEndedPush, CargoDeck, HostileTerritory, MissionMarker,
@@ -786,6 +802,10 @@ STORAGE_RE = re.compile(r"InventoryDataRequest Successful for .{0,300}?Inventory
 GADGET_RE = re.compile(r"placed '(Mining_Gadget_[A-Za-z0-9_]{1,120}?)_\d{1,20}' \[\d{1,20}\] (?:on entity '([A-Za-z0-9_]{1,120}?)_\d{1,20}'|loosely)")
 CELLS_RE = re.compile(r"^\s*(\d+) .{0,300}?name: (\S{1,200})")
 TERRAIN_RE = re.compile(r"Planet (\S{1,200}) invalidated")
+# T1074: a planet laid out in one file (Nyx I). Its sites' names hold spaces and end in a name in brackets.
+PLANET_RE = re.compile(r"Planet '([A-Za-z0-9_]{1,100})' \(entity (\d{1,20})\)")
+SITE_RE = re.compile(r"Harvestable Slot Host \[((?:location|cluster|sector)_[^\[\]]{1,200})\]\[")
+ZONE_RE = re.compile(r"\bzone (?:host id = \d{1,20} name = )?(cluster_[a-z0-9_ ]{1,120}\([^()\[\]]{1,100}\))")
 OWNER_RE = re.compile(r"^.*?'s\s+(\S.*)$", re.S)     # "<owner>'s XL Hangar": the owner is dropped
 TEAM_GROUPS_RE = re.compile(r"(?:\[[^\[\]]*\])+")
 MAX_TEXT = 2048           # a record's text, before any pattern (the longest real line: 1,181 bytes)
@@ -1007,6 +1027,24 @@ def _h_terrain(rec, base):
     m = TERRAIN_RE.search(rec.text)
     if m:
         return TerrainLoaded(*base, m.group(1))
+
+
+def _h_planet(rec, base):
+    m = PLANET_RE.search(rec.text)
+    if m:
+        return PlanetSeen(*base, m.group(1), m.group(2))
+
+
+def _h_site(rec, base):
+    m = SITE_RE.search(rec.text)
+    if m:
+        return SiteLoaded(*base, m.group(1))
+
+
+def _h_town_zone(rec, base):
+    m = ZONE_RE.search(rec.text)
+    if m:
+        return TownZone(*base, m.group(1))
 
 
 def _h_spawn_info(rec, base):
@@ -1818,6 +1856,11 @@ TAG_HANDLERS = {
     "ReuseChannel": _h_reuse_channel,
     "InventoryManagement": _h_storage,
     "InvalidateAllTerrainCells": _h_terrain,
+    "Planet CPU Maps Loaded": _h_planet,            # T1074, as the five below
+    "Planet Update Branch Inputs": _h_planet,
+    "InitializeSlotMetadata_Success": _h_site,
+    "InitializeSlotMetadata_Failed": _h_site,
+    "CEntity::OnOwnerRemoved - unblock removal": _h_town_zone,
 }
 BRACKET_HANDLERS = {               # lines whose first bracket is a name with no `<tag>` after it
     "CSessionManager::OnClientSpawned": _h_spawned,
@@ -1833,6 +1876,7 @@ PREFIX_HANDLERS = {                # level-less lines, matched on how they start
     "%SAVEDATA%/Controls/Mappings/": _h_profile,
     STREAM_PREFIX: _h_stream,
     LOCAL_PREFIX: _h_local,
+    "CSCActorResultStateLadder::Enter ": _h_town_zone,
 }
 MULTILINE = {"SHUDEvent_OnNotification", "CEntityComponentShipListProvider::SetVehicleSpawningInformations"}
 

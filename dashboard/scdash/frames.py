@@ -832,10 +832,10 @@ def compare(readings, code, seat):
 # assets). A place's kind is its kind in dashboard/reference/locations.json, read only.
 KIND_WORDS = (("stations", ("station", "gateway")),
               ("cities", ("landing zone",)),
-              ("outposts", ("outpost", "asteroid base", "point of interest", "comm array")),
-              ("planets and moons", ("planet", "moon")),
+              ("outposts", ("outpost", "asteroid base", "point of interest", "comm array", "settlement")),
+              ("planets and moons", ("planet", "moon", "region")),
               ("fields, belts and jump points", ("field", "asteroid cluster", "belt", "jump point",
-                                                 "transit point", "orbital marker", "star", "system")))
+                                                 "transit point", "orbital marker", "star", "system", "terraformer")))
 MISSION_SITES = "mission sites"          # a code made up per mission or player (names.DYNAMIC_RE): in no table
 BETWEEN = "no place"                     # a null code: in transit, in open space, or before the first place
 NOT_IN_TABLE = "places not in the table"

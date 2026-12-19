@@ -1989,6 +1989,8 @@ whole number from 0 up; anything else gives `[]`). A vehicle is one row, at the 
 and that line's time; `side` "kill" (the user's) or "lost" (a ship of the user's). The rows start again at
 each game launch and keep the newest 100 vehicles. Combat's `tally.recent` words them.
 
+The ground of a planet laid out in one file (Nyx I, T1074 and T1075): `surface`: null away from such a planet, else {"planet", "region", "town": place keys or null, "in_town", "site", "t"}. `quantum.target`: the planet's code when the log gave its number. Mining view: `ground` {"title", "rows": [{"ground": "arid", "share": "87%", "ores": [{"name", "picked"}]}]}, only near a town of a ground planet. Now: `site` {"at", "rows": [{"k": "People" | "Weapons" | "Pads" | "Services", "text"}]}, only on such a planet (in no town, Services alone); `location.region` beside `body` in a town. Travel: `go` {"at", "lines"}, only with no destination, in the system of such a planet, with an ore picked that stands there.
+
 New keys, all scrubbed like the rest: `tally` (`destroyed`, `crippled`, `lost`, `downed`), `law`
 (`{"t", "kind", "text", ...}`: `crime`, `crimestat`, `attacked`, `fined`, `impounded`), `rewards`
 (`{"t", "amount", "mission_id"}`), `ship_left` (`{"name", "vehicle_id", "class", "t", "code",

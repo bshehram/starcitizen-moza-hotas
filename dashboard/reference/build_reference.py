@@ -118,6 +118,7 @@ import math
 import re
 import struct
 import sys
+import xml.etree.ElementTree as ET
 import zlib
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -128,6 +129,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import gamedata  # noqa: E402  (the repo's Data.p4k reader: central directory, zstd, CryXmlB)
 sys.path.insert(0, str(HERE.parent))
 from scdash.names import norm  # noqa: E402  (a family key's giver, as the dashboard normalizes names)
+from scguide.kb import surface  # noqa: E402  (the places of a planet laid out in one file, as SC Guide reads them)
 
 DCB_ENTRY = 'Data\\Game2.dcb'
 SYSTEM_ROOTS = ('Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socpak',
@@ -893,9 +895,108 @@ def build_ground(game, locs, ents, rocks):
                 g['regions'] = [{'name': r, 'towns': a, 'of': b} for r, (a, b) in
                                 sorted(count.items(), key=lambda x: (-x[1][0] / x[1][1], x[0])) if a]
             grounds[name] = g
+        # every named town with the share of each ground an ore stands on within GROUND_NEAR_KM of it (task T1074)
+        by_town = {t: {'region': r, 'ground': {n: round(near.get(num[g], 0.0), 2) for n, (k, g) in sorted(used.items())
+                                               if k != 'tag' and near.get(num[g], 0.0) >= 0.005}}
+                   for t, r, near, _wide in towns}
         out[rec['code']] = {'mix': '%s resourceDistributions' % (p['texture'].rsplit('/', 1)[-1] + '.ale'),
-                            'rocks': mix, 'ground': {'grounds': grounds, 'sea': r3(sea)}}
+                            'rocks': mix, 'ground': {'grounds': grounds, 'sea': r3(sea), 'towns': by_town}}
     return out
+
+
+# =========================================================================== a planet's own places (task T1074)
+SURFACE_FILE = ROOT / 'tools' / 'scguide' / 'kb' / 'surface.py'
+SURFACE_KINDS = {'region': 'region', 'town': 'settlement', 'site': 'outpost'}
+# the fields of a surface place beside the table's own, as `surface.read_planet` names them
+SURFACE_FIELDS = ('use', 'land', 'run_by', 'stance', 'armistice', 'radius', 'pads', 'freight', 'med_beds', 'turrets')
+# ground with no name of its own, by the start of its entity name (the names the planet's file repeats) [game]
+SURFACE_PATTERNS = (
+    ('cluster_ht_a_meteorite_probe_', 'Meteorite field', 'point of interest'),
+    ('location_org_a_meteorite_', 'Meteorite field', 'point of interest'),
+    ('location_ht_a_probe_', 'Probe', 'point of interest'), ('location_ht_a_campsite_', 'Campsite', 'point of interest'),
+    ('location_ht_a_game_logic_', 'Unoccupied Territory', 'point of interest'),
+    ('location_ht_a_communications_xs_001 (Survey Site)', 'Survey Site', 'point of interest'),
+    ('location_ht_a_cave_', 'Cave', 'point of interest'), ('location_org_a_cave_', 'Cave', 'point of interest'),
+    ('ht_a_terraformer_med_a', 'Terraformer', 'terraformer'), ('shipgraveyard_0', 'Ship graveyard', 'point of interest'))
+
+
+def crc32c(data):
+    """CRC-32C (Castagnoli) of some bytes."""
+    c = 0xFFFFFFFF
+    for b in data:
+        c ^= b
+        for _ in range(8):
+            c = (c >> 1) ^ 0x82F63B78 if c & 1 else c >> 1
+    return c ^ 0xFFFFFFFF
+
+
+def location_id(guid):
+    """The number Game.log prints for a place in `<Update Inventory Location> ... Location [a] -> [b]`: CRC-32C of
+    its star-map record's guid, each 8-byte half byte-reversed. Worked out from the logs and right on all 39 places
+    whose number and code both stand in them [seen, Dec 19, 2026]. The places a planet's own file holds have no
+    star-map record, and their numbers were not found in any game file."""
+    b = bytes.fromhex(guid.replace('-', ''))
+    return crc32c(b[7::-1] + b[:7:-1])
+
+
+def surface_entries(planet, rows):
+    """{entity name as Game.log prints it: entry of locations.json} of one planet's records (`surface.read_planet`).
+    `local` is meters from the planet's center, the figures the log's grid lines print; the planet turns, so there
+    is no fixed `pos`."""
+    out = {}
+    for pid, v in rows.items():
+        e = {'name': v['name'], 'short': v['name'], 'kind': SURFACE_KINDS[v['kind']], 'body': planet['name'],
+             'system': planet['system'], 'place': pid, 'src': 'game', 'local': v['pos'],
+             'region': rows[v['region']]['name'] if v.get('region') else None,
+             'town': rows[v['town']]['name'] if v.get('town') else None,
+             'guild_hall': bool(v.get('guild_halls')) or None}
+        e.update((k, v.get(k)) for k in SURFACE_FIELDS)
+        out[v['code']] = {k: x for k, x in e.items() if x is not None}
+    return out
+
+
+def surface_ground(root, entries):
+    """{town's entity name: {'sites': [entity names]}}: the ground with no name of its own (camps, probes, unoccupied
+    plots), by the named town it belongs to. The log names these as they load, which they do only close by [seen]."""
+    out = {}
+    for reg in surface.children(root):
+        for tw in surface.children(reg):
+            town = tw.get('entityName') or ''
+            sites = sorted(lo.get('entityName') for lo in surface.children(tw)
+                           if lo.get('entityName') and lo.get('entityName') not in entries)
+            if town in entries and sites:
+                out[town] = {'sites': sites}
+    return dict(sorted(out.items()))
+
+
+def build_surface(game, locs):
+    """(entries, patterns, ground, ids) for locations.json from every planet of `surface.PLANETS`: its named places,
+    the patterns of the unnamed ground, the unnamed ground by town, and {star-map code: the log's number of it}."""
+    declared = {r['guid'].lower(): short_record(r['name']) for r in game.dc.records
+                if r['struct'] == 'LocationEntityDeclaration' and r['guid']}
+
+    def read(pak):
+        base, inner = game.arc.socpak_files(pak)
+        return {e[0].replace('\\', '/'): game.arc.socpak_read(base, e) for k, e in (inner or {}).items()
+                if k.endswith(('.xml', '.entxml'))}
+
+    def parse(blob):
+        return gamedata.cryxml_to_tree(blob) if blob[:7] == b'CryXmlB' else ET.fromstring(blob)
+
+    entries, patterns, ground, ids = {}, [], {}, {}
+    tiles = surface.Tiles(read, parse, declared)
+    for planet in surface.PLANETS:
+        files = read(planet['pak'])
+        if not files:
+            continue
+        here = surface_entries(planet, surface.read_planet(planet, files, parse, tiles))
+        entries.update(here)
+        ground.update(surface_ground(parse(surface.own_file(planet, files)), here))
+        patterns += [{'prefix': a, 'name': b, 'kind': k, 'body': planet['name'], 'system': planet['system'], 'src': 'game'}
+                     for a, b, k in SURFACE_PATTERNS]
+        stem = planet['pak'].rsplit('\\', 1)[-1][:-len('.socpak')]
+        ids.update((a['code'], location_id(g)) for g, a in locs.by_guid.items() if a['code'].lower() == stem)
+    return entries, patterns, ground, ids
 
 
 def slot_inside(pak):
@@ -6113,8 +6214,9 @@ def inputs_hash(extra_files=(), card_file=CARD_FILE, rig_file=None):
 def table_inputs(name, rig_file=RIG_FILE):
     """A table's `_meta.inputs`: inputs_hash(), and for controls.json, the one table that reads
     rig.json (its parts' `actions`, plan T781 stage K2), also the rig rows' actions, so a moved action
-    makes controls.json stale and no other table. (prices.json adds its snapshot in main.)"""
-    return inputs_hash(rig_file=rig_file if name == 'controls' else None)
+    makes controls.json stale and no other table; for locations.json also tools/scguide/kb/surface.py, which reads
+    a planet's own places for it (task T1074). (prices.json adds its snapshot in main.)"""
+    return inputs_hash((SURFACE_FILE,) if name == 'locations' else (), rig_file=rig_file if name == 'controls' else None)
 
 
 LOCAL_TABLES = ('prices', 'stock')               # community data, git-ignored (PRICES_WHY)
@@ -6271,6 +6373,16 @@ def main(argv=None):
     hand_keys = {}
 
     # ---- locations
+    on_ground, ground_patterns, unnamed, loc_ids = build_surface(game, locs)
+    for k, v in on_ground.items():
+        if k in loc_entries:
+            sys.exit('a place of a planet\'s own file has the entity name of another place: %s' % k)
+        loc_entries[k] = v
+    for k, v in loc_entries.items():
+        for code, n in loc_ids.items():
+            if k.lower() == code.lower():
+                v['log_id'] = n
+    patterns += ground_patterns
     hl = hand['locations']
     for k, v in (hl.get('locations') or {}).items():
         if k in loc_entries:
@@ -6293,6 +6405,7 @@ def main(argv=None):
             'counts': {}})}
     loc_doc['locations'] = sort_map(loc_entries)
     loc_doc['patterns'] = patterns
+    loc_doc['unnamed'] = unnamed
     loc_doc['_meta']['counts'] = {'entries': len(loc_entries), 'places': len(set(
         v['place'] for v in loc_entries.values() if v.get('place'))), 'patterns': len(patterns)}
 

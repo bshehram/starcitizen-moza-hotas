@@ -3678,6 +3678,7 @@ class PlanetOrder(unittest.TestCase):
                    'meta': mock.Mock(side_effect=lambda g, n, e: dict(e)),
                    'assemble_ores': mock.Mock(return_value=({}, spots)),
                    'build_systems': mock.Mock(side_effect=br.PlanetOrderError('the numbering disagrees')),
+                   'build_surface': mock.Mock(return_value=({}, [], {}, {})),
                    'write_outputs': mock.Mock()}
         with mock.patch.multiple(br, **patches), mock.patch('builtins.print'):
             for argv in ([], ['--check']):
@@ -4559,7 +4560,11 @@ class RigInTheHash(unittest.TestCase):
         for name in TABLES:
             if name != 'controls':
                 with self.subTest(table=name):
-                    self.assertEqual(self.br.table_inputs(name), self.br.inputs_hash())
+                    # T1074: a planet's own places come through tools/scguide/kb/surface.py, so only
+                    # locations.json is stale when that reader changes
+                    extra = (self.br.SURFACE_FILE,) if name == 'locations' else ()
+                    self.assertEqual(self.br.table_inputs(name), self.br.inputs_hash(extra))
+        self.assertNotEqual(self.br.table_inputs('locations'), self.br.inputs_hash())
 
     def test_what_controls_json_does_not_read_does_not_move_it(self):
         def change(doc):
@@ -5741,6 +5746,15 @@ class SlotPresets(unittest.TestCase):
             for items in s['rocks'].values():
                 rocks = [(it['rock'], bool(it.get('slots'))) for it in items if it.get('slots')]
                 self.assertEqual(len(rocks), len(set(rocks)))
+
+
+class LocationNumbers(unittest.TestCase):
+    def test_a_places_number_is_worked_out_of_its_record(self):
+        """The number Game.log prints for Levski [seen, Dec 19, 2026], and Nyx I's in the table (T1074)."""
+        br = import_generator()
+        self.assertEqual(br.location_id('468d4102-a210-47b5-8bc3-084f791a173c'), 3723364946)
+        self.assertEqual(br.crc32c(b'123456789'), 0xE3069283)                    # the checksum's own test value
+        self.assertEqual(load('locations.json')['locations']['nyx1']['log_id'], 2452734346)
 
 
 class GroundPlanets(unittest.TestCase):

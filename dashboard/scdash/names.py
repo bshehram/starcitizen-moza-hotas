@@ -58,8 +58,11 @@ def norm(text):
 
 
 class LocationNames:
-    def __init__(self, table=None, source=None):
+    def __init__(self, table=None, source=None, unnamed=None):
         self.table = table or {}
+        self.unnamed = unnamed if isinstance(unnamed, dict) else {}    # town -> {"sites": [unnamed ground]} (T1074)
+        self._ground = None             # entity name -> (region's code, town's code), built on first use (T1074)
+        self._planets = None            # the log's number of a planet -> its code
         self.source = source
         self._by_place = None           # place -> (name, short), built on first use (stage 3)
         self._by_name = None            # normalized name or short -> place
@@ -73,7 +76,8 @@ class LocationNames:
             table = data.get("locations", {}) if isinstance(data, dict) else {}
             if not isinstance(table, dict):
                 table = {}
-            return cls({k: v for k, v in table.items() if isinstance(v, dict)}, str(path))
+            return cls({k: v for k, v in table.items() if isinstance(v, dict)}, str(path),
+                       data.get("unnamed") if isinstance(data, dict) else None)
         except (OSError, ValueError):
             return cls({}, None)
 
@@ -109,6 +113,48 @@ class LocationNames:
         """The place key shared by every code for the same place, or the code itself."""
         e = self.table.get(code)
         return (e.get("place") if e else None) or code
+
+    # -- T1074: a planet laid out in one file (Nyx I): its regions, towns and sites -----------
+
+    def _index_ground(self):
+        if self._ground is not None:
+            return
+        self._planets = {str(e["log_id"]): k for k, e in sorted(self.table.items()) if e.get("log_id")}
+        by_name, ground = {}, {}
+        for code, e in self.table.items():
+            if e.get("kind") in ("region", "settlement") and "local" in e:
+                by_name[e.get("body"), e["kind"], e.get("name")] = code
+        for code, e in self.table.items():
+            if "local" not in e:
+                continue
+            body, kind = e.get("body"), e.get("kind")
+            region = code if kind == "region" else by_name.get((body, "region", e.get("region")))
+            town = code if kind == "settlement" else by_name.get((body, "settlement", e.get("town")))
+            ground[code] = (region, town)
+        for town, v in self.unnamed.items():
+            sites = v.get("sites") if isinstance(v, dict) else None
+            for site in sites if town in ground and isinstance(sites, list) else ():
+                if isinstance(site, str):
+                    ground.setdefault(site, ground[town])
+        self._ground = ground
+
+    def planet_of(self, number):
+        """The code of the planet the log's inventory location `number` stands for (`log_id`, worked out from the
+        game's star map), when it is a planet with places of its own in the table; else None."""
+        self._index_ground()
+        return self._planets.get(str(number))
+
+    def ground(self, code):
+        """(the region's code, the town's code) of a place on a planet's ground, named or not, either None; None for
+        a code that is no such place."""
+        self._index_ground()
+        return self._ground.get(code)
+
+    def sites(self, town):
+        """The entries of the named sites in a town on a planet's ground, by name (T1075)."""
+        self._index_ground()
+        return sorted((self.table[c] for c, (_, t) in self._ground.items()
+                       if t == town and c != town and c in self.table), key=lambda e: str(e.get("name")))
 
     # -- stage 3: places named in words (the plan, objectives, refinery notices) -------------
 

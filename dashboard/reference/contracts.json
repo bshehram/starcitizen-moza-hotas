@@ -3,7 +3,7 @@
     "build": "5.0.205.33738",
     "change": "13468618",
     "generated": "2026-12-19",
-    "generator": "cf64bbff082c",
+    "generator": "cf4f01276dc8",
     "inputs": "148fd66b6afb",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in contracts.hand.json)",
     "sources": {

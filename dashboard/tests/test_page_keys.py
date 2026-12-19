@@ -821,6 +821,8 @@ class KeysNoneDrawAsMain(unittest.TestCase):
     def test_keys_none_and_absent_draw_as_main(self):
         for view in VIEWS:
             base = dict(self.models[view], timer=None) if view == "travel" else self.models[view]   # no countdown: its words move with the moment
+            # no `free` (plan T1049 stage EP3), which BASE's page does not know: `test_page_free.py` tests it (T1075)
+            base = {k: v for k, v in base.items() if k != "free"}
             absent = with_controls(base, base["controls"])
             none = with_controls(base, keyed(base["controls"], "none"))
             unknown = with_controls(base, keyed(base["controls"], "zz"))
