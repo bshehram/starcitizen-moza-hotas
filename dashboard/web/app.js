@@ -1795,7 +1795,7 @@
      brief's seven parts on one line, which gives way at `briefAt` (2.5, Now's compact block 3.2).
      `payout.rep`, `blueprints` and `partial` are the tracker's. A block with none of these keys (a
      service from before the tracker) draws exactly as before. */
-  function contractCard(c, kind, stops, briefAt) {
+  function contractCard(c, kind, stops, briefAt, noSite) {   // noSite: Combat's, whose band or records pane says the site
     const head = h("header", "contract__head",
                    h("p", "contract__giver", h("span", "contract__from", "From"), t("b", "", c.giver || "Unknown giver")),
                    c.kind_name ? t("span", "contract__kind", c.kind_name) : null,
@@ -1848,7 +1848,7 @@
                          c.status && c.status !== "active" ? h("span", "contract__status contract__status--" + c.status, c.status) : null,
                          src ? h("span", "contract__src", "est.: " + src) : null));
     }
-    const brief = trkBrief("p", "contract__brief clamp1", c.brief, false);
+    const brief = trkBrief("p", "contract__brief clamp1", c.brief, false, !noSite);
     if (brief) card.appendChild(cut(brief, briefAt || 2.5));
     return card;
   }
@@ -3126,19 +3126,26 @@
     return rows.length ? h("dl", "tally__x", rows) : null;
   }
   /* A picked family's card (ruling U89): the head (giver, `up_to` as the
-     tracker's tag, shape · setting · law · `contracts_text`), the lines (`group_text`, the site's
+     tracker's tag, shape · setting · law · `contracts_text`), the lines (where a guild hall hands it out, T1076:
+     `taken`, untoned; `group_text`, the site's
      `text` and `own_text`, `harm`, each toned by its own tone key), then the facts. SOLO, RISK, REP, PAY
-     and MARKED always, "?" for a null key; NEEDS, BLUEPRINTS, FACES, SYSTEMS and OFFERED only when not
+     and MARKED always, "?" for a null key; NEEDS, GUILD (the rank the card's `guild` asks; its rep stands in REP), BLUEPRINTS, FACES, SYSTEMS and OFFERED only when not
      null. A kind of fact or of untoned line is one `data-group`, which leaves every card at once
      (PG-16); a toned line stays. With the eight fact keys all null, the card carries the fixed held
      line "?: solo, risk, rep, pay, marked", so that it never reads as all clear. */
   const FAM_FACTS = [   // [key, caption, level, lines, always]
-    [["needs", "Needs", 6.1, 1, false], ["solo", "Solo", 6.2, 1, true], ["risk", "Risk", 6.5, 1, true], ["pay", "Pay", 6.0, 1, true]],
-    [["rep", "Rep", 6.7, 1, true], ["blueprints", "Blueprints", 6.8, 1, false], ["marks", "Marked", 6.3, 1, true],
+    [["needs", "Needs", 6.1, 1, false], ["guild", "Guild", 6.1, 2, false], ["solo", "Solo", 6.2, 1, true], ["risk", "Risk", 6.5, 1, true], ["pay", "Pay", 6.0, 1, true]],
+    [["rep", "Rep", 6.7, 2, true], ["blueprints", "Blueprints", 6.8, 1, false], ["marks", "Marked", 6.3, 1, true],
      ["encounter", "Faces", 6.4, 2, false]],
     [["systems", "Systems", 6.6, 1, false], ["offered", "Offered", 6.9, 2, false]]];
   const FAM_UNKNOWN = ["needs", "solo", "risk", "rep", "pay", "blueprints", "marks", "encounter"];
+  const famFact = (c, k) => {           // a fact's text: the card's own key; the rank its guild asks, and the guild's rep beside the giver's (T1076)
+    const g = cbObj(c.guild) || {};
+    if (k === "guild") return cbStr(g.rank);
+    return k === "rep" ? [c.rep, g.rep].filter(cbStr).join(", ") || null : cbStr(c[k]);
+  };
   const FAM_LINES = [   // [the text, its tone key, icon, level, kind]
+    [(c) => takenWords(c.taken, "hall"), "taken_tone", "flag", 5.2, "fam-l-taken"],   // where to take it: the last line to go
     [(c) => c.group_text, "group_tone", "dot", 5.5, "fam-l-group"],
     [(c) => (cbObj(c.site) ? c.site.text : null), "site_tone", "pin", 5.5, "fam-l-site"],
     [(c) => (cbObj(c.site) ? c.site.own_text : null), "site_own_tone", "walk", 5.4, "fam-l-own"],
@@ -3157,8 +3164,8 @@
       lines.push(cbLine("?: solo, risk, rep, pay, marked", null, "dot", null, null, "cln--site"));
     }
     const cols = FAM_FACTS.map((col, ci) => {
-      const facts = col.filter((f) => f[4] || cbStr(c[f[0]])).map(([k, label, lvl, n]) => {
-        const fact = h("div", "ofact", h("dt", "", label), h("dd", "", t("span", "", cbStr(c[k]) || "?", n)));
+      const facts = col.filter((f) => f[4] || famFact(c, f[0])).map(([k, label, lvl, n]) => {
+        const fact = h("div", "ofact", h("dt", "", label), h("dd", "", t("span", "", famFact(c, k) || "?", n)));
         fact.dataset.group = "fam-" + k;
         if (k === "pay" && c.pay_from === "estimate") fact.dataset.est = "";
         return cut(fact, lvl);
@@ -3210,7 +3217,7 @@
         out.push(B("main", "act__main act__main--foot", { contract: m.contract, ship_left: m.ship_left, law: m.law, health: m.health,
                                                          brief: brief, cards: !!fams }, (d) => {
           const row = h("div", "");
-          if (d.contract) row.appendChild(cbColumn(cbCounted(contractCard(d.contract, "full")), d.brief));
+          if (d.contract) row.appendChild(cbColumn(cbCounted(contractCard(d.contract, "full", null, null, true)), d.brief));
           else if (!d.cards) row.appendChild(h("div", "empty", h("p", "empty__t", "No contract"), h("p", "empty__sub", "The log records no kills on foot.")));
           const ref = h("div", "act__ref frame");
           const recs = d.contract && d.brief ? cbRecords(d.brief) : null;   // the ref row's first pane, two columns wide
@@ -3265,7 +3272,7 @@
     if (m.contract || lp) {
       const main = B("main", "act__main" + (contractLeads ? " combat__lead" : ""), { contract: m.contract, law: m.law, brief: brief }, (d) => {
         const row = h("div", "");
-        if (d.contract) row.appendChild(cbColumn(cbCounted(contractCard(d.contract, "normal")), d.brief));
+        if (d.contract) row.appendChild(cbColumn(cbCounted(contractCard(d.contract, "normal", null, null, true)), d.brief));
         const law = lawPane(d.law);
         const recs = d.contract && d.brief ? cbRecords(d.brief) : null;
         if (recs) {
@@ -7577,7 +7584,7 @@
     cstate: "none", cerr: "", cseq: 0, asked: null,   // asked: as the ores' (catEnsure)
     draft: null, touched: false, refused: null,
     sort: null,              // {key, dir}: a head chosen; null: the opening order (the catalog's: by giver, group content last)
-    f: { view: null, setting: null, law: null, system: null }, solo: true,
+    f: { view: null, setting: null, law: null, system: null, taken: null }, solo: true,
     first: new Set(),        // the rows ticked when the table opened: they stand first in the opening order
     sent: null, sending: false, sendTimer: 0, sentMsg: 0,
     gen: 0, home: null, scrollReset: false, rowsAt: 0,
@@ -7613,7 +7620,7 @@
     const list = (x) => (Array.isArray(x) ? x.filter((v) => pkStr(v)) : []);
     return { rev: pkStr(a.rev), est_from: pkStr(a.est_from), families_text: pkStr(a.families_text),
              rows: a.rows.filter((r) => pkObj(r) && pkStr(r.key)),
-             filters: { view: list(f.view), setting: list(f.setting), law: list(f.law), system: list(f.system) } };
+             filters: { view: list(f.view), setting: list(f.setting), law: list(f.law), system: list(f.system), taken: list(f.taken) } };
   }
 
   // ---- its columns (the only code that reads a contract catalog row's cells)
@@ -7630,6 +7637,8 @@
     return words || mark ? [words, words && mark ? " " : null, mark] : null;
   }
   const ctFig = (x, k) => (pkObj(x) && num(x[k]) ? x[k] : null);
+  const ctGuild = (k) => (r) => (pkObj(r.guild) ? pkStr(r.guild[k]) : null);   // what the row's guild asks and gives (T1076)
+  const ctGuilds = (rows) => rows.some((r) => pkObj(r.guild));
   const CONTRACT_COLUMNS = [
     { key: "giver", head: "Giver", dir: 1, hcls: "", ccls: "crow__giver clamp1", sort: ctText("giver"), cell: ctText("giver") },
     { key: "shape", head: "Shape", dir: 1, hcls: "", ccls: "crow__shape clamp1", sort: ctText("shape"), cell: ctText("shape") },
@@ -7646,16 +7655,25 @@
     { key: "solo", head: null, dir: 1, sort: (r) => ctFig(r.solo, "worst"), cell: ctSolo, line2: { label: "Solo", drop: 8 } },
     { key: "rank", head: null, dir: 1, sort: (r) => (num(r.rank_min) ? r.rank_min : null), cell: ctText("rank"),
       line2: { label: "Rank", drop: 7, fcls: "crow__n1", hcls: "crow__n1" } },
+    { key: "guild", head: null, dir: 1, when: ctGuilds, sort: (r) => ctFig(r.guild, "rank_min"), cell: ctGuild("rank"), line2: { label: "Guild rank", drop: 6.5 } },
     { key: "law", head: null, dir: 1, sort: ctText("law"), cell: ctText("law"), line2: { label: "Law", drop: 6, fcls: "crow__n2", hcls: "crow__n2" } },
     { key: "marks", head: null, dir: 1, sort: ctText("marks"), cell: ctText("marks"), line2: { label: "Marked", drop: 5, fcls: "crow__n2", hcls: "crow__n2" } },
     { key: "rep", head: null, dir: 1, sort: ctText("rep"), cell: ctText("rep"), line2: { label: "Rep", drop: 4, fcls: "crow__n2", hcls: "crow__n2" } },
+    { key: "guild_rep", head: null, dir: 1, when: ctGuilds, sort: ctGuild("rep"), cell: ctGuild("rep"), line2: { label: "Guild rep", drop: 3.5 } },
     { key: "blueprints", head: null, dir: 1, sort: ctText("blueprints"), cell: ctText("blueprints"), line2: { label: "Blueprints", drop: 3 } },
     { key: "systems", head: null, dir: 1, sort: ctText("systems"), cell: ctText("systems"), line2: { label: "Systems", drop: 2 } },
   ];
-  function ctLines(r) {               // an on-foot row's site lines (the cell's `text`, `own_text`) and `harm`, plain
+  /* Where a guild hall's board hands it out (T1076): the words, how far the job lies from the board, and
+     indoors or open, from a row's or a card's `taken`; null for a family of the mobiGlas (and an older service). */
+  function takenWords(x, first) {
+    const k = pkObj(x);
+    return k && pkStr(k[first]) ? [k[first], k.job, k.where].filter((w) => pkStr(w)).join(" · ") : null;
+  }
+  function ctLines(r) {               // where it is taken; an on-foot row's site lines (the cell's `text`, `own_text`) and `harm`, plain
     const s = pkObj(r.site);
     const line = (ic, words) => (pkStr(words) ? h("span", "cln", icon(ic), t("span", "cln__t", words, 2)) : null);
-    const xs = [s ? line("pin", s.text) : null, s ? line("walk", s.own_text) : null, line("x", r.harm)].filter(Boolean);
+    const xs = [line("flag", takenWords(r.taken, "text")), s ? line("pin", s.text) : null, s ? line("walk", s.own_text) : null,
+                line("x", r.harm)].filter(Boolean);
     return xs.length ? h("p", "crow__site", xs) : null;
   }
   function ctTiers(r, up, on) {       // "Up to": Any, then the row's own tiers, each with its count
@@ -7692,6 +7710,7 @@
     if (f.setting && r.setting !== f.setting) return false;
     if (f.law && r.law !== f.law) return false;
     if (f.system && !(pkStr(r.systems) && (", " + r.systems + ", ").includes(", " + f.system + ", "))) return false;
+    if (f.taken && !(Array.isArray(r.taken_at) && r.taken_at.includes(f.taken))) return false;
     return !(ct.solo && r.group === "all");
   }
 
@@ -7758,7 +7777,7 @@
     const brk = h("span", "otab__brk");
     brk.setAttribute("aria-hidden", "true");
     top.appendChild(h("div", "otab__bar", seg("view", F.view, (v) => VIEW_LABEL[v] || v), seg("setting", F.setting), back, brk,
-                      seg("law", F.law), seg("system", F.system), soloSeg,
+                      seg("law", F.law), seg("system", F.system), F.taken.length ? h("span", "otab__seg", h("span", "cap", "Taken at"), seg("taken", F.taken)) : null, soloSeg,
                       h("p", "otab__count" + (ct.refused ? " otab__count--full" : ""), h("b", "num", String(n)), " of " + ctMax() + " picked"),
                       send));
     const left = ctLeftOut();
@@ -7832,7 +7851,7 @@
     if (!ct.g) return;
     if (!ct.draft) { ct.draft = ctStored(); ct.touched = false; }
     ct.first = new Set(ct.draft.map((d) => d.id));
-    ct.f = { view: pkStr(view), setting: null, law: null, system: null };
+    ct.f = { view: pkStr(view), setting: null, law: null, system: null, taken: null };
     ct.lead = pkStr(family);
     if (ct.lead) ct.sort = null;
     ct.solo = true;
@@ -7930,7 +7949,8 @@
      "Pinned 4:20 PM", or while `waiting` is true the design's fixed caption in its place (U74); a button
      that picks the Contracts view by hand and one that clears the pin. */
   /* The CONTRACTS group (stage CB2 parts B1 and B2): one line for each picked family, its
-     `giver`, `shape` and `up_to_word` joined by " · " (a null part left out), then the group's `text` ("Picked 4:10 PM")
+     `giver`, `shape` and `up_to_word` joined by " · " (a null part left out), with its `taken` (where a guild hall
+     hands it out) under it when it has one, then the group's `text` ("Picked 4:10 PM")
      and the left-out line in the pin row's muted `.ppick__when`, then "Contract table" and "Clear" (the group's whole
      list sent as `[]`, through change()). Empty: "Nothing picked" and "Contract table" alone; Clear stays while
      `left_out` counts stored picks the table lacks. Drawn only with a `picks.contracts` group in the payload. */
@@ -7941,7 +7961,10 @@
     const clear = items.length || left
       ? pkButton("pbtn--sm pbtn--quiet", "x", "Clear", (e) => change("/api/picks/group", { group: "contracts", items: [] }, e.currentTarget, "The pick list", null, e))
       : null;
-    const line = (x) => t("li", "", [x.giver, x.shape, x.up_to_word].filter((v) => pkStr(v)).join(" · ") || x.key, 1);
+    const line = (x) => {               // a board's family says where to take it, under its name (T1076)
+      const words = [x.giver, x.shape, x.up_to_word].filter((v) => pkStr(v)).join(" · ") || x.key;
+      return pkStr(x.taken) ? h("li", "", t("span", "ppick__fam", words, 1), h("span", "ppick__when", x.taken)) : t("li", "", words, 1);
+    };
     const g = h("div", "ppick__grp", h("dt", "cap", "Contracts"),
                 h("dd", "", items.length ? h("ul", "ppick__fams", items.map(line)) : h("span", "ppick__none", "Nothing picked"),
                   pkStr(ct.g.text) ? h("span", "ppick__when", ct.g.text) : null,
@@ -8909,7 +8932,8 @@
     trkAt = Date.now();
     return n;
   }
-  function trkBrief(tag, cls, b, short) {   // VW-20, U81: a row's short brief, or the card's seven parts
+  // VW-20, U81: a row's short brief, or the card's seven parts; `site`: with the site's indoors or open word after the shape (T1076)
+  function trkBrief(tag, cls, b, short, site) {
     if (!b || typeof b !== "object") return null;
     const keys = short ? ["law", "shape", trkStr(b.group) ? "group" : "solo"]
                        : ["law", "shape", "solo", "group", "risk", "needs", "marks"];
@@ -8919,6 +8943,11 @@
       if (!w) continue;
       if (parts.length) parts.push(TRK_JOIN);
       parts.push((k === "law" && b.unlawful === true) || k === "group" ? h("b", "", w) : w);
+    }
+    if (parts.length && site && cbObj(b.site) && trkStr(b.site.where)) {
+      const at = [b.law, b.shape].filter(trkStr).length;   // after them, so that the one line never cuts it first
+      const w = b.site.where === "?" ? "Site: ?" : b.site.where;
+      if (at) parts.splice(2 * at - 1, 0, TRK_JOIN, w); else parts.unshift(w, TRK_JOIN);
     }
     if (!parts.length) return null;
     const n = h(tag, cls, parts);
@@ -8955,7 +8984,8 @@
     const counts = [o && trkStr(o.count), c.progress && trkStr(c.progress.text), c.time && trkStr(c.time.text)].filter(Boolean);
     const where = c.where && trkStr(c.where.text);
     const po = c.payout || {};
-    const payParts = [["Reputation", po.rep], ["Blueprints", po.blueprints], ["Partial pay", po.partial]].filter((x) => trkStr(x[1]));
+    const payParts = [["Reputation", po.rep], ["Blueprints", po.blueprints], ["Partial pay", po.partial],
+                      ["Taken at", c.brief ? c.brief.taken : null]].filter((x) => trkStr(x[1]));   // a guild hall's board (T1076)
     const brief = trkBrief("p", "trk__brief clamp2", c.brief, false);
     const site = c.brief && c.brief.site && typeof c.brief.site === "object" ? c.brief.site : null;
     const siteWords = site ? [site.where, site.own, site.candidates].map(trkStr).filter(Boolean).join(TRK_JOIN) : "";

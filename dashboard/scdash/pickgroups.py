@@ -28,6 +28,7 @@ from . import ledger as ledgerlib
 from .names import norm
 from .picks import OVER_RE, error_name
 from .plan import current_run
+from .taken import taken_cell
 from .words import clean_text, iso, parse_time
 
 TIERS = ("Intro", "VeryEasy", "Easy", "Medium", "Hard", "VeryHard", "Super")   # in order
@@ -279,9 +280,10 @@ def empty_block():
     return out
 
 
-def _word(name, item, rec, grp):
+def _word(name, item, rec, grp, ref=None):
     """One payload item from a kept (item, record); an `up_to` the family's tiers lack is dropped
-    and counted in the group's `left_out`, the family staying picked."""
+    and counted in the group's `left_out`, the family staying picked. A family's `taken` is where its
+    contracts (those up to the tier) are taken, None for the mobiGlas (T1076), in a guard of its own."""
     if name == "goods":
         return {"key": item["key"]}
     if name == "crafts":
@@ -292,7 +294,15 @@ def _word(name, item, rec, grp):
         grp["left_out"] += 1
         up = None
     return {"key": item["key"], "giver": _text(rec.get("giver")), "shape": _text(rec.get("shape_word")),
-            "up_to": up, "up_to_word": "up to %s" % TIER_WORDS[up] if up else None}
+            "up_to": up, "up_to_word": "up to %s" % TIER_WORDS[up] if up else None,
+            "taken": _taken(item["key"], up, ref)}
+
+
+def _taken(key, up, ref):
+    try:
+        return _text((taken_cell(ref.family_span(key, up), ref, up) or {}).get("text"))
+    except Exception:                  # noqa: BLE001 - where it is taken is an extra: never the group's
+        return None
 
 
 def contract_of(state, mid):
@@ -380,7 +390,7 @@ def block(ctx, picks, hints=None):
         grp = out[name]
         _read, kept, left = judge(name, stored.get("items") or [], ctx.ref)
         grp["left_out"] = left
-        grp["items"] = [_word(name, item, rec, grp) for item, rec in kept]
+        grp["items"] = [_word(name, item, rec, grp, ctx.ref) for item, rec in kept]
         at = parse_time(stored.get("at"))
         if grp["items"] and at is not None:
             grp["text"] = "Picked %s" % ctx.when(at)
