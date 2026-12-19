@@ -3887,7 +3887,7 @@ READ_BAND = r"""
     else if (v) d.v = (v.querySelector('.rd__t') || v).textContent;
     const m = c.querySelector('.meter');
     if (m) d.fill = m.style.getPropertyValue('--v');
-    const lamps = Array.from(c.querySelectorAll('.lamp')).filter(box);
+    const lamps = Array.from(c.querySelectorAll(':scope > .lamps > .lamp')).filter(box);     // Pwr's own four, not its IFCS row's
     if (c.classList.contains('rd--pwr')) d.lamps = lamps.map((l) => [l.textContent, l.className]);
     // QT's row in the H2 cell (T135): its parts, or null while it is hidden (its own box is display: contents)
     const q = c.querySelector('.rd__qt');
@@ -3902,6 +3902,14 @@ READ_BAND = r"""
     for (const w of c.children) {
       if (w.matches('.rd__k')) { order.push(k); continue; }
       if (!w.matches('.rd__row')) continue;
+      // IFCS under Pwr (plan T1049 stage EP2): a row of lamps with no word, its value the lamps'
+      if (w.matches('.rd--ifcs')) {
+        if (!w.hidden && box(w.querySelector('.rd__k'))) {
+          order.push('IFCS');
+          cells.IFCS = { cls: w.className, cut: d.cut, row_of: k, lamps: Array.from(w.querySelectorAll('.lamp')).filter(box).map((l) => [l.textContent, l.className]) };
+        }
+        continue;
+      }
       const wv = w.querySelector(':scope > .rd__v');
       if (w.hidden || !box(wv)) continue;
       const wk = w.querySelector(':scope > .rd__k').textContent;
@@ -4701,7 +4709,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
                     "document.querySelector('#band .rd--h2 .meter').style.getPropertyValue('--v') === '1'", "a fill of 7")
         c = self.band()["band"]["cells"]
         self.assertEqual((c["Pwr"]["lamps"], c["Pwr"]["v"]), ([], "–"), "five lamps: a dash")
-        # T135: lights and LAMP not a word object, a QT block of the wrong type, and a QT "0%" (never drawn)
+        # T135: lights and LAMP not a word object, a QT block of the wrong type, and a QT "0%" (an empty tank)
         self.edited("(p) => { const s = p.board.readouts.ship; s.lights = 'On'; s.lamp = { text: 'x'.repeat(400), tone: 'warn' };"
                     " s.qt_fuel = 5; return p; }",
                     "!document.querySelector('#band .rd__qt').hidden && document.querySelector('#band .rd--lights .rd__v').textContent === '–'",
@@ -4714,10 +4722,12 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
                     "document.querySelector('#band .rd__qt .rd__v').textContent === '1%'", "a QT of 1%")
         c = self.band()["band"]["cells"]["H2"]["qt"]
         self.assertEqual((c["cls"], c["fill"]), ("rd__qt rd--bad", "0.004"))
-        self.edited("(p) => { p.board.readouts.ship.qt_fuel = { text: '0%', fill: 0.5, tone: 'bad' }; return p; }",
-                    "document.querySelector('#band .rd__qt .rd__v').textContent === '–'", "a QT of 0%")
+        # cut again on Dec 19, 2026 (T1056): a 0 % was a dash with no tone while a 0 was "not sent"; by plan
+        # T1049's ruling a fuel of exactly 0 with the engines on is an empty tank, so QT draws it as H2 does
+        self.edited("(p) => { p.board.readouts.ship.qt_fuel = { text: '0%', fill: 0, tone: 'bad' }; return p; }",
+                    "document.querySelector('#band .rd__qt .rd__v').textContent === '0%'", "a QT of 0%")
         c = self.band()["band"]["cells"]["H2"]["qt"]
-        self.assertEqual((c["v"], c["none"], c["fill"], c["cls"]), ("–", True, "0", "rd__qt"), "never 0%: a dash, no tone, an empty meter")
+        self.assertEqual((c["v"], c["none"], c["fill"], c["cls"]), ("0%", False, "0", "rd__qt rd--bad"), "an empty tank: 0% in red, an empty meter")
         self.edited("(p) => { p.board.readouts.ship.qt_fuel = null; return p; }",
                     "document.querySelector('#band .rd__qt').hidden", "QT null: no row")
         self.assertEqual(self.page.js("window.__guard"), {"markup": [], "csp": []})
