@@ -26,11 +26,13 @@ Rules this file keeps, and why:
   never touched. The one request the command makes is the dashboard's own status call, made in
   `scdash.py` (`cmd_telemetry_facts`) as `status` makes it. `test_telemetry_static` holds every
   `telemetry*.py` file to no network code at all.
-- **The passphrase is never shown.** Nothing here reads it. Every printed line from a file
-  passes `mask()` first: on a line holding `passphrase` (case ignored) followed later by `=` or `:`
-  and more text, everything after that mark becomes `<masked>`; a line holding `Bearer ` (case
-  ignored) is cut there the same way; only then is a line cut to `CUT` characters. A `user.cfg` or
-  an environment value can be echoed into the log, which is why.
+- **The passphrase is never shown.** Nothing here reads it, so a line cannot be searched for it. Every
+  printed line from a file passes `mask()` first: of a line that names a passphrase (the word anywhere in it,
+  case ignored) nothing is printed but its time and which of `PHRASES` it holds, whatever else it says; a
+  line holding `Bearer ` (case ignored) is cut there; only then is a line cut to `CUT` characters. A
+  `user.cfg` or an environment value can be echoed into the log, which is why. The one exception is part
+  4's: our own service's lines say `passphrase` in fixed words of the reader's (`_OUR_WORDS`), and such a
+  line is shown when the word stands nowhere else in it.
 - **The game's files are only read:** through `winutil.open_shared` (read, write and delete shared,
   so the game can go on writing), the log in pieces of `PIECE` bytes, a line longer than `LONG`
   bytes kept in its first `LONG` bytes. Nothing is written.
@@ -47,7 +49,7 @@ import re
 import time
 from pathlib import Path
 
-from . import telemetry_auth, winutil
+from . import telemetry_auth, telemetry_sdk, winutil
 from .words import clean_text
 
 PHRASES = ("Local services", "GameTelemetryService", "telemetry passphrase", "New telemetry passphrase",
@@ -62,13 +64,16 @@ CUT = 240                   # a printed line's length at most, after the mask
 PIECE = 1 << 20             # the log is read in pieces of this size
 LONG = 64 * 1024            # a longer line is kept in its first LONG bytes
 MASK = "<masked>"
+NOT_SHOWN = "<a line that names a passphrase: not shown%s>"
 SERVICE_LOG = "service.log"
 
 _PHRASES_LOWER = tuple(p.lower() for p in PHRASES)
 _STAMP = re.compile(rb"^<(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.(\d{1,6}))?Z>")   # UTC [seen]
 _MESSAGE = re.compile(r"^<[^>]*>\s*")
-_WORD = re.compile(r"passphrase", re.IGNORECASE)
-_MARK = re.compile(r"[=:]")
+_WORD = re.compile(r"pass[\s_-]*phrase", re.IGNORECASE)
+_TIME = re.compile(r"^<?\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:[.,]\d{1,6})?Z?>?(?=\s)")      # a line's own time, log or service.log
+_OUR_WORDS = (telemetry_sdk.REASON_NOT_READY, telemetry_sdk.REASON_NONE_FOUND) + tuple(
+    telemetry_sdk.REASON_REFUSED % auth for auth in telemetry_sdk.AUTHS)
 _BEARER = re.compile(r"bearer ", re.IGNORECASE)
 _OURS = re.compile(r"^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)(?:,\d{1,6})? \S+ telemetry: ")   # local time
 _ROTATED = re.compile(r"^%s\.(\d{1,3})$" % re.escape(SERVICE_LOG))
@@ -76,22 +81,27 @@ _ROTATED = re.compile(r"^%s\.(\d{1,3})$" % re.escape(SERVICE_LOG))
 
 # ---------------------------------------------------------------------------- the line rules
 
-def mask(text):
-    """`text` with what may follow a passphrase replaced by `<masked>` (see the module's text)."""
-    m = _WORD.search(text)
-    if m:
-        mark = _MARK.search(text, m.end())
-        if mark and text[mark.end():].strip():
-            text = text[:mark.end()] + MASK
+def mask(text, ours=False):
+    """`text` as it may be printed (the module's text): a line that names a passphrase gives its time and the
+    PHRASES it holds, nothing else of it; one that holds `Bearer ` ends there. `ours`: a line of our own
+    service, whose fixed words (`_OUR_WORDS`) do not count as naming one."""
+    rest = text
+    for words in _OUR_WORDS if ours else ():
+        rest = rest.replace(words, "")
+    if _WORD.search(rest):
+        low = text.lower()
+        held = ", ".join(p for p, small in zip(PHRASES, _PHRASES_LOWER) if small in low)
+        at = _TIME.match(text)
+        return (at.group() + " " if at else "") + NOT_SHOWN % ("; it holds: %s" % held if held else "")
     b = _BEARER.search(text)
     if b:
         text = text[:b.end()] + MASK
     return text
 
 
-def shown(text):
+def shown(text, ours=False):
     """A line as it is printed: control characters out, masked, then cut at CUT characters."""
-    text = mask(clean_text(text) or "")
+    text = mask(clean_text(text) or "", ours)
     return text if len(text) <= CUT else text[:CUT - 3] + "..."
 
 
@@ -307,9 +317,9 @@ def facts(log_file, live_dir, data_dir, service_lines=(), environ=None):
         if len(ours) > SERVICE_LINES:
             out.append("    ... %d earlier lines not shown ..." % (len(ours) - SERVICE_LINES))
         for text in ours[-SERVICE_LINES:]:
-            out.append("    %s" % shown(text))
+            out.append("    %s" % shown(text, ours=True))
     for text in service_lines or ():
-        out.append("  %s" % shown(text))
+        out.append("  %s" % shown(text, ours=True))
     return 0, out
 
 

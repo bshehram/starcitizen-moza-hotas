@@ -885,14 +885,16 @@ line times, and its start-up block's build and branch lines); every log line hol
 (`Local services`, `GameTelemetryService`, `telemetry passphrase`, `New telemetry passphrase`,
 `SERVER_GAME_TELEMETRY`, `GRPC_CLIENT_SERVER`, `server.game.telemetry`, `grpc.client.server`, `Client
 disconnected`, case ignored; at most 200, each cut at 240 characters), with its line number and the phrases no
-line holds ("Client disconnected: the passphrase changed" shows a Regenerate in the game's Options); the
+line holds (`Client disconnected` on a line that names a passphrase shows a Regenerate in the game's Options); the
 game's side as `telemetry_auth.read_switches` gives it (the switches, the port, the profile's state and each
 file's write time, the profile's against the session's times: "written before / during / after the session");
 and our side, `service.log`'s `telemetry:` lines since the log's first line (its rotated copy first) and
 `status`'s telemetry lines, or "The service is not running". The passphrase is not read here: whether one was
-found, and its length and shape, is what `scsdk/bin/scbridge.exe facts --live DIR` says. A line holding
-`passphrase` and then `=` or `:` loses everything after that mark to `<masked>`, and one holding `Bearer ` is
-cut there, before the cut to 240. It connects to nothing but the dashboard's own status call
+found, and its length and shape, is what `scsdk/bin/scbridge.exe facts --live DIR` says. A line that
+names a passphrase is not shown, whatever else it says (T1060, after review T1057): its number, its time and the
+phrases it holds are, since Python does not know the passphrase and so cannot look for it; our own service's
+lines that say the word in the reader's fixed reasons are shown. One holding `Bearer ` is cut there, before the
+cut to 240. It connects to nothing but the dashboard's own status call
 (`cmd_telemetry_facts`, to the dashboard's port); as a `telemetry*.py` file it is under
 `tests/test_telemetry_static.py`'s rules. Exit 0, or 2 with no log. Tests: `python -m unittest discover -s
 dashboard/tests -p "test_telemetry_facts.py"`.
