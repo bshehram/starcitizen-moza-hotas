@@ -119,7 +119,7 @@ WORDS = {
         'investigation', 'maintenance', 'job', 'service beacon'))),
     'locations': _w('system; star; planet; moon; belt; field; asteroid cluster; station; gateway; jump point;'
                     'transit point; landing zone; outpost; asteroid base; comm array; point of interest/Points of interest/Point of interest;'
-                    'orbital marker'),
+                    'orbital marker; region; settlement'),
     'shops': _w('item shop; commodity terminal; refinery/Refineries; rental; landing services/Landing services/Landing services;'
                 'other/Other shops/Other shop'),
     'loot': _w('table/Loot tables/Loot table; archetype/Loot archetypes/Loot archetype;'

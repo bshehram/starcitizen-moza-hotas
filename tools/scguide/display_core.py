@@ -445,10 +445,63 @@ def amenities(table, node, ctx):
     return {'b': 'text', 'cap': 'Amenities', 'paras': [line]} if line else None
 
 
+SITE = 'surface_sites.'
+PADS_WORDS = {'S': 'small', 'M': 'medium', 'L': 'large', 'XL': 'extra large'}
+
+
+@custom('site_facts', [SITE + k for k in (
+    'use', 'land', 'size', 'run_by', 'stance', 'armistice', 'pos', 'lat', 'lon', 'altitude', 'radius', 'pads.S', 'pads.M', 'pads.L',
+    'pads.XL', 'pads.100 m', 'pads.140 m',
+    'freight', 'guild_halls', 'med_beds', 'turrets', 'guard_spots.open', 'guard_spots.indoors', 'sites', 'towns', 'friendly', 'hostile')])
+def site_facts(table, node, ctx):
+    """What stands at a site of a planet laid out site by site (surface_sites), a town's or a region's sums included."""
+    s = node.data.get('surface_sites') or {}
+    if not s or s.get('kind') == 'planet':
+        return None
+    pads = ', '.join('%s x %s' % (n, PADS_WORDS.get(k, k)) for k, n in (s.get('pads') or {}).items()) or None
+    spots = s.get('guard_spots') or {}
+    pos = s.get('pos')
+    return stats_block('On the ground', [
+        ('Site', [('What it is', s.get('use'), None), ('Land', s.get('land'), None), ('Size', s.get('size'), None),
+                  ('Run by', s.get('run_by'), None), ('People', s.get('stance'), None),
+                  ('Weapons', 'off' if s.get('armistice') else 'on', None)]),
+        ('Services', [('Guild halls', fmt(s.get('guild_halls')), None), ('Landing pads', pads, None),
+                      ('Freight elevators', fmt(s.get('freight')), None), ('Medical beds', fmt(s.get('med_beds')), None)]),
+        ('Defenses', [('Security turrets', fmt(s.get('turrets')), None),
+                      ('Spots people come out, in the open', fmt(spots.get('open')), None),
+                      ('Spots people come out, indoors', fmt(spots.get('indoors')), None)]),
+        ('Named sites in it', [('Towns', fmt(s.get('towns')), None), ('Sites', fmt(s.get('sites')), None),
+                               ('Friendly', fmt(s.get('friendly')), None), ('Hostile', fmt(s.get('hostile')), None)]),
+        ('Position', [('Latitude', fmt(s.get('lat')), '\u00b0'), ('Longitude', fmt(s.get('lon')), '\u00b0'),
+                      ('Altitude', fmt(s.get('altitude')), 'm'), ('Radius', fmt(s.get('radius')), 'm'),
+                      ("From the planet's center, x y z", ', '.join(fmt(c) for c in pos) if pos else None, 'm')])])
+
+
+custom('site_ground', [SITE + 'unnamed.*', SITE + 'unnamed'])(
+    scalar_map(SITE + 'unnamed', 'Ground with no name of its own', 'What', 'How many'))
+
+
 D.decl('locations', 'place', '''
 head body | Body
 head system | System
 custom amenities
+text surface_sites.overview | Overview
+table surface_sites.town_list[] | Towns | town:Town:@link, use:What it is, region:Region, land:Land, guild_hall:Guild hall, pads:Landing pads, beds:Medical beds, friendly:Friendly sites, hostile:Hostile sites
+table surface_sites.targets[] | Where missions send you | what:What, open:In the open, indoors:Indoors
+text surface_sites.orbit | In orbit
+custom site_facts
+text surface_sites.outdoors | What missions use in the open
+text surface_sites.indoors | What missions use indoors
+custom site_ground
+hide surface_sites.place | the place's key in this table, which the id repeats
+consume surface_sites.kind
+hide surface_sites.name | the site's name, which the title of the page shows
+hide surface_sites.code | the code the game's log prints, a log-reading detail
+hide surface_sites.body | the planet, which the head of the page shows
+hide surface_sites.system | the system, which the head of the page shows
+hide surface_sites.region | the region's id, a link the links block shows
+hide surface_sites.town | the town's id, a link the links block shows
+hide no_base | a site the game's place list does not name yet
 consume kind
 hide places_extra.place | the place's key in the star map table, which the id repeats
 hide places_extra.starmap | the star map record ids of the place, a build detail

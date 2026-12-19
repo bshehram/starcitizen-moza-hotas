@@ -93,6 +93,8 @@ TABLES = {
     # its `records` are the makers; its `places` extend `locations` (EXTENDS)
     'places_extra': _t(['maker'], [('class', 'Class')]),
     'loot': _t(['loot'], [('class', 'Class')]),
+    # no records of its own: its `places` extend `locations` (EXTENDS)
+    'surface_sites': _t(['place'], [('kind', 'Kind')]),
 }
 
 # the words the app prints over each table's list (ruling T876, 2.4; a proposal the design renames)
@@ -104,6 +106,7 @@ LABELS = {
     'armor': 'Armor', 'clothing': 'Clothing', 'tools': 'Tools and gadgets', 'consumables': 'Food, drink and medical',
     'misc_items': 'Other carried items', 'reputation': 'Organizations, ladders and factions',
     'mission_extras': 'Givers, events and older missions', 'places_extra': 'Makers', 'loot': 'Loot tables',
+    'surface_sites': 'Sites on a planet',
 }
 for _name, _decl in TABLES.items():
     _decl['label'] = LABELS.get(_name)
@@ -121,6 +124,8 @@ OWNER_RELS = ('org', 'maker')
 EXTENDS = [
     {'table': 'ship_specs', 'part': 'records', 'kind': 'ship', 'base': 'ships', 'orphans': 'node'},
     {'table': 'places_extra', 'part': 'places', 'kind': 'place', 'base': 'locations', 'orphans': 'fail'},
+    # a planet laid out site by site (Nyx I): a site locations.json does not name yet is a place all the same
+    {'table': 'surface_sites', 'part': 'places', 'kind': 'place', 'base': 'locations', 'orphans': 'node'},
 ]
 
 
