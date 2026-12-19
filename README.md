@@ -320,9 +320,8 @@ options.
 The game's log is all the dashboard needs. Each of these takes a step of its own, in
 [the dashboard's README](dashboard/README.md#install):
 
-- **The telemetry stream** (the ship band and your balance): one environment variable for the RSI
-  Launcher. The stream is undocumented by the game's publisher, so read the README's note on it
-  before you switch it on.
+- **The telemetry stream** (the ship band and your balance): one switch in the game's options.
+  Since Star Citizen 5.0 it is an official, documented service; the README says what it shares.
 - **The rig reader** (the band's MODE cell): reads the MOZA throttle's and stick's mode buttons;
   MOZA hardware only. Off until `rig_input.enabled` is `true`.
 - **The session recorder:** keeps a recording of each run of the game on your PC, for `record` and

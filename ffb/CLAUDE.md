@@ -273,11 +273,11 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 
 ## The stream on 5.0: its port, the passphrase, and why it is missing (plan T981 stage A5, Dec 18)
 
-Built on the fakes, not reviewed, not yet run against a 5.0 game.
+Built on the fakes; run on 5.0 LIVE since its first session (Dec 18: streaming with the passphrase, 245
+plays, 0 missing, 0 false **[seen]**; the user: "working well" **[told]**).
 
 - **The passphrase.** 5.0's stream wants a passphrase that the game keeps in its own files
-  `[PTU build 13461600, provisional]`, and is switched on in the game's Options ("Game Telemetry",
-  the user's choice of switch for LIVE day `[told, Dec 18]`). `sources.Stream` makes the reader with
+  `[seen on LIVE, Dec 18]`, and is switched on in the game's Options ("Game Telemetry"). `sources.Stream` makes the reader with
   `auth=sources.game_auth()`: a callable that calls `telemetry_auth.read_game_side(live, data)` at each
   call (a file is opened only when `os.stat` shows it changed since this process's last kept read of
   it, R16), `live` being the LIVE folder `config.live_folder()` gives (the one

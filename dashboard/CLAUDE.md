@@ -1,8 +1,9 @@
 # `dashboard/` — working notes for Claude
 
-**Where it stands (2026-12-13).** Every stage of the dashboard's plans is built and on `main`, but
+**Where it stands (2026-12-18).** Every stage of the dashboard's plans is built and on `main`, but
 the base color's stage B, which the settings pop-up overtook (*The build's stage names* below). The
-whole suite (`python dashboard/tests/run_parallel.py`, *Running*) ran 5,278 tests on 2026-12-13 (T739), all passing. Built and tested, not yet seen in a session: the
+whole suite (`python dashboard/tests/run_parallel.py`, *Running*) ran 6,393 tests on 2026-12-18, on the merge of plan T1009's page stages (32 min at -j 8);
+what failed were pins on 4.10's tables and three test-side faults, fixed and passing since. Built and tested, not yet seen in a session: the
 Crafting view, the blueprint table, Now's two lines, Idle's fleet block, and four page parts of Dec 9
 (*Only the user can check*). Open tasks, each with its brief and notes: `python tools/scbot.py queue
 list`. Keep this block true by correcting the part a new fact touches; `git log` has the order things
@@ -11,9 +12,12 @@ happened in.
 - **Still owed from stage 5:** as chances come, the contract and law lines not yet seen in the user's
   logs (a hauling contract, a salvage contract, a bounty, a contract allowed to fail; *Only the user
   can check*).
-- **The 5.0 watch** (memory `sc-5-0-watch`): Star Citizen 5.0 is on the PTU, with no LIVE date; on
-  LIVE day, its routine. What 5.0 may change for the dashboard is in *Known limits and open points*,
-  under "Star Citizen 5.0".
+- **Star Citizen 5.0 is LIVE since 2026-12-18** (build 5.0.205.33738): the tables, the actions list and
+  the rig data are 5.0's, and the first session (5:34 to 7:35 PM) ran on our own reader. 5.0's fields
+  on the page (plan T1009, stages BM to B7; "5.0's fields on the page") are on `main` and draw only with
+  `telemetry.source` `sdk`; since 8:23 PM that day the live config says `both`, with the capture on,
+  to prove CIG's bridge beside our reader over one whole session (plan T1009 4.7, stage S6). What is
+  still open is in *Known limits and open points*, under "Star Citizen 5.0".
 
 **Where the rest is.** What was decided while the dashboard was built, and why, is in
 [`DECISIONS.md`](DECISIONS.md), whose §13 is the list of the dashboard's questions still open for
@@ -677,14 +681,16 @@ None of these blocked a commit. Grouped by the part they are in.
 
 **Star Citizen 5.0:**
 
-- **What 5.0 may change for the dashboard** [5.0, provisional: read on the PTU build
-  5.0.203.25460, and reported by community sources]: guild contract boards and reputation; about
-  361 more contracts and no new mission type (the contract tables grow by rows); the contract
-  banner may show only the contract's name, so the log's marker line may change; the telemetry
-  stream is reported to add shields, hull, master mode, quantum state, a named location, the
-  jurisdiction and the tracked contract. Nothing is built on a 5.0 value: Combat's hull and
-  shield cells stay absent until 5.0's readings are seen on LIVE, and a tracked-contract reading
-  may lead where nothing is pinned only once it has been seen on LIVE (a later change, not built).
+- **Not yet seen on LIVE:** a 5.0 contract (the log's marker line and banner, a career board's or a
+  personal contract; none was taken on the first session); every reading of 5.0's that only the SDK
+  path carries (the place, the jurisdiction, the tracked contract, shields, hull, the quantum state):
+  plan T1009's stage B0 reads them from the first capture and may change the page (its table P.7).
+- **A destination on Nyx I is logged as a bare entity id** [seen, Dec 18], shown as "an unnamed place"
+  until the stream's own name is on the page. Whether the other systems' codes are as before is not
+  seen yet.
+- **5.0 adds a thirteenth seat record,** `SalvageTurret` (two boarded Ironclads, Salvage alone) [game]: no
+  operator mode is in every record now, so a press on foot or in a seat whose record is not known
+  reads "?".
 
 **Waiting on evidence from play.** None of these blocks anything: each shows as "?" or is not used
 until its evidence comes. `python dashboard/scdash.py record --checks` prints what each check has
@@ -5052,8 +5058,9 @@ None):
    appears. Shut, `allow(False, None)`: `Readouts.allow` keeps an earlier port, so
    `allow(True, ...)` is never called without this session's port. Shut for want of the program
    file, the condition is `no layout`, with the detail "no program file beside the game's log".
-   **5.0's second way in** (plan T981 stage A4, every 5.0 fact here [PTU build 13461600,
-   provisional] until seen on LIVE): with no announcement this run, the gate also opens when the
+   **5.0's second way in** (plan T981 stage A4; read on PTU build 13461600, and not used on the first
+   LIVE session, whose log announced the service at start-up as 4.10's did [seen, Dec 18; this PC has
+   the old environment variable set]): with no announcement this run, the gate also opens when the
    game's side as last read (`_ro_side`, from `Readouts.game_side()`, below) says Game Telemetry is
    not off (`enabled` not False) and found a passphrase (`found` 1 or more: the game makes one when
    telemetry is switched on; a 4.10 install has none, so 4.10 never takes this way), and the
@@ -5070,7 +5077,9 @@ None):
    (`telemetry.py`'s `auth`); `telemetry_auth` opens a file only when `os.stat` shows it changed since
    its last kept read in this process (R16, plan T981 section 15); a stand-in reader without
    `game_side()` gives today's gate.
-   **5.0's log lines** [PTU build 13461600, provisional]: `events.py` reads "Local services server
+   **5.0's log lines** [read on PTU build 13461600; none of them was in the first LIVE session's log,
+   which had `<GameTelemetry> New telemetry passphrase made`, `Using the local services server started
+   at launch` and `Client connected` [seen, Dec 18]]: `events.py` reads "Local services server
    is running on <address>" and "... listens on <address>: other computers ..." wherever a timed
    line holds the phrase (their tag and prefix are not known: `LocalLinesReader` hands such a line
    to the record layer as a level-less line that starts with `LOCAL_PREFIX`; one bytes search over

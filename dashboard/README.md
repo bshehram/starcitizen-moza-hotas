@@ -62,8 +62,8 @@ Nothing else is required. Optional:
 
 - **A second monitor**, standing in portrait (1080 x 1920) or lying flat (1920 x 1080). Without one
   the window opens on your main screen.
-- **The game's telemetry stream**, for the ship band and your aUEC balance: one launcher setting,
-  with risks you should read first ([Optional: the telemetry stream](#optional-the-telemetry-stream)).
+- **The game's telemetry stream**, for the ship band and your aUEC balance: one switch in the
+  game's options ([Optional: the telemetry stream](#optional-the-telemetry-stream)).
 - **The MOZA rig** (AB6 base with the MHG grip, and the MTQ throttle), for the rig reference's
   pages and the rig reader. The joystick check at launch expects it by default; with other hardware
   you list your own devices or turn the check off ([The joystick check](#the-joystick-check)).
@@ -989,43 +989,34 @@ with what it decided last.
 
 ## Optional: the telemetry stream
 
-The game serves its own local data stream (your aUEC balance, and in a ship's seat fuel, speed,
-gear, power and countermeasures) only when the RSI Launcher was started with one environment
-variable set. The dashboard reads it for the ship band. The author runs with it on. Before you set
-it, know what it means:
+Since Star Citizen 5.0 the game has an official, documented telemetry service: a data stream on your
+own PC with your aUEC balance and, in a ship's seat, fuel, speed, gear, power and countermeasures.
+The dashboard reads it for the ship band. The author runs with it on. To switch it on:
 
-- The stream is undocumented, and the game's terms of service have a clause against using features
-  that are not documented for an advantage and one against connections that are not expressly
-  approved. Whether either reaches a read-only display on your own PC is unsettled; no trouble has
-  been reported.
-- While the game runs, any program on your PC can read the stream, not only the dashboard.
-- The publisher may change or remove it (some test builds of the next version have it switched
-  off). The dashboard works fully without it.
+1. In the game, open *Options*, then *Comms, FOIP, VR & Head Tracking*, and set *Game Telemetry* to
+   *Yes*. *Game Telemetry Debug Info* adds the server's figures. Leave *Game Telemetry Actions* off:
+   nothing here needs it.
+2. That is all. The game makes a passphrase for it, and the dashboard reads it from the game's own
+   settings file each time, never keeping or showing it.
 
-To set it for your Windows user:
+Know what it means: while the game runs, a program on your PC that has the passphrase can read the
+stream, not only the dashboard, and Cloud Imperium Games say the service may change between releases.
+The dashboard works fully without it.
 
-```powershell
-setx GRPC_CLIENT_SERVER_ENABLED true
-```
-
-then quit the RSI Launcher completely (from the notification area too) and start it again: the game
-started from it serves the stream. To undo it, run
-`reg delete HKCU\Environment /v GRPC_CLIENT_SERVER_ENABLED` and restart the launcher.
+Before 5.0 the stream was undocumented and needed the environment variable
+`GRPC_CLIENT_SERVER_ENABLED` for the RSI Launcher. 5.0 does not ask for it; if you set it then, it
+does no harm. To remove it, run `reg delete HKCU\Environment /v GRPC_CLIENT_SERVER_ENABLED`.
 
 `"telemetry": {"enabled": false}` in `data/config.json` (then `stop` and `start`) makes the
 dashboard leave the stream alone whatever the game does; a `telemetry` value there that cannot be
 used, or a `config.json` that cannot be read when the service starts, leaves it alone too. The
-dashboard connects only to the port the game's log announces in that session, on 127.0.0.1, only
-while the game runs, and only reads. A replay never reads it.
+dashboard connects only on 127.0.0.1, to the port the game announces (2942 unless you changed it),
+only while the game runs, and only reads. A replay never reads it.
 
-*Check:* in a new PowerShell window,
-`[Environment]::GetEnvironmentVariable("GRPC_CLIENT_SERVER_ENABLED", "User")` prints `true`. With
-the game started from the restarted launcher, its log announces the stream a few seconds after the
-start (`Select-String -Path "<your LIVE folder>\Game.log" -Pattern GameTelemetryService` finds
-`[sc.game.telemetry.v1.GameTelemetryService]: 127.0.0.1:2942 [Insecure]`), and `status`'s
-`Telemetry` line says `streaming on port 2942` (or `waiting: ...`). `not announced by the game this
-session` means the launcher was started without the variable; `off: ...` names the setting that
-turned it off. *Again:* `setx` writes the same value again.
+*Check:* with the game running, `status`'s `Telemetry` line says `waiting` in the menu and `streaming
+on port 2942` once you are in the world. `refused ... wants a passphrase and none was found` means
+*Game Telemetry* is still off in the game's options; `off: ...` names the setting that turned it off
+here.
 
 **Which reader reads the stream** (`telemetry.source` in `data/config.json`): `"own"` (the default) is
 the dashboard's own reader. `"both"` keeps that reader on the page and runs CIG's own client, the bridge
