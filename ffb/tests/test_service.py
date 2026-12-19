@@ -77,7 +77,7 @@ class Backend:
 
 
 class Reader:
-    """A stand-in TelemetryReader: `snap` and `age`, or `raises`."""
+    """A stand-in reader: `snap` and `age`, or `raises`."""
 
     def __init__(self, snap, age=0.02):
         self.snap, self.age, self.raises = snap, age, None
@@ -112,7 +112,7 @@ def harness(tmp, masks=None, snap=None, info=None, table=None, trace=False, fg=1
         tmp, dry=True, trace=trace, clock=clock, wall=lambda: 1.8e9 + clock(),
         sleep=lambda s: None, cpu=lambda: 0.0, game=sources.Game(plist=lambda: table[0]),
         make_rig=lambda: sources.Rig(lambda: backend, clock=clock),
-        make_stream=lambda port, running: sources.Stream(tmp, port, running, reader=reader),
+        make_stream=lambda port, running: sources.Stream(port, running, reader=reader),
         make_base=make_base or (lambda: fake))
     seen = []
     real_tick = svc.governor.tick
@@ -446,7 +446,7 @@ class StatusFile(Base):
         self.assertEqual(set(st), self.KEYS)
         self.assertEqual(set(st["sources"]), {"game", "stream", "stream_age_ms", "rig", "ab6",
                                               "cockpit", "sdk_file", "base", "base_mode",
-                                              "stream_why"})              # T981 A5's key
+                                              "stream_why", "stream_source"})    # T981 A5's key, T1009's
         self.assertIs(st["sources"]["ab6"], True)
         self.assertEqual(set(st["gate"]), {"seated", "pilot", "spaceship", "front", "fresh"})
         self.assertEqual(set(st["counts"]), {"commands", "refused", "faults", "lapsed", "errors"})
@@ -1524,29 +1524,24 @@ class StreamWhy(Base):
         self.assertEqual(lines[i + 1].strip(), '"stream_why": "off in game",')
 
     def test_R3_the_passphrase_reaches_no_file(self):
-        """A stand-in reader whose game side holds the canary, through waiting (refused, then off in
-        game), a stretch of snapshots with the trace on and the game's end: the canary is in no file
-        under the data folder, before the service ends or after."""
-        from scdash import telemetry_auth
-        side = telemetry_auth.GameSide([("profile", telemetry_auth.Secret(CANARY))], True, 3100, False,
-                                       False, False, "read", {"profile": (1, 2), "user.cfg": None, "file": None})
+        """The game's folder holds the canary in its profile and in user.cfg, and the stream's port rule
+        reads that folder (`sources.switches_side`), through waiting (refused, then off in game), a
+        stretch of snapshots with the trace on and the game's end: the canary is in no file under the
+        data folder, before the service ends or after."""
+        live = os.path.join(tempfile.mkdtemp(dir=self.tmp), "LIVE")
+        profile = os.path.join(live, "user", "client", "0", "Profiles", "default")
+        os.makedirs(profile)
+        with open(os.path.join(profile, "attributes.xml"), "w", encoding="utf-8") as f:
+            f.write('<Attributes><Attr name="GameTelemetryPassphrase" value="%s"/></Attributes>' % CANARY)
+        with open(os.path.join(live, "user.cfg"), "w", encoding="utf-8") as f:
+            f.write("server.game.telemetry.passphrase = %s\ngrpc.client.server.port = 3100\n" % CANARY)
         word = ["refused"]
-
-        def auth():
-            return side
-
         h = self.waiting(trace=True)
-
-        def reader_status():                  # as the real reader: it asks auth() and keeps words only
-            got = auth()
-            return {"state": word[0], "reason": "the game refused the passphrase from profile",
-                    "auth": "sent", "auth_source": got.candidates[0][0], "refused": 1,
-                    "game_side": {"enabled": got.enabled, "port": got.port, "external": got.external,
-                                  "triggers": got.triggers, "debug": got.debug, "profile": got.profile}}
-        h.reader.status = reader_status
-        h.reader.auth = auth
-        h.svc._make_stream = lambda port, running: sources.Stream(h.tmp, port, running, reader=h.reader,
-                                                                  auth=auth)
+        h.reader.status = lambda: {"state": word[0], "reason": "the game refused the passphrase from profile",
+                                   "auth": "profile"}
+        streams = []
+        h.svc._make_stream = lambda port, running: streams.append(sources.Stream(
+            port, running, reader=h.reader, side=sources.switches_side(live))) or streams[-1]
         seen = []
 
         def look():
@@ -1557,7 +1552,9 @@ class StreamWhy(Base):
                     seen.append(name)
                     self.assertNotIn(CANARY.encode("ascii"), data, name)
                     self.assertNotIn(CANARY.encode("utf-16-le"), data, name)
+        h.svc.stream = None                   # made again, over that folder
         steps(h, 3.0)
+        self.assertEqual([s._use for s in streams], [3100], "the folder was read")
         self.assertEqual(status(h)["sources"]["stream_why"], "refused")
         look()
         word[0] = "off in game"
@@ -1576,11 +1573,10 @@ class StreamWhy(Base):
         self.assertTrue(any(n.startswith("trace-") for n in seen))
 
 
-# ---------------------------------------------- which reader: stream_source (plan T1009 stage S4b)
+# ---------------------------------------------- an old settings.json's stream_source (plan T1009, S7)
 
 MAIN_SOURCES = ["game", "stream", "stream_age_ms", "stream_why", "rig", "ab6", "cockpit", "sdk_file",
-                "base", "base_mode"]                 # status.json's `sources` on main, in its order
-SUMMARY = "stream compare: paired=3 same=3 differ=0 missed=0 bridge_frames=9 bridge_gap=0 no_bridge=0 first_s=0.5"
+                "base", "base_mode", "stream_source"]                 # status.json's `sources`, in its order
 
 
 class FakeStream:
@@ -1591,7 +1587,6 @@ class FakeStream:
 
     def __init__(self, *args, **kw):
         self.args, self.kw = args, kw
-        self.source = kw.get("source", "own")
         self.snap, self.age = (fx.snapshot(boost_engaged=True), 0.02) if FakeStream.plays else (None, None)
         self.word = FakeStream.word
         self.closed, self.ports = 0, []
@@ -1606,20 +1601,13 @@ class FakeStream:
     def why(self):
         return self.word
 
-    def compare(self):
-        return {"paired": 3, "same": 3, "differ": 0, "missed": 0, "no_bridge": 0, "diff_paths": [],
-                "errors": 0} if self.source == "both" else None
-
-    def summary(self):
-        return SUMMARY if self.source == "both" else None
-
     def close(self):
         self.closed += 1
 
 
 class StreamSource(Base):
-    """The service hands the settings' `stream_source` to sources.Stream, makes the stream again
-    when it changes, says it in status.json outside `own`, and logs `both`'s summary line."""
+    """A settings.json that still names a reader runs as one that does not: one stream over CIG's bridge,
+    made once, whatever the key says and when it changes."""
 
     def make(self, settings_obj=None, word=None, snap=True):
         FakeStream.made.clear()
@@ -1644,93 +1632,36 @@ class StreamSource(Base):
         self.addCleanup(svc.shutdown)
         return h
 
-    def test_own_is_handed_on_and_status_is_mains(self):
-        for obj in (None, {}, {"stream_source": "own"}, {"stream_source": "SDK"}):
+    def test_one_stream_whatever_the_file_says(self):
+        for obj in (None, {}, {"stream_source": "own"}, {"stream_source": "both"}, {"stream_source": 7}):
             with self.subTest(settings=obj):
                 h = self.make(obj)
                 steps(h, 3.0)
-                self.assertEqual([s.source for s in FakeStream.made], ["own"])
-                made = FakeStream.made[0]                  # called as on main, `source` added
-                self.assertEqual(made.args, (h.svc.data, None, h.svc.game.is_running))
-                self.assertEqual(made.kw, {"source": "own"})
+                made, = FakeStream.made
+                self.assertEqual((made.args, made.kw), ((None, h.svc.game.is_running), {}))
                 st = status(h)
-                self.assertEqual(list(st["sources"]), MAIN_SOURCES)          # no key of S4b's
-                self.assertNotIn("stream source=", log_text(h.tmp))
-                self.assertNotIn("stream compare:", log_text(h.tmp))
+                self.assertEqual(list(st["sources"]), MAIN_SOURCES)
+                self.assertEqual((st["state"], st["sources"]["stream_source"]), ("active", "sdk"))
+                h.table[0] = []                                  # the game exits
+                steps(h, 3.0)
+                self.assertEqual(made.closed, 1)
 
-    def test_both_status_keys_and_the_summary_at_the_games_exit(self):
-        h = self.make({"stream_source": "both"})
+    def test_no_bridge_waits_on_the_stream_and_plays_nothing(self):
+        h = self.make(word="no bridge", snap=False)
         steps(h, 3.0)
-        self.assertEqual([s.source for s in FakeStream.made], ["both"])
-        st = status(h)
-        self.assertEqual(list(st["sources"]), MAIN_SOURCES + ["stream_source", "stream_compare"])
-        self.assertEqual(st["sources"]["stream_source"], "both")
-        self.assertEqual(st["sources"]["stream_compare"], FakeStream.made[0].compare())
-        self.assertEqual(st["state"], "active")                  # the old reader feeds it as in own
-        self.assertIn("stream source=both", log_text(h.tmp))
-        self.assertNotIn(SUMMARY, log_text(h.tmp))
-        h.table[0] = []                                          # the game exits
-        steps(h, 3.0)
-        self.assertEqual(log_text(h.tmp).count(SUMMARY), 1)
-        self.assertEqual(FakeStream.made[0].closed, 1)
-        self.assertIsNone(status(h)["sources"]["stream_compare"])  # no stream open
-        h.svc.shutdown()
-        self.assertEqual(log_text(h.tmp).count(SUMMARY), 1)      # nothing open at the stop
-
-    def test_both_summary_at_the_services_stop(self):
-        h = self.make({"stream_source": "both"})
-        steps(h, 1.0)
-        h.svc.shutdown()
-        text = log_text(h.tmp)
-        self.assertEqual(text.count(SUMMARY), 1)
-        self.assertLess(text.index(SUMMARY), text.index("end cpu="))
-
-    def test_sdk_no_bridge_waits_on_the_stream_and_plays_nothing(self):
-        h = self.make({"stream_source": "sdk"}, word="no bridge", snap=False)
-        steps(h, 3.0)
-        self.assertEqual([s.source for s in FakeStream.made], ["sdk"])
         st = status(h)
         self.assertEqual((st["state"], st["why"]), ("waiting", "stream"))
         self.assertEqual(st["sources"]["stream_why"], "no bridge")
         self.assertEqual(st["sources"]["stream_source"], "sdk")
-        self.assertNotIn("stream_compare", st["sources"])
         self.assertIn("stream why=no_bridge", log_text(h.tmp))
         self.assertSilent(h)
-        self.assertNotIn("stream compare:", log_text(h.tmp))
 
-    def test_a_changed_stream_source_remakes_the_stream_once(self):
-        h = self.make()
-        steps(h, 3.0)
-        first = FakeStream.made[0]
-        write_settings(h, {"stream_source": "both"})
-        steps(h, 3.0)
-        self.assertEqual([s.source for s in FakeStream.made], ["own", "both"])
-        self.assertEqual((first.closed, FakeStream.made[1].closed), (1, 0))
-        self.assertEqual(status(h)["state"], "active")
-        steps(h, 10.0)
-        self.assertEqual(len(FakeStream.made), 2)                # once, not at every read
-        write_settings(h, {"stream_source": "both", "master": 50})   # another key: no remake
-        steps(h, 3.0)
-        self.assertEqual(len(FakeStream.made), 2)
-        write_settings(h, {"stream_source": "sdk"})
-        steps(h, 3.0)
-        self.assertEqual([s.source for s in FakeStream.made], ["own", "both", "sdk"])
-        text = log_text(h.tmp)
-        self.assertEqual(text.count(SUMMARY), 1)                 # the closed `both` stream's line
-        self.assertEqual((text.count("stream source=both"), text.count("stream source=sdk")), (1, 1))
-        self.assertLess(text.index("stream source=sdk"), text.index(SUMMARY))   # logged, then closed
-
-    def test_a_changed_stream_source_with_the_game_closed_makes_nothing_until_it_runs(self):
-        h = self.make()
-        steps(h, 1.0)
-        h.table[0] = []                                          # the game exits: no stream
+    def test_a_changed_key_makes_no_new_stream(self):
+        h = self.make({"stream_source": "own"})
         steps(h, 3.0)
         write_settings(h, {"stream_source": "sdk"})
-        steps(h, 3.0)
-        self.assertEqual([s.source for s in FakeStream.made], ["own"])
-        h.table[0] = list(GAME_TABLE)
-        steps(h, limits.IDLE_S + 3.0)                            # the idle look finds it
-        self.assertEqual([s.source for s in FakeStream.made], ["own", "sdk"])
+        steps(h, 5.0)
+        self.assertEqual((len(FakeStream.made), FakeStream.made[0].closed), (1, 0))
 
 
 if __name__ == "__main__":
