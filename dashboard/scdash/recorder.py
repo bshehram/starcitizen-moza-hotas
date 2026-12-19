@@ -162,6 +162,7 @@ TEL_ENUMS = {
     "vehicle_type": ("UNSPECIFIED", "SPACESHIP", "GROUND", "GRAVLEV", "BOAT"),
     "gear": _DEPLOY,
     "vtol": _DEPLOY,
+    "transformation": _DEPLOY,
     "doors_open": ("UNSPECIFIED", "OPENED", "CLOSED"),
     "doors_locked": ("UNSPECIFIED", "UNLOCKED", "LOCKED"),
     "master_mode": ("UNSPECIFIED", "NAVIGATION", "SCM", "STEALTH"),
@@ -175,14 +176,27 @@ TEL_ENUMS = {
 }
 TEL_ENUMS.update({"warn_" + f: _ANNUNCIATOR
                   for f in ("pwr", "wpn", "thr", "shld", "cool", "qdrv", "radr", "prox", "hit", "misl")})
+_ASSISTS = ("coupled", "esp", "gravity_compensation", "g_safe", "cruise", "speed_limiter", "proximity_assist",
+            "proximity_assist_landing", "stability", "ifcs_core", "wind_compensation", "command_behaviour")
 TEL_BOOLS = ("in_vehicle", "speed_limiter", "esp", "coupled", "lights_on", "light_amplification",
              "power_powerplants", "power_engines", "power_weapons", "power_shield_generators",
              "power_shield_emitters", "master_mode_spooled", "landed", "g_safe", "boost_engaged",
              "boost_critical", "power_coolers", "power_life_support", "power_gravity_generators",
-             "power_sensors", "menu_open", "armistice")
+             "power_sensors", "menu_open", "armistice",
+             # plan T1049 stage EM (2026-12-19), here and in the kinds below: every other reading of 5.0's
+             # stream. Not recorded: `frame_sequence` and `debug_universe_ms` (each moves every frame),
+             # `game_mode` (a text), and any text. The weapons list stays what it was, its flags alone, under
+             # the `o.` names (`keep_other`, which keeps no string).
+             ) + tuple(a + "_available" for a in _ASSISTS) + (
+             "gravity_compensation", "cruise", "proximity_assist", "proximity_assist_landing", "stability",
+             "ifcs_core", "wind_compensation", "command_behaviour",
+             "spacebrake_boost", "g_safe_off_by_boost", "hud_scm", "hud_nav", "hud_labels", "course_prediction",
+             "wpn_fallback_convergence", "wpn_magnified_ui", "wpn_precision_lines", "wpn_staggered_fire",
+             "wpn_lag_pips", "wpn_single_pips", "wpn_fading_pips", "wpn_gimbals_locked",
+             "breathable", "in_turret", "turret_light_amplification")
 TEL_FRACTIONS = ("fuel_hydrogen_frac", "fuel_quantum_frac", "boost_reserves_frac",
-                 "qt_spool_frac", "qt_calibration_frac")    # to 0.001
-TEL_COUNTS = ("decoys", "noise", "crime_stat")
+                 "qt_spool_frac", "qt_calibration_frac", "boost_output_frac")    # to 0.001
+TEL_COUNTS = ("decoys", "noise", "crime_stat", "intoxication", "weapon_preset_index", "debug_server_hitches")
 TEL_SPEED = "speed_mps"              # to 0.1; a change alone counts from 1 m/s, or to or from 0
 TEL_CLASS = "vehicle_class"          # only as CLASS_RE, else "?"
 TEL_PRESET = "weapon_preset"         # only as a salted hash
@@ -208,6 +222,13 @@ TEL_STEPS = {
     "debug_render_ms": (1, 1.0, 0.0), "debug_gpu_ms": (1, 1.0, 0.0),
     "debug_vram_used_mb": (0, 64.0, 0.0), "debug_vram_budget_mb": (0, 64.0, 0.0),
     "debug_ping_ms": (0, 5.0, 0.0), "debug_loss_pct": (1, 0.5, 0.0), "debug_server_fps": (1, 1.0, 0.0),
+    # plan T1049 6.5, stage EM
+    "heart_rate_bpm": (0, 5.0, 0.0), "gravity_g": (2, 0.05, 0.0), "pressure_atm": (2, 0.05, 0.0),
+    "external_temperature_c": (1, 2.0, 0.0), "radiation_rate": (3, 0.05, 0.0), "atmospheric_density": (3, 0.05, 0.1),
+    "health_max": (1, 1.0, 0.0), "oxygen_max": (1, 1.0, 0.0), "hunger_max": (1, 1.0, 0.0), "thirst_max": (1, 1.0, 0.0),
+    "body_temperature_max": (1, 1.0, 0.0),
+    "debug_server_min_ms": (1, 5.0, 0.25), "debug_server_max_ms": (1, 5.0, 0.25),
+    "debug_net_in_bps": (0, 1000.0, 0.5), "debug_net_out_bps": (0, 1000.0, 0.5),
 }
 TEL_CIRCLE = "heading_deg"           # its step is measured around the circle (359 to 2 is 3)
 TEL_MAX = 1e15
