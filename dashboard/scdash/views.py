@@ -427,21 +427,24 @@ GEAR_WORDS = {"up": ("Up", None), "down": ("Down", None), "moving": ("Moving", "
 VTOL_WORDS = {"in": ("In", None), "out": ("Out", None), "moving": ("Moving", "warn")}
 ON_OFF = {True: ("On", None), False: ("Off", None)}     # the lights and LAMP: neither is a warning
 # The master mode's words (stage M1; readouts._master has the rule): this table's own strings, so
-# nothing the stream sent is ever the text.
-MASTER_WORDS = {"SCM": "SCM", "NAV": "NAV"}
+# nothing the stream sent is ever the text. STEALTH is 5.0's own field alone (stage B2).
+MASTER_WORDS = {"SCM": "SCM", "NAV": "NAV", "STEALTH": "STEALTH"}
 # The operator mode's words (stage M3, the design's wording table; the rig's rule is
 # operatormode's): the user's own forms. Mining is MINING until the user has reported the laser's
 # start state (Q7): FRACTURE or EXTRACT only while operatormode.LASER_TRACKING is True.
 # Task T218: QTM, NAV's quantum mode (the user's choice of 2026-12-03, "NAV/QTM", the HUD's own word),
 # and "?", the rule's word for a press or a master switch whose result the game's files do not settle
-# (the user's rule: unknown shows "?", never a guess).
+# (the user's rule: unknown shows "?", never a guess). Stage B2 (plan T1009, the user's answer to plan Q4,
+# Dec 18): TURRET, REFUEL and INACTIVE, which only 5.0's stream gives (operatormode.STREAM_WORDS), in the
+# chosen design's words (T1012, D2); each is joined to the master as Guns is.
 OPERATOR_WORDS = {"GUN": "GUN", "MSL": "MSL", "SCN": "SCN", "MINE": "MINING", "SALV": "SALVAGE", "QTM": "QTM",
-                  "?": "?"}
+                  "TUR": "TURRET", "REFUEL": "REFUEL", "INACTIVE": "INACTIVE", "?": "?"}
 LASER_WORDS = {"FRACTURE": "FRACTURE", "EXTRACT": "EXTRACT"}
 # The operator modes the master joins with a slash and no spaces ("SCM/GUN", as the user wrote it);
 # Mining and Salvage stand alone, the master left out, as in the user's examples. Made once here,
 # so every text is this table's own string.
-MODE_WORDS = {(m, o): m + "/" + o for m in MASTER_WORDS.values() for o in ("GUN", "MSL", "SCN", "?")}
+MODE_WORDS = {(m, o): m + "/" + o for m in MASTER_WORDS.values()
+              for o in ("GUN", "MSL", "SCN", "TURRET", "REFUEL", "INACTIVE", "?")}
 MODE_WORDS[("NAV", "QTM")] = "NAV/QTM"     # T218: QTM is NAV's alone (the rule gives it only in NAV)
 # The ships table's kind for a vehicle that has no master mode (review T169, finding 1): in one,
 # the rule's lights and power flags would still say SCM. Read as the strip reads the table
@@ -594,9 +597,10 @@ def _mode(v, rig=None):
     cannot tell, task T218); MINING (or, while
     operatormode.LASER_TRACKING is True, FRACTURE or EXTRACT) and SALVAGE alone, the master left out;
     the master alone ("SCM", "NAV") before an operator press in this seat; the operator alone
-    ("GUN", "MSL", "SCN") with no master word; null with neither. `master` and `operator` are the
-    two parts as `text` draws them, each null when it is not drawn: so in Mining and Salvage
-    `master` is null, and the key ring then counts no master reading (`readouts.shown`). Every
+    ("GUN", "MSL", "SCN") with no master word; null with neither. Since stage B2 5.0's own words too:
+    the master "STEALTH", the operators "TURRET", "REFUEL" and "INACTIVE" ("STEALTH/TURRET").
+    `master` and `operator` are the two parts as `text` draws them, each null when it is not drawn: so
+    in Mining and Salvage `master` is null, and the key ring then counts no master reading (`readouts.shown`). Every
     string is one of this module's own tables. Always an object, so the page has one shape to draw."""
     word = MASTER_WORDS.get(v) if isinstance(v, str) else None
     op = rig.get("operator") if isinstance(rig, dict) else None

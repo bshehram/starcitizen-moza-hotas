@@ -51,9 +51,11 @@ CHECKED = frozenset({"decoys", "noise",
 # What readouts.USED holds that the user has not compared: QT fuel, the main power lamp, the seat
 # and the vehicle's class, the jump rule's two flags, since stage M1 the master mode's
 # quantum-drive light and 5.0's master mode field (`warn_shld` is not used: T166 F5), and since
-# T761 the drive mark's G-safe (readouts.JUMP_MARK), and since T787 the vehicle's type (`ship.type`).
+# T761 the drive mark's G-safe (readouts.JUMP_MARK), and since T787 the vehicle's type (`ship.type`),
+# and since stage B2 5.0's own word for the jump (readouts.JUMP_FIELD).
 NOT_CHECKED = {"fuel_quantum_frac", "power_powerplants", "locomotion", "in_vehicle", "crew_role",
-               "vehicle_class", "vehicle_type", "speed_limiter", "esp", "warn_qdrv", "master_mode", "g_safe"}
+               "vehicle_class", "vehicle_type", "speed_limiter", "esp", "warn_qdrv", "master_mode", "g_safe",
+               "qt_state"}
 
 
 # --------------------------------------------------------------------------- synthetic stream
@@ -416,7 +418,8 @@ class CleanTest(unittest.TestCase):
         self.assertEqual(set(ro.USED) - tr.VERIFIED, NOT_CHECKED)
         # The shown set's parts are all readings the model uses, and cover it but for nothing.
         self.assertEqual(set(ro.BAND) | set(ro.MASTER_RULE) | set(ro.MASTER_FIELD) | set(ro.NEVER_SHOWN)
-                         | {"balance_auec", "fuel_quantum_frac", "speed_mps", "speed_limiter", "esp", "g_safe", "vtol"},
+                         | {"balance_auec", "fuel_quantum_frac", "speed_mps", "speed_limiter", "esp", "g_safe", "vtol",
+                            ro.JUMP_FIELD},
                          set(ro.USED))
         with mock.patch.object(tr, "VERIFIED", frozenset({"speed_mps"})):
             info = tr.Readings(SCHEMA, fake.RESPONSE).info
@@ -1803,7 +1806,8 @@ class PayloadTest(unittest.TestCase):
             return self.ro_of(model("pilot", master=master))["ship"]["mode"]
         self.assertEqual(mode("SCM"), {"text": "SCM", "master": "SCM", "operator": None})
         self.assertEqual(mode("NAV"), {"text": "NAV", "master": "NAV", "operator": None})
-        for v in (None, "NAVIGATION", "STEALTH", "scm", "SCM ", "", 1, True, ["SCM"], {"SCM": 1}):
+        self.assertEqual(mode("STEALTH"), {"text": "STEALTH", "master": "STEALTH", "operator": None})   # stage B2
+        for v in (None, "NAVIGATION", "stealth", "scm", "SCM ", "", 1, True, ["SCM"], {"SCM": 1}):
             self.assertEqual(mode(v), {"text": None, "master": None, "operator": None}, repr(v))
         self.assertEqual(self.ro_of(model("seat", master="NAV"))["ship"]["mode"]["text"], "NAV")
         self.assertIsNone(self.ro_of(model("foot"))["ship"])          # no ship part, no mode
@@ -1902,7 +1906,7 @@ class PayloadTest(unittest.TestCase):
 
     def test_only_its_own_words(self):
         allowed = {"m/s", "Up", "Down", "Moving", "In", "Out", "Coupled", "Decoupled", "On", "Off", "Main",
-                   "Wpn", "Thr", "Shd", "warn", "bad", "SCM", "NAV"}
+                   "Wpn", "Thr", "Shd", "warn", "bad", "SCM", "NAV", "STEALTH"}
         import re
         figure = re.compile(r"\d{1,3}(,\d{3})*%?")
         rnd = random.Random(3)

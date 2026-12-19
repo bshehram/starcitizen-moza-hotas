@@ -68,9 +68,8 @@ the rule above decides, as before; it runs underneath all along, so it is right 
 """
 
 # The stream's operator modes in the dashboard's words (stage B2, plan T1009 5.5; the readouts model's
-# `ship.operator.word`): the knob's and NAV's words above, and three the rule never gives, which
-# `views.OPERATOR_WORDS` has no cell word for yet (TUR, as reference/ships.json names Turret; REFUEL;
-# INACTIVE). Two are open until B0's recording (plan 5.6 item 3) [verify]: which word Guns mode sends
+# `ship.operator.word`): the knob's and NAV's words above, and three the rule never gives: TUR, as
+# reference/ships.json names Turret (the cell says TURRET), REFUEL and INACTIVE (`views.OPERATOR_WORDS`). Two are open until B0's recording (plan 5.6 item 3) [verify]: which word Guns mode sends
 # (FLIGHT, COMBAT or either: both read GUN here) and what the Golem OX's tractor view sends.
 STREAM_WORDS = {"FLIGHT": "GUN", "COMBAT": "GUN", "MISSILE": "MSL", "SCANNING": "SCN", "MINING": "MINE",
                 "SALVAGE": "SALV", "QUANTUM_NAVIGATION": "QTM", "TURRET": "TUR", "REFUEL": "REFUEL",

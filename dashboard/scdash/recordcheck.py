@@ -1090,7 +1090,7 @@ TURN_MS = 1000
 # What jump_spells reads: the jump rule's readings, the drive mark's, and the stay's (the recording
 # keeps no entity name: the vehicle's class is its key).
 JUMP_NAMES = readouts.JUMP_RULE + tuple(n for n in readouts.JUMP_MARK if n not in readouts.JUMP_RULE) \
-    + ("in_vehicle", "vehicle_class")
+    + ("in_vehicle", "vehicle_class", readouts.JUMP_FIELD)
 
 
 def jump_spells(ctx):
@@ -1104,6 +1104,8 @@ def jump_spells(ctx):
     turn (TURN_MS) before it with the readings then held, each at its own time; the stay's key is the
     vehicle's class. A spell of the rule without the mark is no spell here (Arena Commander's NAV, ESP
     off for a whole flight [seen, T761]). Until T761 (2026-12-13) every spell of the rule counted.
+    Stage B2 (plan T1009, 2026-12-18): where the recording holds 5.0's `qt_state` (`readouts._qt_jump`),
+    that word is the spell, TRAVELING to its end, as it is the page's jump; the rule is not asked then.
     Until T317 (2026-12-05) this read the limiter-ESP pair alone, which also held in a ship seated
     powered off, powering up or down, and landing in SCM with the gear down: 23 of its 36 spells in
     the recordings of 2026-12-04 and 05 were no jump [seen, T292]."""
@@ -1116,9 +1118,11 @@ def jump_spells(ctx):
             r = {n: ctx.reading(n, t) for n in names}
             marked = mark.follow(r, t / 1000.0, r["vehicle_class"] if r["in_vehicle"] is True else None)
         fed = m
-        now = readouts._jump(r)
-        if now is not False and not marked:
-            now = False
+        now = readouts._qt_jump(r)                  # the game's own word, else the rule and its mark
+        if now is None:
+            now = readouts._jump(r)
+            if now is not False and not marked:
+                now = False
         if now is cur:
             continue
         if cur is not False:

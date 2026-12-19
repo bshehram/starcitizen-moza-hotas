@@ -127,8 +127,7 @@ QDRV_LIT = ("NOMINAL", "MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON
 # word this table lacks) is absent, and the rule below decides, as it does on 4.10, whose layout lacks the
 # field, and for a snapshot with no `master_mode` message (the table drops a reading whose parent message is
 # missing). Until B2 (T1029, 2026-12-18) a snapshot carrying the reading let it decide alone, so such a
-# value was not known (None), never the rule's guess. `views.MASTER_WORDS` has no "STEALTH" yet: the MODE
-# cell drops it (stage B2's report). `master_mode_spooled` False, with the field's word, is the model's
+# value was not known (None), never the rule's guess. `master_mode_spooled` False, with the field's word, is the model's
 # `master_spooling` (the SDK path only).
 MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM", "STEALTH": "STEALTH"}
 # "In a quantum jump" (the ship part's `jump`, which hides the speed behind the band's dash: the stream
@@ -213,7 +212,7 @@ USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class"
         "speed_limiter", "esp", "g_safe", "fuel_hydrogen_frac", "fuel_quantum_frac", "gear", "vtol",
         "coupled", "lights_on", "light_amplification",
         "power_powerplants", "power_weapons", "power_engines", "power_shield_generators",
-        "power_shield_emitters", "decoys", "noise", "warn_qdrv", "master_mode")
+        "power_shield_emitters", "decoys", "noise", "warn_qdrv", "master_mode", "qt_state")
 # The key ring's shown set (stage M3; the key ring follows
 # what the band shows): the readings behind the cells the band always draws while it is there (H2, Gear,
 # Flight, Lights, LAMP, Pwr's four lamps, Decoy, Noise), ...
@@ -515,7 +514,8 @@ def shown(model, balance=False, qt=False, vtol=False, master=False):
     the balance is drawn; `fuel_quantum_frac` only while QT's row is drawn; `speed_mps` while the
     ship part's `jump` is False and, while it is not (True, or None: not known), JUMP_RULE's and
     JUMP_MARK's readings instead (the speed's dash comes from them; `views` draws the dash for a `jump`
-    that is not False); `vtol`
+    that is not False), or JUMP_FIELD alone when the stream said the jump (`jump_from` "stream", stage
+    B2); `vtol`
     only while its row (under Gear) is drawn; the master part's names only while the MODE cell draws
     a master word: MASTER_FIELD when the ship part's `master_field` is True, else MASTER_RULE while
     MASTER_RULE_CHECKED is not True (read at each call; once it is, the rule's check stands for its
@@ -535,7 +535,7 @@ def shown(model, balance=False, qt=False, vtol=False, master=False):
     if qt is True:
         names.add("fuel_quantum_frac")
     if sh.get("jump") is not False:
-        names.update(JUMP_RULE + JUMP_MARK)
+        names.update((JUMP_FIELD,) if sh.get("jump_from") == "stream" else JUMP_RULE + JUMP_MARK)
     else:
         names.add("speed_mps")
     if vtol is True:

@@ -3271,7 +3271,8 @@ class Service:
                                                  live_dir=self.log_path.parent,
                                                  data_dir=self.paths.telemetry.parent,
                                                  source=self._ro_source, capture_file=self._ro_capture,
-                                                 bridge=bridge, compare_dir=self.paths.telemetry / "compare")
+                                                 bridge=bridge, compare_dir=self.paths.telemetry / "compare",
+                                                 texts=config.telemetry_texts(block))
         self._ro_model = None            # the model the last turn sampled: replaced whole, never changed in place
         self._ro_version = 0             # moves each time that model changes (a board input)
         self._ro_base = None             # follower.sessions when the game process appeared (the gate's third condition)
@@ -3860,6 +3861,11 @@ class Service:
                 self._rig_entries = entries
             changed = self.operator.reset() if reset else False
             self._rec_reset(reset)                     # stage R3
+            # Stage B2 (plan T1009, R-B4): the game's own operator word, when the stream sends one, is the
+            # cell's, the joystick list logged or not; None (4.10, the own reader, nothing sent) hands the
+            # cell back to the rule, which runs underneath all along.
+            said = ship.get("operator")
+            changed = self.operator.stream(said.get("word") if isinstance(said, dict) else None) or changed
             if want:
                 # task T218: the seat's lists and the master word, before the turn's presses
                 self.operator.seat, word = self._rig_seat(m, ship)

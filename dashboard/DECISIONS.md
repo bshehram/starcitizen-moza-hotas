@@ -47,7 +47,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
-10. [Telemetry](#10-telemetry): TM-1 to TM-27
+10. [Telemetry](#10-telemetry): TM-1 to TM-29
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-14
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-16
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -2468,6 +2468,21 @@ and reports its own `no-passphrase`. Under the tests' fence a reader the service
 that does not exist. *Who:* the plan (Architect, T1009) and the lead's rulings of Dec 18, about 12:20 to
 12:25 PM (the fence path, the block's keys, the second way in). Built in T1017. *Source:* T1009's PLAN.md
 4.3 to 4.6; this file's CLAUDE.md, "Which reader".
+
+**TM-29. The game's own word first: master mode, jump, operator mode (Dec 18; plan T1009 stage B2).** Where
+5.0's stream says what a rule of ours works out, its word wins at once, with no blending and no hold: the
+master mode (`master_mode`: NAV, SCM, and STEALTH, a word the rule never gives), the jump (`qt_state`
+TRAVELING, every other state none, so the speed shows while the drive aligns) and the MODE cell's operator
+(`operator_mode`, with TURRET, REFUEL and INACTIVE beside the rig's words). With nothing sent, UNSPECIFIED or
+a word we do not know, today's rule decides; each rule runs underneath all along, so it is right the moment
+the word goes. The force feedback's master and jump follow the same words. A reading that changes with no rig
+press in the 3 s before it (a Stream Deck key, the keyboard) is `not ours` in the recording checks: an
+evidence line, never a verdict. Quantum mode under an SCM word still reads `SCM/?`. *Open until a 5.0
+recording (B0):* which word Guns mode sends (FLIGHT and COMBAT both read GUN) and what the Golem OX's tractor
+view sends **[verify]**; the rig reference has no mode of its own for TURRET, REFUEL, INACTIVE or STEALTH.
+*Who:* the user (plan Q4, Dec 18, about 11:46 AM: "the game's own mode first, the rig-press rule as
+fallback"); the plan's R-B4 (Architect, T1009); the words TURRET, REFUEL, INACTIVE the Designer's (T1012).
+Built in T1029. *Source:* PLAN.md 5.2 and 5.5.
 
 ## 11. The Claude terminal
 

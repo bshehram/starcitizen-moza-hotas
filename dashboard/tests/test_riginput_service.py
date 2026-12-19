@@ -612,6 +612,47 @@ class ThePressReachesThePage(RigCase):
         self.assertLessEqual(svc._next_wait(), service.RIG_PRESS_WAIT_SECONDS)
 
 
+class TheGamesOwnWord(RigCase):
+    """Stage B2 of plan T1009 (R-B4; the user's answer to plan Q4, Dec 18: "the game's word first"): an
+    operator word in the stream's model is the MODE cell's at once; with none the rig's rule decides, as
+    it has followed the presses underneath. Every value is invented."""
+
+    def word(self, svc):
+        return board(svc)["readouts"]["ship"]["mode"]["text"]
+
+    def said(self, word, **ship):
+        return seated(master="SCM", operator={"word": word, "from": "stream" if word else None}, **ship)
+
+    def test_the_streams_word_wins_and_the_rule_comes_back(self):
+        stub, ro = StubRig(), Scripted()
+        ro.model = seated(master="SCM")
+        svc = self.rig(stub, ro=ro)
+        self.turn(svc, 2)
+        stub.press((MTQ, 19))
+        self.turn(svc)
+        self.assertEqual(self.word(svc), "SCM/SCN")
+        for word, text in (("MINE", "MINING"), ("TUR", "SCM/TURRET"), ("GUN", "SCM/GUN")):
+            ro.model = self.said(word)
+            self.turn(svc)
+            self.assertEqual((self.word(svc), svc.operator.source), (text, "stream"))
+        stub.press((MTQ, 18))                       # a press does not move the cell off the game's word...
+        self.turn(svc)
+        self.assertEqual(self.word(svc), "SCM/GUN")
+        ro.model = self.said(None)                  # ... and the rule has followed it when the word goes
+        self.turn(svc)
+        self.assertEqual((self.word(svc), svc.operator.source), ("SCM/MSL", "rule"))
+
+    def test_no_word_after_the_game_is_gone(self):
+        stub, ro = StubRig(), Scripted()
+        ro.model = self.said("MINE")
+        svc = self.rig(stub, ro=ro)
+        self.turn(svc, 2)
+        self.assertEqual(self.op(svc), "MINE")
+        ro.model = None
+        self.turn(svc)
+        self.assertEqual(svc.operator.model, NOTHING)
+
+
 # ---------------------------------------------------------------------------- 5. status and the log
 
 STATUS_KEYS = {"enabled", "why_off", "running", "found", "condition", "detail", "outside"}

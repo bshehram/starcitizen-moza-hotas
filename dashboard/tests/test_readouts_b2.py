@@ -139,6 +139,31 @@ class JumpFromTheStream(unittest.TestCase):
         self.assertFalse(any(j for j, _ in walk(lambda t: readings(stream_frame(t), qt_state=ABSENT))))
 
 
+    def test_the_key_ring_counts_the_word_that_decided(self):
+        for r, sdk, want in ((RULE_JUMP, SDK, set(ro.JUMP_RULE + ro.JUMP_MARK)),
+                             (readings(RULE_JUMP, qt_state="TRAVELING"), SDK, {"qt_state"}),
+                             (readings(RULE_JUMP, qt_state="IDLE"), SDK, {"speed_mps"}),
+                             (RULE_JUMP, None, set(ro.JUMP_RULE + ro.JUMP_MARK))):
+            with self.subTest(want=want):
+                names = set(ro.shown({"ship": ship(r, sdk=sdk)})) - set(ro.BAND)
+                self.assertEqual(names, want - set(ro.BAND))
+
+
+class JumpSpellsFromTheStream(trr.Case):
+    """The recording checks' jump (`recordcheck.jump_spells`) follows the game's word as the page does."""
+
+    def test_traveling_is_the_spell_and_the_rule_is_not_asked(self):
+        nav = dict(dict(trr.BASE_TEL, **trr.NAV_TEL), speed_limiter=True, esp=True, g_safe=False)
+        b = trr.Build(tel=dict(nav, qt_state="IDLE")).tel(10_000, qt_state="ALIGNING") \
+            .tel(20_000, qt_state="TRAVELING").tel(22_000, esp=False).tel(50_000, qt_state="COOLDOWN") \
+            .tel(60_000, esp=True)
+        self.assertEqual(recordcheck.jump_spells(self.ctx(b)), [(20_000, 50_000, True)])
+        # the word gone in the middle of a jump: the rule, which followed it underneath, goes on
+        b = trr.Build(tel=dict(nav, qt_state="IDLE")).tel(20_000, qt_state="TRAVELING", esp=False) \
+            .tel(30_000, qt_state=None).tel(50_000, esp=True)
+        self.assertEqual(recordcheck.jump_spells(self.ctx(b)), [(20_000, 50_000, True)])
+
+
 class OperatorFromTheStream(unittest.TestCase):
     WORDS = {"FLIGHT": "GUN", "COMBAT": "GUN", "MISSILE": "MSL", "SCANNING": "SCN", "MINING": "MINE",
              "SALVAGE": "SALV", "QUANTUM_NAVIGATION": "QTM", "TURRET": "TUR", "REFUEL": "REFUEL",

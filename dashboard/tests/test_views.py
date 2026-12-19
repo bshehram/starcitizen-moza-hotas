@@ -1019,13 +1019,27 @@ class ModeCellWordsT218Test(unittest.TestCase):
                  ("SCM", "QTM", "SCM/?", "SCM", "?"),
                  ("NAV", "GUN", "NAV/GUN", "NAV", "GUN"),
                  ("NAV", None, "NAV", "NAV", None),
-                 ("SCM", "MINE", "MINING", None, "MINING")]
+                 ("SCM", "MINE", "MINING", None, "MINING"),
+                 # stage B2 (plan T1009): the words only 5.0's stream gives
+                 ("STEALTH", None, "STEALTH", "STEALTH", None),
+                 ("STEALTH", "TUR", "STEALTH/TURRET", "STEALTH", "TURRET"),
+                 ("STEALTH", "SALV", "SALVAGE", None, "SALVAGE"),
+                 ("SCM", "TUR", "SCM/TURRET", "SCM", "TURRET"),
+                 ("NAV", "REFUEL", "NAV/REFUEL", "NAV", "REFUEL"),
+                 ("SCM", "INACTIVE", "SCM/INACTIVE", "SCM", "INACTIVE"),
+                 (None, "TUR", "TURRET", None, "TURRET")]
         for master, op, text, m, o in cases:
             got = views._mode(master, {"operator": op, "laser": None})
             self.assertEqual((got["text"], got["master"], got["operator"]), (text, m, o), (master, op))
             self.assertIn(got["text"], set(views.MODE_WORDS.values()) | set(views.OPERATOR_WORDS.values())
                           | set(views.MASTER_WORDS.values()), "every text is the module's own string")
         self.assertNotIn(("SCM", "QTM"), views.MODE_WORDS)
+        from scdash import operatormode, readouts
+        self.assertEqual(set(operatormode.STREAM_WORDS.values()) - set(views.OPERATOR_WORDS), set(),
+                         "every operator word the stream gives has a cell word")
+        self.assertEqual(set(readouts.MASTER_MODES.values()), set(views.MASTER_WORDS), "and every master")
+        longest = max(list(views.MODE_WORDS.values()) + list(views.OPERATOR_WORDS.values()), key=len)
+        self.assertLessEqual(len(longest), 24, "app.js RO_WORD_MAX cuts a longer word: %s" % longest)
         self.assertEqual(views._mode("NAV", {"operator": "FLT"})["text"], "NAV", "a word the views lack: none")
 
 

@@ -296,6 +296,12 @@ class SourceService(rs.RoCase):
 
     # -- the bridge's second way in (the lead's ruling, Dec 18) --------------------------------
 
+    def test_the_texts_setting_reaches_the_reader(self):
+        """Stage B2: the service hands `telemetry.texts` to the `Readouts` it makes (B1's gap)."""
+        for block, want in (({}, True), ({"texts": True}, True), ({"texts": False}, False)):
+            with self.subTest(block=block):
+                self.assertIs(self.svc("sdk", **block).readouts.texts, want)
+
     def sdk_readouts(self, source="sdk", built=True, enabled="1"):
         folder = self.inst.dir / ("bridge-%s-%s-%s" % (source, built, enabled))
         folder.mkdir()
