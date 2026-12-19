@@ -26,6 +26,10 @@ MARKER_PREFIX = "UnattendedVehicleMarker_"
 DYNAMIC_RE = re.compile(r"^(?:MISSION_QT_|NavPoint_Dynamic_|UnattendedVehicleMarker_|[0-9]+$)")
 NUMBER_RE = re.compile(r"[0-9]+")
 UNNAMED = "an unnamed place"
+# The kinds of place a user is at when the log's inventory location has their number (T1080): a station's zone, a
+# city's, an outpost's. The same line gives the number of a planet, a field or a whole system too, which is where
+# they fly, not a place they are at.
+AT_KINDS = {"station", "landing zone", "gateway", "outpost", "asteroid base", "settlement", "point of interest"}
 DYNAMIC_NAMES = (("MISSION_QT_", "Mission beacon"), ("NavPoint_Dynamic_", "Nav point"),
                  (MARKER_PREFIX, "your parked ship"))
 MARKER_RE = re.compile(r"UnattendedVehicleMarker_([1-9][0-9]{0,19})")
@@ -62,7 +66,8 @@ class LocationNames:
         self.table = table or {}
         self.unnamed = unnamed if isinstance(unnamed, dict) else {}    # town -> {"sites": [unnamed ground]} (T1074)
         self._ground = None             # entity name -> (region's code, town's code), built on first use (T1074)
-        self._planets = None            # the log's number of a planet -> its code
+        self._numbers = None            # the log's number of a place (`log_id`) -> its codes (T1080)
+        self._ground_planets = None     # a planet's name -> its code, for those with places of their own in the table
         self.source = source
         self._by_place = None           # place -> (name, short), built on first use (stage 3)
         self._by_name = None            # normalized name or short -> place
@@ -119,7 +124,6 @@ class LocationNames:
     def _index_ground(self):
         if self._ground is not None:
             return
-        self._planets = {str(e["log_id"]): k for k, e in sorted(self.table.items()) if e.get("log_id")}
         by_name, ground = {}, {}
         for code, e in self.table.items():
             if e.get("kind") in ("region", "settlement") and "local" in e:
@@ -137,12 +141,41 @@ class LocationNames:
                 if isinstance(site, str):
                     ground.setdefault(site, ground[town])
         self._ground = ground
+        bodies = {e.get("body") for e in self.table.values() if "local" in e}
+        self._ground_planets = {e.get("body"): k for k, e in sorted(self.table.items())
+                                if e.get("kind") == "planet" and e.get("body") in bodies and e.get("log_id")}
+
+    def by_number(self, number):
+        """The codes of the one place the log's inventory location `number` stands for (`log_id`, worked out from the
+        game's star map), the star map's own code first; () when the table does not know it, or knows two places
+        of it (T1080)."""
+        if self._numbers is None:
+            found = {}
+            for code, e in sorted(self.table.items()):
+                if e.get("log_id"):
+                    found.setdefault(str(e["log_id"]), []).append(code)
+            self._numbers = {n: tuple(codes) for n, codes in found.items() if len({self.place(c) for c in codes}) == 1}
+        return self._numbers.get(str(number), ())
+
+    def place_at(self, number):
+        """The code of the place a user is at when the log gives this number (AT_KINDS), or None: not a number the
+        table knows, or a planet's, a field's, a system's (T1080)."""
+        codes = self.by_number(number)
+        return codes[0] if codes and self.entry(codes[0]).get("kind") in AT_KINDS else None
 
     def planet_of(self, number):
-        """The code of the planet the log's inventory location `number` stands for (`log_id`, worked out from the
-        game's star map), when it is a planet with places of its own in the table; else None."""
+        """The code of the planet the log's inventory location `number` stands for, when it is a planet with places
+        of its own in the table; else None."""
+        codes = self.by_number(number)
+        if not codes or self.entry(codes[-1]).get("kind") != "planet":
+            return None
+        return codes[-1] if self.ground_planet(self.entry(codes[-1]).get("body")) else None
+
+    def ground_planet(self, body):
+        """The code a planet's own log lines give it, of the planet named `body` with places of its own in the table,
+        or None."""
         self._index_ground()
-        return self._planets.get(str(number))
+        return self._ground_planets.get(body)
 
     def ground(self, code):
         """(the region's code, the town's code) of a place on a planet's ground, named or not, either None; None for

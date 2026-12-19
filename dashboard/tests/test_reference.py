@@ -3678,7 +3678,7 @@ class PlanetOrder(unittest.TestCase):
                    'meta': mock.Mock(side_effect=lambda g, n, e: dict(e)),
                    'assemble_ores': mock.Mock(return_value=({}, spots)),
                    'build_systems': mock.Mock(side_effect=br.PlanetOrderError('the numbering disagrees')),
-                   'build_surface': mock.Mock(return_value=({}, [], {}, {})),
+                   'build_surface': mock.Mock(return_value=({}, [], {})),
                    'write_outputs': mock.Mock()}
         with mock.patch.multiple(br, **patches), mock.patch('builtins.print'):
             for argv in ([], ['--check']):

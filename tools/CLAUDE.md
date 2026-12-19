@@ -120,7 +120,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   compared actionmaps only and reported a clean result while two bindings were lost. Reads local
   files only. It can only be as fresh as the last time the profile was loaded in-game: the game
   writes the export when it quits, so load, quit, then run. Tests: `python tools/test_validate_actionmaps.py`
-  (28 tests, about 1.6 s; 14 since T493, the gamepad slot's 7 in `GamepadSlot` since T790 B1 and its fix round T806, a gamepad clear held with a mode among them, and the emptied slot's 7 in `ClearHeldAsAnEmptySlot` since T851, four of which fail on the script of `bd07f02` and 6 of 6 hand mutations of the rule caught: invented profiles and exports in a temporary folder, never
+  (32 tests, about 2 s; the keyboard slot's 4 in `KeyboardSlot` since 2026-12-19; 14 since T493, the gamepad slot's 7 in `GamepadSlot` since T790 B1 and its fix round T806, a gamepad clear held with a mode among them, and the emptied slot's 7 in `ClearHeldAsAnEmptySlot` since T851, four of which fail on the script of `bd07f02` and 6 of 6 hand mutations of the rule caught: invented profiles and exports in a temporary folder, never
   `MOZA.xml` or the game's files; a clear held with a leftover mode or multiTap, a clear not taken, a
   binding's mode differing both ways, and the counts line as the dashboard's `parse_validator` reads
   it; `VALIDATE_TOOL` names another copy of the script, so the tests of the 2026-12-08 rule can be
