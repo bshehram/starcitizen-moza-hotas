@@ -1,10 +1,10 @@
 {
   "_meta": {
-    "build": "4.10.201.48085",
-    "change": "13220821",
+    "build": "5.0.205.33738",
+    "change": "13468618",
     "generated": "2026-12-18",
     "generator": "640ce9600333",
-    "inputs": "9eb4e0d74470",
+    "inputs": "c62239b5cbaa",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in mining.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",
@@ -16,7 +16,7 @@
     "counts": {
       "modules": 29,
       "ores": 38,
-      "ship_ores": 26
+      "ship_ores": 27
     },
     "hand_keys": []
   },
@@ -102,7 +102,7 @@
     "Bexalite": {"bare_reach": 6195, "computed": {"target_mass": 12000, "modules": ["Overrun", "Deluge"]}, "gadget": null, "harder": [{"modules": ["Overrun", "Deluge"], "ratio": 1.34, "fire": null}, {"modules": ["Surge", "Surge"], "ratio": 2.32, "fire": ["Surge", "Surge"]}], "instability": 393, "mode": "ship", "resistance": 0.546, "rock": "MineableRock_AsteroidRare_Bexalite", "setup": {"modules": ["Rieger-C3", "Rieger-C3"], "reach": 9680, "reach_active": null, "seconds": 33, "window_pct": 7.8, "fire": null}, "trip": false, "window_pct": 7.9},
     "Borase": {"bare_reach": 10476, "computed": {"target_mass": 12000, "modules": ["Rieger-C3", "Rieger-C3"]}, "gadget": null, "harder": [{"modules": ["Surge", "Surge"], "ratio": 1.79, "fire": ["Surge", "Surge"]}], "instability": 65, "mode": "ship", "resistance": 0.37, "rock": "MineableRock_AsteroidRare_Borase", "setup": {"modules": ["Rieger-C3", "Rieger-C3"], "reach": 16368, "reach_active": null, "seconds": 33, "window_pct": 6.9, "fire": null}, "trip": false, "window_pct": 7.0},
     "Carinite": {"gadget": null, "mode": "hand", "modes": ["hand", "vehicle"], "setup": null},
-    "Carinite (Pure)": {"gadget": null, "mode": "hand", "modes": ["hand"], "setup": null},
+    "Carinite (Pure)": {"bare_reach": 9245, "computed": {"target_mass": 12000, "modules": ["Rieger-C3", "Rieger-C3"]}, "gadget": null, "harder": [{"modules": ["Overrun", "Deluge"], "ratio": 1.05, "fire": null}, {"modules": ["Surge", "Surge"], "ratio": 1.9, "fire": ["Surge", "Surge"]}], "instability": 225, "mode": "ship", "resistance": 0.421, "rock": "MineableRock_AsteroidBespoke_Valak", "setup": {"modules": ["Rieger-C3", "Rieger-C3"], "reach": 14445, "reach_active": null, "seconds": 33, "window_pct": 3.4, "fire": null}, "trip": false, "window_pct": 3.5},
     "Copper": {"bare_reach": 19500, "computed": {"target_mass": 12000, "modules": ["Rieger-C3", "Rieger-C3"]}, "gadget": null, "harder": [{"modules": ["Surge", "Surge"], "ratio": 1.44, "fire": ["Surge", "Surge"]}], "instability": 31, "mode": "ship", "resistance": 0.0, "rock": "MineableRock_AsteroidCommon_Copper", "setup": {"modules": ["Rieger-C3", "Rieger-C3"], "reach": 30469, "reach_active": null, "seconds": 33, "window_pct": 13.7, "fire": null}, "trip": false, "window_pct": 14.0},
     "Corundum": {"bare_reach": 17490, "computed": {"target_mass": 12000, "modules": ["Rieger-C3", "Rieger-C3"]}, "gadget": null, "harder": [{"modules": ["Surge", "Surge"], "ratio": 1.49, "fire": ["Surge", "Surge"]}], "instability": 31, "mode": "ship", "resistance": 0.082, "rock": "MineableRock_AsteroidCommon_Corundum", "setup": {"modules": ["Rieger-C3", "Rieger-C3"], "reach": 27328, "reach_active": null, "seconds": 33, "window_pct": 10.3, "fire": null}, "trip": false, "window_pct": 10.5},
     "Dolivine": {"gadget": null, "mode": "hand", "modes": ["hand"], "setup": null},

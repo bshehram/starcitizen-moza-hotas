@@ -2,7 +2,7 @@
 
 [![XML parsing](https://img.shields.io/badge/XML_parsing-passing-brightgreen)](MOZA.xml)
 [![Validated](https://img.shields.io/badge/validated-against_4.10_game_data-brightgreen)](#status)
-[![Star Citizen](https://img.shields.io/badge/Star_Citizen-Alpha_4.10.3-1f6fb2)](https://robertsspaceindustries.com/)
+[![Star Citizen](https://img.shields.io/badge/Star_Citizen-Alpha_5.0-1f6fb2)](https://robertsspaceindustries.com/)
 [![Bindings](https://img.shields.io/badge/bindings-124_%2B_16_clears_%2B_7_pad-informational)](MOZA.xml)
 [![Devices](https://img.shields.io/badge/devices-MHG_%C2%B7_AB6_%C2%B7_MTQ-orange)](#requirements)
 [![Platform](https://img.shields.io/badge/platform-Windows_%7C_DirectInput-lightgrey)](#requirements)
@@ -37,7 +37,7 @@ This profile is tuned to one specific rig. To **use it as-is** you need:
 | --- | --- | --- |
 | 🪟 | **Windows** | Star Citizen is Windows-only, and the profile binds devices by their **DirectInput GUIDs**. No macOS/Linux. |
 | 🕹️ | **MOZA MHG grip + MOZA AB6 FFB base + MOZA MTQ Throttle Panel** | Every binding maps to these exact devices. On different hardware the device GUIDs won't match and the bindings land nowhere. |
-| 🚀 | **Star Citizen** (validated against **Alpha 4.10.3**, build `4.10.201.48085`) | Action names (`v_*`) are CIG's; a major patch can rename or remove some. |
+| 🚀 | **Star Citizen** (validated against **Alpha 5.0**, build `5.0.205.33738`) | Action names (`v_*`) are CIG's; a major patch can rename or remove some. |
 | ⚙️ | **MOZA Cockpit** configurator | A few device-side settings are assumed: the MTQ's throttle lever calibrated **between its two detents** with the throttle detent mode set to **Disabled** (so the forward throttle reads zero with the lever resting in the idle detent and full at the forward detent; nothing is bound outside them), the MTQ **Flaps and Speedbrake levers set to output their axis**, and the MHG's top **mini-stick in Button Mapping mode** with *Press stick to switch mode* off (so it emits buttons 25–29). The MHG and MTQ have no presets in current MOZA Cockpit, so re-check these after a MOZA update. |
 
 > **Don't have this exact rig?** You can still read the bindings as a starting point and rebind
@@ -364,7 +364,7 @@ README.md           this file
 LICENSE             MIT license
 diagrams/           manufacturer button-number maps (source art) + button-index tables
 cards/              generated printable cheat sheets (PNG + editable SVG)
-reference/          action catalog read from the game files (v4.10) + an HTML binding sheet + the issue log
+reference/          action catalog read from the game files (v5.0) + an HTML binding sheet + the issue log
 tools/              regeneration and validation scripts (run from the project root)
 dashboard/          SC Dashboard: a side-screen companion that reads the game's log (Windows, Python 3)
 prompts/            the role prompts and settings behind the Claude crew setup
@@ -414,9 +414,9 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   **operator-mode reuse** — only one of those maps is live at a time, depending on whether the
   seat is in flight, mining, or salvage mode. The AB6 base wings are a power panel that works the
   same in every mode.
-- **Validated against the Alpha 4.10.3 game data.** Every action name and actionmap in the
-  profile was checked against the game's own `defaultProfile.xml` for build `4.10.201.48085`
-  (`python tools/gamedata.py check`): no unknown actions, none in a wrong actionmap. The action
+- **Validated against the Alpha 5.0 game data.** Every action name and actionmap in the
+  profile was checked against the game's own `defaultProfile.xml` for build `5.0.205.33738` on
+  December 18 (`python tools/gamedata.py check`): no unknown actions, none in a wrong actionmap. The action
   catalog in [`reference/`](reference/README.md) is generated from the same file.
 - **In-game testing.** A binding is only *confirmed* once it has worked in a ship, by my own
   report or by the dashboard's session recording showing the press and the game's reading change
@@ -453,14 +453,14 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   **Written, not yet loaded in the game:**
 
   - Twelve more buttons firing the moment they are pressed (December 18, ahead of Star Citizen
-    5.0, where the missile-mode toggle becomes a quick tap): the missile-mode toggle on the
+    5.0, where the missile-mode toggle is a quick tap by default): the missile-mode toggle on the
     stick's upper thumb button, LAMP on MTQ A4, the left and right salvage beams on A2 and A3
     (each press toggles), the speed limiter and G-safe presses of the two encoders, all five
     inputs of the COM hat, and the camera-view press of the left module's mini-stick. The cargo
     jettison on A1 stays a hold.
   - The MTQ's toggle A for Star Citizen 5.0 (December 18): the same switch with the same jobs, its
     six door and port actions moved to the actionmap where 5.0 files them (`seat_general`), so that
-    the game does not drop them. It goes into the profile on the day 5.0 reaches the live servers.
+    the game does not drop them.
 
   **Loaded and accepted by the game, not yet confirmed in a ship:**
 

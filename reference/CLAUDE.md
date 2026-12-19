@@ -18,10 +18,10 @@ working guidance for editing or relying on these files.
   starbinder-sourced catalog grouped by a keyword *category* that was **not** the actionmap —
   that caveat no longer applies, but don't carry over an actionmap guess from older notes.)
 - **Some action names appear in more than one actionmap** (`v_pitch`, `v_view_yaw`,
-  `v_flightready`, the door actions, `v_starmap` …) — once for ships, once for ground vehicles.
-  A binding under `spaceship_*` does **not** cover the `vehicle_*` copy. (In the 5.0 PTU builds the
-  door and port actions have one copy, in `seat_general`, where MTQ toggle A's six go on 5.0's LIVE
-  day: [`ISSUES.md`](ISSUES.md) item 41.)
+  `v_flightready`, `v_starmap` …) — once for ships, once for ground vehicles.
+  A binding under `spaceship_*` does **not** cover the `vehicle_*` copy. (The door and port actions
+  had the two copies in 4.10 and have one in 5.0, in `seat_general`, where MTQ toggle A's six are
+  since 2026-12-18: [`ISSUES.md`](ISSUES.md) item 41.)
 - **The joystick default column matters.** Those defaults apply to `js1` and stay live under
   `MOZA.xml` unless rebound or cleared — see the `GHOST` report from `gamedata.py check`.
 - **`MOZA_BINDINGS.html` is hand-authored**, not script-generated. Edit it directly if you change

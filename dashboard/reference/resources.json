@@ -1,10 +1,10 @@
 {
   "_meta": {
-    "build": "4.10.201.48085",
-    "change": "13220821",
+    "build": "5.0.205.33738",
+    "change": "13468618",
     "generated": "2026-12-18",
     "generator": "640ce9600333",
-    "inputs": "9eb4e0d74470",
+    "inputs": "c62239b5cbaa",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in resources.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",
@@ -14,7 +14,7 @@
     },
     "lookup": "Keys are the resourceGUID values in SendCommoditySellRequest / SendCommodityBuyRequest lines (lower case). `name` is the in-game English name; `record` is the game's ResourceType record; `refined` names what an ore refines into.",
     "counts": {
-      "entries": 207
+      "entries": 213
     },
     "hand_keys": []
   },
@@ -27,6 +27,7 @@
     "08df1d49-3a9f-4697-b99f-1166742deaec": {"name": "Virus Cultures", "record": "VirusCultures", "src": "game"},
     "08e3441f-2e05-49b8-b102-20b09e2a3e0f": {"name": "Combat Supplies", "record": "MilitarySupplies", "src": "game"},
     "096618a0-1f7d-48db-9c6a-9ac459386527": {"name": "Fresh Food", "record": "FreshFood", "src": "game"},
+    "0a3d65cd-c563-45e2-a7d5-d65bc58986b3": {"name": "FUNT Cryptokey (Recalled)", "record": "HurstonEncryption", "src": "game"},
     "0d41371c-3cde-4939-8583-cd718f5edd60": {"name": "Argon", "record": "Argon", "src": "game"},
     "0de337b5-01ca-4fd7-afdf-b67cf598f3c3": {"name": "Construction Pieces", "record": "ConstructionMaterialScrap", "refined": "Construction Materials", "src": "game"},
     "0e49f648-a7d0-4e5c-80e6-9636bd9a8ed6": {"name": "Fluorine", "record": "Flourine", "src": "game"},
@@ -56,9 +57,11 @@
     "2c1e1693-4d19-446c-8224-ebad36feb618": {"name": "Jaclium (Ore)", "record": "Ore_Jaclium", "src": "game"},
     "2ed08e8e-7d46-4056-b877-42809af9905b": {"name": "CK13-GID Seed Blend", "record": "CK13SeedBlend", "src": "game"},
     "2eebe444-03ed-4d17-b9e7-037482b9dbc6": {"name": "Ship Ammunition - Size 9", "record": "ShipAmmoSize9", "src": "game"},
+    "2f4932f2-a948-45ed-b157-909d42cd4811": {"name": "Pouchweed", "record": "Pouchweed", "src": "game"},
     "2fdf6809-4eba-4bed-b75c-09c9207fbc37": {"name": "Tritium", "record": "Tritium", "src": "game"},
     "306f93e6-a500-415b-b71b-631e8c93721c": {"name": "Sunset Berries", "record": "SunsetBerry", "src": "game"},
     "313b4437-fde2-4eab-af35-aae4421b9d2e": {"name": "Ship Ammunition - Size 5", "record": "ShipAmmoSize5", "src": "game"},
+    "3228eaa5-d268-4373-bada-f52dbfee7673": {"name": "Walesko Cryptokey (Recalled)", "record": "CrusaderEncryption", "src": "game"},
     "3274fabb-2dde-4291-b17f-c58a44090218": {"name": "Omnapoxy", "record": "Omnapoxy", "src": "game"},
     "32bafbd4-c52a-476d-b31c-97c4b3102471": {"name": "Stileron (Ore)", "record": "Ore_Stileron", "refined": "Stileron", "src": "game"},
     "32c57a12-5de5-49b1-827a-9fd80278fbc4": {"name": "Iron (Ore)", "record": "Ore_Iron", "refined": "Iron", "src": "game"},
@@ -77,6 +80,7 @@
     "42bac39f-171f-4310-ba8a-f87cfb63b15c": {"name": "Molina Mold", "record": "MolinaMold", "src": "game"},
     "460e7516-8162-4d02-bcbb-09deec89df1f": {"name": "mobyGlass Personal Computers", "record": "mobyGlassPersonalComputers", "src": "game"},
     "469a34fe-2e37-4269-82eb-490eaed361a1": {"name": "Decari Pod", "record": "DecariPod", "src": "game"},
+    "470b72bc-5145-4350-8b8d-1cf9fcb09171": {"name": "icePick Cryptokey (Recalled)", "record": "MicrotechEncryption", "src": "game"},
     "47b8b3dc-5ad0-4780-8049-ad33f6a7d10b": {"name": "Diluthermex", "record": "ProcyonCanister_Quantum", "src": "game"},
     "48b9b7ba-cd5e-458b-bb91-9b43eb46c568": {"name": "Torite (Ore)", "record": "Ore_Torite", "refined": "Torite", "src": "game"},
     "48bf58e1-8cba-469b-92ae-09dbc0acc645": {"name": "Desert Quasi Grazer Egg", "record": "QuasiEgg", "src": "game"},
@@ -91,6 +95,7 @@
     "53513e3d-93cc-4079-b87b-cf20a4692661": {"name": "Dymantium", "record": "Dymantium", "src": "game"},
     "551cf88d-c09f-46e3-99b3-66c60bb65af1": {"name": "Tin (Ore)", "record": "Ore_Tin", "refined": "Tin", "src": "game"},
     "57aba429-cf97-4fdd-8042-94b1d643f5bd": {"name": "Gold (Ore)", "record": "Ore_Gold", "refined": "Gold", "src": "game"},
+    "58e144c4-dcba-4ea6-9d8e-660a7940978c": {"name": "Gatala Fungi", "record": "GatalaFungi", "src": "game"},
     "5cc98bf3-8edd-4184-9e47-2ff40e4c556b": {"name": "Ranta Dung", "record": "RantaDung", "src": "game"},
     "5e079d07-630a-41d5-a314-16381f07e2c3": {"name": "HLX99 Hyperprocessors", "record": "HLX99Hyperprocessors", "src": "game"},
     "5f2d394d-6e69-4cb8-afb2-81a96544936e": {"name": "Audio-Visual Equipment", "record": "ElectronicsEquipment", "src": "game"},
@@ -202,8 +207,9 @@
     "d9653427-af7f-4fea-bbd6-ae89393524b7": {"name": "Raw Ice", "record": "Raw_Ice", "refined": "Pressurized Ice", "src": "game"},
     "d99498e8-1464-4ff7-8177-afd05d75c3d8": {"name": "Golden Medmon", "record": "GoldenMedmon", "src": "game"},
     "dae3efcb-f82e-4c2a-b24b-81f2be8daa51": {"name": "Scrap", "record": "Scrap", "src": "game"},
+    "db838bfc-b5a5-4ac3-bb09-ca4c3eb7f06e": {"name": "Re-Authorizer Cryptokey (Recalled)", "record": "ArcCorpeEncryption", "src": "game"},
     "dc6fbcbb-5990-4ed5-82ee-93152dab7845": {"name": "Agricium", "record": "Agricium", "src": "game"},
-    "de9f4d03-6b60-429d-9b26-9f2308bae973": {"name": "Hydrogen Fuel", "record": "PlasmaFuel", "src": "game"},
+    "de9f4d03-6b60-429d-9b26-9f2308bae973": {"name": "Hydrogen Fuel", "record": "HydrogenFuel", "src": "game"},
     "def044a7-a56a-4f99-a497-ef6022113922": {"name": "Fotia Seedpod", "record": "Fotia", "src": "game"},
     "df2ef5ee-dbb1-404b-a1c9-fb9877ed1eba": {"name": "Mixed Mining", "record": "MixedMining", "src": "game"},
     "e25b7a4c-e642-44bb-8941-552ad9b9a875": {"name": "Diamond Laminate", "record": "DiamondLaminate", "src": "game"},

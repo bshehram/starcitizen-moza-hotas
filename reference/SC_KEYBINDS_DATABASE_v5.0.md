@@ -3,8 +3,8 @@
 > Every action the installed game build defines, grouped by its **actionmap** - the name that goes in
 > `<actionmap name="...">` in a profile XML. An action placed in any other actionmap is silently dropped.
 > **Source:** the game's own `Data\Libs\Config\defaultProfile.xml` + English `global.ini`, read from `Data.p4k`.
-> **Game build:** Star Citizen Alpha **4.10** (build 4.10.201.48085, branch sc-alpha-4.10.0, change 13220821, built Wed Nov 18 2026).
-> **Actions:** 1104 entries across 50 actionmaps.
+> **Game build:** Star Citizen Alpha **5.0** (build 5.0.205.33738, branch sc-alpha-5.0.0, change 13468618, built Fri Dec 18 2026).
+> **Actions:** 1096 entries across 50 actionmaps.
 >
 > `Action` is the internal name for `<action name="...">`. The default columns are what the game binds
 > out of the box; **joystick defaults apply to joystick 1 (`js1`)** and stay live under a custom profile
@@ -13,8 +13,8 @@
 
 ## Contents
 
-- [`seat_general`](#seat_general) - Vehicles - Seats and Operator Modes (28)
-- [`spaceship_general`](#spaceship_general) - Vehicles - Cockpit (19)
+- [`seat_general`](#seat_general) - Vehicles - Seats and Operator Modes (37)
+- [`spaceship_general`](#spaceship_general) - Vehicles - Cockpit (10)
 - [`vehicle_mfd`](#vehicle_mfd) - Vehicles - Multi Function Displays (MFDs) (55)
 - [`spaceship_view`](#spaceship_view) - Vehicles - View (28)
 - [`spaceship_movement`](#spaceship_movement) - Flight - Movement (103)
@@ -27,8 +27,8 @@
 - [`spaceship_scanning`](#spaceship_scanning) - Vehicles - Scanning (11)
 - [`spaceship_mining`](#spaceship_mining) - Vehicles - Mining (10)
 - [`spaceship_salvage`](#spaceship_salvage) - Vehicles - Salvage (31)
-- [`turret_movement`](#turret_movement) - Turret Movement (17)
-- [`turret_advanced`](#turret_advanced) - Turret Advanced (9)
+- [`turret_movement`](#turret_movement) - Turret Movement (15)
+- [`turret_advanced`](#turret_advanced) - Turret Advanced (11)
 - [`spaceship_weapons`](#spaceship_weapons) - Vehicles - Weapons (49)
 - [`spaceship_missiles`](#spaceship_missiles) - Vehicles - Missiles (14)
 - [`spaceship_defensive`](#spaceship_defensive) - Vehicles - Shields and Countermeasures (12)
@@ -47,7 +47,7 @@
 - [`incapacitated`](#incapacitated) - On Foot - All (1)
 - [`zero_gravity_eva`](#zero_gravity_eva) - E.V.A - All (23)
 - [`zero_gravity_traversal`](#zero_gravity_traversal) - E.V.A. - Zero-G Traversal (4)
-- [`vehicle_general`](#vehicle_general) - Ground Vehicle - General (27)
+- [`vehicle_general`](#vehicle_general) - Ground Vehicle - General (18)
 - [`vehicle_driver`](#vehicle_driver) - Ground Vehicle - Movement (20)
 - [`debug`](#debug) (14)
 - [`IFCS_controls`](#ifcs_controls) (4)
@@ -56,7 +56,7 @@
 - [`ui_textfield`](#ui_textfield) (6)
 - [`ui_notification`](#ui_notification) - Social - Invites (3)
 - [`player_emotes`](#player_emotes) - Social - Emotes (40)
-- [`player_input_optical_tracking`](#player_input_optical_tracking) - VOIP, FOIP and Head Tracking (13)
+- [`player_input_optical_tracking`](#player_input_optical_tracking) - VOIP, FOIP and Head Tracking (14)
 - [`player_choice`](#player_choice) - Quick Keys, Interactions, and Inner Thought (39)
 - [`flycam`](#flycam) (19)
 - [`view_director_mode`](#view_director_mode) - Camera - Advanced Camera Controls (32)
@@ -73,15 +73,15 @@
 | `v_emergency_exit` | Emergency Exit Seat | Press LShift + H to engage emergency exit | u+lshift |  |  | tap |
 | `v_eject` | Eject |  | ralt+y |  |  | press |
 | `v_view_look_behind` | Look behind |  | comma |  | shoulderl+a | delayed_hold_no_retrigger |
-| `v_toggle_mining_mode` | Toggle Mining Operator Mode | Mining Mode Toggle |  |  |  | press |
-| `v_toggle_salvage_mode` | Toggle Salvage Operator Mode | Activate salvage mode when seated. |  |  |  | press |
-| `v_cycle_industrial_mode` | Cycle Industrial Operator Modes | Next Industrial Mode | m |  |  | press |
-| `v_toggle_refuel_mode` | Toggle Refuel Operator Mode |  | m |  |  | press |
-| `v_toggle_scan_mode` | Toggle Scanning Operator Mode | Scanning Mode Toggle | v |  | dpad_right | press |
-| `v_toggle_quantum_mode` | Toggle Quantum Operator Mode |  |  |  |  | press |
-| `v_toggle_missile_mode` | Toggle Missile Operator Mode |  |  |  |  | press |
-| `v_toggle_guns_mode` | Toggle Guns Operator Mode |  |  |  |  | press |
-| `v_toggle_flight_mode` | Toggle Flight Operator Mode |  |  |  |  | press |
+| `v_toggle_mining_mode` | Toggle Mining Operator Mode | Mining Mode Toggle |  |  |  | tap |
+| `v_toggle_salvage_mode` | Toggle Salvage Operator Mode | Activate salvage mode when seated. |  |  |  | tap |
+| `v_cycle_industrial_mode` | Cycle Industrial Operator Modes | Next Industrial Mode | m |  |  | tap |
+| `v_toggle_refuel_mode` | Toggle Refuel Operator Mode |  | m |  |  | tap |
+| `v_toggle_scan_mode` | Toggle Scanning Operator Mode | Scanning Mode Toggle | v |  | dpad_right | tap |
+| `v_toggle_quantum_mode` | Toggle Quantum Operator Mode |  |  |  |  | tap |
+| `v_toggle_missile_mode` | Toggle Missile Operator Mode |  |  |  |  | tap |
+| `v_toggle_guns_mode` | Toggle Guns Operator Mode |  |  |  |  | tap |
+| `v_toggle_flight_mode` | Toggle Flight Operator Mode |  |  |  |  | tap |
 | `v_set_mining_mode` | Set Mining Operator Mode | Set Mining Operator Mode |  |  |  | press |
 | `v_set_salvage_mode` | Set Salvage Operator Mode | Set Salvage Operator Mode |  |  |  | press |
 | `v_set_refuel_mode` | Set Refuel Operator Mode |  |  |  |  | press |
@@ -98,6 +98,15 @@
 | `v_light_amplification_toggle` | Light Amplification Toggle |  | ralt+l |  |  | tap |
 | `v_light_amplification_on` | Light Amplification On |  |  |  |  | tap |
 | `v_light_amplification_off` | Light Amplification Off |  |  |  |  | tap |
+| `v_toggle_all_doors` | Open/Close Doors (Toggle) | Toggle Open/Close Doors |  |  |  | tap |
+| `v_open_all_doors` | Open All Doors | Open All Doors |  |  |  | press |
+| `v_close_all_doors` | Close All Doors | Close All Doors |  |  |  | press |
+| `v_toggle_all_doorlocks` | Lock/Unlock Doors (Toggle) | Toggle Lock/Unlock Doors |  |  |  | press |
+| `v_lock_all_doors` | Lock All Doors | Lock All Doors |  |  |  | press |
+| `v_unlock_all_doors` | Unlock All Doors | Unlock All Doors |  |  |  | press |
+| `v_toggle_all_portlocks` | Port Lock Toggle All | Toggle Open/Close Ports | ralt+K |  |  | tap |
+| `v_lock_all_ports` | Port Lock All |  |  |  |  | press |
+| `v_unlock_all_ports` | Port Unlock All |  |  |  |  | press |
 
 ## spaceship_general
 
@@ -110,15 +119,6 @@
 | `v_cooler_throttle_down` | Decrease Cooler Rate |  |  |  |  | press+hold |
 | `spectate_enterpuremode` | - |  |  |  |  | delayed_press |
 | `v_flightready` | Flight / Systems Ready | Flight / Systems Ready | ralt+r |  |  | press |
-| `v_toggle_all_doors` | Open/Close Doors (Toggle) | Toggle Open/Close Doors |  |  |  | press |
-| `v_open_all_doors` | Open All Doors | Open All Doors |  |  |  | press |
-| `v_close_all_doors` | Close All Doors | Close All Doors |  |  |  | press |
-| `v_toggle_all_doorlocks` | Lock/Unlock Doors (Toggle) | Toggle Lock/Unlock Doors |  |  |  | press |
-| `v_lock_all_doors` | Lock All Doors | Lock All Doors |  |  |  | press |
-| `v_unlock_all_doors` | Unlock All Doors | Unlock All Doors |  |  |  | press |
-| `v_toggle_all_portlocks` | Port Lock Toggle All | Toggle Open/Close Ports | ralt+K |  |  | press |
-| `v_lock_all_ports` | Port Lock All |  |  |  |  | press |
-| `v_unlock_all_ports` | Port Unlock All |  |  |  |  | press |
 | `pc_conversation_option1` | - |  | 1 |  |  | all |
 | `pc_conversation_option2` | - |  | 2 |  |  | all |
 | `pc_conversation_option3` | - |  | 3 |  |  | all |
@@ -520,8 +520,6 @@
 | `turret_mouse_mode_set_pointer` | Turret Mouse Mode - Pointer |  |  |  |  | press |
 | `turret_remote_exit` | Exit Remote Turret |  | y |  | shoulderl+b | press+hold+release |
 | `turret_gyromode` | Turret Gyro Stabilization (Toggle) | Turret Gyro Stabilization (Toggle) | e |  |  | press |
-| `turret_remote_cycle_next` | Next Remote Turret |  | d |  |  | press |
-| `turret_remote_cycle_prev` | Previous Remote Turret |  | a |  |  | press |
 
 ## turret_advanced
 
@@ -538,6 +536,8 @@
 | `turret_limiter_rel_decrease` | Turret - Speed Limiter - Decrease (rel) | Decreases the speed of the turret. |  |  |  | all |
 | `turret_limiter_abs` | Turret - Speed Limiter (abs) |  |  |  |  |  |
 | `turret_change_position` | Change Turret Position |  | s |  |  | press |
+| `turret_remote_cycle_next` | Next Remote Turret |  | d |  |  | press |
+| `turret_remote_cycle_prev` | Previous Remote Turret |  | a |  |  | press |
 
 ## spaceship_weapons
 
@@ -810,8 +810,8 @@
 | `weapon_melee` | Melee - Attack (Ranged Weapon + Takedowns) |  | mouse3 |  | thumbr | delayed_press |
 | `takedown_nonLethal` | Melee - Attack (Ranged Weapon + Takedowns) |  | mouse3 |  | thumbr | delayed_press |
 | `takedown_lethal` | - |  | mouse3 |  | thumbr | tap |
-| `throw_overhand` | Throw - Overarm & Two-Handed |  | mouse1 |  | a | hold |
-| `throw_underhand` | Throw - Underarm |  | mouse2 |  | b | hold |
+| `throw_overhand` | Throw - Overarm & Two-Handed |  | mouse1 |  | a | hold_no_retrigger |
+| `throw_underhand` | Throw - Underarm |  | mouse2 |  | b | hold_no_retrigger |
 | `zoom` | Aim Down Sight |  | mouse2 |  | triggerl_btn | all |
 | `interact_with_scope` | Interact With Scope (ADS) | Interact With Scope (ADS) | lshift |  | dpad_up | tap |
 | `toggle_lowered` | Weapon Stance (Toggle) |  | lalt+r |  |  | tap |
@@ -1072,15 +1072,6 @@
 | `v_view_roll_absolute` | - |  | HMD_Roll |  |  |  |
 | `mobiglas` | mobiGlas (Toggle) |  | f1 |  | shoulderl+back | press |
 | `v_flightready` | Flight / Systems Ready | Flight / Systems Ready | ralt+r |  | shoulderl+shoulderr | press |
-| `v_toggle_all_doors` | Open/Close Doors (Toggle) | Toggle Open/Close Doors |  |  |  | press |
-| `v_open_all_doors` | Open All Doors | Open All Doors |  |  |  | press |
-| `v_close_all_doors` | Close All Doors | Close All Doors |  |  |  | press |
-| `v_toggle_all_doorlocks` | Lock/Unlock Doors (Toggle) | Toggle Lock/Unlock Doors |  |  |  | press |
-| `v_lock_all_doors` | Lock All Doors | Lock All Doors |  |  |  | press |
-| `v_unlock_all_doors` | Unlock All Doors | Unlock All Doors |  |  |  | press |
-| `v_toggle_all_portlocks` | Port Lock Toggle All | Toggle Open/Close Ports | ralt+K |  |  | press |
-| `v_lock_all_ports` | Port Lock All |  |  |  |  | press |
-| `v_unlock_all_ports` | Port Unlock All |  |  |  |  | press |
 | `v_starmap` | Map | Map | f2 |  | shoulderl+back | press |
 | `visor_wipe` | Wipe Helmet Visor | Quickly wipe your helmet visor to improve visibility | lalt+x |  |  | press |
 
@@ -1315,6 +1306,7 @@
 | `hmd_toggle` | [Experimental] VR - Toggle On / Off | Enables/disables VR gameplay | np_divide |  |  | press |
 | `hmd_recenter` | [Experimental] VR - Recenter Device | Recenters the VR headset | np_5 |  |  | press |
 | `hmd_theater_mode_toggle` | [Experimental] VR - Toggle Theater Mode | Enables / Disables Theater Mode | lalt+np_5 |  |  | press |
+| `hmd_theater_screen_move` | [Experimental] VR - Move Theater Mode Screen (Hold) | While held, the Theater Mode screen moves in front of you. It stays there when you release. |  |  |  | hold |
 | `hmd_lens_display_toggle` | [Experimental] VR - Visor Toggle On / Off | Enables / Disables the Visor |  |  |  | press |
 | `headtrack_enabled` | Enable Head Tracking (Toggle) | Switches head tracking on / off (Toggle) | np_divide |  |  | press |
 | `headtrack_hold` | Head Tracking (Hold) | Enables head tracking as long as the button is held down |  |  |  | hold |

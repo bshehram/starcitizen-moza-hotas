@@ -966,12 +966,12 @@ STATUS = [
     # item 40 did with LAMP's.
     {'Control': 'js2 25', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': '§4 Ship systems', 'Text': "Toggle A's move to seat_general for 5.0 is written, not yet loaded in the game."},
-        {'In': 'reference/ISSUES.md item 41', 'Text': ("Toggle A's six actions in seat_general are written on the branch, not yet on "
-                                     'main, not loaded in the game and not flown.')}]},
+        {'In': 'reference/ISSUES.md item 41', 'Text': ("Toggle A's six actions in seat_general are on main since 5.0's LIVE day, "
+                                     '2026-12-18, not yet loaded in the game and not flown.')}]},
     {'Control': 'js2 26', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': '§4 Ship systems', 'Text': "Toggle A's move to seat_general for 5.0 is written, not yet loaded in the game."},
-        {'In': 'reference/ISSUES.md item 41', 'Text': ("Toggle A's six actions in seat_general are written on the branch, not yet on "
-                                     'main, not loaded in the game and not flown.')}]},
+        {'In': 'reference/ISSUES.md item 41', 'Text': ("Toggle A's six actions in seat_general are on main since 5.0's LIVE day, "
+                                     '2026-12-18, not yet loaded in the game and not flown.')}]},
     {'Control': 'js2 29', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
         {'In': 'reference/ISSUES.md item 36', 'Text': "Both gear actions are confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
     {'Control': 'js2 30', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [

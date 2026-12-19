@@ -319,6 +319,7 @@ def tag_words(text):
 # CB1 fix 2): the game's own where it has one, its global.ini key beside it [game, build 4.10.201.48085,
 # read Dec 8], else the tag's words. By hand: the encounter tags name no Faction record. Every tag of
 # the tracked briefs.json is a key (a test says so); a tag a later build adds reads in tag words.
+# First Legion and Shattered Blade are new in 5.0 [game, build 5.0.205.33738's briefs.json, Dec 18].
 FACTION_NAMES = {
     "Advocacy": "Advocacy",                              # factions_advocacy_displayname
     "AssociatedScienceandDevelopment": "ASD",            # factions_asd_displayname
@@ -326,6 +327,7 @@ FACTION_NAMES = {
     "Civilians": "Civilians",                            # vehicle_factioncivilians
     "ContestedZone": "Contested Zone",                   # contestedzone
     "Criminal": "Criminal",                              # vehicle_factioncriminal
+    "FirstLegion": "First Legion",                       # factions_firstlegion_displayname
     "FrontierFighters": "Frontier Fighters",             # ff_phase1_a_from
     "HeadHunters": "Headhunters",                        # headhunters_repui_name
     "KaboosEnemy": "Kaboos Enemy",                       # no game text: the tag's words
@@ -335,6 +337,7 @@ FACTION_NAMES = {
     "PrivateSecurity": "Private Security",               # vehicle_factionprivate_security
     "Pyro_Outlaw": "Pyro Outlaw",                        # no game text: the tag's words
     "Salamanders": "Salamanders",                        # no game text of that name: the tag's words
+    "ShatteredBlade": "Shattered Blade",                 # shatteredblade_repui_name
     "UEE_Navy": "UEE Navy",                              # factions_navy_displayname
     "Vanduul": "Vanduul",                                # vanduul_repui_name
     "XenoThreat": "XenoThreat",                          # factions_xenothreat_displayname
@@ -778,7 +781,8 @@ def build_goods(ref, names=None):
 # ---------------------------------------------------------------------------- blueprints (stage AC1)
 
 KIND_TEXT = {"armor": "Armor", "personal weapons": "Personal weapon", "ship weapons": "Ship weapon",
-             "ship components": "Ship component"}     # the table's kind words (tools/guide_catalog.py KIND_WORDS)
+             "ship components": "Ship component",
+             "gadgets": "Gadget"}                     # the table's kind words (tools/guide_catalog.py KIND_WORDS)
 CHOICE_WORDS = " (a choice)"          # after a need the recipe lets the crafter choose (`alt`): never worded as needed whole
 
 

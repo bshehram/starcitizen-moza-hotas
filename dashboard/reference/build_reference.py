@@ -4739,8 +4739,8 @@ MINING_PARAM_FIELDS = (('power_capacity_per_mass', 'powerCapacityPerMass'), ('de
 # StarCitizen.exe for plan T544; no record field was found to hold it, so it is a constant here, not a param].
 MINING_BREAK_FILL = 0.05
 MINING_LOOKUP = (
-    'ores.<ore> is keyed like ores.json. An ore with a ship rock (`mode` "ship") gives the figures of its ship rock '
-    'with the least bare reach (`rock`), at the middle of each composition part: `resistance` R, `instability`, '
+    'ores.<ore> is keyed like ores.json. An ore with a ship rock placed somewhere (`mode` "ship") gives the figures '
+    'of its ship rock with the least bare reach (`rock`), at the middle of each composition part: `resistance` R, `instability`, '
     '`window_pct` (the green window as a percent of the bar, the laser alone) and `bare_reach` (the laser with no '
     'module). `setup` is the default set of the fitted laser\'s rule in mining.hand.json (one module for each of '
     'its slots), or, where `trip` is true, the rule\'s `trip` set (`rule.trip.modules`, fitted for a trip to an '
@@ -5242,10 +5242,11 @@ def mining_rule(R, thin, laser, modules, params, hand, gadget_resistance=None):
 
 def mining_table(ores, laser, modules, gadgets, params, hand, tools=None):
     """The body of mining.json (everything but _meta) from ores.json's `ores`, the records' figures and the hand
-    file. Every ore with a spawn row (`found`) is listed. An ore with a ship rock takes the figures of its ship rock
-    with the least bare reach (the first in name order on a tie); any other is "hand" or "vehicle" with no setup, and
-    `modes`, every class of its rocks. `tools` is read_mining_tools' block (null when not read: the tests' pure
-    runs); `flown` is the hand file's."""
+    file. Every ore with a spawn row (`found`) is listed. An ore a ship mines somewhere (a ship row in `found`)
+    takes the figures of its ship rock with the least bare reach (the first in name order on a tie); any other is
+    "hand" or "vehicle" with no setup, and `modes`, every class of its rocks: a ship rock placed nowhere makes no
+    ship ore (5.0 gives Carinite (Pure), a cave gem, a ship rock no spawn row places [game]). `tools` is
+    read_mining_tools' block (null when not read: the tests' pure runs); `flown` is the hand file's."""
     check_mining_hand(hand, modules, gadgets, laser['slots'], ores)
     elements = {n: (o or {}).get('element') or {} for n, o in ores.items()}
     g = gadgets[hand['gadget']] if hand['gadget'] is not None else None
@@ -5254,7 +5255,7 @@ def mining_table(ores, laser, modules, gadgets, params, hand, tools=None):
         if not (o or {}).get('found'):
             continue
         ship = {k: r for k, r in (o.get('rocks') or {}).items() if (r or {}).get('mode') == 'ship'}
-        if not ship:
+        if not ship or not any((f or {}).get('mode') == 'ship' for f in o['found']):
             mode = sorted({str(f.get('mode')) for f in o['found']})[0]
             modes = sorted({str(m) for m in o.get('modes') or []} | {str((r or {}).get('mode'))
                                                                      for r in (o.get('rocks') or {}).values()

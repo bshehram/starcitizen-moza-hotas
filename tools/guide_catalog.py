@@ -1280,7 +1280,8 @@ def cmd_build(args):
 CRAFTING_FILE = ROOT / 'dashboard' / 'reference' / 'crafting.json'
 # The game stores no label for a blueprint category (NOTES); these are the dashboard's words for the
 # category records. A category with no word keeps its record name and is listed in _meta.unmapped_kinds.
-KIND_WORDS = {'FPSArmours': 'armor', 'FPSWeapons': 'personal weapons'}
+# Utility is new in 5.0 (build 5.0.205.33738): the MaxLift tractor beam and six mining gadgets [game].
+KIND_WORDS = {'FPSArmours': 'armor', 'FPSWeapons': 'personal weapons', 'Utility': 'gadgets'}
 KIND_PATTERNS = ((re.compile(r'VehicleWeaponsS[0-9]+'), 'ship weapons'),
                  (re.compile(r'VehicleComponentS[0-9]+'), 'ship components'))
 CRAFTING_STATS = 4                     # stat labels kept per ore

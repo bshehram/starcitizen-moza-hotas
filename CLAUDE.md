@@ -4,8 +4,8 @@ This folder holds a custom Star Citizen control-mapping profile for a **MOZA** f
 This document explains, in detail, **what every bound control does**, **how the XML profile format works**, and **how to keep the keybind reference database up to date**.
 
 - **Profile file:** [`MOZA.xml`](MOZA.xml) - the actual bindings loaded by the game.
-- **Master action catalog:** [`reference/SC_KEYBINDS_DATABASE_v4.10.md`](reference/SC_KEYBINDS_DATABASE_v4.10.md) - every action the installed game build defines (1,104 entries across 50 actionmaps), grouped by its **true actionmap**, with the in-game label, description and the game's default keyboard/joystick/gamepad bindings. Read straight out of the game's own `Data.p4k`. Versioned to the SC patch it was read from (**4.10** - build `4.10.201.48085`, the Alpha 4.10.3 line).
-- **Game-data tool:** [`tools/gamedata.py`](tools/gamedata.py) - `check` pre-flights `MOZA.xml` against the installed build (unknown actions, wrong actionmaps, un-overridden game defaults); `catalog` regenerates the catalog above. `actions` writes the dashboard's list of the game's actions (every one with a menu name, and those without one that touch the stick: 772 of 1,104 in 4.10), each marked bound or not (`dashboard/data/rig/actions.json`, git-ignored; the dashboard's service rebuilds it at start-up when its inputs changed). See [Refreshing the keybind database](#7-refreshing-the-keybind-database) and [§10](#10-authoritative-actionmaps---local-sources--validation).
+- **Master action catalog:** [`reference/SC_KEYBINDS_DATABASE_v5.0.md`](reference/SC_KEYBINDS_DATABASE_v5.0.md) - every action the installed game build defines (1,096 entries across 50 actionmaps), grouped by its **true actionmap**, with the in-game label, description and the game's default keyboard/joystick/gamepad bindings. Read straight out of the game's own `Data.p4k`. Versioned to the SC patch it was read from (**5.0** - build `5.0.205.33738`, change 13468618, on LIVE since 2026-12-18).
+- **Game-data tool:** [`tools/gamedata.py`](tools/gamedata.py) - `check` pre-flights `MOZA.xml` against the installed build (unknown actions, wrong actionmaps, un-overridden game defaults); `catalog` regenerates the catalog above. `actions` writes the dashboard's list of the game's actions (every one with a menu name, and those without one that touch the stick: 764 of 1,096 in 5.0), each marked bound or not (`dashboard/data/rig/actions.json`, git-ignored; the dashboard's service rebuilds it at start-up when its inputs changed). See [Refreshing the keybind database](#7-refreshing-the-keybind-database) and [§10](#10-authoritative-actionmaps---local-sources--validation).
 - **Fleet:** the ships this profile is tuned for, and which controls matter on each, are in [§11](#11-fleet---what-each-ship-uses).
 - **Issue log:** [`reference/ISSUES.md`](reference/ISSUES.md) - every finding and change to the profile, dated and numbered, with its reason; the ones still open are listed in [§6](#6-issues--recommendations-found-in-mozaxml).
 - **Device diagrams:** `diagrams/MOZA_AB6.png`, `diagrams/MOZA_MHG.png`, `diagrams/MOZA_MTQ.png` - the manufacturer button-number maps these bindings are based on. **Do not delete these** - they're the source art for the reference cards below.
@@ -20,7 +20,7 @@ This document explains, in detail, **what every bound control does**, **how the 
 - **Trade reader:** [`tools/trade.py`](tools/trade.py) with the package `tools/sctrade/` (since 2026-12-16) - trade prices at a place (`prices`), the best buyers or sellers of a commodity (`find`) and routes for a ship (`routes`), worked out from open community data: sc-trade.tools' open player reports, UEX's open API and SC CargoDeck's player reports, fetched politely into a git-ignored cache (`guide/data/ref/trade/`), each figure printed with its source and age. Standard library only, no browser; it never calls sc-trade.tools' licensed token endpoints. The test data in `tools/trade_fixture/` is invented, because the sites' terms forbid reproducing their data. Commands, rules and tests are in [`tools/CLAUDE.md`](tools/CLAUDE.md). Since 2026-12-17 SC CargoDeck's own MCP server is the primary trade source (the user's word): Claude's sessions call it as `sc-cargodeck`, registered for this folder ([`prompts/CLAUDE.md`](prompts/CLAUDE.md)), and `routes` prints its route finder's ranking first, checked row by row against the reader's own figures, which stay the fallback (plan T938).
 - **Crew prompts:** [`prompts/`](prompts/CLAUDE.md) - the four role prompts a session's sub-agents run on ([`SCBOT-ARCHITECT.md`](prompts/SCBOT-ARCHITECT.md) on Fable 5.2, and [`SCBOT-DESIGNER.md`](prompts/SCBOT-DESIGNER.md), [`SCBOT-WORKER.md`](prompts/SCBOT-WORKER.md) and [`SCBOT-REVIEWER.md`](prompts/SCBOT-REVIEWER.md) on Opus 5.5, all at xhigh since 2026-12-04, with another model for a role only when the user asks for it for a task; and [`SCBOT-DASHBOARD.md`](prompts/SCBOT-DASHBOARD.md), the brief the dashboard's terminal session starts with), the sources of their sub-agent definitions and of the Claude Code settings behind the context limits, and the user's own guide to the setup. [`tools/scbot.py`](tools/scbot.py) is the guard the hooks run, the work queue and the installer; nothing is live until it is installed.
 
-> Every action name, actionmap and in-game label below was re-checked against the game's own `defaultProfile.xml` / `global.ini` for build `4.10.201.48085` (2026-11-20); the "what it does" text is from earlier starbinder-era descriptions plus community references. Where the inline comments in `MOZA.xml` are imprecise or wrong, this file says so in a **⚠ Note**.
+> Every action name, actionmap and in-game label below was re-checked against the game's own `defaultProfile.xml` / `global.ini` for build `5.0.205.33738` (2026-12-18, `gamedata.py check` and the catalog compared with 4.10's: every label the same); the "what it does" text is from earlier starbinder-era descriptions plus community references. Where the inline comments in `MOZA.xml` are imprecise or wrong, this file says so in a **⚠ Note**.
 
 ### Folder layout
 
@@ -51,7 +51,7 @@ mappings/
 ├─ cards/                    ← generated button-reference cheat sheets (PNG + editable SVG)
 │   └─ MOZA_MHG_AB6_ref.{png,svg} · MOZA_MTQ_ref.{png,svg} · README.md · CLAUDE.md
 ├─ reference/                ← bulk reference material
-│   └─ SC_KEYBINDS_DATABASE_v4.10.md · MOZA_BINDINGS.html · ISSUES.md (the dated issue log) · PERFORMANCE.md (frame-rate tools) · README.md · CLAUDE.md
+│   └─ SC_KEYBINDS_DATABASE_v5.0.md · MOZA_BINDINGS.html · ISSUES.md (the dated issue log) · PERFORMANCE.md (frame-rate tools) · README.md · CLAUDE.md
 └─ tools/                    ← regeneration + validation scripts (run from the project root)
     └─ gamedata.py · validate_actionmaps.py · test_validate_actionmaps.py · cockpit_preset.py · test_cockpit_preset.py · cockpit_preset_fixture/ · regen_cards.py · headless.py · test_headless.py · test_headless_scan.py · scbot.py · test_scbot.py · guide.py · scguide/ · scguide_fixture/ · guide_catalog.py · test_guide_catalog.py · guide_catalog_fixture/ · guide_window.py · test_guide_window.py · test_guide_*.py · trade.py · sctrade/ · test_trade_*.py · trade_fixture/ · scsdk.py · test_scsdk.py · scsdk_fixture/ · requirements.txt · README.md · CLAUDE.md
 ```
@@ -193,7 +193,7 @@ Format: **`<device><axis|button>`**
   Nothing else is on any of the five keys in any actionmap (HDG, the sixth key of the block, is *Map*, alone and `press` by stock). All five are loaded and accepted by the game (2026-12-08; FD, ALT and AP at 6:33 and 6:37 PM). Four are confirmed working in a ship that evening, by the dashboard's recording and the user's reports of 2026-12-09: NAV changed the master mode both ways, SPD engaged the drive on quick taps and drops out of a jump on a press, ALT requested landing, though only on presses short enough that the old `tap` may also have fired, and AP docked the Liberator (`reference/ISSUES.md` items 34 and 35). FD is confirmed working in a ship on the morning of 2026-12-09, by the dashboard's recording and the log: a press of 237 ms took the Golem OX through the jump point at the Pyro Gateway, also short enough that the old `tap` may have fired (`reference/ISSUES.md` item 35). The two later sessions of 2026-12-09 (11:26 AM and 2:40 PM) did not change that: in the dashboard's recordings and the log **[seen]**, every FD and ALT press followed by its action was 250 ms or shorter, and the ALT presses past 0.25 s fell in bursts in which no press got an answer, short ones included, which shows nothing either way **[inferred]** (`reference/ISSUES.md` item 35). The sessions of the evening of 2026-12-09 and of 2026-12-10 did not either: two ALT presses of 254 ms and one of 250 ms got their answer, and the FD press that made its jump was 236 ms **[seen, the recordings and the log]**; 254 ms is past 0.25 s by the dashboard's measure, but too near it to show how the game judged the press **[inferred]** (`reference/ISSUES.md` item 35). The NAV key does not settle it for them: since the change it has changed the master mode on every press the dashboard measured at 250 to 269 ms (7 of 7), but under the old `tap` 16 of 28 such presses did too **[seen, the recordings; each change paired with its press by timing]**, so a length that near 0.25 s does not say how the game judged the press **[inferred]** (`reference/ISSUES.md` item 34). So on FD and ALT a press clearly past 0.25 s firing, what the press mode adds, is still to be seen.
 
   **The twelve, since 2026-12-18** (`reference/ISSUES.md` item 40): the user's words, "update the other MTQ buttons as well so they work on just press ... it works better on my rig", and then all of the one-shot buttons still on a stock mode that waits for a release or a hold. Each keeps its action and input and gains the mode:
-  - *Toggle Missile Operator Mode* on the MHG upper thumb button (`js1_button4`). Its stock mode is `press` in 4.10, so the attribute changes nothing there, and `tap` in the 5.0 PTU builds **[PTU build, provisional]**; named, it keeps the press when 5.0 comes.
+  - *Toggle Missile Operator Mode* on the MHG upper thumb button (`js1_button4`). Its stock mode was `press` in 4.10 and is `tap` in 5.0 **[game]**; named, it keeps the press.
   - *Light Amplification Toggle* (LAMP) on A4 (`js2_button4`), the speed limiter's and G-safe's encoder presses (`js2_button13`, `js2_button16`), the COM hat's five inputs (`js2_button57` pin, `58` closest hostile, `59` cycle pinned, `60` and `61` cycle all back and forward) and the camera-cycle press of the left module's mini-stick (`js2_button62`): stock `tap`, which fires only on a release within 0.25 s **[game]**.
   - *Toggle Fire Left* / *Right* on A2 / A3 (`js2_button2`, `js2_button3`): stock `smart_toggle`, which fires on the press and again on a release after 0.25 s **[game]**, so a hold fired the beam only while held **[inferred from its flags]**; on the press each press toggles.
 
@@ -316,7 +316,7 @@ Button indices come directly from the MOZA configurator diagrams (`diagrams/MOZA
 
 Every binding currently in `MOZA.xml`, grouped by action map, with the official in-game label and what it does. **Input** = the XML `input=` value; **Control** = where that is on the hardware. The file holds **124 bindings + 16 clears across 23 actionmaps** (12 clears of game defaults, and 4 that empty slots an earlier version of this profile filled), one joystick `<rebind>` per action (the clears have their own tables at the end of this section). Beside the rig's, it holds **3 Xbox controller rebinds and 5 controller clears** since 2026-12-15, for the hand-held tractor beam on foot: a trial in its fourth layout, loaded and accepted on 2026-12-15 and working on foot by the user's word, in its own table, *Hand-held tractor beam on the Xbox controller*, and counted apart from the rig's. Two rebinds are in `tractor_beam` and one, *Interaction Mode* on Y, in `player_choice`; the clears are all in `tractor_beam`. The three rebinds and one clear sit beside a joystick line in the same `<action>`, one per device type (§2.5).
 
-> **Labels are the exact strings the 4.10 Keybindings menu shows** (from `global.ini`), so you can find an action in-game by searching for it. Two are worth knowing because the game's wording is unhelpful: `v_starmap` is listed simply as *Map*, and the game labels **both** `v_lights_on` and `v_lights_off` *Headlights (Enable)* - a CIG label slip; the tables below keep "Off" for the second one.
+> **Labels are the exact strings the 5.0 Keybindings menu shows** (from `global.ini`), so you can find an action in-game by searching for it. Two are worth knowing because the game's wording is unhelpful: `v_starmap` is listed simply as *Map*, and the game labels **both** `v_lights_on` and `v_lights_off` *Headlights (Enable)* - a CIG label slip; the tables below keep "Off" for the second one.
 
 ### Power management - `spaceship_power`
 
@@ -338,13 +338,13 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 
 ### Ship systems & utilities - `spaceship_general`, `seat_general`
 
-Flight Ready is in `spaceship_general`. MTQ toggle A's six door and port actions are in `seat_general` since 2026-12-18, for Star Citizen 5.0, whose PTU builds define them there and no longer in `spaceship_general` **[PTU, provisional]**; until then they sat in `spaceship_general`, where 4.10 defines them (`reference/ISSUES.md` item 41).
+Flight Ready is in `spaceship_general`. MTQ toggle A's six door and port actions are in `seat_general` since 2026-12-18, for Star Citizen 5.0, which defines them there and no longer in `spaceship_general` **[game, build 5.0.205.33738]**; until then they sat in `spaceship_general`, where 4.10 defined them (`reference/ISSUES.md` item 41).
 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
 | `js2_button24` | MTQ 3-pos rocker (right) | `v_flightready` → *Flight / Systems Ready* | One-press full startup: power + avionics + engines + shields to flight-ready. Toggle - press again to spin down. **The startup is seen in the dashboard's recordings of 2026-12-09 and 12-10, the spin-down is not:** of 20 presses from the pilot's seat with the engines off, 18 brought the power up (the engines 2.6 to 5.0 s after the press), and the one press with everything on turned nothing off. Not confirmed, by the both-ways rule for a toggle (`reference/ISSUES.md` item 36). |
 | `js2_button25` | MTQ **toggle A** up | `v_unlock_all_doors` + `v_open_all_doors` + `v_unlock_all_ports` → *Port Unlock All* | **All three** share this throw: unlocks **and** opens all doors/ramps, and unlocks all ports - "open up the ship". The ports were added on 2026-12-01 at the user's request (`reference/ISSUES.md` item 32). **Confirmed in flight by the user on 2026-12-02: toggle A worked both ways, doors and ports.** That was with the three in `spaceship_general`, on 4.10. **In `seat_general` since 2026-12-18**, the user's choice for 5.0 (`reference/ISSUES.md` item 41): same switch, same jobs, only the map changes. Toggle A's move to seat_general for 5.0 is written, not yet loaded in the game. |
-| `js2_button26` | MTQ **toggle A** down | `v_lock_all_doors` + `v_close_all_doors` + `v_lock_all_ports` → *Port Lock All* | **All three** share this throw: closes **and** locks every door, and locks all ports - "seal the ship". Ports added with the unlock (item 32), and confirmed with it (2026-12-02, above); the stock *Port Lock Toggle All* (Right Alt + K, in `seat_general` too in the 5.0 PTU builds) stays on the keyboard. In `seat_general` since 2026-12-18 with the unlock, for 5.0, and like it written, not yet loaded (item 41). |
+| `js2_button26` | MTQ **toggle A** down | `v_lock_all_doors` + `v_close_all_doors` + `v_lock_all_ports` → *Port Lock All* | **All three** share this throw: closes **and** locks every door, and locks all ports - "seal the ship". Ports added with the unlock (item 32), and confirmed with it (2026-12-02, above); the stock *Port Lock Toggle All* (Right Alt + K, in `seat_general` too in 5.0) stays on the keyboard. In `seat_general` since 2026-12-18 with the unlock, for 5.0, and like it written, not yet loaded (item 41). |
 
 ### Lights - `lights_controller`
 
@@ -396,7 +396,7 @@ Flight Ready is in `spaceship_general`. MTQ toggle A's six door and port actions
 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
-| `js1_button4` | MHG upper thumb button | `v_toggle_missile_mode` → *Toggle Missile Operator Mode* | Switches the seat between **gun** and **missile** operator interfaces. **Fires on the press since 2026-12-18** (`activationMode="press"`, the user's choice, §2.3; stock `press` in 4.10, `tap` in the 5.0 PTU builds **[PTU build, provisional]**, `reference/ISSUES.md` item 40). The missile-mode button's press mode is written, not yet loaded or flown. |
+| `js1_button4` | MHG upper thumb button | `v_toggle_missile_mode` → *Toggle Missile Operator Mode* | Switches the seat between **gun** and **missile** operator interfaces. **Fires on the press since 2026-12-18** (`activationMode="press"`, the user's choice, §2.3; stock `press` in 4.10, `tap` in 5.0 **[game]**, `reference/ISSUES.md` item 40). The missile-mode button's press mode is written, not yet loaded or flown. |
 | `js2_button17` | MTQ mode knob - detent 1 (full CCW) | `v_set_guns_mode` → *Set Guns Operator Mode* | Sets the seat to **Guns** operator mode. **Default park position** for the knob (combat-ready). |
 | `js2_button18` | MTQ mode knob - detent 2 | `v_set_missile_mode` → *Set Missile Operator Mode* | Sets **Missile** operator mode. Overlaps the quick gun↔missile toggle on `js1_button4` (deliberate set vs fast flip). |
 | `js2_button19` | MTQ mode knob - detent 3 (center) | `v_set_scan_mode` → *Set Scanning Operator Mode* | Selects the **Scanning** operator mode (radar/ping). |
@@ -633,7 +633,7 @@ The MHG trigger and hats are deliberately **shared** across flight, mining, and 
 | `js2_button57` (MTQ COM hat press) | Pin selected target | - | Tractor beam reset rotation (trial) |
 | `js2_button1–3` (MTQ A1–A3) | - | Jettison (A1, hold) | Fire left / right (A2 / A3) |
 
-This is normal and intended - only one of these action maps is "live" at a time. **The reuse is safe only because these maps are operator-gated** (weapons/missiles/mining/salvage/targeting are never simultaneously live). The tractor-beam trial's map is the game's on-foot `tractor_beam`, not an operator mode's map; in the OX's seat its beam works only in Salvage mode, so its three buttons are ones whose other actions are dead there (§4 *Tractor beam*). Always-active maps (power, defensive, movement, view, **and `seat_general`**) are deliberately **not** reused this way - that's why the AB6-wing power panel, the WPN-hat shield faces and the left-hat countermeasures are single-purpose. `seat_general` (missile-mode toggle, look-behind, the mode knob) is live in *every* operator mode; the one past breach of this rule was the mining-laser switch sharing `js1_button4` with the missile-mode toggle (`reference/ISSUES.md` item 18). The knob's detents 4 and 5 also carry the Golem OX's tractor view since 2026-12-14 (out on 4, in on 5): each shares its detent on purpose with the mode it sets, like the door pairs, and the exit sits in `turret_movement`, the turret's own map (§4 *Mode switching & LAMP*). Since 2026-12-18 `seat_general` also holds MTQ toggle A's six door and port actions, which Star Citizen 5.0 files there **[PTU, provisional]**: they share their two throws with each other on purpose, as in `spaceship_general` before, and with nothing in any other map (§4 *Ship systems & utilities*, `reference/ISSUES.md` item 41).
+This is normal and intended - only one of these action maps is "live" at a time. **The reuse is safe only because these maps are operator-gated** (weapons/missiles/mining/salvage/targeting are never simultaneously live). The tractor-beam trial's map is the game's on-foot `tractor_beam`, not an operator mode's map; in the OX's seat its beam works only in Salvage mode, so its three buttons are ones whose other actions are dead there (§4 *Tractor beam*). Always-active maps (power, defensive, movement, view, **and `seat_general`**) are deliberately **not** reused this way - that's why the AB6-wing power panel, the WPN-hat shield faces and the left-hat countermeasures are single-purpose. `seat_general` (missile-mode toggle, look-behind, the mode knob) is live in *every* operator mode; the one past breach of this rule was the mining-laser switch sharing `js1_button4` with the missile-mode toggle (`reference/ISSUES.md` item 18). The knob's detents 4 and 5 also carry the Golem OX's tractor view since 2026-12-14 (out on 4, in on 5): each shares its detent on purpose with the mode it sets, like the door pairs, and the exit sits in `turret_movement`, the turret's own map (§4 *Mode switching & LAMP*). Since 2026-12-18 `seat_general` also holds MTQ toggle A's six door and port actions, which Star Citizen 5.0 files there **[game]**: they share their two throws with each other on purpose, as in `spaceship_general` before, and with nothing in any other map (§4 *Ship systems & utilities*, `reference/ISSUES.md` item 41).
 
 ---
 
@@ -754,13 +754,12 @@ Open or waiting on the user (the item has the detail):
   salvage beam (js2 2 / 3), the speed limiter and G-safe presses (js2 13 / 16), the COM hat's five
   inputs (js2 57 to 61) and the camera-cycle press (js2 62); A1's jettison stays a hold. Written and
   checked (`gamedata.py check` 144 OK), not yet loaded or flown. After the load, `validate_actionmaps.py`
-  should list all twelve `OK`; whether the game writes back a mode equal to the stock one (the
-  missile toggle's `press` in 4.10) is not known **[verify]**.
+  should list all twelve `OK`: in 5.0 the missile toggle's stock mode is `tap` **[game]**, so its
+  `press` differs from stock like the others'.
 - **Item 41:** MTQ toggle A's six door and port actions (js2 25 / 26) move from `spaceship_general`
   to `seat_general` for 5.0 (2026-12-18, the user's choice: same switch, same jobs, only the map
-  changes). Written on the branch `prep-5.0-toggle-a`, to go onto `main` on 5.0's LIVE day once
-  `gamedata.py check` against LIVE's own files shows the six in `seat_general`; on 4.10 the branch
-  gives 6 `WRONG-MAP`. Open: the load on 5.0 (`validate_actionmaps.py` should list the six `OK` in
+  changes). On `main` since 5.0's LIVE day, 2026-12-18: `gamedata.py check` against LIVE's own files
+  gives 144 OK and 0 `WRONG-MAP`. Open: the load on 5.0 (`validate_actionmaps.py` should list the six `OK` in
   `seat_general`; whether the saved profile's old `spaceship_general` lines then show as `LEFTOVER`
   is not known **[verify]**), and a flight with toggle A both ways.
 
@@ -791,7 +790,7 @@ The dashboard's service runs it by itself at each start when its inputs changed
 `Data.p4k` with read, write and delete sharing (on Windows) and read its directory in 8 MiB pieces
 (about 80 MB of memory, under a second).
 
-`catalog` names the file after the build's branch version (`sc-alpha-4.10.0` → `v4.10`), so hotfixes
+`catalog` names the file after the build's branch version (`sc-alpha-5.0.0` → `v5.0`), so hotfixes
 inside one patch line overwrite the same file. **After it runs, update the version referenced at the
 top of this `CLAUDE.md`, in the folder-layout block, in §9, in `README.md` and in the two `reference/`
 docs** if the name changed.
@@ -827,7 +826,8 @@ order, and `patch --online` the fetches ([`tools/CLAUDE.md`](tools/CLAUDE.md), `
      description references.
 2. **Version.** Read from `…\LIVE\build_manifest.id` (JSON: `Branch`, `Version`,
    `RequestedP4ChangeNum`, `BuildDateStamp`). The manifest does **not** contain the marketing patch
-   number - build `4.10.201.48085` on branch `sc-alpha-4.10.0` is what the launcher calls Alpha 4.10.3.
+   number - build `4.10.201.48085` on branch `sc-alpha-4.10.0` was what the launcher called Alpha 4.10.3;
+   build `5.0.205.33738` is on branch `sc-alpha-5.0.0`.
 3. **Render.** One Markdown table per actionmap, in the game's own order.
 4. **Other useful entries in the same archive** (not used by the tool, handy for research):
    `Data\Libs\Config\Mappings\layout_*.xml` are CIG's stock device layouts in the same format as
@@ -1003,7 +1003,7 @@ so the page can be built from fields alone. Every field is described in
 
 ## 9. Reference links
 
-- **Local master catalog:** [`reference/SC_KEYBINDS_DATABASE_v4.10.md`](reference/SC_KEYBINDS_DATABASE_v4.10.md)
+- **Local master catalog:** [`reference/SC_KEYBINDS_DATABASE_v5.0.md`](reference/SC_KEYBINDS_DATABASE_v5.0.md)
 - **Star Citizen wiki - Controls:** <https://starcitizen.tools/Guide:Controls>
 - **Master Modes / IFCS:** <https://starcitizen.tools/Flight_system>
 - **ESP (Enhanced Stick Precision):** <https://starcitizen.tools/ESP>
@@ -1027,10 +1027,10 @@ they belong to `view_director_mode`, not `spaceship_view`.)
 | **Game export** `…\StarCitizen\LIVE\user\client\0\Profiles\default\actionmaps.xml` | The game's **normalized copy of the currently-loaded profile** - every *accepted*, non-default binding filed under its true actionmap, plus the device each joystick instance resolved to. | **Proof of acceptance.** Only as fresh as the last in-game profile load - check its timestamp. Its `<options … Product=…>` lines also record which physical device was `js1`/`js2` in that session (§1). |
 
 > **The same action name can exist in more than one actionmap.** `v_pitch`, `v_yaw`, `v_view_yaw`,
-> `v_view_pitch`, `v_flightready`, the door actions and `v_starmap` each have a ship copy and a
+> `v_view_pitch`, `v_flightready` and `v_starmap` each have a ship copy and a
 > ground-vehicle copy. They are separate bindings - a rebind or clear under one map does not touch the other.
-> The door and port actions have one copy in the 5.0 PTU builds, in `seat_general` **[PTU, provisional]**,
-> where toggle A's six go on 5.0's LIVE day (`reference/ISSUES.md` item 41).
+> The door and port actions had the two copies in 4.10 and have one in 5.0, in `seat_general` **[game]**,
+> where toggle A's six are since 5.0's LIVE day (`reference/ISSUES.md` item 41).
 
 ### 10.2 Why the game export doubles as a validator
 
@@ -1452,6 +1452,15 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > there any more), the usual 11 `NOT-IN-EXPORT`, exit 1 **[seen]**. After the load on 5.0 the six
 > should be `OK` in `seat_general`; whether 5.0 drops the saved profile's `spaceship_general` lines,
 > whose actions it no longer defines there, or keeps them as `LEFTOVER` is not known **[verify]**.
+>
+> **State on 2026-12-18, 5.0 on LIVE (build `5.0.205.33738`, change 13468618):** the branch is merged,
+> so `MOZA.xml` on `main` has toggle A's six in `seat_general`. Step 1 against LIVE's own files, game
+> closed (5:20 PM): 144 OK, 0 unknown, 0 wrong-map, 0 multi-bind, no `PAD-INPUT`, exit 0, the same
+> two ghost lists, and *Gamepad rebinds in this profile: 8* with no `shares on foot:` line **[seen]**.
+> Of the profile's actions the catalog shows one other change from 4.10: the stock mode of *Toggle
+> Missile Operator Mode* is `tap` now **[game]**. Not loaded in 5.0 yet, so step 2 waits for the first
+> load and quit.
+
 ---
 
 ## 11. Fleet - what each ship uses
@@ -1597,4 +1606,4 @@ commit `451396d`; the Prospector's, commit `7ea496a`).
 
 ---
 
-*Last reviewed for Star Citizen Alpha 4.10.3 - build `4.10.201.48085` (2026-11-20). Update the version stamp and the catalog file when you refresh the database.*
+*Last reviewed for Star Citizen Alpha 5.0 - build `5.0.205.33738` (2026-12-18). Update the version stamp and the catalog file when you refresh the database.*
