@@ -1598,6 +1598,68 @@
     }));
   }
 
+  /* Stage B5 of plan T1009 (design T1012, D3): the contract the game tracks (`tracked`, STATE.md "`now`"), which
+     only 5.0's path sends. Now draws it in the place of the log's compact card, Combat and Cargo as a block of its
+     own under the view's head. Every word is the model's but the captions and what a null stands for; the giver,
+     the title and the objective are the game's own texts and go through t() and lead() alone (text and `title`,
+     never markup: PG-4). Not sent (missing) or nothing tracked (null): the views are today's.
+     What gives way: on Now the block as the log's card (3); on Combat and Cargo TRACKED_CUT, under every other
+     level of the two views, so it is the last to go. */
+  const TRACKED_CUT = 1.8;
+  const CON_NEW_MS = 15000;                          // how long "New" stands beside an objective whose text changed
+  const conNew = { seen: null, until: 0 };           // the revision and objective drawn last; when the tag goes (performance.now())
+  /* Whether "New" stands beside the objective of the card being drawn: from a payload whose revision and
+     objective both differ from the ones drawn last, for CON_NEW_MS, over the views (one memory for the page).
+     Nothing tracked, and details not here yet (`wait`), forget what was drawn: what follows is a first draw. */
+  function trackedNew(x) {
+    if (!x || x.wait) { conNew.seen = null; conNew.until = 0; return false; }
+    const was = conNew.seen, now = performance.now();
+    if (was && x.objective && x.revision !== was.revision && x.objective !== was.objective) conNew.until = now + CON_NEW_MS;
+    conNew.seen = { revision: x.revision, objective: x.objective };
+    return now < conNew.until;
+  }
+  function trackedOf(m) {              // the view's tracked contract, or null: not sent, or nothing tracked
+    if (m.tracked === null) trackedNew(null);
+    return m.tracked && typeof m.tracked === "object" ? m.tracked : null;
+  }
+  function trackedPay(c) {             // a contract of the log's: its pay as the model words it, else the older `reward`
+    const pay = c.payout && typeof c.payout === "object" ? trkStr(c.payout.pay) : null;
+    return pay ? h("p", "contract__pay num", pay)
+      : c.reward ? h("p", "contract__reward", h("b", "num", c.reward), h("span", "", "aUEC")) : null;
+  }
+  function conStaleKey() {             // the band's words and mark for a stream that has stopped
+    return h("p", "stale-key", icon("warn"), "No new readings");
+  }
+  /* `log`: on Now the block's data, whose `contract` gives the pay (only for the same contract) and which draws
+     `also`; null on Combat and Cargo, where the view's own card stands under this one. */
+  function trackedCard(x, log, live) {
+    const objective = x.wait ? "?" : trkStr(x.objective);
+    const obj = h("li", "obj obj--now", h("span", "obj__n", "•"),
+                  lead("span", "obj__t" + (x.wait || !objective ? " obj__none" : ""), objective || "No objective shown in the game", "sentence", 3));
+    if (trackedNew(x) && objective) {
+      const tag = h("span", "obj__new", "New");
+      obj.appendChild(tag);
+      live.push(() => { if (tag.parentNode && performance.now() >= conNew.until) { tag.remove(); queueFit(); } });
+    }
+    const done = x.wait ? "?" : trkStr(x.progress);
+    const left = x.wait ? null : x.out === true ? h("span", "contract__left contract__left--out", icon("stop"), "Time is up")
+      : trkStr(x.left) ? h("span", "contract__left", x.left) : null;
+    return h("article", "contract contract--compact contract--tracked" + (x.stale ? " is-stale" : ""),
+             h("header", "contract__head",
+               h("p", "contract__giver", h("span", "contract__from", "From"), t("b", "", x.wait ? "?" : trkStr(x.giver) || "No giver")),
+               h("span", "contract__tag", "Tracked in game"),
+               log && log.contract && x.same === true && !x.wait ? trackedPay(log.contract) : null),
+             t("h2", "contract__title", x.wait ? "?" : trkStr(x.title) || "?", 2),
+             h("ol", "objs", obj),
+             done || left ? h("p", "contract__count", done ? h("span", "contract__done", done) : null, left) : null,
+             log && trkStr(x.also) ? t("p", "contract__also", x.also, 1) : null,
+             x.stale ? conStaleKey() : null);
+  }
+  function trackedBlock(m) {           // Combat's and Cargo's block, or null
+    const x = trackedOf(m);
+    return x ? B("tracked", "con-tracked", x, (d, live) => cut(trackedCard(d, null, live), TRACKED_CUT)) : null;
+  }
+
   /* The contract, as every view draws it. `kind`: "compact" (only the current objective),
      "normal" or "full" (Mission: the current one larger). `stops` replaces the objectives with
      a checklist of a haul's stops (Cargo). */
@@ -1609,12 +1671,10 @@
      `payout.rep`, `blueprints` and `partial` are the tracker's. A block with none of these keys (a
      service from before the tracker) draws exactly as before. */
   function contractCard(c, kind, stops, briefAt) {
-    const pay = c.payout && typeof c.payout === "object" ? trkStr(c.payout.pay) : null;
     const head = h("header", "contract__head",
                    h("p", "contract__giver", h("span", "contract__from", "From"), t("b", "", c.giver || "Unknown giver")),
                    c.kind_name ? t("span", "contract__kind", c.kind_name) : null,
-                   pay ? h("p", "contract__pay num", pay)
-                       : c.reward ? h("p", "contract__reward", h("b", "num", c.reward), h("span", "", "aUEC")) : null);
+                   trackedPay(c));
     let line = null;
     if (trkStr(c.line)) {
       line = h("button", "contract__line", icon("flag"), c.line);
@@ -2189,7 +2249,11 @@
                                                       d.run ? h("span", "act__next-run", d.run) : null), 3)));
     }
     if (m.materials) out.push(B("mats", "now__mats frame", m.materials, (d) => cut(matsPane(d), 2)));
-    if (m.contract) out.push(B("con", "now__contract", m.contract, (d) => cut(contractCard(d, "compact", null, 3.2), 3)));
+    const tracked = trackedOf(m);      // stage B5: the contract the game tracks, in the place of the log's
+    if (tracked || m.contract) {
+      out.push(B("con", "now__contract", { tracked: tracked, contract: m.contract || null }, (d, live) =>
+        cut(d.tracked ? trackedCard(d.tracked, d, live) : contractCard(d.contract, "compact", null, 3.2), 3)));
+    }
     const hereLines = digest ? strList(digest.lines) : [];
     const picked = m.picked && typeof m.picked === "object" && (pkStr(m.picked.ores) || pkStr(m.picked.place)) ? m.picked : null;
     const crafts = nowCrafts(m.crafts);
@@ -2225,7 +2289,7 @@
       }));
     }
     // a service with a `picks` block: no plan is no news, the place leads (stage P5); an older one says so
-    if (!picks && !hasPlan && !main && !m.materials && !m.contract && !(b.plan && b.plan.loaded)) {
+    if (!picks && !hasPlan && !main && !m.materials && !m.contract && !tracked && !(b.plan && b.plan.loaded)) {
       out.push(emptyBlock("No plan loaded", "The plan's steps, materials and timers show here once there is one."));
     }
     return out;
@@ -2242,28 +2306,64 @@
              d.first ? t("p", "mats__first", d.first) : null);
   }
 
+  /* Travel's quantum part (plan T1009 stage B3, design T1012 D1): the model's `qt` (STATE.md, "`travel`"), which only
+     Star Citizen 5.0's stream gives. Without it, or null (not seated, no quantum drive), the "Heading to" frame is
+     drawn as before. Every word, percent, time and distance is the model's, drawn as sent, and "?" for one it does not
+     know; `dest` is a text of the game's, so it goes to the page as text only. */
+  function qtLine(q) {                       // the drive's state under the log's lines: never toned, no state is a fault
+    const word = cbStr(q.word) || "?", note = cbStr(q.note);
+    return h("p", "qt-state" + (q.busy === true ? " qt-state--busy" : ""), h("span", "qt-state__k", "QT"),
+             h("span", "qt-state__w" + (word === "?" ? " is-unk" : ""), word), note ? h("span", "qt-state__t", note) : null);
+  }
+  function qtColumn(q) {                     // the drive's figures in the clock's place; null: the clock stays
+    const fig = (tag, cls, x) => h(tag, cls + (x && x !== "?" ? "" : " is-unk"), x || "?");
+    if (q.state === "aligning") {
+      const row = (key, part) => {
+        const p = cbObj(part) || {};
+        return [h("span", "qtc__k", key), meter(p.fill, "meter--live"), fig("b", "qtc__v", cbStr(p.text))];
+      };
+      return h("div", "qtc", cap("Quantum drive"), row("Spool", q.spool), row("Calibration", q.calibration));
+    }
+    const eta = cbStr(q.eta), left = cbStr(q.distance);
+    if (q.state !== "traveling" || (!eta && !left)) return null;       // a target with neither: the line's note says so
+    return h("div", "dest__clock", cap("Arrival in"), fig("b", "dest__fig dest__fig--eta num", eta),
+             left ? h("p", "dest__dist" + (left === "?" ? " is-unk" : ""), left + " left") : null);
+  }
+  function qtStaleKey() {                    // at the frame's foot while the values are the last ones
+    return h("p", "stale-key", icon("warn"), RO_KEY_STALE);
+  }
+
   function vTravel(m, b) {
     const out = [];
     out.push(B("dest", "dest frame", { dest: m.dest, since: m.since_ms, since_text: m.since_text, label: m.clock_label,
-                                       from: m.from, fuel: m.fuel, obstructed: m.obstructed }, (d, live) => {
+                                       from: m.from, fuel: m.fuel, obstructed: m.obstructed, qt: m.qt }, (d, live) => {
+      const qt = cbObj(d.qt), named = qt ? cbStr(qt.dest) : null;      // stage B3: the game's name for the target leads the log's
       const main = h("div", "dest__main", cap("Heading to"));
-      if (d.dest) {
-        main.appendChild(lead("p", "dest__name", d.dest.short || d.dest.name, "name", 1));
-        const subs = [d.dest.name && d.dest.name !== d.dest.short ? d.dest.name : null, d.dest.sub].filter(Boolean).join(" · ");
+      if (d.dest || named) {
+        const log = d.dest || {};
+        main.appendChild(lead("p", "dest__name", named || log.short || log.name, "name", 1));
+        const subs = [log.name && log.name !== log.short && log.name !== named ? log.name : null, log.sub].filter(Boolean).join(" · ");
         if (subs) main.appendChild(t("p", "dest__sub", subs, 2));
       } else {
         main.appendChild(h("p", "dest__name dest__name--none", "No destination"));
         main.appendChild(h("p", "dest__sub", "No quantum target is set"));
       }
       const via = [d.from ? "From " + d.from : null, d.fuel ? "fuel estimate " + d.fuel : null].filter(Boolean).join(" · ");
-      if (via) main.appendChild(t("p", "dest__via", via));
+      if (via && (d.dest || !named)) main.appendChild(t("p", "dest__via", via));
+      if (qt) main.appendChild(qtLine(qt));
       if (d.obstructed) main.appendChild(h("p", "dest__warn", icon("warn"), "The game says the destination is obstructed"));
-      const n = h("div", "", main);
-      if (num(d.since)) {
+      const n = h("div", "", main), figures = qt ? qtColumn(qt) : null;
+      if (figures) {                                                   // stage B3: the drive's figures in the clock's place
+        n.appendChild(figures);
+      } else if (num(d.since)) {
         const fig = h("b", "dest__fig num");
         const since = d.since;
         live.push((now) => setText(fig, hms(now - since)));
         n.appendChild(h("div", "dest__clock", cap(d.label || "Since the target was set"), fig, d.since_text ? h("p", "dest__since", d.since_text) : null));
+      }
+      if (qt && qt.stale === true) {
+        for (const part of n.children) part.classList.add("is-stale-part");
+        n.appendChild(qtStaleKey());
       }
       return n;
     }));
@@ -2942,6 +3042,8 @@
     // stage CB2 part B2: with no contract and no card, the head's quiet way to the contract table (`s4`), only
     // while the payload has a `contracts` picks group and the contract catalog a revision (`s6`: none)
     const out = [headBlock("combat", m.where, b, undefined, !m.contract && !cards.length && ctCatalogNamed(b) ? "contracts" : null)];
+    const tracked = trackedBlock(m);   // stage B5: the contract the game tracks, in a ship and on foot
+    if (tracked) out.push(tracked);
     const est = cbStr(m.after_est_from) && cards.some((c) => c.pay_from === "estimate") ? m.after_est_from : null;
     const fams = cards.length ? famsBlock(cards, m.after_more, est) : null;
     if (m.on_foot) {
@@ -3819,6 +3921,8 @@
     // contract, no trade, no card, no buy-here) and while the goods catalog has a revision
     const quiet = !m.contract && !man && !m.trade && !cgGoodsOf(m).length && !cgBuyHereOf(m) && gtCatalogNamed(b);
     const out = [headBlock("cargo", m.head, b, undefined, quiet ? "goods" : null)];
+    const tracked = trackedBlock(m);   // stage B5: the contract the game tracks
+    if (tracked) out.push(tracked);
     // stage CG2 part A1: with a manifest (from one contract on) its figures, its stops and the record
     const manFigs = (d) => [cgLeftFig(d.man.left, d.man.total), cgGridFig(d.man.grid)];
     // No stop under way: the next step leads (the model's `next` when it has one, else the trade's
@@ -8666,7 +8770,12 @@
      - A level is drawn in its color alone, the numeral and its meter: the accent (the user's base color)
        at ok, amber at warn, red at bad; the service's level words are not shown (DECISIONS ST-17).
      - The line form (under the rig reference) puts the items at a level first, bad then warn, and counts
-       the ones that wrapped out of sight as "+N": measured after a change, only in that form. */
+       the ones that wrapped out of sight as "+N": measured after a change, only in that form.
+     - The game's server numbers (the event's `server`, 5.0 with its Debug Info option on; plan T1009 stage
+       B6b, design T1012 D4): the line "Server" (its frame rate, ping and packet loss) before priority 2,
+       in the settings line's row in the full form, and SRV and PING among the line form's items. Their
+       cells are in the panel only while the events carry the key (stServer), so without it the panel is the
+       one above; the service words `?` and `–` itself there, and stWrite reads them as no value. */
   const STATS_STALE_MS = 3500;         // no stats event for this long: every value "?"
   const STATS_LEVEL = { ok: "lv-ok", warn: "lv-warn", bad: "lv-bad" };   // a level -> its class (its color alone, ST-17)
   const STATS_STATES = new Set(["off", "capture_off", "starting", "capturing", "no_frames", "unavailable", "failed"]);
@@ -8755,10 +8864,15 @@
     x.items = [item("fps", "FPS", ""), item("temp", "GPU", "°C"), item("gload", "GPU", "%"), item("cload", "CPU", "%")];
     x.line = h("div", "st__line", x.items.map((c) => c.box));
     x.more = h("span", "st__more");
-    ui.stats.append(x.fps.box, h("div", "st__tiles", x.temp.box, x.gload.box, x.cload.box),
-                    h("div", "st__p2w", h("div", "st__sub", x.lim, h("span", "", "1% low ", x.low), h("span", "", x.ms, " ms")),
-                      h("div", "st__p2", x.power.box, x.vram.box, x.mem.box, x.cpow.box)),
-                    x.set, x.line, x.more);
+    x.p2w = h("div", "st__p2w", h("div", "st__sub", x.lim, h("span", "", "1% low ", x.low), h("span", "", x.ms, " ms")),
+              h("div", "st__p2", x.power.box, x.vram.box, x.mem.box, x.cpow.box));
+    ui.stats.append(x.fps.box, h("div", "st__tiles", x.temp.box, x.gload.box, x.cload.box), x.p2w, x.set, x.line, x.more);
+    // the game's server numbers: the line, and the line form's items with two of them after the frame rate;
+    // made here, put into the panel by stServer
+    x.srv = { on: false, cells: [item("fps", "FPS", ""), item("ping", "Ping", "ms"), item("loss", "Loss", "%")],
+              more: [item("srv", "SRV", "fps"), item("ping", "PING", "ms")], pc: x.items };
+    x.srv.line = h("div", "st__srv", h("span", "st__k st__src", "Server"), x.srv.cells.map((c) => c.box));
+    x.srv.all = [x.items[0], ...x.srv.more, ...x.items.slice(1)];
     return x;
   }
 
@@ -8788,9 +8902,11 @@
     if (stp.on && !stp.stale && Date.now() - stp.at > STATS_STALE_MS) drawStats(null);
   }
 
-  /* One value written: `v` is the event's {text, of, fill, level, word}, or null; `none` draws "–". */
+  /* One value written: `v` is the event's {text, of, fill, level, word}, or null; `none` draws "–". The
+     service's own "?" or "–" for a text (the server numbers) is no value: drawn as that mark, without a unit. */
   function stWrite(c, v, none) {
-    const text = v ? stStr(v.text) : null;
+    let text = v ? stStr(v.text) : null;
+    if (text === "?" || text === "–") { none = text === "–"; text = null; }
     const lv = text !== null && STATS_LEVEL[v.level] ? v.level : null;
     setText(c.v, text !== null ? text : none ? "–" : "?");
     const tot = text !== null && c.tot ? stStr(v.of) : null;
@@ -8803,6 +8919,21 @@
       if (c.fill !== fill) { c.fill = fill; c.meter.style.setProperty("--v", fill); }
     }
     return lv;                         // no word and no mark: a level is its color alone (ST-17)
+  }
+  /* The event's `server` drawn: its line and the line form's two items put in with the first event that has
+     the key and taken out with the first that has not; with no event to go by (`d` null: the stale rule)
+     they stay as they are and read "?". Returns the block, or null. */
+  function stServer(d) {
+    const x = stp.cells, srv = x.srv;
+    const s = d ? stObj(d.server) : null;
+    if (d && !!s !== srv.on) {
+      srv.on = !!s;
+      x.items = s ? srv.all : srv.pc;
+      if (s) x.p2w.prepend(srv.line);
+      else for (const n of [srv.line, ...srv.more.map((c) => c.box)]) n.remove();   // stLine puts the two in
+    }
+    if (srv.on) for (const c of srv.cells) stWrite(c, s ? stObj(s[c.name]) : null, false);
+    return s;
   }
   function drawStats(d) {
     const x = stp.cells;
@@ -8831,8 +8962,10 @@
     stWrite(x.mem, d ? stObj(d.mem) : null, false);
     stWrite(x.cpow, cpu ? stObj(cpu.power) : null, false);
     stSettings(d ? stObj(d.settings) : null);
+    const srv = stServer(d);
     // the line form's items: the same values
-    const vals = { fps: fpsV, temp: gpu ? stObj(gpu.temp) : null, gload: gpu ? stObj(gpu.load) : null, cload: cpu ? stObj(cpu.load) : null };
+    const vals = { fps: fpsV, temp: gpu ? stObj(gpu.temp) : null, gload: gpu ? stObj(gpu.load) : null, cload: cpu ? stObj(cpu.load) : null,
+                   srv: srv ? stObj(srv.fps) : null, ping: srv ? stObj(srv.ping) : null };
     for (const c of x.items) c.level = stWrite(c, vals[c.name], c.name === "fps" && none);
     stLine(true);
   }

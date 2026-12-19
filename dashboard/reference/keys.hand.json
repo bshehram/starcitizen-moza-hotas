@@ -12,7 +12,7 @@
                        "spaceship_defensive/v_weapon_countermeasure_decoy_burst_increase", "spaceship_defensive/v_weapon_countermeasure_decoy_burst_decrease",
                        "spaceship_missiles/v_weapon_increase_max_missiles", "spaceship_target_hailing/v_target_hail"]},
   "cargo": {"maps": ["spaceship_docking", "spaceship_general", "tractor_beam"],
-            "first": ["spaceship_general/v_toggle_all_portlocks", "spaceship_docking/v_dock_toggle_view", "tractor_beam/tractor_beam_rotate",
+            "first": ["seat_general/v_toggle_all_portlocks", "spaceship_docking/v_dock_toggle_view", "tractor_beam/tractor_beam_rotate",
                       "tractor_beam/tractor_beam_detach", "tractor_beam/tractor_beam_throw", "tractor_beam/tractor_beam_reset_rotation"]}
  },
  "contexts": {

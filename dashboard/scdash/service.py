@@ -1301,11 +1301,22 @@ SETTING_VALUE_MAX = 32                  # characters of a value the endpoint tak
 CONFIG_DEPTH_MAX = 32                   # a config.json nested deeper is not changed
 CONFIG_SHOWN = "data/config.json"       # how the answers name the file: never by its path
 # T658 stage S5 (plan section 9): `stats.limits`' one word, every pair back to its recommended numbers, and
-# the endpoint's words for a value of another shape and for a pair's name it does not know.
+# the endpoint's words for a value of another shape and for a pair's name it does not know: both name the
+# rows in force (plan T1009 stage B6a, `Service._st_rows`), the two constants the six's.
 STATS_RESET = "recommended"
-STATS_LIMITS_SHAPE = ('limits must be "recommended" or an object of one to %d pairs, like '
-                      '{"fps": {"warn": 45, "bad": 30}}' % len(config.STATS_LIMIT_ROWS))
-STATS_LIMITS_NAMES = "a pair's name must be one of: %s" % ", ".join(row[0] for row in config.STATS_LIMIT_ROWS)
+
+
+def stats_limits_shape(rows):
+    return ('limits must be "recommended" or an object of one to %d pairs, like {"fps": {"warn": 45, "bad": 30}}'
+            % len(rows))
+
+
+def stats_limits_names(rows):
+    return "a pair's name must be one of: %s" % ", ".join(row[0] for row in rows)
+
+
+STATS_LIMITS_SHAPE = stats_limits_shape(config.STATS_LIMIT_ROWS)
+STATS_LIMITS_NAMES = stats_limits_names(config.STATS_LIMIT_ROWS)
 
 
 class SettingRefused(Exception):
@@ -1322,9 +1333,10 @@ def not_a_settings_file(why):
                           % (CONFIG_SHOWN, why))
 
 
-def setting_value(key, value):
+def setting_value(key, value, limit_rows=config.STATS_LIMIT_ROWS):
     """The text a setting is stored as (`theme.base` canonical "r,g,b"), or BadRequest with the
-    endpoint's reason. Judged before the lock: no file is read for it."""
+    endpoint's reason. Judged before the lock: no file is read for it. `limit_rows`: the rows
+    `stats.limits` may name (`stats_limits_value`)."""
     if not isinstance(key, str) or key not in SETTING_KEYS:
         raise BadRequest("key must be one of: %s" % ", ".join(SETTING_KEYS))
     if key == "theme.base":
@@ -1333,7 +1345,7 @@ def setting_value(key, value):
             raise BadRequest("three whole numbers from 0 to 255, like 0,0,255")
         return "%d,%d,%d" % tuple(rgb)
     if key == "stats.limits":                           # T658 stage S5: the word, or one to six pairs
-        return stats_limits_value(value)
+        return stats_limits_value(value, limit_rows)
     if key in SWITCH_KEYS:                              # stage S4 (F3 too): a text on the wire, true or false in the file
         if not isinstance(value, str) or value not in SWITCH_WORDS:
             raise BadRequest("enabled must be one of: %s" % ", ".join(SWITCH_WORDS))
@@ -1348,24 +1360,26 @@ def setting_value(key, value):
     return value
 
 
-def stats_limits_value(value):
+def stats_limits_value(value, rows=config.STATS_LIMIT_ROWS):
     """T658 stage S5 (plan section 9): `stats.limits`' value, judged before the lock as every setting's
     is (no file read): STATS_RESET as it is, or the pairs given as {name: {"warn": int, "bad": int}} in
-    the pop-up's order (config.STATS_LIMIT_ROWS). BadRequest, with nothing written, for: another word
-    or type, an empty object or one of more than six entries (STATS_LIMITS_SHAPE), a name not among the
-    six (STATS_LIMITS_NAMES), a pair that is not an object of exactly `warn` and `bad` ("Frame rate:
-    give warn and bad, and nothing else"), and a pair `config.stats_pair_fault` refuses (a number that
-    is not a whole number within the pair's range, the wrong order, equal numbers), in its words, which
-    name the pair by its label. The pairs are judged in the six's order, and the first fault answers."""
+    the pop-up's order, which is `rows`' (config.STATS_LIMIT_ROWS, the six; plan T1009 stage B6a: with
+    config.STATS_SERVER_ROWS after them when the service draws those, `Service._st_rows`). BadRequest,
+    with nothing written, for: another word or type, an empty object or one of more entries than `rows`
+    (`stats_limits_shape`), a name not in `rows` (`stats_limits_names`), a pair that is not an object of
+    exactly `warn` and `bad` ("Frame rate: give warn and bad, and nothing else"), and a pair
+    `config.stats_pair_fault` refuses (a number that is not a whole number within the pair's range, the
+    wrong order, equal numbers), in its words, which name the pair by its label. The pairs are judged in
+    `rows`' order, and the first fault answers."""
     if isinstance(value, str) and value == STATS_RESET:
         return value
-    if not isinstance(value, dict) or not 1 <= len(value) <= len(config.STATS_LIMIT_ROWS):
-        raise BadRequest(STATS_LIMITS_SHAPE)
-    names = [row[0] for row in config.STATS_LIMIT_ROWS]
+    if not isinstance(value, dict) or not 1 <= len(value) <= len(rows):
+        raise BadRequest(stats_limits_shape(rows))
+    names = [row[0] for row in rows]
     if any(not isinstance(name, str) or name not in names for name in value):
-        raise BadRequest(STATS_LIMITS_NAMES)
+        raise BadRequest(stats_limits_names(rows))
     out = {}
-    for name, label, _unit, _lo, _hi in config.STATS_LIMIT_ROWS:
+    for name, label, _unit, _lo, _hi in rows:
         if name not in value:
             continue
         pair = value[name]
@@ -2591,7 +2605,8 @@ class Service:
         terminal.enabled, "on" or "off" on the wire and true
         or false in the file (409 in a replay), and (plan DX §5.7) page.controls, "show" or "hide",
         (T619 F3, T658 S2, T943 TD2) frames.enabled, stats.enabled and trade.enabled as terminal.enabled, and (T658 S5)
-        stats.limits, "recommended" or one to six pairs merged pair by pair (`_write_limits`),
+        stats.limits, "recommended" or one to six pairs (the rows in force: `_st_rows`) merged pair by
+        pair (`_write_limits`),
         written into config.json,
         then read back through the live look, which is the one way a setting takes effect. Not
         written means not applied: nothing is set from the request itself. The write runs under the
@@ -2599,7 +2614,7 @@ class Service:
         try:
             body = body_fields(req.json, ("key", "value"))
             key = body["key"]
-            value = setting_value(key, body["value"])
+            value = setting_value(key, body["value"], self._st_rows())
         except BadRequest as e:
             return 400, {"error": str(e)}
 
@@ -2787,7 +2802,7 @@ class Service:
     def _settings_in_force(self):
         """The settings the service runs with now (the answer's `settings`; page.controls since
         plan DX §5.7, frames.enabled since T619 F3, stats.enabled since T658 S2, stats.limits since
-        T658 S5: the six pairs in force, {name: {"warn", "bad"}}). The terminal's
+        T658 S5: the pairs in force (`_st_in_force`), {name: {"warn", "bad"}}). The terminal's
         switch as its word on the wire: "on" only in a live instance with it on (a replay runs no
         terminal, whatever `--terminal` lays out)."""
         return {"theme.base": self.theme.text, "theme.appearance": self.theme.appearance,
@@ -4740,7 +4755,8 @@ class Service:
         sources = self._st_factory()
         self._st_gpu = sources.get("gpu")              # T658 stage S5: its `static` once it has opened (R28)
         return sysstatslib.Sampler(sources, publish=self._st_publish, pages=self._st_pages,
-                                   game=self._st_game, limits=self._st_limits_now, live=live, log=self.log)
+                                   game=self._st_game, limits=self._st_limits_now, live=live, log=self.log,
+                                   stream=self._st_stream)
 
     def _st_publish(self, text):
         """The sampler's `publish`, on its own thread: the side event on the state stream."""
@@ -4757,6 +4773,11 @@ class Service:
     def _st_limits_now(self):
         """The sampler's `limits`: the limits in force (one reference, replaced whole by the live look)."""
         return self._st_limits
+
+    def _st_stream(self):
+        """The sampler's `stream` (plan T1009 stage B6a): the last turn's model of the game's stream, or None
+        (one reference, replaced whole by the loop, never changed in place)."""
+        return self._ro_model
 
     def _st_take_switch(self, value):
         """From the live look (`_look_at_theme`), with the judged file's object (None for a missing file,
@@ -4835,32 +4856,45 @@ class Service:
         self._st_started = False
         self._st_sampler.stop()
 
+    def _st_rows(self):
+        """The limits' rows in force: the six (config.STATS_LIMIT_ROWS) and, only in a live instance with
+        `telemetry.source` "sdk", the game's server numbers after them (config.STATS_SERVER_ROWS; plan T1009
+        stage B6a): a replay never shows those. Neither changes in the service's life; `_setup_stats` asks
+        before `_setup_readouts` has set the source, and for `gpu_temp` alone."""
+        if self.mode == "live" and getattr(self, "_ro_source", None) == "sdk":
+            return config.STATS_LIMIT_ROWS + config.STATS_SERVER_ROWS
+        return config.STATS_LIMIT_ROWS
+
     def _st_recommended(self):
-        """T658 stage S5: each pair's recommended numbers, whole (rounded half up), by the levels' own rule
-        (`sysstats.limit_pair` with no limits): config.DEFAULTS' for five, and `gpu_temp`'s from the card's
-        threshold once the GPU source has read it, 83 and 93 before and without one (R28)."""
+        """T658 stage S5: each pair's recommended numbers (of the rows in force), whole (rounded half up), by
+        the levels' own rule (`sysstats.limit_pair` with no limits): config.DEFAULTS', but for `gpu_temp`'s,
+        which are the card's threshold's once the GPU source has read it, 83 and 93 before and without one
+        (R28)."""
         static = getattr(self._st_gpu, "static", None)
         static = static if isinstance(static, dict) else None
+        names = [row[0] for row in self._st_rows()]
         out = {}
         for level_name, (name, _low, _words) in sysstatslib.LEVELS.items():
+            if name not in names:
+                continue
             warn, bad = sysstatslib.limit_pair(level_name, {}, static)
             out[name] = {"warn": _whole_half_up(warn), "bad": _whole_half_up(bad)}
         return out
 
     def _st_in_force(self, rec=None):
-        """T658 stage S5: the six pairs in force, {name: {"warn", "bad"}} in the pop-up's order: the file's
-        usable pair (`config.stats_limits`), else the recommended one."""
+        """T658 stage S5: the pairs in force (`_st_rows`), {name: {"warn", "bad"}} in the pop-up's order: the
+        file's usable pair (`config.stats_limits`), else the recommended one."""
         rec = rec if rec is not None else self._st_recommended()
         held = self._st_limits if isinstance(self._st_limits, dict) else {}
         out = {}
-        for name, *_rest in config.STATS_LIMIT_ROWS:
+        for name, *_rest in self._st_rows():
             given = held.get(name)
             out[name] = {"warn": given["warn"], "bad": given["bad"]} if isinstance(given, dict) else dict(rec[name])
         return out
 
     def _st_block(self):
         """`service.stats` in the message: the switch in force, and (T658 stage S5, plan section 9) the
-        limits' rows the settings pop-up draws, in its order (config.STATS_LIMIT_ROWS): each with its
+        limits' rows the settings pop-up draws, in its order (`_st_rows`): each with its
         label, unit, whether low is bad, the numbers in force, the recommended pair and its range; `custom`
         true when a pair in force is not its recommended one (a pair of the file that differs: one the
         reader refused is not in force). The same in a replay, with `on` false. It changes with the
@@ -4869,7 +4903,7 @@ class Service:
         force = self._st_in_force(rec)
         rows = [{"key": name, "label": label, "unit": unit, "low": name in config.STATS_LOW_IS_BAD,
                  "warn": force[name]["warn"], "bad": force[name]["bad"], "rec": dict(rec[name]), "min": lo, "max": hi}
-                for name, label, unit, lo, hi in config.STATS_LIMIT_ROWS]
+                for name, label, unit, lo, hi in self._st_rows()]
         return {"on": bool(self._st_on), "custom": force != rec, "limits": rows}
 
     def _st_status(self):

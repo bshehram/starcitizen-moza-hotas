@@ -60,7 +60,7 @@
   "frames": {
     "enabled": false
   },
-  "_stats": "The stats panel beside the Events feed: the frame rate (from the frame rate capture above, while it runs), GPU load, temperature, power and memory (from NVIDIA's own nvml.dll), CPU load, CPU power (Windows' Energy Meter counter) and memory, and the game's graphics settings from its attributes.xml. Sampled once a second, and only while a dashboard page is open; nothing is written to disk and nothing is sent anywhere. No CPU temperature: Windows has none on this kind of board. enabled: false here and in the code, so nothing is sampled unless you turn it on. A value that cannot be used leaves it off: enabled other than true or false, a key other than enabled and limits, stats not an object, or a config.json that cannot be read when the service starts; `status` and the service's log then say why. limits: where a value turns amber (warn) and red (bad), these being the recommended ones. fps is the frame rate, low is bad: amber under warn, red under bad, so warn must be above bad. The rest are high is bad, amber from warn and red from bad, so warn must be below bad: gpu_power_pct (percent of the card's own power limit), vram_pct (GPU memory, percent used), cpu_load (percent of all logical processors), mem_pct (memory, percent used), gpu_temp (degrees C; null takes the card's own threshold: amber 10 under its maximum, red at it). A number left out takes the recommended one (gpu_temp needs both); a pair that is not two whole numbers in its range (fps 1 to 1000, gpu_temp 30 to 120, gpu_power_pct 10 to 110, the rest 1 to 100) in the right order takes the recommended pair, with a note in the log, and never turns the panel off. A value leaves amber or red only once it is back past the number by 2.",
+  "_stats": "The stats panel beside the Events feed: the frame rate (from the frame rate capture above, while it runs), GPU load, temperature, power and memory (from NVIDIA's own nvml.dll), CPU load, CPU power (Windows' Energy Meter counter) and memory, and the game's graphics settings from its attributes.xml; and, only with telemetry.source sdk and the game's own Game Telemetry Debug Info option on (Star Citizen 5.0), the server's frame rate, the ping, the packet loss and the game's own GPU memory figures. Sampled once a second, and only while a dashboard page is open; nothing is written to disk and nothing is sent anywhere. No CPU temperature: Windows has none on this kind of board. enabled: false here and in the code, so nothing is sampled unless you turn it on. A value that cannot be used leaves it off: enabled other than true or false, a key other than enabled and limits, stats not an object, or a config.json that cannot be read when the service starts; `status` and the service's log then say why. limits: where a value turns amber (warn) and red (bad), these being the recommended ones. fps is the frame rate, low is bad: amber under warn, red under bad, so warn must be above bad. The rest are high is bad, amber from warn and red from bad, so warn must be below bad: gpu_power_pct (percent of the card's own power limit), vram_pct (GPU memory, percent used), cpu_load (percent of all logical processors), mem_pct (memory, percent used), gpu_temp (degrees C; null takes the card's own threshold: amber 10 under its maximum, red at it). The last three judge the game's server numbers and do nothing without them: server_fps (the server's frame rate, low is bad as fps is, so warn above bad), ping (ms) and loss (packets lost, percent), high is bad. A number left out takes the recommended one (gpu_temp needs both); a pair that is not two whole numbers in its range (fps and server_fps 1 to 1000, gpu_temp 30 to 120, gpu_power_pct 10 to 110, ping 1 to 10000, the rest 1 to 100) in the right order takes the recommended pair, with a note in the log, and never turns the panel off. A value leaves amber or red only once it is back past the number by 2.",
   "stats": {
     "enabled": false,
     "limits": {
@@ -84,6 +84,18 @@
       "mem_pct": {
         "warn": 85,
         "bad": 95
+      },
+      "server_fps": {
+        "warn": 20,
+        "bad": 10
+      },
+      "ping": {
+        "warn": 150,
+        "bad": 300
+      },
+      "loss": {
+        "warn": 2,
+        "bad": 10
       }
     }
   },

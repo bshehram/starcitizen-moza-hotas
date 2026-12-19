@@ -2339,7 +2339,7 @@ object names a key twice, at any depth (400 `a field is named twice`; stage FW1)
 | `POST /api/view/live` | `{}` | `{"ok": true, "had_pick": <bool>, "view": {...}}`: the hand pick (the reference cards included) is forgotten and the rules choose again. `had_pick` says whether the user block held now had a pick; while `state.json` is unread, the change is recorded anyway and applies to the file's pick once it is read, so `false` then does not mean nothing will be dropped. |
 | `POST /api/timers/add` | `{"label": "<1 to 60 characters>", "minutes": <0.5 to 1440>}` (a number; `true` is not one) | `{"ok": true, "timer": {"id", "label", "ready_at"}, "view": {...}}`. The `id` is `quick:q<ms>`, or `quick:q<ms>-<n>` when that one is taken: keep the one the answer or the payload gives. Lone surrogates are taken out of the label, and control and bidi characters too (the answer's `label` is the cleaned one). 400 `"label must be a text of 1 to 60 characters"` for one longer, empty or only spaces (before or after the surrogates go); 400 `"label must have at least one visible character"` for one with no letter, digit, punctuation or symbol (only zero-width characters, a soft hyphen, tag characters or a combining mark alone, for example). At most 10 quick timers: the oldest goes. |
 | `POST /api/timers/remove` | `{"id": "quick:<id>"}`, the `id` the payload's timer carries (`quick:` and 1 to 48 of `A-Z a-z 0-9 _ . : -`, else a 400) | `{"ok": true, "removed": <bool>, "view": {...}}`. Removing one that is not there is no error. `removed` says whether the user block held now had it; while `state.json` is unread, the removal is recorded anyway and applies to the file's timers once it is read. |
-| `POST /api/settings` | `{"key": "<name>", "value": "<text>"}`: `key` is `theme.base`, `theme.appearance`, `page.orientation`, (stage S4) `terminal.enabled` (`"on"` or `"off"`, stored as JSON `true` or `false`), (plan DX) `page.controls` (`"show"` or `"hide"`), (T619 F3, T658 S2) `frames.enabled` and `stats.enabled` (as `terminal.enabled`), (plan T943 TD2) `trade.enabled` (as `terminal.enabled`; "The trade desk" below), or (T658 S5) `stats.limits` (`"recommended"` or an object of one to six pairs: "The stats event" below, *The limits' write*); `value` a text of at most 32 characters, but for `stats.limits` (since settings stage S3, the pop-up's one change: "The settings write" below) | `{"ok": true, "value": "0,255,0", "changed": <bool>, "applied": <bool>, "settings": {"theme.base", "theme.appearance", "page.orientation", "terminal.enabled", "page.controls", "frames.enabled", "stats.enabled", "stats.limits", "trade.enabled"}, "theme": {...}, "page": {...}, "view": {...}}`; `settings["stats.limits"]` is the six pairs in force, `{"fps": {"warn", "bad"}, ...}`; `page` is `{orientation, controls}`. `value` is the text stored (`theme.base` canonical: `"#00ff00"` is stored as `0,255,0`); `settings` what the service runs with now; `theme` and `page` the message's blocks; `changed` false when the file held that value already (compared after parsing), and then nothing was written; `applied` false only when the file was written and could not be read back yet (the loop's next look applies it). |
+| `POST /api/settings` | `{"key": "<name>", "value": "<text>"}`: `key` is `theme.base`, `theme.appearance`, `page.orientation`, (stage S4) `terminal.enabled` (`"on"` or `"off"`, stored as JSON `true` or `false`), (plan DX) `page.controls` (`"show"` or `"hide"`), (T619 F3, T658 S2) `frames.enabled` and `stats.enabled` (as `terminal.enabled`), (plan T943 TD2) `trade.enabled` (as `terminal.enabled`; "The trade desk" below), or (T658 S5) `stats.limits` (`"recommended"` or an object of one or more pairs of the rows in force: "The stats event" below, *The limits' write*); `value` a text of at most 32 characters, but for `stats.limits` (since settings stage S3, the pop-up's one change: "The settings write" below) | `{"ok": true, "value": "0,255,0", "changed": <bool>, "applied": <bool>, "settings": {"theme.base", "theme.appearance", "page.orientation", "terminal.enabled", "page.controls", "frames.enabled", "stats.enabled", "stats.limits", "trade.enabled"}, "theme": {...}, "page": {...}, "view": {...}}`; `settings["stats.limits"]` is the pairs in force (six, or nine with the stream's source `sdk`), `{"fps": {"warn", "bad"}, ...}`; `page` is `{orientation, controls}`. `value` is the text stored (`theme.base` canonical: `"#00ff00"` is stored as `0,255,0`); `settings` what the service runs with now; `theme` and `page` the message's blocks; `changed` false when the file held that value already (compared after parsing), and then nothing was written; `applied` false only when the file was written and could not be read back yet (the loop's next look applies it). |
 | `POST /api/picks/ores` | `{"ores": [{"ore": "<name>", "min_quality": <1 to 1000 or null>}, ...]}`, 0 to 6 entries; each entry has `ore` and may have `min_quality`, nothing else | `{"ok": true, "view": {...}}`; the picks are in the next message. Sets the whole list (`[]` clears it), stamps `ores_at`, sets `over` to the current plan key. A name is matched as `names.norm()` matches names and stored as `ores.json`'s own key ("laranite" is stored as "Laranite"). 400s: `ores must be a list of at most 6`; `each entry of ores must be {"ore": <name>, "min_quality": <1 to 1000 or null>}`; `no such ore: <name>` (the name cut to 40 characters, control and bidi characters out; a name over 40 characters or holding such a character matches none); `<name> has no spawn record in this build`; `an ore is listed twice: <name>`; `min_quality must be a whole number from 1 to 1000 or null` (`true` is not one; 600.0 is). |
 | `POST /api/picks/place` | `{"spot": "<ores.json spot key>"}` or `{"spot": null}` | `{"ok": true, "view": {...}}`. Sets the place pick (the spot's own key, the service's clock, the log's last event time, the anchor) or clears it. 400 `no such place: <key>` (cut and cleaned as above). **503** `still reading the log: pick again in a moment` while catching up on a large log, as `/api/view`: a pick anchored to a half-read state would be dropped at once. |
 | `POST /api/picks/show` | `{"show": "picks"}` or `{"show": "plan"}` | `{"ok": true, "view": {...}}`. `"picks"` sets `over` to the current plan key, `"plan"` sets it to null; the ores are kept either way. 400 `show must be one of: picks, plan`. |
@@ -2826,6 +2826,15 @@ samples no stats"), writes true or false, and its answer's `settings` holds it. 
 block carries `stats`: `{"on": <bool>, "custom": <bool>, "limits": [...]}`, the switch in force (false
 in a replay) and, since T658 stage S5, the limits' rows (*The limits in the message* below).
 
+**The game's own numbers** (plan T1009 stage B6a, its key K7; checked by `tests/test_sysstats_server.py`).
+With `telemetry.source` `sdk` (Star Citizen 5.0's stream through CIG's SDK) and the game's *Game Telemetry
+Debug Info* option on, the stream's model has a `debug` block, and then, and only then, the event has the
+key `server` and `gpu.vram` can be the game's own (both below). Without that block both keys are absent,
+not null, and the event is what it was before that stage, byte for byte: on `own`, on `both`, on 4.10, with
+the option off, and in a replay, which samples nothing. The sampler asks the service for the model once a
+sample (`Service._st_stream`: `_ro_model`, one reference the loop replaces whole), reads it and keeps
+nothing of it; one sample whose read raised has no `server`. No text the game sent is in the event.
+
 **The sampler** (`sysstats.Sampler`, one thread `scdash-stats`): only a live instance with the switch on
 has one. Each turn of the loop, under the main lock and with no I/O, hands it a new snapshot of the game
 (`_st_turn`, replaced whole); after the turn, outside the lock, the loop starts or stops its thread to
@@ -2877,15 +2886,36 @@ rest but `capturing`.
   second ended at most 10 s ago; `low` the 1 % low over the last 60 rows (null under 10); `limit` what
   held the frame over the last 10 rows: `GPU-bound`, `CPU-bound`, `Capped`, `Mixed`, or null.
 - `graph.fps`: 60 whole numbers or nulls, oldest first, one per 5 s on Unix seconds divisible by 5.
+- `server`, only with the stream's `debug` block, the event's last key (invented values):
+
+  ```json
+  "server": {"state": "ok",
+             "fps": {"text": "28", "level": "ok", "word": null},
+             "ping": {"text": "64", "level": "ok", "word": null},
+             "loss": {"text": "0.4", "level": "ok", "word": null}}
+  ```
+
+  The server's frame rate (whole), the ping in ms (whole, "1,240") and the packet loss in percent (one
+  decimal under 10, whole from 10, "0" for none). `state` `stale`: the model is stale, every text `?` and
+  every level null; else `none`: the model's `game.state` is `front_end` or `loading`, so no server is
+  joined, every text the en dash `–` and every level null; else `ok`, where a number the stream did not
+  send is `?` with a null level. Each is judged on the number shown, as the frame rate is.
+- `gpu.vram` is the game's own figures (`debug.vram_used_mb` of `vram_budget_mb`, in GiB to one decimal,
+  the percent judged by `vram_pct`) when the model has both numbers, a budget above 0, and is not stale;
+  the row then has a last key `"from": "game"`. Otherwise it is the card's and has no `from` key.
 - `level` is `ok`, `warn` or `bad` (null without a value); `word` the level's word at warn and bad
   (the frame rate `LOW` / `VERY LOW`, the GPU's temperature `WARM` / `HOT`, its power `NEAR LIMIT` /
-  `AT LIMIT`, its memory and the PC's `NEAR FULL` / `FULL`, the CPU load `HIGH` / `MAXED`). A level is entered at its number and left for a better one only
-  once the value is back past it by 2. `gpu.load`, `cpu.power` and the plain `fps` fields have no level.
+  `AT LIMIT`, its memory and the PC's `NEAR FULL` / `FULL`, the CPU load `HIGH` / `MAXED`, the server's
+  frame rate `LOW` / `VERY LOW`, the ping and the packet loss `HIGH` / `VERY HIGH`). A level is entered at
+  its number and left for a better one only once the value is back past it by 2, the packet loss by 0.5
+  (`sysstats.MARGINS`); a value of 0 always clears a level that is high. `gpu.load`, `cpu.power` and the plain `fps` fields have no level.
 
 **The limits** (`stats.limits` in `config.json`; each a `warn` and a `bad` number): the recommended ones
 are `fps` 45 / 30 (low is bad), `gpu_power_pct` 95 / 100, `vram_pct` 90 / 97, `cpu_load` 85 / 95,
 `mem_pct` 85 / 95, and `gpu_temp` from the card itself (10 under its "GPU max" threshold, and that
-threshold; 83 / 93 when the card gives none). `config.stats_limits` is their one reader: a pair that is
+threshold; 83 / 93 when the card gives none); and, for the server's numbers (plan T1009 stage B6a),
+`server_fps` 20 / 10 (low is bad), `ping` 150 / 300 ms and `loss` 2 / 10 percent, read from the file
+whatever the telemetry source is. `config.stats_limits` is their one reader: a pair that is
 not two whole numbers within its range in the right order (`config.stats_pair_fault`, the write's rule
 since T658 stage S5) takes its recommended one, with a problem line in the log. They are in force from
 the next sample after a write or a hand edit (*In force at once* below).
@@ -2900,13 +2930,17 @@ the next sample after a write or a hand edit (*In force at once* below).
              "warn": 83, "bad": 93, "rec": {"warn": 83, "bad": 93}, "min": 30, "max": 120}, ...]}
 ```
 
-- Six entries, always, in this order (`config.STATS_LIMIT_ROWS`, the one table of labels, units and
+- Six entries in this order (`config.STATS_LIMIT_ROWS`, the one table of labels, units and
   ranges): `fps` "Frame rate", "fps", 1 to 1000, low is bad; `gpu_temp` "GPU temperature", "°C", 30 to
   120; `gpu_power_pct` "GPU power", "% of limit", 10 to 110; `vram_pct` "GPU memory", `cpu_load` "CPU
-  load" and `mem_pct` "Memory", each "%", 1 to 100. Every number is a whole number.
+  load" and `mem_pct` "Memory", each "%", 1 to 100. Every number is a whole number. In a live instance
+  with `telemetry.source` `sdk`, and nowhere else, three more follow (`config.STATS_SERVER_ROWS`, joined by
+  `Service._st_rows`; there whether or not the game's Debug Info option is on): `server_fps` "Server frame
+  rate", "fps", 1 to 1000, low is bad; `ping` "Ping", "ms", 1 to 9999; `loss` "Packet loss", "%", 1 to
+  100. "The rows in force" below are these six or nine.
 - `warn` and `bad` are the numbers in force (the file's usable pair, else the recommended one); `rec` the
   recommended pair, by the levels' own rule (`sysstats.limit_pair` with no limits, rounded half up):
-  `config.DEFAULTS`' for five, and `gpu_temp`'s from the card's threshold once the GPU source has read it
+  `config.DEFAULTS`', but for `gpu_temp`'s, from the card's threshold once the GPU source has read it
   (83 / 93 before and without one). `custom` is true exactly when a pair in force differs from its
   recommended one, so a pair the file holds equal to it, or one the reader refused, does not count.
 - The same block in a replay, with `on` false. The message is sent again when the switch, the limits in
@@ -2914,27 +2948,29 @@ the next sample after a write or a hand edit (*In force at once* below).
   because of this block.
 
 **The limits' write** (T658 stage S5): `POST /api/settings` with `{"key": "stats.limits", "value": ...}`,
-the value the word `"recommended"` (exactly) or an object of one to six pairs, `{"fps": {"warn": 50,
-"bad": 35}}`. It is judged before the lock (`service.stats_limits_value`), the pairs in the six's order,
-and the first fault answers 400 with nothing written. The `error`'s exact words:
+the value the word `"recommended"` (exactly) or an object of one or more pairs of the rows in force,
+`{"fps": {"warn": 50, "bad": 35}}`. It is judged before the lock (`service.stats_limits_value`), the pairs
+in the rows' order, and the first fault answers 400 with nothing written. The `error`'s exact words (with
+nine rows in force the first says "one to 9 pairs", and the second names the nine):
 
 | What | `error` |
 | --- | --- |
-| Another word or type (`"Recommended"`, `5`, `null`, a list), `{}`, more than six entries | `limits must be "recommended" or an object of one to 6 pairs, like {"fps": {"warn": 45, "bad": 30}}` |
-| A name not among the six | `a pair's name must be one of: fps, gpu_temp, gpu_power_pct, vram_pct, cpu_load, mem_pct` |
+| Another word or type (`"Recommended"`, `5`, `null`, a list), `{}`, more entries than rows in force | `limits must be "recommended" or an object of one to 6 pairs, like {"fps": {"warn": 45, "bad": 30}}` |
+| A name not among the rows in force | `a pair's name must be one of: fps, gpu_temp, gpu_power_pct, vram_pct, cpu_load, mem_pct` |
 | A pair that is not an object of exactly `warn` and `bad` | `Frame rate: give warn and bad, and nothing else` (the pair's label) |
 | A number that is not a whole number within the range: a bool, a text, `45.5`, `45.0`, `1e3` (JSON floats), past `min` or `max` | `GPU memory: whole numbers from 1 to 100` (the label, `min`, `max`) |
-| Amber not above red for the frame rate, or not below it for the rest (equal included) | `Frame rate: amber must be above red`, `GPU memory: amber must be below red` |
+| Amber not above red for a frame rate, or not below it for the rest (equal included) | `Frame rate: amber must be above red`, `GPU memory: amber must be below red` |
 
 409 in a replay ("a replay samples no stats"). The write goes through the settings' own path (the lock,
 the signature, every refusal of "The settings write" above): the pairs named replace theirs in place
 and a new one goes last; then every pair equal to its recommended numbers is taken out of the file (so
 it follows them if they change); with none left, or with `"recommended"`, the key `stats.limits` is taken
 out, and `stats.enabled` and every other key stay as they were (an empty `stats` group too). An entry
-the pop-up does not write (a `_` comment, a pair a hand edit left unusable) is kept. A `stats.limits`
+the pop-up does not write (a `_` comment, a pair a hand edit left unusable, one of the server's three
+while they are not in force) is kept. A `stats.limits`
 that is not an object is a 409 for a write of pairs ("is there and is not an object"), and taken out by
 `"recommended"`. `changed` is false when the file held that already, and then nothing is written. The
-answer's `value` is the word or the pairs given, in the six's order; `settings["stats.limits"]` the six
+answer's `value` is the word or the pairs given, in the rows' order; `settings["stats.limits"]` the
 pairs in force; `applied` true when each pair named (every pair, for the word) is in force. The log line
 and the recorder's `setting` mark carry the value as names and numbers ("fps 50/35, cpu_load 70/90").
 
