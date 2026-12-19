@@ -135,10 +135,10 @@ SYSTEM_ROOTS = ('Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socp
                 'Data\\ObjectContainers\\PU\\system\\nyx\\nyxsystem.socpak')
 GROUND_TEXTURES = ('_geo_soil_type.dds', '_elev.dds')     # a ground planet's two maps (`find_ground_ores`)
 OUTPUTS = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops',
-           'briefs', 'law', 'prices', 'mining', 'ship_weapons')
+           'briefs', 'law', 'prices', 'stock', 'mining', 'ship_weapons')
 MAIN_MAP = {'locations': 'locations', 'resources': 'resources', 'ores': 'ores', 'salvage': 'pieces',
             'refineries': 'stations', 'controls': 'modes', 'ships': 'ships', 'contracts': 'contracts', 'shops': 'shops',
-            'briefs': 'contracts', 'law': 'infractions', 'prices': 'commodities',
+            'briefs': 'contracts', 'law': 'infractions', 'prices': 'commodities', 'stock': 'goods',
             'mining': 'ores', 'ship_weapons': 'weapons'}
 SOURCES = {
     'game': 'Read from the installed game files for this build: Data\\Game2.dcb records, '
@@ -4563,9 +4563,99 @@ def build_shops(game, ents, locs, hand):
             e['note'] = 'Not placed anywhere this build\'s object containers reach.'
         e['src'] = 'game'
         out[name] = e
+    shop_details(out, hand)
     for k, v in (hand.get('shops') or {}).items():
         out.setdefault(k, {}).update(v)
     return sort_map(out)
+
+
+def shop_details(out, hand):
+    """What the shop records lack, added to `out` in place (T1072).
+
+    1. A container names some shops twice: the entity, which has an inventory type, as `<name>-001`, and
+       the label its main .xml exposes, `<name>`, without one. The label takes the numbered entity's
+       inventory and kind when all the numbered ones agree.
+    2. A label rule of shops.hand.json may also say `sells` (what kind of goods, from UEX's reports),
+       `where` ({place id: the part of the place}, from the container the shop's own container is in),
+       `uex` (the name UEX gives the terminal, before " - <place>") and `name_src` ("ref" when the name
+       is not in the game's text)."""
+    numbered = defaultdict(list)
+    for name, e in out.items():
+        base = SHOP_SUFFIX_RE.sub('', name)
+        if base != name:
+            numbered[base].append(e)
+    for name, e in out.items():
+        if e['inventory'] is None and e['kind'] == 'other':
+            same = {(s['inventory'], s['kind']) for s in numbered.get(name, []) if isinstance(s['inventory'], str)}
+            if len(same) == 1:
+                e['inventory'], e['kind'] = same.pop()
+        rule = next((lb for lb in hand.get('labels') or [] if re.search(lb['pattern'], name)), {})
+        for field in ('sells', 'uex', 'name_src'):
+            if rule.get(field):
+                e[field] = rule[field]
+        where = {p: w for p, w in (rule.get('where') or {}).items() if p in e['places']}
+        if where:
+            e['where'] = where
+
+
+STARCH_RE = re.compile(r'^data\\objectcontainers\\pu\\(starchitect|loc\\mod\\outpost\\ht_a)\\.*\.socpak$')
+
+
+def starchitect_shops(game):
+    """(containers read, shop names found): the ground tiles a Genesis planet is built from (Nyx I, 5.0)
+    and their interiors. The hierarchy walk does not reach them, so a patch that puts a shop on such a
+    planet would otherwise pass unseen."""
+    paks = sorted(k for k in game.arc.idx if STARCH_RE.match(k))
+    return len(paks), sorted(scan_shops(game, paks))
+
+
+def build_services(game, locs, shops, hand):
+    """shops.json's `services`: per place, the services its star-map record lists (StarMapObject
+    amenities), the shops placed there, and the hand-written notes of shops.hand.json."""
+    dc = game.dc
+    words = {r['name']: (dc.record(r, 0) or {}).get('name') for r in dc.records
+             if r['struct'] == 'StarMapAmenityTypeEntry'}
+    at = defaultdict(list)
+    for name, s in shops.items():
+        for p in s.get('places') or []:
+            at[p].append(name)
+    out = {}
+
+    def entry(pid, code):
+        p = locs.places[code]
+        return out.setdefault(pid, {'name': p['name'], 'short': p['short'], 'system': p['system'], 'amenities': [],
+                                    'shops': sorted(at.get(pid, [])), 'src': 'game'})
+
+    code_of = {}
+    for code, p in sorted(locs.places.items()):
+        code_of.setdefault(p['place'], code)
+    for r in dc.records:
+        if r['struct'] != 'StarMapObject':
+            continue
+        code = short_record(r['name'])
+        pid = locs.place_of_code.get(code)
+        if not pid:
+            continue
+        names = [words.get(a) for a in (dc.record(r, 1) or {}).get('amenities') or []]
+        names = [n for n in names if n]
+        if names:
+            e = entry(pid, code)
+            e['amenities'] = sorted(set(e['amenities']) | set(names))
+    for pid in at:
+        if pid in code_of:
+            entry(pid, code_of[pid])
+    for pid, v in (hand.get('services') or {}).items():
+        if pid in code_of:
+            entry(pid, code_of[pid]).update(v)
+    for e in out.values():
+        for field, word in (('hangar', 'Hangar '), ('pad', 'Landing Pad ')):
+            sizes = [a[len(word):] for a in e['amenities'] if a.startswith(word)]
+            if sizes:
+                e[field] = max(sizes, key=lambda s: SIZE_ORDER.get(s, -1))
+    return sort_map(out)
+
+
+SIZE_ORDER = {'XS': 0, 'S': 1, 'M': 2, 'L': 3, 'XL': 4}
 
 
 def refinery_places(game, locs):
@@ -4615,27 +4705,29 @@ def _get_json(url):
 
 
 def fetch_snapshots(dest=None):
-    """The step that reaches UEX, and only with --fetch: UEX's commodity prices and terminals, saved
+    """The step that reaches UEX, and only with --fetch: UEX's commodity prices, terminals and shop stock, saved
     into dashboard/data/reference/uex/ (git-ignored). (The other online step, fetch_pay, reaches
     SCMDB only, with --fetch-pay.)"""
     dest = Path(dest or UEX_DIRS[0])
     print('Fetching UEX prices and terminals (the step that reaches UEX) ...')
     dest.mkdir(parents=True, exist_ok=True)
-    for key, fn in UEX_FILES.items():
+    for key, fn in dict(UEX_FILES, **STOCK_FILES).items():
         doc = _get_json(UEX + fn[:-len('.json')])
         (dest / fn).write_text(json.dumps(doc, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
         print('  saved %s' % (dest / fn).name)
 
 
-def load_uex(dirs=UEX_DIRS):
+def load_uex(dirs=UEX_DIRS, files=None):
     """UEX's two files from the first folder that has both, or None. Untrusted data: only the fields
-    used are read, and each is type-checked."""
+    used are read, and each is type-checked. `files`: other files of the snapshot to read as well
+    (STOCK_FILES)."""
+    files = dict(UEX_FILES, **(files or {}))
     for d in dirs:
         d = Path(d)
-        if not all((d / fn).is_file() for fn in UEX_FILES.values()):
+        if not all((d / fn).is_file() for fn in files.values()):
             continue
         out = {'dir': d}
-        for key, fn in UEX_FILES.items():
+        for key, fn in files.items():
             try:
                 doc = json.loads((d / fn).read_text(encoding='utf-8'))
             except (OSError, ValueError):
@@ -4665,10 +4757,10 @@ def _str(v):
     return v.strip() if isinstance(v, str) and v.strip() and len(v) < 200 else None
 
 
-def build_prices(locs_entries, resources, shops, snap):
-    """prices.json from the UEX snapshot: per commodity (by the game's English name), every terminal's
-    buy and sell price in aUEC per SCU, with the terminal's place and, where only one shop of that
-    kind is at that place, our shop name. Returns (commodities, terminals, counts)."""
+def uex_terminals(locs_entries, shops, rows):
+    """{UEX terminal id: {terminal, type, place, where, system, shop, src}}: UEX's terminals with our place id
+    and, where one shop of ours answers to it, our shop name: the shop a rule of shops.hand.json says UEX
+    calls by this name, else the only shop of the terminal's kind at that place."""
     by_name = {}
     for v in locs_entries.values():
         if v.get('place'):
@@ -4678,8 +4770,13 @@ def build_prices(locs_entries, resources, shops, snap):
     for sname, s in shops.items():
         for p in s.get('places') or []:
             shop_at[(p, s['kind'])].append(sname)
+    shops_at = defaultdict(list)                 # place -> shop names
+    shop_calls = {n: {c.lower() for c in s['uex']} for n, s in shops.items() if s.get('uex')}
+    for sname, s in shops.items():
+        for p in s.get('places') or []:
+            shops_at[p].append(sname)
     terms = {}
-    for t in snap['terminals']:
+    for t in rows:
         tid = t.get('id')
         if not isinstance(tid, int):
             continue
@@ -4696,11 +4793,25 @@ def build_prices(locs_entries, resources, shops, snap):
         if len(cand) > 1:                        # several of that kind there: the one whose name UEX uses
             named = [c for c in cand if shops[c]['name'].split()[0].lower() in tname]
             cand = named if len(named) == 1 else cand
+        called = tname.split(' - ')[0].strip()   # UEX's own name for the terminal, where a rule gives it
+        ours = sorted(n for n in shops_at.get(place, []) if called in shop_calls.get(n, ())) if place else []
+        if ours and len({shops[n].get('name') for n in ours}) == 1:
+            # one shop under several names (`<name>` and `<name>-001`, or two carts of one seller): the
+            # last that has an inventory of its own
+            cand = [([n for n in ours if shops[n].get('inventory')] or ours)[-1]]
         terms[tid] = {'terminal': _str(t.get('name')), 'type': _str(t.get('type')), 'place': place,
                       'where': _str(t.get('space_station_name')) or _str(t.get('city_name'))
                       or _str(t.get('outpost_name')) or _str(t.get('displayname')),
                       'system': _str(t.get('star_system_name')),
                       'shop': cand[0] if len(cand) == 1 else None, 'src': 'ref'}
+    return terms
+
+
+def build_prices(locs_entries, resources, shops, snap):
+    """prices.json from the UEX snapshot: per commodity (by the game's English name), every terminal's
+    buy and sell price in aUEC per SCU, with the terminal's place and, where only one shop of that
+    kind is at that place, our shop name. Returns (commodities, terminals, counts)."""
+    terms = uex_terminals(locs_entries, shops, snap['terminals'])
     names = {}
     for rid, r in resources.items():
         names.setdefault(r['name'].lower(), (r['name'], rid))
@@ -4726,6 +4837,68 @@ def build_prices(locs_entries, resources, shops, snap):
               'terminals_with_shop': sum(1 for t in tout.values() if t['shop']),
               'commodities_without_game_name': sum(1 for e in out.values() if e['resource'] is None)}
     return sort_map(out), tout, counts
+
+
+# =========================================================================== shop stock (UEX; online only with --fetch)
+STOCK_FILES = {'items': 'items_prices_all.json', 'ships': 'vehicles_purchases_prices_all.json',
+               'rentals': 'vehicles_rentals_prices_all.json', 'categories': 'categories.json'}
+STOCK_FIELDS = {'items': ('item_name', 'price_buy', 'price_sell'), 'ships': ('vehicle_name', 'price_buy', None),
+                'rentals': ('vehicle_name', 'price_rent', None)}
+
+
+def build_stock(locs_entries, shops, snap):
+    """stock.json from the UEX snapshot: what every item shop, ship dealer and rental desk was reported to
+    sell, by good. The game's own inventory files are encrypted, so this is the only source of a shop's
+    stock. Returns (terminals, goods, counts)."""
+    terms = uex_terminals(locs_entries, shops, snap['terminals'])
+    cats = {c.get('id'): c for c in snap['categories']}
+    goods, used = {}, set()
+    for kind, (name_f, buy_f, sell_f) in STOCK_FIELDS.items():
+        for r in snap[kind]:
+            name, tid = _str(r.get(name_f)), r.get('id_terminal')
+            buy, sell = _num(r.get(buy_f)), _num(r.get(sell_f)) if sell_f else None
+            if not name or tid not in terms or (buy is None and sell is None):
+                continue
+            used.add(tid)
+            word = {'items': 'item', 'ships': 'ship', 'rentals': 'rental'}[kind]
+            g = goods.setdefault('%s:%s' % (word, name), {'name': name, 'kind': word, 'rows': []})
+            c = cats.get(r.get('id_category')) if kind == 'items' else None
+            if c and _str(c.get('name')):
+                g.setdefault('section', _str(c.get('section')))
+                g.setdefault('category', _str(c.get('name')))
+            if kind == 'items' and _str(r.get('item_uuid')):
+                g.setdefault('uuid', _str(r.get('item_uuid')))
+            g['rows'].append([tid, buy, sell, _day(r.get('date_modified'))])
+    for g in goods.values():
+        g['rows'].sort(key=lambda x: (x[0], x[3] or ''))
+    tout = {str(t): terms[t] for t in sorted(used)}
+    return tout, sort_map(goods), {
+        'goods': len(goods), 'rows': sum(len(g['rows']) for g in goods.values()), 'terminals': len(tout),
+        'terminals_without_place': sum(1 for t in tout.values() if not t['place']),
+        'terminals_with_shop': sum(1 for t in tout.values() if t['shop'])}
+
+
+def stock_table(game, loc_entries, shops):
+    """stock.json's document, or None (said on the screen) without a snapshot that has UEX's shop files."""
+    snap = load_uex(files=STOCK_FILES)
+    if snap is None:
+        print('  stock: no UEX shop files on disk (--fetch gets them); stock.json not built')
+        return None
+    terms, goods, counts = build_stock(loc_entries, shops, snap)
+    m = meta(game, 'stock', {
+        'lookup': 'goods.<kind>:<name>.rows: one per terminal, [terminal id, buy, sell, date]: `buy` is what the shop '
+                  'charges in aUEC (for a rental, a day), `sell` what it pays, null when not reported; `date` the day '
+                  'UEX last updated the row. `kind`: item, ship or rental; `section` and `category` are UEX\'s. '
+                  'terminals.<id>: the terminal\'s name, its place id in locations.json and, where one shop of ours '
+                  'answers to it, the shop name in shops.json. Every row is crowd-reported (src ref): show its date.',
+        'source': 'UEX Corp API 2.0 (api.uexcorp.space): /items_prices_all, /vehicles_purchases_prices_all, '
+                  '/vehicles_rentals_prices_all, /categories and /terminals',
+        'fetched': snap['fetched_items'], 'why_not_in_git': PRICES_WHY, 'counts': counts})
+    m['inputs'] = inputs_hash([snap['dir'] / fn for fn in dict(UEX_FILES, **STOCK_FILES).values()])
+    print('  stock: %d goods, %d rows, %d terminals (%d without a place, %d with a shop) from %s'
+          % (counts['goods'], counts['rows'], counts['terminals'], counts['terminals_without_place'],
+             counts['terminals_with_shop'], snap['dir']))
+    return {'_meta': m, 'terminals': terms, 'goods': goods}
 
 
 # =========================================================================== pay estimates (SCMDB, --fetch-pay)
@@ -5938,8 +6111,11 @@ def table_inputs(name, rig_file=RIG_FILE):
     return inputs_hash(rig_file=rig_file if name == 'controls' else None)
 
 
+LOCAL_TABLES = ('prices', 'stock')               # community data, git-ignored (PRICES_WHY)
+
+
 def out_path(name):
-    return DATA_REF / 'prices.json' if name == 'prices' else HERE / ('%s.json' % name)
+    return (DATA_REF if name in LOCAL_TABLES else HERE) / ('%s.json' % name)
 
 
 def meta(game, name, extra):
@@ -6232,6 +6408,11 @@ def main(argv=None):
     hs = hand['shops']
     shops = build_shops(game, ents, locs, hs)
     hand_keys['shops'] = set(hs.get('shops') or {})
+    services = build_services(game, locs, shops, hs)
+    n_tiles, tile_shops = starchitect_shops(game)
+    if tile_shops:
+        print('  shops: %d on Genesis ground tiles, which no table places yet: %s'
+              % (len(tile_shops), ', '.join(tile_shops[:8])))
     n_unique = sum(1 for s in shops.values() if s.get('place'))
     n_shared = sum(1 for s in shops.values() if len(s.get('places') or []) > 1)
     shop_doc = {'_meta': meta(game, 'shops', {
@@ -6240,11 +6421,18 @@ def main(argv=None):
                   'puts that name at exactly one place; a name shared by several places (one shop template used '
                   'across a chain) has `place` null and lists them in `places`: take the place from the last '
                   'inventory location the log printed before the line. `kind`: commodity terminal, item shop, '
-                  'refinery, rental, landing services or other, from the inventory type the game gives the shop '
+                  'refinery, rental, ship dealer, landing services or other, from the inventory type the game gives the shop '
                   '(`inventory`: COMMODITY or ITEM) and the rules in shops.hand.json. `name` is a display name: '
-                  'a rule in shops.hand.json, else a shop franchise name from the game, else the name in words.',
-        'counts': {'shops': len(shops), 'one_place': n_unique, 'shared': n_shared,
-                   'unplaced': len(shops) - n_unique - n_shared}}), 'shops': shops}
+                  'a rule in shops.hand.json, else a shop franchise name from the game, else the name in words '
+                  '(`name_src` ref: the name is UEX\'s, not in the game\'s text). `sells` is the kind of goods '
+                  'players reported to UEX (read 2026-12-19, src ref; from its name alone where it has no `uex`), `where` the part of the place by place id, '
+                  '`uex` what UEX calls the terminal. `services.<place id>`: what the star map lists there '
+                  '(`amenities`, in the game\'s words), the largest `hangar` and `pad` in them, the `shops` placed '
+                  'there, and hand-written `notes`, each with its source. The stock and its prices are in '
+                  'stock.json (git-ignored).',
+        'ground_tiles': {'containers': n_tiles, 'shops': tile_shops},
+        'counts': {'services': len(services), 'shops': len(shops), 'one_place': n_unique, 'shared': n_shared,
+                   'unplaced': len(shops) - n_unique - n_shared}}), 'shops': shops, 'services': services}
 
     # ---- refinery places: the Refinery amenity on the star map, and where a refinery shop is placed
     amen = refinery_places(game, locs)
@@ -6509,6 +6697,8 @@ def main(argv=None):
               % (pcounts['commodities'], pcounts['rows'], pcounts['terminals'], pcounts['terminals_without_place'],
                  snap['dir']))
 
+    stock_doc = stock_table(game, loc_entries, shops)
+
     # ---- controls per operator mode, worded from the card tables in tools/regen_cards.py
     hc = hand['controls']
     ctl_modes = build_controls(hc)
@@ -6532,6 +6722,8 @@ def main(argv=None):
             'law': law_doc, 'mining': mining_doc, 'ship_weapons': weapon_doc}
     if price_doc is not None:
         docs['prices'] = price_doc
+    if stock_doc is not None:
+        docs['stock'] = stock_doc
     for name, doc in docs.items():
         doc['_meta']['hand_keys'] = sorted(hand_keys.get(name, set()))
     loc_doc['_meta']['hand_patterns'] = sorted(p['prefix'] for p in hl.get('patterns') or [])

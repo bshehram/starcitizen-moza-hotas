@@ -201,7 +201,9 @@ def _freeze(v):
 
 def _shops_hook(d):
     if "kind" in d and "places" in d and "name" in d:
-        return ("H", _s(d.get("kind")), _s(d.get("name")), _s(d.get("place")))
+        where = d.get("where") if isinstance(d.get("where"), dict) else {}
+        return ("H", _s(d.get("kind")), _s(d.get("name")), _s(d.get("place")), _s(d.get("sells")),
+                {k: w for k, w in where.items() if isinstance(w, str)})
     return d
 
 
@@ -563,6 +565,8 @@ class RefData:
         self._op_records = None                    # ships.json `operator_records`: name -> record (T252)
         self._op_distinct = None
         self._shops = None
+        self._services = {}                        # shops.json `services`: place -> what is there (T1072)
+        self._stock = None                         # stock.json: (terminals, goods)
         self._resources = None
         self._controls = None
         self._refineries = None
@@ -833,8 +837,71 @@ class RefData:
             data = _load(self.folder / "shops.json", _shops_hook)
             shops = data.get("shops") if isinstance(data, dict) else None
             self._shops = {k: v for k, v in (shops or {}).items() if isinstance(v, tuple) and v[0] == "H"}
+            services = data.get("services") if isinstance(data, dict) else None
+            self._services = {k: v for k, v in (services or {}).items() if isinstance(v, dict)}
             self._note("shops", isinstance(data, dict))
         return self._shops
+
+    def place_services(self, place):
+        """What a place offers (shops.json `services`, T1072), or None for a place the table does not
+        have: its name and system, the star map's `amenities`, the largest `hangar` and `pad`, the `shops`
+        there (a shop's `<name>` and `<name>-001` once), each with kind, name, what it `sells` and `where`
+        in the place, and the `notes`, each a (text, source letter) pair."""
+        table = self._shop_table()
+        e = self._services.get(place)
+        if e is None:
+            return None
+        shops, seen = [], set()
+        for code in e.get("shops") or []:
+            s = table.get(code)
+            key = re.sub(r"-\d+$", "", code)
+            if s is None or key in seen:
+                continue
+            seen.add(key)
+            shops.append({"shop": code, "kind": s[1], "name": s[2], "sells": s[4], "where": s[5].get(place)})
+        shops.sort(key=lambda s: (s["kind"] or "", s["name"] or ""))
+        notes = [(n["text"], _s(n.get("src"))) for n in e.get("notes") or []
+                 if isinstance(n, dict) and isinstance(n.get("text"), str)]
+        return {"place": place, "name": _s(e.get("name")), "system": _s(e.get("system")),
+                "amenities": [a for a in e.get("amenities") or [] if isinstance(a, str)],
+                "hangar": _s(e.get("hangar")), "pad": _s(e.get("pad")), "shops": shops, "notes": notes}
+
+    def _stock_table(self):
+        """stock.json beside prices.json (git-ignored; absent: no stock), as (terminals, goods)."""
+        if self._stock is None:
+            data = _load(self.prices_path.with_name("stock.json"), lambda d: d)
+            terms = data.get("terminals") if isinstance(data, dict) else None
+            goods = data.get("goods") if isinstance(data, dict) else None
+            self._stock = (terms if isinstance(terms, dict) else {}, goods if isinstance(goods, dict) else {})
+            self._note("stock", isinstance(data, dict))
+        return self._stock
+
+    def _stock_rows(self):
+        terms, goods = self._stock_table()
+        for g in goods.values():
+            if not isinstance(g, dict) or not isinstance(g.get("name"), str):
+                continue
+            for r in g.get("rows") or []:
+                t = terms.get(str(r[0])) if isinstance(r, list) and len(r) == 4 else None
+                if isinstance(t, dict):
+                    yield g, t, _num(r[1]), _num(r[2]), _s(r[3])
+
+    def stock_at(self, place):
+        """What the shops of a place were reported to sell [ref: UEX]: one row per terminal and good,
+        {terminal, shop, good, kind, category, price, date}, by terminal then good. [] when nothing is known."""
+        out = [{"terminal": _s(t.get("terminal")), "shop": _s(t.get("shop")), "good": g["name"],
+                "kind": _s(g.get("kind")), "category": _s(g.get("category")), "price": buy, "date": day}
+               for g, t, buy, _sell, day in self._stock_rows() if buy is not None and t.get("place") == place]
+        return sorted(out, key=lambda r: (r["terminal"] or "", r["good"]))
+
+    def sold_where(self, good):
+        """Where a good is sold [ref: UEX]: {place, where, system, terminal, shop, price, date}, the cheapest
+        first; the name as the game writes it, case aside. [] when no report has it."""
+        low = (good or "").strip().lower()
+        out = [{"place": _s(t.get("place")), "where": _s(t.get("where")), "system": _s(t.get("system")),
+                "terminal": _s(t.get("terminal")), "shop": _s(t.get("shop")), "price": buy, "date": day}
+               for g, t, buy, _sell, day in self._stock_rows() if buy is not None and g["name"].lower() == low]
+        return sorted(out, key=lambda r: (r["price"], r["terminal"] or ""))
 
     def _resource_table(self):
         if self._resources is None:

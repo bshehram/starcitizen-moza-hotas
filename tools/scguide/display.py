@@ -120,7 +120,7 @@ WORDS = {
     'locations': _w('system; star; planet; moon; belt; field; asteroid cluster; station; gateway; jump point;'
                     'transit point; landing zone; outpost; asteroid base; comm array; point of interest/Points of interest/Point of interest;'
                     'orbital marker; region; settlement'),
-    'shops': _w('item shop; commodity terminal; refinery/Refineries; rental; landing services/Landing services/Landing services;'
+    'shops': _w('item shop; commodity terminal; refinery/Refineries; rental; ship dealer; landing services/Landing services/Landing services;'
                 'other/Other shops/Other shop'),
     'loot': _w('table/Loot tables/Loot table; archetype/Loot archetypes/Loot archetype;'
                'choice_layers/Choice layers/Choice layer; choices/Secondary choices/Secondary choice'),
@@ -802,6 +802,11 @@ consume record
 decl('shops', 'shop', REUSED_COMMON + '''
 head place | Place
 head inventory | Inventory
+text sells | Sells
+text sells_src | How that is known
+text where | Where in the place
+text uex | UEX's name for it
+hide name_src | that the name is UEX's, not in the game's own text
 text note | Note
 hide inventory_file | the shop's inventory file name in the game's archive, a build detail
 hide places | the places the shop serves, linked by the compile and shown in the links block

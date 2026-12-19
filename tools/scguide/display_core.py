@@ -510,6 +510,10 @@ hide surface_sites.system | the system, which the head of the page shows
 hide surface_sites.region | the region's id, a link the links block shows
 hide surface_sites.town | the town's id, a link the links block shows
 hide no_base | a site the game's place list does not name yet
+text shops.notes | Shops and services
+text shops.amenities | Services the star map lists
+text shops.hangar | Largest hangar
+text shops.pad | Largest landing pad
 consume kind
 hide places_extra.place | the place's key in the star map table, which the id repeats
 hide places_extra.starmap | the star map record ids of the place, a build detail

@@ -3431,7 +3431,7 @@ class Shops(unittest.TestCase):
         cls.place_ids = places
 
     def test_shape(self):
-        kinds = {'commodity terminal', 'item shop', 'refinery', 'rental', 'landing services', 'other'}
+        kinds = {'commodity terminal', 'item shop', 'refinery', 'rental', 'landing services', 'ship dealer', 'other'}
         for name, s in self.shops.items():
             with self.subTest(shop=name):
                 self.assertTrue(name.startswith('SCShop_'))
@@ -4356,7 +4356,7 @@ class HandAndGenerated(unittest.TestCase):
 
     def test_hand_files_hold_only_hand_data(self):
         self.assertEqual(set(load('ships.hand.json')), {'_doc', 'fleet', 'ships'})
-        self.assertEqual(set(load('shops.hand.json')), {'_doc', 'kinds', 'labels', 'shops'})
+        self.assertEqual(set(load('shops.hand.json')), {'_doc', 'kinds', 'labels', 'services', 'shops'})
         self.assertEqual(set(load('contracts.hand.json')),
                          {'_doc', 'types', 'templates', 'template_settings', 'setting_rules', 'rules'})
         self.assertEqual(set(load('briefs.hand.json')), {'_doc', 'shapes', 'localities', 'units', 'interior_tags', 'sites',
