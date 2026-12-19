@@ -3099,7 +3099,7 @@ child that ran last: null after the retry or with none known) and `"margins": {"
 `qty`, `demand`, `ts_utc`, `age_h`, `age_mark`, `src`, 4 `flags`, 3 `origins`, `stock` as a sell row's;
 `others` dropped), `jumps`, `via` (3 gateway names, null kept null), 4 `flags`, `more_buyers`, `cd` (`rank`,
 `agrees`, `fee_per_scu`) and `key` ("r" and 24 hex digits of the kind "margin", the commodity and the two
-ends' `terminal` (the terminal's name in the reader's answer), else place and system: `tradedesk.margin_key`, M-N1). A pin of a margin row
+ends' `terminal` (the terminal's name in the reader's answer), else place, each with its system: `tradedesk.margin_key`, M-N1). A pin of a margin row
 (`tradedesk.margin_pin`, M-N2) is the user block's `trade_pin` with `source` "margins", one leg whose `load`
 is null, `net`, `minutes`, `per_hour`, `cost` and `check` null, and `per_scu` the margin; `mark_done` marks its
 buy and sell steps as any pin's. Schema 2:

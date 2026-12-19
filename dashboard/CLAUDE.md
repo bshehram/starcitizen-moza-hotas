@@ -7059,7 +7059,8 @@ its rules stay in it.
     exactly two divisions, `within` then `out`, else "unreadable"; 3 rows a division, 4 asks, 3 `above` with
     `above_more` counting the cut; `STATE.md`, "The trade desk", has every key).
   - **A margin row's key and pin** (M-N1, M-N2): `margin_key` (kind "margin", the commodity, the two ends'
-    `terminal`, which in the reader's `margins --json` is the terminal's name, not a key); `pin_record` falls to `margin_pin` for one: `source` "margins", one leg with `load` null,
+    `terminal`, which in the reader's `margins --json` is the terminal's name, not a key, with its system: Pyro
+    and Nyx each have a Stanton Gateway); `pin_record` falls to `margin_pin` for one: `source` "margins", one leg with `load` null,
     `net`, `minutes`, `per_hour`, `cost` null, `per_scu` the margin; `clean_pin` takes `source` "margins" and
     `per_scu`; `mark_done` unchanged.
   - **The log line and `last`** (M-V7) add ", margins exit <code>, system <S>" (a retry "2>0", "Pyro>-") and

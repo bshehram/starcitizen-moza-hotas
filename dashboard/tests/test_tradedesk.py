@@ -963,14 +963,22 @@ class MarginPin(unittest.TestCase):
                                                                              "system": "pyro"})))
 
     def test_mn1_the_digest_is_r_n1s_with_the_kind_margin(self):
-        """M-N1: R-N1's digest with the kind "margin" over the commodity and the two terminals, never a route's
-        or a CargoDeck row's over the same ends (review T1016, its mutation D15: the kind "route" passed)."""
+        """M-N1: a digest of the kind "margin", the commodity and the two terminals with their systems, never a
+        route's or a CargoDeck row's over the same ends (review T1016, its mutation D15: the kind "route" passed)."""
         rows = [r for d in MARGINS["divisions"] for r in d["rows"]]
         for r in rows:
             self.assertTrue(r["buy"]["terminal"] and r["sell"]["terminal"])
-            self.assertEqual(td.margin_key(r), td.row_key("margin", [r], False))
-            for kind in ("route", "cd"):
+            for kind in ("route", "cd", "margin"):
                 self.assertNotEqual(td.margin_key(r), td.row_key(kind, [r], False), kind)
+
+    def test_mn1_two_terminals_of_one_name_in_two_systems(self):
+        """T1023's finding: Pyro and Nyx each have a Stanton Gateway; the same commodity there and one other
+        end are two trades with two keys."""
+        a = {"commodity": "Testium", "buy": {"terminal": "Teststation Gateway / Shop", "system": "Pyro"},
+             "sell": {"terminal": "Teststation Beta / TDD", "system": "Stanton"}}
+        b = dict(a, buy=dict(a["buy"], system="Nyx"))
+        self.assertNotEqual(td.margin_key(a), td.margin_key(b))
+        self.assertEqual(td.margin_key(a), td.margin_key(dict(a, buy=dict(a["buy"], system="PYRO"))))
 
     def test_mn2_the_pin_record_and_mark_done(self):
         a = self.answer()

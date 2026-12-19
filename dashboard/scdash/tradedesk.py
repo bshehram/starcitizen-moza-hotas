@@ -587,17 +587,19 @@ DIVISIONS = ("within", "out")
 
 def margin_key(row):
     """M-N1: a margin row's key, "r" and 24 hex digits: R-N1's digest with the kind "margin" over the commodity
-    and the two ends (each its `terminal` where it has one, else its cleaned place and system). In the reader's
-    `margins --json` an end's `terminal` is the terminal's name ("Area18 / TDD", `sctrade.margins`), not a key
-    as on a CargoDeck route row's leg; nothing downstream needs a key there. The same trade to the same buyer
+    and the two ends (each its `terminal` where it has one, else its cleaned place; and its system). In the
+    reader's `margins --json` an end's `terminal` is the terminal's name ("Area18 / TDD", `sctrade.margins`), not a
+    key as on a CargoDeck route row's leg, and a name is not unique: Pyro and Nyx each have a Stanton Gateway, so
+    the system is part of the end (T1023's finding, Dec 18). The same trade to the same buyer
     has the same key in a later answer, and never a route's or a sell row's."""
     row = row if isinstance(row, dict) else {}
 
     def end(e):
         e = e if isinstance(e, dict) else {}
+        system = (e.get("system") or "").casefold()
         if isinstance(e.get("terminal"), str) and e["terminal"]:
-            return ["t", e["terminal"]]
-        return ["n", (e.get("place") or "").casefold(), (e.get("system") or "").casefold()]
+            return ["t", e["terminal"], system]
+        return ["n", (e.get("place") or "").casefold(), system]
     name = row.get("commodity")
     parts = ["margin", [name.casefold() if isinstance(name, str) else "", end(row.get("buy")), end(row.get("sell"))]]
     return "r" + hashlib.sha256(json.dumps(parts, ensure_ascii=True).encode("ascii")).hexdigest()[:24]
