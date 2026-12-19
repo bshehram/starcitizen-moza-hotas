@@ -230,7 +230,7 @@ does not make the service save `state.json`.
 | `verified` | *Since stage M3 (2026-12-02).* True when every reading behind what the band draws for this block is one the user has compared with the cockpit (`telemetry_readings.VERIFIED`), and, while `mode.operator` is drawn, the user has checked the rig's operator rule in a ship (`operatormode.CHECKED`, true since 2026-12-03). The readings counted (`readouts.shown`): H2, gear, coupled, Lights, LAMP, the five power flags of the four lamps, decoys and noise always while `ship` is an object; the balance while `balance` is not null; QT fuel only while `qt_fuel` is not null; the speed while `jump` is false, and otherwise (in a quantum jump, or while the jump rule cannot tell) the six readings of `readouts.JUMP_RULE` instead (the speed's dash comes from them); VTOL only while `vtol` is not null; while `mode.master` is not null, 5.0's `master_mode` alone for a snapshot that carries it, and otherwise what the master rule reads (`warn_qdrv`, the shield generators and emitters, the engines, the power plant) while the rule is not yet checked in a ship (`readouts.MASTER_RULE_CHECKED`), and nothing since it is (2026-12-03: the rule's word counts as checked, and its readings count only as the Pwr lamps that draw them). Never: the seat, the vehicle and the class readings (`readouts.NEVER_SHOWN`). With `ship` null no reading is counted and it is true. Checked so far: the decoys and noise (the user, 2026-12-01, in the Liberator), and since 2026-12-02 (stage 5, the Golem OX) H2, speed, coupled, gear, VTOL, Lights, LAMP, the Wpn, Thr and Shd lamps and the balance. Since 2026-12-03 (the user's flight in the Golem, the rig's reader on: "when i switched modes the dashboard updated", with the mode knob and the NAV key) the operator rule and the master rule's word are checked in a ship. Not checked: QT fuel, the Main lamp, the jump rule's readings (`readouts.JUMP_RULE`), the quantum drive's light and 5.0's `master_mode` as readings, and the missile toggle's GUN / MSL flip (under the operator rule's check, but not settled: during many combinations of knob and stick-toggle presses, at some point the MODE cell did not reflect the game, by the user's report later that morning, the case not pinned down, task T216); so in a ship today it is false while the band draws Main (always), for Main, not for the MODE cell. The page does not draw it (since T221, 2026-12-03, `DECISIONS.md` VW-10: until then it drew the key's "Not yet checked in a ship" and a ring); it is kept for the docs, the tests and the session recorder. A stale block keeps its last fresh model, so it counts the same readings. | - |
 | `balance` | The aUEC balance, thousands separated, no unit (the page's label is "aUEC"). Sent on foot too. | null: the cell is not drawn. |
 | `fuel.text` | Hydrogen, whole percent rounded down, never "0%" for a value above 0 (then "1%"). `tone` "warn" under 20% (`views.FUEL_WARN`), "bad" under 10% (`views.FUEL_BAD`). `fill` is the fraction, 0 to 1, for the meter. | `text` null, `fill` 0: an empty meter and a dash. The stream sends no fuel until the ship has power, and cannot tell that from an empty tank. |
-| `qt_fuel` | *Added 2026-12-01 (T135).* Quantum fuel, in the same form as `fuel` (text, fill, tone, the same thresholds), sent only for a value above 0, so it never says "0%". The page draws it as a row under H2 in the H2 cell. | null: no QT row at all. That is every snapshot today: the field was never sent in the recordings of 2026-11-27, a quantum jump included [seen], other tools read it as 0 on 4.10 [ref], which is null here too, and the user saw no QT row in the Golem OX on 2026-12-02 (their report), through a quantum jump to New Babbage (target set 8:08 AM, arrival 8:10:50 AM [seen in `Game.log`]); why is task T164's. |
+| `qt_fuel` | *Added 2026-12-01 (T135).* Quantum fuel, in the same form as `fuel` (text, fill, tone, the same thresholds), sent only with a value: "0%" is an empty tank, which the model gives only while the engines' power is on (T1054; with it off 0 is "not known", for `fuel` too). The page draws it as a row under H2 in the H2 cell. | null: no QT row at all. That is every snapshot today: the field was never sent in the recordings of 2026-11-27, a quantum jump included [seen], other tools read it as 0 on 4.10 [ref], which is null here too, and the user saw no QT row in the Golem OX on 2026-12-02 (their report), through a quantum jump to New Babbage (target set 8:08 AM, arrival 8:10:50 AM [seen in `Game.log`]); why is task T164's. |
 | `speed.text` | Whole m/s, thousands separated; `unit` is always "m/s". | null in a quantum jump (the stream's speed is frozen then), when the jump rule cannot tell (`jump` null), or when missing: a dash. Since T761 (2026-12-13) a spell of the jump rule is a jump only with the drive's mark at its first snapshot (`readouts.JUMP_MARK`, `JumpMark`): ESP read true at most 2.5 s before with G-safe not on, no ESP read yet in the stay with G-safe off, or the vehicle of the last marked spell with ESP not read true since; without it the speed shows (Arena Commander's NAV, where ESP reads false for a whole flight). |
 | `gear.text` | "Up", "Down", "Moving" (`tone` "warn" while moving). | `gear` null: a dash. |
 | `vtol` | `{"text": "In" / "Out" / "Moving", "tone": ...}` as gear. Shown only for a vehicle whose VTOL the stream has shown moving (`readouts.SHOW_VTOL`), which since 2026-12-08 is a change of its VTOL word within one stay (`DECISIONS.md` TM-19; before, any word other than deployed): since 2026-12-04 remembered by the vehicle's class for the service's run, so a seat change keeps it (`DECISIONS.md` TM-17; a vehicle with no class, only since its part appeared). | null: no VTOL row under Gear (since M3's rework; before it, no cell at all). |
@@ -265,6 +265,14 @@ byte for byte, `tests/test_views_fields.py`, `OwnIsTodays`). Drawn since stage B
 - `fight.hull`: `text` null and `fill` 0 when it is not sent (`?`); toned at the same two limits.
 - `law`: null when nothing is lit. `armistice` is true only for the stream's true; `crime` null for 0 and not sent,
   "warn" for 1 and 2, "bad" for 3 to 5. No text of the game is here: whose law it is is Now's `where.law.name` alone.
+- `doors` and `ifcs` (plan T1049 5.3, stage EV) are there only from a model with stage EM's keys. `doors`:
+  `{"text": "OPEN", "tone": "warn"}`, or null with no doors message and while closed and locked; `text` is `OPEN` while
+  a door is open, else `UNLOCKED`, null (the page's `?`) when the word cannot be made; `tone` is `warn` only while the
+  ship is not landed. `ifcs`: `[{"k": "g_safe", "label": "G-SAFE", "state": "on"}]`, the lamps of `views.IFCS_BAND` whose
+  assist is installed, `state` `on`, `off` or `unknown`; null with none. `limit` (`LIMIT`, the speed limiter) is held
+  back from `IFCS_BAND` until a recording shows it follow js2 13.
+- The shield faces (`fight.shields.faces`, and `low`) are toned only while the shields' power is on and outside NAV, as
+  the level's red is (T1054).
 - `mode.spooling`: true while the game says the drawn master mode is still spooling; false with no master part drawn
   (Mining, Salvage, a ground vehicle).
 
@@ -353,7 +361,7 @@ An example (invented):
 | `contract` | The tracked contract (`SdkReader.contract()`): `revision`, `done` and `total` (the visible objectives completed, and active or completed; 0 to 999), `ends_in_s` the whole seconds from the frame's `header.game_time_unix_ms` to its `ends_at_unix_ms` (both the server's clock, never the PC's; 0 once past), `waiting` False. Since stage BM also while one is tracked whose details have not arrived (no latched contract, and the frame's own `actor.state.tracked_contract.revision` is a whole number above 0): that `revision`, `done`, `total` and `ends_in_s` None, `waiting` True. | The whole block: nothing tracked. `ends_in_s`: no time limit, no game time in the frame, or past a year. |
 | `texts` | The seven texts the game sent, each through `words.clean_text`, its ends stripped and cut (since stage BM a longer text is its first characters and "…", together at most its cut, so the page cuts none): `place` (the last of `actor.state.location.hierarchy`, 48), `system` (its first, 48), `jurisdiction` (48), `destination` (the quantum target, 48, only with `qt`), `contract_title` (60), `contract_giver` (40), `contract_objective` (120). Shown on the page only, with `textContent` (plan T1009 R-B3). | The key is absent when `telemetry.texts` is false (config.json; default true, the user's answer to plan Q1). A value is None when not sent or empty once cleaned; `place` is None with fewer than two levels of hierarchy. |
 
-**What never holds a text** (R-B1 to R-B3, `tests/test_readouts_fields.py`): the trade desk's request (its place and
+**What never holds a text** (R-B1 to R-B3, `tests/test_readouts_fields.py` and, for stage EM's three, `tests/test_readouts_all.py`): the trade desk's request (its place and
 system stay the log's), `status`, `service.log`, the session records and the recordings (the recorder keeps only its
 own named readings and the numbers and flags of `other`). The four private paths (`player_name`, `contract_id`,
 `shard_id`, `shard_name`) never reach the model.
@@ -362,6 +370,33 @@ own named readings and the numbers and flags of `other`). The four private paths
 `tracked.giver`, `.title` and `.objective` on Now, Combat and Cargo; Now's `where.name`, `.system` and `.law.name`.
 Nowhere else: not in the strip, `readouts`, an alert or a key `service.page_projection` reads, so a recording's
 `page` line has the keys it had (`ProjectionUnchanged`).
+
+#### Stage EM's keys (every other field of 5.0's stream)
+
+*Added 2026-12-19 with stage EM of plan T1049 (`readouts._stage_e`, `telemetry_readings.TABLE`).* As stage B's: in
+`Readouts.sample()`'s model, never in `clean()`'s without `sdk`. **No view reads them yet.** None has been compared with
+the cockpit. A number out of its range, not finite or of the wrong type (a bool is no number) is None, and so is a word
+outside its set or a value not sent. A range marked `#` is of a float rounded to one decimal.
+
+| Key | Value |
+| --- | --- |
+| `flight` | None while the ship part is not drawn or with no flight message. `landed`; `altitude_m`, `radar_altitude_m` (# -100,000 to 10,000,000; None with no body near); `vertical_speed` (# m/s, 100,000 either way); `heading` (# 0 to 360); `g` and `g_peak`, the highest G endured, not a limit (# 1,000 either way); `density` (kg/m³, 0 to 1,000, 3 decimals); `boost` `{"engaged", "output", "reserves", "critical"}` (flags, and fractions 0 to 1 to 4 decimals); `transformation` `"in"`, `"out"`, `"moving"` |
+| `assists` | None as `flight`. `coupled`, `esp`, `gravity_compensation`, `g_safe`, `cruise`, `speed_limiter`, `proximity_assist`, `proximity_assist_landing`, `stability`, `ifcs_core`, `wind_compensation`, `command_behaviour`, each `{"can": installed, "on": active now}`; and the flags `spacebrake_boost`, `g_safe_off_by_boost`, `hud_scm`, `hud_nav`, `hud_labels`, `course_prediction` |
+| `systems` | None while the ship part is not drawn. `power`: nine flags (`powerplants`, `engines`, `weapons`, `coolers`, `life_support`, `gravity_generators`, `sensors`, `shield_generators`, `shield_emitters`). `lamps`: `pwr`, `wpn`, `thr`, `shld`, `cool`, `qdrv`, `radr`, `prox`, `hit`, `misl`, each `nominal`, `off`, `minor_flashing`, `minor`, `major_flashing` or `major`. `doors`: `{"open": "open" or "closed", "lock": "locked" or "unlocked"}`. Each of the three is None when its message is absent |
+| `weapons` | None while the ship part is not drawn or with no `weapons` left in the snapshot's `other` (an unarmed ship's message, whose list is empty, leaves none). `preset` (the index plus 1, 1 to 64); `ready` and `total`, over every weapon; `list`, the first 16, `{"class", "powered", "ready", "in_preset"}`; `more`, how many past them; `settings`: the flags `fallback_convergence`, `magnified_ui`, `precision_lines`, `staggered_fire`, `lag_pips`, `single_pips`, `fading_pips`, `gimbals_locked`. `class` is the weapon's name with its entity id cut (one trailing `_<digits>`), in the shape of a class name, else None, also when it still holds six digits in a row |
+| `vitals` | None with no player's part. `health`, `oxygen`, `hunger`, `thirst`: `{"now", "max"}` (# 0 to 100,000; the oxygen, a fraction, to 4 decimals); low is hungry and thirsty; `body_temp_c` (# -273.15 to 10,000); `heart_rate` (# 0 to 1,000); `intoxication` (0 sober to 3 overdosed) |
+| `surroundings` | As `vitals`. `gravity_g`, `pressure_atm` (0 to 1,000) and `radiation` (0 to 1,000,000), to 3 decimals; `external_temp_c` (# -273.15 to 10,000); `breathable` |
+| `me` | As `vitals`. `locomotion` `"foot"`, `"eva"`, `"seated"`; `role` `"pilot"`, `"gunner"`, `"crew"`, None when not seated; `turret`, a manned turret's message is there; `turret_lamp`, its light amplification, None outside one |
+| `stream` | Always. `sequence` and `game_time_ms` (whole, 0 to 2^53); `events`, how many of each kind `sample()` has taken in this run (`spawn`, `dead`, `enter_seat`, `leave_seat`, `respawn`, `downed`) and `last_event`, the last one's word; `force_feedback`, the samples whose snapshot held a force feedback part (CIG fills none yet; a part whose every value is 0 is not seen). All 0 and None from `clean()` |
+| `cig` | CIG's own text of each of the 38 catalog fields of `readouts.CIG_IDS` that has one, by its id: 1 to 24 characters, printable ASCII, `°`, `³` or `—` |
+| `warnings` | From `sample()` alone (`readouts.Warnings`): the lit ones in `readouts.LIMITS`' order, `{"id", "level": "warn" or "bad"}`: `oxygen`, `health`, `body_temp`, `hunger`, `thirst`, `radiation`, `intoxication`, `fuel_h2`, `fuel_qt`, `missile`. Lit after 3 samples in a row past a limit, up a level at once, down or out after 5 in a row under it (`missile`: 1 and 3). `[]` while stale. `readouts.level(model, limit)` is the same table's word with no memory, for a page's tone |
+| in `debug` | `net_in_bps`, `net_out_bps` (0 to 2^40), `server_min_ms`, `server_max_ms` (# 0 to 100,000), `server_hitches` (0 to 2^32), `universe_ms` (0 to 2^53) |
+| in `game` | `mode`, the game mode's id, only as 1 to 32 letters, digits and `_` |
+| in `texts` | `ship` (48, None when it holds six digits in a row, an entity's id), `maker` (48), both only with the ship part, and `preset` (32) |
+| in `ship` | `lamp` is the turret's own while `me.turret` is True |
+
+The whole sets of keys, every range's edges, the words and the privacy canaries: `tests/test_readouts_all.py`. The recorder
+writes the new readings by name (`recorder.TEL_*`) but `frame_sequence`, `debug_universe_ms` and `game_mode`.
 
 ### How the page draws `readouts` (stage 6b-C)
 
@@ -1727,6 +1762,42 @@ it on in Settings, under Trade desk." (`views.TRADE_OFF`); with no hint at all (
 has no trade desk: it never goes online." (`views.TRADE_NO_HINT`); else `off` null. A fault costs its key only
 (each of `desk` and `margins` in a guard of its own): `margins` null, or `desk` null with `off` null. Tests:
 `tests/test_views_trade_view.py` (`tests/test_views_trade.py` is Cargo's trade keys, stage CG1b).
+
+### The status pages: `ship`, `me`, `game`
+
+Plan T1049 section 7, stage EV (T1054). In `views.MODELS`, not yet in `plan.VIEWS`: no pick reaches them before their page
+stage. The model is `{"view": name, "status": {"page", "title", "sub", "stale", "note", "sections"}}`:
+
+```json
+{"page": "ship", "title": "Invented Maker Invented Ship", "sub": "Invented Maker · Spaceship · In flight",
+ "stale": false, "note": null,
+ "sections": [{"key": "flight", "title": "Flight", "tier": 1, "cells": [
+    {"k": "alt", "label": "Altitude", "kind": "figure", "text": "1,250 m", "tone": null, "mark": null},
+    {"k": "landed", "label": "Landed", "kind": "lamp", "state": "off", "text": "IN FLIGHT", "tone": null},
+    {"k": "boost", "label": "Boost", "kind": "gauge", "text": "74%", "fill": 0.74, "tone": null, "mark": null}]}]}
+```
+
+- **Sections**, in order, each left out when its message is absent. Ship: `flight`, `doors`, `ship`, `power`, `lamps`,
+  `assists`, `weapons`, `settings`. Me: `vitals`, `surroundings`, `seat`. Game: `client`, `network`, `server`, `stream`. `tier` 1
+  to 3: the page's fit drops 3 first, never 1. The cells, their labels and order are the tables in `views.py`.
+- **Cells:** `k` (unique in its section, the same in every message), `label`, `kind` and, by kind: `figure` `text`, `tone`,
+  `mark`; `gauge` `text`, `fill` (0 to 1, null not known), `tone`, `mark`, and on Video memory `of` ("of 9,285 MB"); `text` `text`,
+  `tone`; `lamp` `state` (`on`, `off`, `na` not installed, `unknown`), `text`, `tone`; `weapon` `lamps`, three `{"label", "state"}`.
+  `text` null is the page's `?`. `tone` null, `warn` or `bad`; `mark` the word beside a toned value (and `ENGAGED` on Boost).
+- **Texts** with a catalog id are CIG's own (the model's `cig`), never formatted here. Tones come from
+  `readouts.LIMITS` (Me), the stats panel's judging (Game: `Ctx.stats_limits`, None the recommended pairs), CIG's lamp states and the
+  band's rules (doors, CrimeStat, `boost.critical`).
+- `weapons` has `more`, the weapons beyond the eight cells. A weapon's label is the game's name and size when the
+  reference tables have its class (`RefData.ship_weapon`), else the class in words.
+- `title` (the ship's name), the maker in `sub` and the preset's cell are texts the game sent, on Ship only; with
+  `telemetry.texts` off the ships table's name, no maker, "Preset 1". Me's title is "Seated · Pilot", Game's the game's state.
+- `note`: "No readings from the game" (no model, or one without these fields), "No ship: you are on foot", "No ship: you are in
+  EVA", "No ship", "No reading of you yet", "The game's Debug Info option is off" (Game, which then keeps State, Mode,
+  Pause menu and Stream).
+
+**`free`**, on `now`, `travel`, `combat`, `mining`, `salvage`, `cargo` and `mission` alone, and only from a model with stage EM's
+keys: `{"stale", "sections"}`, the very sections of the pages: in a seat `flight`, `doors` (Combat: `weapons`, `lamps`, `flight`,
+`doors`), on foot and in EVA `vitals`, `surroundings`; null when none is left. The page draws them at the view's foot while it has room.
 
 ### `reference`
 

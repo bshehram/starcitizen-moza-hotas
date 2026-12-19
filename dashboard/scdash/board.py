@@ -14,7 +14,10 @@
   stream is off or silent. It sits beside the state, never in it: it gives the payload its
   `readouts` block, the seat for the view rules and the strip, and Combat's countermeasures.
   `pick()` must be given the same model as `build()`, or a pick is made in one context and
-  dropped at the next build.
+  dropped at the next build. Its lit `warnings` are alerts (stage EA, `alerts.stream_alerts`), so
+  `held_keys()` must be given the same model too.
+- `stream_alerts`: the config's `alerts.stream` (True by default): False leaves the model's warnings
+  out of `alerts`, `alerts_dismissed` and the held keys.
 - `hints`: what the service works out beside the build and hands in (PLAN T277 §4.4):
   `{"last_seen": the place suggestion or None, "catalog_rev": the catalog's rev or None}` (stages PR
   and P2 fill them). Passed through to the payload's `picks` block; part of the service's rebuild
@@ -68,7 +71,7 @@ MIN_NOW, MAX_NOW = 31536000.0, 4102444800.0      # 1971 to 2099: a time every da
 
 
 def build(state, plan=None, user=None, now=None, game_running=True, tz=None, readouts=None, rig=None, hints=None,
-          keys=None):
+          keys=None, stream_alerts=True):
     if now is None:
         raise ValueError("build() needs `now`: the state never reads the clock")
     plan_obj, notice, judged = _plan_parts(plan)
@@ -80,7 +83,7 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
         now = state.session["last_t"] or MIN_NOW
     try:
         payload = _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig, hints,
-                         judged=judged, keys=keys)
+                         judged=judged, keys=keys, stream_alerts=stream_alerts)
     except Exception as e:                         # noqa: BLE001 - the page gets something, always
         payload = {"schema": SCHEMA,
                    "view": {"name": "now", "rule": "error", "why": "The payload could not be built",
@@ -110,13 +113,14 @@ def notice_key(notice):
     return dismiss.key("n", "plan", notice) if isinstance(notice, str) and notice else None
 
 
-def held_keys(state, plan, now, game_running, tz=None):
+def held_keys(state, plan, now, game_running, tz=None, readouts=None, stream_alerts=True):
     """The set of the keys of every box that holds now (plan DX §5.3, the dismiss route's "is this a
     box now"): every alert's, before the cut and whatever is dismissed, and the plan note's. Pure;
-    an alert build that raises gives the note's key alone."""
+    an alert build that raises gives the note's key alone. `readouts` and `stream_alerts` as `build()`
+    was given them (stage EA), or a lit warning's box cannot be dismissed."""
     out = set()
     try:
-        out.update(alertlib.alert_keys(state, now, game_running, tz))
+        out.update(alertlib.alert_keys(state, now, game_running, tz, readouts=readouts, stream=stream_alerts))
     except Exception:                              # noqa: BLE001 - as _build's own guard
         pass
     k = notice_key(_plan_parts(plan)[1])
@@ -136,7 +140,7 @@ def _clip(x):
 
 
 def _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig=None, hints=None,
-           judged=True, keys=None):
+           judged=True, keys=None, stream_alerts=True):
     u = clean_user(user)
     gone = frozenset(u["dismissed"])               # plan DX §5.3: the keys the user dismissed
     # Plan T943 TD3: the trade desk's hint (TD2's `hints["trade"]`), for rule `trade_pin` and the views.
@@ -150,11 +154,14 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     timers, t_next = _guarded(problems, "timers", lambda: alertlib.build_timers(state, plan_obj, u, now, tz), ([], None))
     alerts, a_next, a_gone = _guarded(
         problems, "alerts",
-        lambda: alertlib.build_alerts(state, now, game_running, tz, dismissed=gone)
-        + (alertlib.dismissed_now(state, now, game_running, tz, dismissed=gone),), ([], None, []))
+        lambda: alertlib.build_alerts(state, now, game_running, tz, dismissed=gone, readouts=readouts,
+                                      stream=stream_alerts)
+        + (alertlib.dismissed_now(state, now, game_running, tz, dismissed=gone, readouts=readouts,
+                                  stream=stream_alerts),), ([], None, []))
     ctx = views.Ctx(state, plan_obj, facts, now, tz, timers)
     ctx.rig = rig                                  # stage M2: the operator mode, for the views (stage M3)
     ctx.trade = trade                              # plan T943 TD3: Cargo's `desk` and `run`, Travel's `run_there`
+    ctx.stats_limits = hints.get("stats_limits") if isinstance(hints, dict) else None    # plan T1049 7.3: the Game page's marks
     # PLAN T277 §4.5: the picks block, in its own guard, before the model (the views read it as ctx.picks).
     ctx.picks = _guarded(problems, "picks", lambda: pickslib.block(ctx, u["picks"], hints), pickslib.empty_block())
     # Stage TR1 (ruling U72): the ledger hint and whether the log is caught up, for the

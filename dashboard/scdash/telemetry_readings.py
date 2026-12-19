@@ -10,7 +10,8 @@ compiled against the schema read from the installed program file, so:
 - a field this build does not declare (a 5.0 field on 4.10, or a field a patch renamed) simply
   gives no reading, and `Readings.missing` lists it for `status`;
 - every field the table does not use is kept in `other`, a tree with the stream's own names, so
-  that a new patch's fields can be shown without touching the decoder. The exception is the
+  that a new patch's fields can be shown without touching the decoder (and so is one a table entry
+  marks `in_other`, which something reads there). The exception is the
   four PRIVATE_PATHS (a player's name, a contract's id, the server's id and name): they never
   leave `build()`.
 
@@ -63,6 +64,33 @@ _ACTIVE = ("reads `active`, which is not the user's setting " + _REC + ": `enabl
            "quantum jump")
 _50 = "5.0 test builds only [ref: CSR schema-ptu-5.0.201.txt]; not in build 4.10.201"
 _CIG = "[CIG src: types.proto]; a 5.0 field, absent from build 4.10.201"
+_CIG_4 = "[CIG src: types.proto]"                # CIG's comment on a field that build 4.10.201 declares too
+
+# The 12 pilot's assists: (reading name, the stream's field under vehicle.state.flight.settings, CIG's
+# comment). Each is an Availability: `<name>` reads its `active`, `<name>_available` its `enabled`.
+ASSISTS = (
+    ("coupled", "ifcs_coupled", "Coupled vs decoupled flight mode"),
+    ("esp", "ifcs_esp", "Enhanced Stick Precision (ESP)"),
+    ("gravity_compensation", "ifcs_gravity_compensation", "Gravity compensation. active: thrusters "
+     "automatically counteract gravitational pull"),
+    ("g_safe", "ifcs_g_safe", "G-Safe"),
+    ("cruise", "ifcs_cruise_mode", "Cruise control. active: current velocity is maintained without sustained "
+     "throttle input"),
+    ("speed_limiter", "ifcs_speed_limiter", "Speed limiter"),
+    ("proximity_assist", "ifcs_proximity_assist", "Proximity assist. active: slows down the ship when "
+     "potential collision dangers have been detected"),
+    ("proximity_assist_landing", "ifcs_proximity_assist_landing", "Proximity assist (landing). active: slows "
+     "down the ship when potential collision dangers have been detected, but only when landing gear is extended"),
+    ("stability", "ifcs_stability", "Stability assist. active: IFCS keeps velocities stable for safer flight"),
+    ("ifcs_core", "ifcs_core", "IFCS core. active: core IFCS functionalities like rotational stabilization are "
+     "running"),
+    ("wind_compensation", "ifcs_wind_compensation", "Wind compensation. active: thrusters automatically "
+     "counteract atmospheric wind forces"),
+    ("command_behaviour", "ifcs_command_behaviour", "Command behaviour. active: aerodynamic control surfaces "
+     "automatically adjust to keep the current attitude stable"),
+)
+# The four whose `active` the table read before stage EM, with notes of their own.
+_ASSISTS_READ = ("coupled", "esp", "g_safe", "speed_limiter")
 
 # Reading names the user has compared with the cockpit and found right. A recording shows how a
 # value moves, not that it is the cockpit's (the module docstring). A name goes in here only
@@ -90,8 +118,13 @@ VERIFIED = frozenset({"decoys", "noise",
                       "light_amplification", "power_weapons", "power_engines",
                       "power_shield_generators", "power_shield_emitters", "balance_auec"})
 
-# Rules, applied in this order: unspecified_none, empty_none, flt_max_none, zero_none, fraction,
-# withhold. Each is a quirk recorded by another tool, or my reading, and unverified.
+# Rules, applied in this order: unspecified_none, empty_none, flt_max_none, fraction, withhold. Each is
+# a quirk recorded by another tool, or my reading, and unverified. `in_other` is no quirk: the field is a
+# reading and stays in `other` too, because something reads it there. `zero_unpowered` (the two fuels, T1054,
+# the lead's ruling of Dec 19) reads a second field, so `Readings.build` applies it last: 0 is a value, an
+# empty tank, only while `power_engines` is on; with the engines off it is none, as 0 always was before.
+# `unsent_none`: a build whose field has no presence (4.10's quantum fuel) and that leaves it out gave no
+# value, not proto3's 0.
 TABLE = [
     # --- the player -------------------------------------------------------------------
     _e("balance_auec", "actor.state.uec_balance", "aUEC", (), "the wallet " + _CSR),
@@ -140,20 +173,25 @@ TABLE = [
        "quantum drive engaged for the whole jump (344.78 for 147 s) " + _REC + ", so it is not "
        "the travel speed then"),
     _e("fuel_hydrogen_frac", "vehicle.state.flight.instruments.hydrogen_fuel", "fraction",
-       ("zero_none", "fraction"),
+       ("zero_unpowered", "fraction"),
        "0 to 1; not sent until the ship has power (2 s before the engines flag), then 1.0 "
-       "falling, and it did not move during the quantum jump " + _REC + "; so 0 shows as none: "
-       "a truly empty tank shows as none too"),
+       "falling, and it did not move during the quantum jump " + _REC + "; on 5.0 it reads 0 in every "
+       "frame with the engines off [seen 2026-12-19, the capture: 1,905 of 30,190]; so 0 is none then, and "
+       "an empty tank only with the engines on (the rule above)"),
     _e("fuel_quantum_frac", "vehicle.state.flight.instruments.quantum_fuel", "fraction",
-       ("zero_none", "fraction"), "always 0 on 4.10 " + _SG + ", so 0 shows as none; never "
+       ("zero_unpowered", "unsent_none", "fraction"), "always 0 on 4.10 " + _SG + " and never "
        "sent at all in the recordings, the quantum jump included " + _REC + "; the ship band "
-       "draws its QT row, under H2, only above 0, and the user saw none in the Golem OX on "
+       "draws its QT row, under H2, only with a value, and the user saw none in the Golem OX on "
        "2026-12-02 (their report), through a quantum jump to New Babbage (arrival 8:10:50 AM) "
-       "[seen 2026-12-02, Game.log]"),
+       "[seen 2026-12-02, Game.log]; on 5.0 it is sent with the engines on and not with them off [seen "
+       "2026-12-19, the capture], and 'Not set when the vehicle has no quantum fuel capacity' [CIG "
+       "src], so a 0 is an empty tank, read as one by the rule above"),
     _e("g_force", "vehicle.state.flight.instruments.g_meter.current", "G", (),
        "spikes far past the limit on mode switches and contact " + _CSR),
     _e("g_limit", "vehicle.state.flight.instruments.g_meter.max", "G", (),
-       "the ship's limit, changes with flight state " + _CSR),
+       "the peak G endured, not a limit: 'Current G-force and peak G-force endured (peak resets with the "
+       "v_ifcs_reset_gmeter_max action)' [CIG src: types.proto]; the name is history (CSR's notes read it as "
+       "the ship's limit, and old recordings hold it); the model says `g_peak`"),
     _e("boost_engaged", "vehicle.state.flight.instruments.boost.engaged", "bool", (), ""),
     _e("boost_reserves_frac", "vehicle.state.flight.instruments.boost.reserves", "fraction",
        ("fraction",), _CSR),
@@ -273,6 +311,104 @@ TABLE = [
          "recent window, in percent'"),
         ("debug_server_fps", "server.fps", "fps", "'Mean server frames per second'; server 'Not set "
          "until the game server has reported its statistics'"))
+] + [
+    # --- every other field of 5.0's stream (plan T1049 6.1, stage EM, 2026-12-19) -----------------------
+    # The notes quote CIG's comments in types.proto [CIG src]; none has been compared with the cockpit.
+    # 4.10's layout declares all of them but `game_mode`, `frame_sequence` and the six debug ones [game: the
+    # layout of 4.10.201], and no reading named them then (`_CIG_4`).
+    # The player's vitals: the gauges' maxima, and the four plain readings.
+    _e(name, "actor.vitals." + field + ".max", unit, rules, "'" + note + "'; 'Maximum possible value' " + _CIG_4)
+    for name, field, unit, rules, note in (
+        ("health_max", "health", "points", (), "Overall health pool"),
+        ("oxygen_max", "oxygen", "fraction", ("fraction",), "Blood oxygen saturation level"),
+        ("hunger_max", "hunger", "points", (), "Hunger level (decreases over time, replenished by eating)"),
+        ("thirst_max", "thirst", "points", (), "Hydration level (decreases over time, replenished by drinking)"),
+        ("body_temperature_max", "body_temperature", "degrees C", (), "Core body temperature in degrees Celsius"))
+] + [
+    _e("heart_rate_bpm", "actor.vitals.heart_rate", "BPM", (), "'Heart rate in beats per minute' " + _CIG_4),
+    _e("gravity_g", "actor.vitals.gravity", "G", (),
+       "'Local gravitational acceleration in G (1.0 = Earth standard gravity)' " + _CIG_4),
+    _e("pressure_atm", "actor.vitals.pressure", "atm", (),
+       "'Atmospheric pressure surrounding the player in atmospheres' " + _CIG_4),
+    _e("intoxication", "actor.vitals.intoxication_level", "level (0-3)", (),
+       "'Drug intoxication level: 0 = sober, 1 = mildly intoxicated, 2 = intoxicated, 3 = overdosed' " + _CIG_4),
+    _e("external_temperature_c", "actor.environment.external_temperature", "degrees C", (),
+       "'Apparent temperature outside the player's suit in degrees Celsius' " + _CIG_4),
+    _e("radiation_rate", "actor.environment.ambient_radiation_rate", "rate", (),
+       "'Environmental radiation exposure rate at the player's position' " + _CIG_4),
+    _e("breathable", "actor.environment.breathable_atmosphere", "bool", (),
+       "'Whether the surrounding atmosphere is safe to breathe without a helmet' " + _CIG_4),
+    # The ship: instruments, state, assists and the six plain flight settings.
+    _e("atmospheric_density", "vehicle.state.flight.instruments.atmospheric_density", "kg/m3", ("in_other",),
+       "'Atmospheric density at current position in kg/m\u00b3' " + _CIG_4 + "; the force feedback service reads it "
+       "from `other` (ffb/scffb/model.py, `_density`) and takes a missing one for 0.0, so it stays there too"),
+    _e("boost_output_frac", "vehicle.state.flight.instruments.boost.output", "fraction", ("fraction",),
+       "'Current thrust output (0.0 to 1.0)' " + _CIG_4),
+    _e("transformation", "vehicle.state.flight.state.transformation", "state", ("unspecified_none",),
+       "RETRACTED, DEPLOYING, DEPLOYED or RETRACTING; 'Vehicle transformation state (e.g. ship mode "
+       "changes)' " + _CIG_4),
+] + [
+    _e(name + "_available", "vehicle.state.flight.settings." + field + ".enabled", "bool", (),
+       "'" + note + "'; `enabled`: 'True if the system is installed and can be toggled' " + _CIG_4)
+    for name, field, note in ASSISTS
+] + [
+    _e(name, "vehicle.state.flight.settings." + field + ".active", "bool", (),
+       "'" + note + "'; `active`: 'True if the system is currently active' " + _CIG_4)
+    for name, field, note in ASSISTS if name not in _ASSISTS_READ
+] + [
+    _e(name, "vehicle.state.flight.settings." + field, "bool", (), "'" + note + "' " + _CIG_4)
+    for name, field, note in (
+        ("spacebrake_boost", "ifcs_spacebreak_enables_boost", "Whether holding spacebrake also engages "
+         "afterburner"),
+        ("g_safe_off_by_boost", "ifcs_g_safe_disabled_by_boost", "Whether G-Safe is automatically disabled "
+         "while afterburner boost is engaged"),
+        ("hud_scm", "advanced_hud_enabled_scm", "Advanced HUD elements shown while in SCM (Space Combat "
+         "Maneuvering) mode"),
+        ("hud_nav", "advanced_hud_enabled_nav", "Advanced HUD elements shown while in NAV (Navigation) mode"),
+        ("hud_labels", "advanced_hud_labels", "Additional target and waypoint labels on the HUD"),
+        ("course_prediction", "course_prediction", "Predicted flight path indicator on the HUD (available on "
+         "larger ships only)"))
+] + [
+    # The weapons: the preset and the eight settings. The weapons list itself is a repeated message no entry
+    # can name: readouts.py reads it from `other`.
+    _e("weapon_preset_index", "weapons.preset_index", "count", (),
+       "'Index of the active weapon preset group (0-based)' " + _CIG_4),
+] + [
+    _e("wpn_" + name, "weapons.settings." + field, "bool", (), "'" + note + "' " + _CIG_4)
+    for name, field, note in (
+        ("fallback_convergence", "fallback_convergence_distance", "Whether weapons use a fallback convergence "
+         "distance when no target is locked"),
+        ("magnified_ui", "magnified_ui", "Magnified weapon UI overlay"),
+        ("precision_lines", "precision_lines", "Precision aiming indicator lines on the HUD"),
+        ("staggered_fire", "staggered_fire", "Staggered fire \u2014 weapons in a group fire sequentially instead "
+         "of simultaneously"),
+        ("lag_pips", "use_lag_pips", "Lag compensation pips \u2014 lead indicators account for target velocity"),
+        ("single_pips", "use_single_pips", "Single pip \u2014 all weapons share one combined lead indicator"),
+        ("fading_pips", "use_fading_pips", "Fading pips \u2014 lead indicators fade based on hit probability"),
+        ("gimbals_locked", "gimbals_locked", "Gimbals locked \u2014 weapon gimbals fixed forward, aiming follows "
+         "ship nose"))
+] + [
+    _e("in_turret", "turret", "bool", (),
+       "the turret message is there: 'present when the player is operating a manned turret' " + _CIG_4,
+       kind="present"),
+    _e("turret_light_amplification", "turret.light_amplification", "bool", (),
+       "'Night vision / light amplification mode on the turret canopy' " + _CIG_4),
+    _e("game_mode", "game.game_mode", "text", ("empty_none",),
+       "'Active game mode id name, for example \"SC_Default\" or \"EA_Duel\". Empty when unknown' " + _CIG),
+    _e("frame_sequence", "header.sequence", "count", (),
+       "'Increases by 1 for each built frame and never resets while the game runs. A repeated value means the "
+       "same frame was sent again' " + _CIG),
+] + [
+    _e(name, "game.debug." + field, unit, (), note + " " + _CIG)
+    for name, field, unit, note in (
+        ("debug_net_in_bps", "network.bits_per_second_in", "bits/s", "'Received data rate, in bits per second'"),
+        ("debug_net_out_bps", "network.bits_per_second_out", "bits/s", "'Sent data rate, in bits per second'"),
+        ("debug_server_min_ms", "server.min_frame_time_ms", "ms", "'Shortest server frame time, in milliseconds'"),
+        ("debug_server_max_ms", "server.max_frame_time_ms", "ms", "'Longest server frame time, in milliseconds'"),
+        ("debug_server_hitches", "server.hitch_count", "count", "'Server frames that took longer than the maximum "
+         "time step'"),
+        ("debug_universe_ms", "universe_time_unix_ms", "ms", "'In-game universe clock, in milliseconds since the "
+         "Unix epoch'"))
 ]
 
 # The events list is read by events_of(), not by the table, and is left out of `other`.
@@ -328,8 +464,6 @@ def _apply_rules(value, rules):
         elif r == "empty_none" and value == "":
             value = None
         elif r == "flt_max_none" and isinstance(value, (int, float)) and value >= FLOAT_SENTINEL:
-            value = None
-        elif r == "zero_none" and value == 0:
             value = None
         elif r == "fraction" and isinstance(value, (int, float)) and not -1e-3 <= value <= 1.001:
             value = None
@@ -390,7 +524,7 @@ class Readings:
         "events": [...]}. Live readings only: never history, never fed to the log's
         State.apply, never written to the session records. No PRIVATE_PATHS field is anywhere
         in it."""
-        readings, withheld, used = {}, {}, set()
+        readings, withheld, used, zeros = {}, {}, set(), []
         for e, steps in self.entries:
             node = decoded
             parts = e.field.split(".")
@@ -406,7 +540,8 @@ class Readings:
             if e.kind == "present":
                 readings[e.name] = isinstance(node.get(leaf), dict)
                 continue
-            used.add(tuple(parts))
+            if "in_other" not in e.rules:
+                used.add(tuple(parts))
             if e.kind == "count":
                 items = node.get(leaf)
                 if not isinstance(items, list):
@@ -426,8 +561,14 @@ class Readings:
                 value = _default(self.schema, steps[-1])
                 if value is None:
                     continue
+                if "unsent_none" in e.rules:
+                    value = None
             value, hold = _apply_rules(value, e.rules)
             (withheld if hold else readings)[e.name] = value
+            if value == 0 and "zero_unpowered" in e.rules:
+                zeros.append(e.name)
+        if readings.get("power_engines") is not True:
+            readings.update(dict.fromkeys(zeros))
         events = events_of(decoded)
         other = _without(decoded, used | {EVENTS_PATH}, ())
         for private in _PRIVATE:

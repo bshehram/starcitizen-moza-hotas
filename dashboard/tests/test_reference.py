@@ -36,7 +36,7 @@ SAMPLES = Path(__file__).resolve().parent / 'samples'
 PRICES = REF.parent / 'data' / 'reference' / 'prices.json'
 CARDS = ROOT / 'tools' / 'regen_cards.py'
 TABLES = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops', 'briefs',
-          'law', 'mining')
+          'law', 'mining', 'ship_weapons')
 BUILD = ('5.0.205.33738', '13468618')      # the build the pinned counts below were read from (4.10.201.48085 until 2026-12-18)
 VIEWS = ('combat', 'cargo', 'salvage', 'mining', 'mission')
 SETTINGS = ('foot', 'ship', 'vehicle', None)
@@ -134,7 +134,8 @@ class ReferenceTables(unittest.TestCase):
         for name, main in (('locations', 'locations'), ('resources', 'resources'), ('ores', 'ores'),
                            ('ores', 'spots'), ('refineries', 'stations'), ('refineries', 'places'),
                            ('ships', 'ships'), ('ships', 'fleet'), ('contracts', 'contracts'),
-                           ('contracts', 'generators'), ('contracts', 'titles'), ('shops', 'shops')):
+                           ('contracts', 'generators'), ('contracts', 'titles'), ('shops', 'shops'),
+                           ('ship_weapons', 'weapons')):
             with self.subTest(table=name, map=main):
                 for k in self.t[name][main]:
                     self.assertTrue(k and k == k.strip(), 'key %r is empty or has outer spaces' % k)
@@ -1695,6 +1696,255 @@ class LawGenerator(unittest.TestCase):
 
 
 # ====================================================================== contract kinds
+# ====================================================================== the ship weapons' names (stage EN, T1053)
+WEAPON_COUNTS = {'weapons': 425, 'left_out': 21, 'kinds': {
+    'gun': 193, 'missile rack': 151, 'mining laser': 23, 'tractor beam': 18, 'bomb rack': 16, 'rocket pod': 9, 'EMP': 7,
+    'quantum interdiction': 5, 'salvage head': 2, 'towing beam': 1}}     # on BUILD
+WEAPON_PINNED = {     # on BUILD, each read in its own record and in global.ini: the weapons of the player's ships first
+    'KLWE_LaserRepeater_S1': ('CF-117 Bulldog Repeater', 1, 'gun'),             # the two guns of the capture of Dec 19
+    'KLWE_LaserRepeater_S4': ('CF-447 Rhino Repeater', 4, 'gun'),
+    'KLWE_LaserRepeater_S5': ('CF-557 Galdereen Repeater', 5, 'gun'),
+    'KLWE_LaserRepeater_S5_Turret': ('CF-557 Galdereen Repeater', 5, 'gun'),
+    'KLWE_LaserRepeater_S3': ('CF-337 Panther Repeater', 3, 'gun'),
+    'BEHR_LaserRepeater_PDC_S1': ('M2C "Swarm"', 1, 'gun'),
+    'AMRS_LaserCannon_S2': ('Omnisky VI Cannon', 2, 'gun'),
+    'MRCK_S01_BEHR_Single_S01': ('MSD-111 Missile Rack', 1, 'missile rack'),
+    'MRCK_S02_BEHR_Dual_S01': ('MSD-221 Missile Rack', 2, 'missile rack'),
+    'MRCK_S04_BEHR_Dual_S03': ('MSD-423 Missile Rack', 4, 'missile rack'),
+    'MRCK_S04_Octo_S01_orig_m80_left': ('MSD-481 Missile Rack', 4, 'missile rack'),
+    'Mining_Laser_DRAK_Golem_S1': ('Pitman Mining Laser', 1, 'mining laser'),
+    'Salvage_Head_Salvation': ('Salvation Salvage Head', 2, 'salvage head'),
+    'GRIN_TractorBeam_S1': ('SureGrip S1 Tractor Beam', 1, 'tractor beam'),
+    'GRIN_TractorBeam_S3': ('SureGrip S3 Tractor Beam', 3, 'tractor beam'),     # typed SalvageHead, salvages nothing
+    'BEHR_BallisticRepeater_S1': ('SW16BR1 \u201cBuzzsaw\u201d Repeater', 1, 'gun'),
+    'RPOD_S1_HRST_6x_S1': ('Jericho', 1, 'rocket pod'),
+    'BMBRCK_S03_BEHR_Single_S03': ('CST-313 "Castillo"', 3, 'bomb rack'),
+    'GMRCK_S07_ANVL_Ballista_Duel': ('Anvil Ballista S07 Missile Rack', 7, 'missile rack'),
+    'ARGO_TowingBeam_S3': ('SafeTow S3 Towing Beam', 3, 'towing beam'),
+    'RSI_Mantis_EMP_Device': ('TroMag Burst Generator', 2, 'EMP'),
+    'QED_WETK_S03_Reynie': ('Reynie QED', 1, 'quantum interdiction'),
+}
+
+
+class ShipWeapons(unittest.TestCase):
+    """reference/ship_weapons.json: a ship weapon's class -> the name the game shows, its size and kind."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = load('ship_weapons.json')
+        cls.meta, cls.weapons = cls.doc['_meta'], cls.doc['weapons']
+
+    def on_build(self):
+        return (self.meta['build'], self.meta['change']) == BUILD
+
+    def test_every_entry(self):
+        br = import_generator()
+        kinds = {k for k, _ in br.WEAPON_KINDS.values()}
+        for cls, e in self.weapons.items():
+            with self.subTest(weapon=cls):
+                self.assertEqual(set(e), {'name', 'size', 'kind', 'src'})
+                self.assertRegex(cls, r'\A[A-Za-z0-9_]+\Z')
+                self.assertNotRegex(cls, r'_[0-9]{6,}\Z', 'no class ends as an entity id does')
+                self.assertTrue(br.valid_name(e['name']))
+                self.assertEqual(e['name'], ' '.join(e['name'].split()), 'no outer, double or no-break space')
+                self.assertNotIn('\ufffd', e['name'])
+                self.assertTrue(type(e['size']) is int and 0 <= e['size'] <= 12)
+                self.assertIn(e['kind'], kinds)
+                self.assertEqual(e['src'], 'game')
+
+    def test_counts_and_left_out(self):
+        by_kind = defaultdict(int)
+        for e in self.weapons.values():
+            by_kind[e['kind']] += 1
+        got = {'weapons': len(self.weapons), 'left_out': len(self.meta['left_out']), 'kinds': dict(by_kind)}
+        self.assertEqual(self.meta['counts'], got)
+        self.assertEqual(set(self.meta['left_out']) & set(self.weapons), set())
+        self.assertLessEqual(set(self.meta['left_out'].values()), set(self.meta['left_out_means']))
+        if self.on_build():
+            self.assertEqual(got, WEAPON_COUNTS)
+            self.assertEqual({k for k, v in self.meta['left_out'].items() if v == 'not a weapon'}, {
+                'MISC_Reliant_Missile_Cap_Left', 'MISC_Reliant_Missile_Cap_Right', 'MRCK_S04_ESPR_Talon_CAP',
+                'MRCK_S04_ESPR_Talon_CAP_R', 'RSI_Constellation_Taurus_Tractor_Beam', 'test_gats_gattlings_s3'})
+            self.assertEqual(self.meta['left_out'].get('Mining_Laser_GAMA_Hyun_S1'), 'no name')
+
+    def test_pinned_weapons(self):
+        if not self.on_build():
+            self.skipTest('pinned on build %s' % BUILD[0])
+        for cls, want in WEAPON_PINNED.items():
+            with self.subTest(weapon=cls):
+                e = self.weapons[cls]
+                self.assertEqual((e['name'], e['size'], e['kind']), want)
+
+    def test_it_agrees_with_the_other_tables(self):
+        """Two tables made another way: every ship weapon blueprint (tools/guide_catalog.py) names a class of this one,
+        with the same name (spaces aside) and size, and so does the laser of mining.json. A table of another build than
+        this one is not compared."""
+        bp, mining = load('blueprints.json'), load('mining.json')
+        if not bp['_meta']['build'] == mining['_meta']['build'] == self.meta['build']:
+            self.skipTest('the tables are of different builds')
+        rows = [r for r in bp['rows'] if r['kind'] == 'ship weapons']
+        self.assertGreater(len(rows), 50)
+        for r in rows:
+            with self.subTest(blueprint=r['key']):
+                e = self.weapons[re.sub(r'\ABP_(CRAFT_)?', '', r['key'])]
+                self.assertEqual((e['name'], e['size']), (' '.join(r['name'].split()), r['size']))
+        laser = self.weapons[mining['laser']['record']]
+        self.assertEqual((laser['name'], laser['kind']), (mining['laser']['name'], 'mining laser'))
+
+    def test_the_dashboard_reads_it(self):
+        """RefData.ship_weapon answers every class of the committed table, with an entity id behind it and without."""
+        sys.path.insert(0, str(REF.parent))
+        from scdash.refdata import RefData
+        ref = RefData(folder=REF, prices=Path(tempfile.gettempdir()) / 'scdash-no-such-prices.json')
+        for cls, e in self.weapons.items():
+            want = {'class': cls, 'name': e['name'], 'size': e['size'], 'kind': e['kind']}
+            self.assertEqual(ref.ship_weapon(cls), want)
+            self.assertEqual(ref.ship_weapon(cls + '_100000000001'), want)
+        self.assertEqual(ref.loaded, ['ship_weapons'], 'one read, and no other table')
+
+
+class ShipWeaponsGenerator(unittest.TestCase):
+    """build_ship_weapons on invented records."""
+
+    ITEM = 'libs/foundry/records/entities/scitem/ships/weapons/x.xml'
+
+    @staticmethod
+    def item(typ, sub='UNDEFINED', size=1, key='@gun', *comps):
+        return {'Components': [{'_type': 'SAttachableComponentParams', 'AttachDef': {
+            'Type': typ, 'SubType': sub, 'Size': size, 'Localization': {'Name': key}}}, None] + list(comps)}
+
+    def build(self, recs, files=None, structs=None):
+        br = import_generator()
+        labels = {'gun': 'Example  Cannon\u00a0One ', 'rack': 'Example Rack', 'ph': '<= PLACEHOLDER =>', 'beam': 'Example Beam'}
+        game = types.SimpleNamespace(
+            dc=types.SimpleNamespace(
+                records=[{'name': 'EntityClassDefinition.' + n, 'struct': (structs or {}).get(n, 'EntityClassDefinition'),
+                          'file': (files or {}).get(n, self.ITEM)} for n in recs],
+                record=lambda r, depth=8: recs[r['name'].partition('.')[2]]),
+            label=lambda key: labels.get(key[1:], '') if key and key.startswith('@') else key)
+        return br.build_ship_weapons(game)
+
+    WPN = {'_type': 'SCItemWeaponComponentParams', 'fireActions': []}
+    RACK = {'_type': 'SCItemMissileRackParams'}
+
+    def test_kinds(self):
+        salvages = {'_type': 'SCItemWeaponComponentParams', 'fireActions': [None, {'_type': 'SWeaponActionSequenceParams', 'steps': [
+            {'action': {'_type': 'SWeaponActionFireSalvageRepairParams'}}]}]}
+        pulls = {'_type': 'SCItemWeaponComponentParams', 'fireActions': [{'_type': 'SWeaponActionFireTractorBeamParams'}]}
+        out, left = self.build({
+            'EX_Gun': self.item('WeaponGun', 'Gun', 5, '@gun', self.WPN),
+            'EX_Pod': self.item('WeaponGun', 'Rocket', 2, '@gun', self.WPN),
+            'EX_Light': self.item('WeaponGun', 'UNDEFINED', 1, '@gun', self.WPN),
+            'EX_Rack': self.item('MissileLauncher', 'MissileRack', 3, '@rack', self.RACK),
+            'EX_Ground': self.item('GroundVehicleMissileLauncher', 'GroundVehicleMissileRack', 7, '@rack', self.RACK),
+            'EX_Bombs': self.item('BombLauncher', 'BombRack', 10, '@rack', self.RACK),
+            'EX_Laser': self.item('WeaponMining', 'Gun', 0, '@beam', self.WPN),
+            'EX_Scraper': self.item('SalvageHead', 'UNDEFINED', 2, '@beam', salvages),
+            'EX_Puller': self.item('SalvageHead', 'UNDEFINED', 3, '@beam', pulls),
+            'EX_Tractor': self.item('TractorBeam', 'UNDEFINED', 1, '@beam', pulls),
+            'EX_Tow': self.item('TowingBeam', 'UNDEFINED', 3, '@beam', pulls),
+            'EX_Emp': self.item('EMP', 'UNDEFINED', 4, '@gun', {'_type': 'SCItemEMPParams'}),
+            'EX_Qed': self.item('QuantumInterdictionGenerator', 'UNDEFINED', 1, '@gun',
+                                {'_type': 'SCItemQuantumInterdictionGeneratorParams'}),
+            'EX_Arm': self.item('ToolArm', 'UNDEFINED', 1, '@gun'),
+            'EX_Shield': self.item('Shield', 'UNDEFINED', 1, '@gun'),
+            'EX_Bare': {'Components': []},
+        })
+        self.assertEqual({k: (v['kind'], v['size']) for k, v in out.items()}, {
+            'EX_Gun': ('gun', 5), 'EX_Pod': ('rocket pod', 2), 'EX_Rack': ('missile rack', 3), 'EX_Ground': ('missile rack', 7),
+            'EX_Bombs': ('bomb rack', 10), 'EX_Laser': ('mining laser', 0), 'EX_Scraper': ('salvage head', 2),
+            'EX_Puller': ('tractor beam', 3), 'EX_Tractor': ('tractor beam', 1), 'EX_Tow': ('towing beam', 3),
+            'EX_Emp': ('EMP', 4), 'EX_Qed': ('quantum interdiction', 1)})
+        self.assertEqual(left, {})
+        self.assertEqual(out['EX_Gun'], {'name': 'Example Cannon One', 'size': 5, 'kind': 'gun', 'src': 'game'})
+        self.assertEqual(list(out), sorted(out, key=str.lower))
+
+    def test_what_is_left_out(self):
+        gun = self.item('WeaponGun', 'Gun', 1, '@gun', self.WPN)
+        out, left = self.build({
+            'EX_Gun': gun, 'EX_Placeholder': self.item('WeaponGun', 'Gun', 1, '@ph', self.WPN),
+            'EX_NoText': self.item('MissileLauncher', 'MissileRack', 1, '@nowhere', self.RACK),
+            'EX_NoKey': self.item('EMP', 'UNDEFINED', 1, None, {'_type': 'SCItemEMPParams'}),
+            'EX_Cap': self.item('MissileLauncher', 'MissileRack', 5, '@rack'),
+            'EX_Person': gun, 'EX_Other': gun,
+        }, files={'EX_Person': 'libs/foundry/records/entities/spaceships/x.xml'}, structs={'EX_Other': 'Faction'})
+        self.assertEqual(list(out), ['EX_Gun'])
+        self.assertEqual(left, {'EX_Placeholder': 'no name', 'EX_NoText': 'no name', 'EX_NoKey': 'no name', 'EX_Cap': 'not a weapon'})
+
+    def test_a_size_that_is_none_is_null(self):
+        out, _ = self.build({'EX_%d' % i: self.item('WeaponGun', 'Gun', v, '@gun', self.WPN)
+                             for i, v in enumerate((None, -1, True, 1.5, '3', 0))})
+        self.assertEqual([out['EX_%d' % i]['size'] for i in range(6)], [None, None, None, None, None, 0])
+
+    def test_no_weapon_at_all_stops_the_run(self):
+        with self.assertRaises(SystemExit):
+            self.build({'EX_Shield': self.item('Shield')})
+
+
+class ShipWeaponLookup(unittest.TestCase):
+    """RefData.ship_weapon on an invented table."""
+
+    TABLE = {'_meta': {'build': '0.0.0.1', 'lookup': 'invented', 'counts': {'kinds': {'gun': 2}}}, 'weapons': {
+        'EXMP_Cannon_S2': {'name': 'Example II Cannon', 'kind': 'gun', 'src': 'game', 'size': 2},
+        'EXMP_Beam_S3_Utility_1': {'name': 'Example Beam', 'kind': 'tractor beam', 'src': 'game', 'size': 3},
+        'EXMP_Beam_S3_Utility': {'name': 'Another Beam', 'kind': 'tractor beam', 'src': 'game', 'size': 3},
+        'EXMP_Old': {'name': 'Old Gun', 'kind': 'gun', 'src': 'game', 'size': 1},
+        'EXMP_Old_200000': {'name': 'Older Gun', 'kind': 'gun', 'src': 'game', 'size': 1},
+        'EXMP_Odd': {'name': 'Odd Gun', 'kind': 'gun', 'src': 'game', 'size': None},
+        'EXMP_TextSize': {'name': 'Text Gun', 'kind': 7, 'src': 'game', 'size': '2'},
+        'EXMP_Nameless': {'name': '', 'kind': 'gun', 'src': 'game', 'size': 1},
+        'EXMP_Number': {'name': 5, 'kind': 'gun', 'src': 'game', 'size': 1},
+        'EXMP_List': ['Example'], 'EXMP_Text': 'Example'}}
+
+    def ref(self, text):
+        sys.path.insert(0, str(REF.parent))
+        from scdash.refdata import RefData
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        if text is not None:
+            (Path(tmp.name) / 'ship_weapons.json').write_text(text, encoding='utf-8')
+        return RefData(folder=tmp.name, prices=Path(tmp.name) / 'none.json')
+
+    def test_by_the_class_and_by_the_class_with_an_id(self):
+        r = self.ref(json.dumps(self.TABLE))
+        want = {'class': 'EXMP_Cannon_S2', 'name': 'Example II Cannon', 'size': 2, 'kind': 'gun'}
+        self.assertEqual(r.ship_weapon('EXMP_Cannon_S2'), want)
+        self.assertEqual(r.ship_weapon('EXMP_Cannon_S2_100000000001'), want)
+        self.assertEqual(r.ship_weapon('EXMP_Beam_S3_Utility_1')['name'], 'Example Beam', "a class's own number is no id")
+        self.assertEqual(r.ship_weapon('EXMP_Beam_S3_Utility_1_100000000001')['name'], 'Example Beam', 'one id is cut, not two')
+        self.assertEqual(r.ship_weapon('EXMP_Old_200000')['name'], 'Older Gun', 'the exact class comes before any cut')
+        self.assertEqual(r.loaded, ['ship_weapons'], 'read once')
+        got = r.ship_weapon('EXMP_Cannon_S2')
+        got['name'] = 'changed'
+        self.assertEqual(r.ship_weapon('EXMP_Cannon_S2'), want, 'a new answer each call')
+
+    def test_nothing_is_guessed(self):
+        r = self.ref(json.dumps(self.TABLE))
+        for name in ('EXMP_Cannon_S3', 'EXMP_Cannon_S3_100000000001', 'EXMP_Cannon', 'exmp_cannon_s2', 'EXMP Cannon S2',
+                     'EXMP_Beam_S3_Utility_2', 'EXMP_Cannon_S2_', 'EXMP_Cannon_S2_12', 'EXMP_Cannon_S2_100000000001_100000000002',
+                     'EXMP_Cannon_S2_100000000001\n', 'EXMP_Cannon_S2_' + '\u0661' * 12, '_100000000001', 'Example II Cannon',
+                     'EXMP_Cannon_S2_' + '1' * 400, '', None, 7, ['EXMP_Cannon_S2'], {'name': 'EXMP_Cannon_S2'}):
+            with self.subTest(name=str(name)[:60]):
+                self.assertIsNone(r.ship_weapon(name))
+
+    def test_a_row_that_is_not_well_formed(self):
+        r = self.ref(json.dumps(self.TABLE))
+        self.assertEqual(r.ship_weapon('EXMP_Odd'), {'class': 'EXMP_Odd', 'name': 'Odd Gun', 'size': None, 'kind': 'gun'})
+        self.assertEqual(r.ship_weapon('EXMP_TextSize'), {'class': 'EXMP_TextSize', 'name': 'Text Gun', 'size': None, 'kind': None})
+        for cls in ('EXMP_Nameless', 'EXMP_Number', 'EXMP_List', 'EXMP_Text'):
+            with self.subTest(weapon=cls):
+                self.assertIsNone(r.ship_weapon(cls))
+
+    def test_no_table(self):
+        for what, text in (('missing', None), ('not JSON', '{"weapons": {'), ('a list', '[]'), ('no map', '{"_meta": {}}'),
+                           ('a list for the map', '{"weapons": ["EXMP_Cannon_S2"]}'), ('null', 'null')):
+            with self.subTest(table=what):
+                r = self.ref(text)
+                self.assertIsNone(r.ship_weapon('EXMP_Cannon_S2'))
+                self.assertIsNone(r.ship_weapon('EXMP_Cannon_S2_100000000001'))
+                self.assertEqual(r.loaded, ['ship_weapons (missing)'], 'read once, and said')
+
+
 class Contracts(unittest.TestCase):
 
     @classmethod

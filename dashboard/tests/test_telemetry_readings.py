@@ -71,6 +71,12 @@ class ReadingsTest(unittest.TestCase):
         self.assertEqual(r["speed_mps"], 12.5)
         self.assertNotIn("vtol", r)
         self.assertEqual(out["withheld"], {"vtol": "DEPLOYED"})
+        # a fuel at 0: an empty tank only while the engines' power is on (T1054); the quantum fuel only when sent
+        for engines, h2 in ((True, 0.0), (False, None)):
+            for sent, qt in (({"quantum_fuel": 0.0}, h2), ({}, None), ({"quantum_fuel": 0.5}, 0.5)):
+                r = self.r.build({"vehicle": {"state": {"flight": {"instruments": sent},       # as decoded: a 0 that was sent
+                                                        "power": {"engines": engines}}}})["readings"]
+                self.assertEqual((r["fuel_hydrogen_frac"], r["fuel_quantum_frac"]), (h2, qt), (engines, sent))
         out = self.build({"vehicle": {"state": {"flight": {"instruments": {"hydrogen_fuel": 3.0}}}}})
         self.assertIsNone(out["readings"]["fuel_hydrogen_frac"])   # not a fraction
         out = self.build({"vehicle": {"state": {"flight": {"instruments": {"hydrogen_fuel": 0.25}}}}})
@@ -87,15 +93,14 @@ class ReadingsTest(unittest.TestCase):
     # From CSR tests/test_tlm_recording.py lines 24-43 (flatten and frame_events tests): the idea.
     def test_other_keeps_what_the_table_does_not_use(self):
         out = self.build({"vehicle": {"state": {"flight": {"settings": {
-            "ifcs_coupled": {"enabled": True, "active": False}}}}},
+            "ifcs_coupled": {"enabled": True, "active": False}}}}}, "actor": {"vitals": {"readings": [1.5]}},
             "events": {"events": [{"type": "ACTOR_DEAD"}]}})
-        self.assertFalse(out["readings"]["coupled"])
-        self.assertEqual(out["other"], {"vehicle": {"state": {"flight": {"settings": {
-            "ifcs_coupled": {"enabled": True}}}}}})
+        self.assertEqual((out["readings"]["coupled"], out["readings"]["coupled_available"]), (False, True))
+        self.assertEqual(out["other"], {"actor": {"vitals": {"readings": [1.5]}}})
         self.assertEqual(out["events"], ["ACTOR_DEAD"])
         self.assertEqual(out["source"], "telemetry")
         flat = rd.flatten(out["other"])
-        self.assertEqual(flat, {"vehicle.state.flight.settings.ifcs_coupled.enabled": True})
+        self.assertEqual(flat, {"actor.vitals.readings": [1.5]})
         json.dumps(out)
 
     def test_a_field_the_table_does_not_know_lands_in_other(self):
@@ -241,6 +246,8 @@ class PrivatePathsTest(unittest.TestCase):
 # A 4.10 message, every kind of field of the fake 4.10 layout; MAIN_SNAPSHOT is what build() gave for it on
 # main at 74c5453, before the private paths (computed from that commit's telemetry_readings.py). A change of
 # the table changes its readings: compute it again from the commit before the change, never from the change.
+# Stage EM (plan T1049, 2026-12-19) moved four fields of it out of `other` by hand, with the values the
+# message above gives them: `coupled_available`, `esp_available`, `health_max`, `weapon_preset_index`.
 RICH_4_10 = {
     "actor": {"state": {"locomotion": "SEATED", "seat_name": "TEST_Seat", "uec_balance": 4321},
               "vitals": {"health": {"current": 80.0, "max": 100.0}, "readings": [1.5, 2.5]}},
@@ -260,10 +267,7 @@ RICH_4_10 = {
 
 MAIN_SNAPSHOT = {
     "events": ["ACTOR_ENTER_SEAT"],
-    "other": {"actor": {"vitals": {"health": {"max": 100.0}, "readings": [1.5, 2.5]}},
-              "vehicle": {"state": {"flight": {"settings": {"ifcs_coupled": {"enabled": True},
-                                                            "ifcs_esp": {"enabled": True}}}}},
-              "weapons": {"preset_index": 2}},
+    "other": {"actor": {"vitals": {"readings": [1.5, 2.5]}}},
     "readings": {
         "altitude_m": 1200.0, "balance_auec": 4321, "coupled": True, "decoys": 24, "esp": False,
         "fuel_hydrogen_frac": 0.5, "fuel_quantum_frac": None, "g_force": 1.5, "g_limit": 9.0, "gear": "RETRACTED",
@@ -275,7 +279,8 @@ MAIN_SNAPSHOT = {
         "vehicle_entity": "TEST_Ship_1000", "vehicle_manufacturer": "TEST_Maker", "vehicle_type": "SPACESHIP",
         "warn_cool": None, "warn_hit": None, "warn_misl": None, "warn_prox": None, "warn_pwr": "NOMINAL",
         "warn_qdrv": "OFF", "warn_radr": None, "warn_shld": None, "warn_thr": None, "warn_wpn": None,
-        "weapon_preset": "TEST_Preset"},
+        "weapon_preset": "TEST_Preset",
+        "coupled_available": True, "esp_available": True, "health_max": 100.0, "weapon_preset_index": 2},
     "source": "telemetry",
     "withheld": {"vtol": "DEPLOYED"}}
 
@@ -304,7 +309,7 @@ class FourTenUnchangedTest(unittest.TestCase):
             with mock.patch.object(rd, "_PRIVATE", ()):
                 plain = self.r.build(self.decoded(msg))
             self.assertEqual(got, plain)
-            self.assertTrue(got["other"])
+            self.assertEqual(bool(got["other"]), msg is msgs[0], "the first has a field no entry names")
 
 
 if __name__ == "__main__":

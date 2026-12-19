@@ -163,7 +163,7 @@ class CleanRun(Base):
         self.assertEqual(snap["readings"]["gear"], "DEPLOYED")
         self.assertEqual(snap["readings"]["locomotion"], "SEATED")
         self.assertEqual(snap["schema"], "0123456789abcdef")
-        self.assertEqual(snap["other"]["header"]["sequence"], 1003)
+        self.assertEqual(snap["readings"]["frame_sequence"], 1003)
         self.assertIs(r.latest()[0], snap, "one build per frame")
         self.assertTrue(wait_for(lambda: r.contract() is not None))
         self.assertEqual(r.contract(), {"revision": 3, "details": {"title": "Invented Contract", "objectives_total": 4}})
@@ -352,7 +352,7 @@ class Robust(Base):
         self.assertTrue(wait_for(lambda: r.status()["frames"] == 10000, 30))
         self.assertLess(time.monotonic() - t0, 15)
         self.assertLessEqual(len(r._events), sdk.EVENT_KEEP)
-        self.assertEqual(r.latest()[0]["other"]["header"]["sequence"], 10000)
+        self.assertEqual(r.latest()[0]["readings"]["frame_sequence"], 10000)
         self.assertEqual(len(r.take_events()), sdk.EVENT_KEEP)
         self.assertGreater(r.status()["events_dropped"], 9000)
 

@@ -139,21 +139,24 @@ def sampled(reader=None, texts=True):
 
 
 def without_stage_b(m):
-    """`m` as a model with none of stage B's keys, what `ro.clean` gives without the bridge's parts: the
+    """`m` as a model with none of stage B's keys, nor stage EM's, what `ro.clean` gives without the bridge's parts: the
     payload for it is pinned to the one before stage B (test_views_fields, test_sysstats_server)."""
-    return {k: v for k, v in m.items() if k not in STAGE_B_KEYS}
+    return {k: v for k, v in m.items() if k in TODAY_KEYS}
 
 
 def b_of(m):
-    return {k: m[k] for k in m if k in STAGE_B_KEYS}
+    """Stage B's own keys of `m`: stage EM (plan T1049) put more keys beside them and inside `debug`, `game` and
+    `texts`; the whole sets are pinned in test_readouts_all.py."""
+    cut = lambda k, v: {x: v[x] for x in EXPECTED[k]} if k in ("debug", "game", "texts") and v else v   # noqa: E731
+    return {k: cut(k, m[k]) for k in m if k in STAGE_B_KEYS}
 
 
 class TheModel(unittest.TestCase):
     def test_the_model_equals_the_plans_example_key_for_key(self):
         m = sampled()
-        self.assertEqual(set(m), TODAY_KEYS | STAGE_B_KEYS)
+        self.assertEqual(set(m) & (TODAY_KEYS | STAGE_B_KEYS), TODAY_KEYS | STAGE_B_KEYS)
         for k in EXPECTED:
-            self.assertEqual(m[k], EXPECTED[k], k)
+            self.assertEqual(b_of(m)[k], EXPECTED[k], k)
         self.assertEqual(m["seat"], "pilot")
         self.assertIsInstance(m["ship"], dict)
 
@@ -191,7 +194,7 @@ class Absent(unittest.TestCase):
         m = sampled(SdkStandIn(r=r, o=other(hierarchy=None), c={}))
         for k in ("qt", "shields", "hull", "crime", "armistice", "game", "debug", "contract"):
             self.assertIsNone(m[k], k)
-        self.assertEqual(set(m["texts"].values()), {None})
+        self.assertEqual(set(b_of(m)["texts"].values()), {None})
 
     def test_a_shield_level_of_zero_is_a_real_zero(self):
         m = sampled(SdkStandIn(r=readings(shield_level=0.0, shield_faces=[0.0])))
@@ -447,9 +450,9 @@ class RealPath(unittest.TestCase):
         self.assertEqual(r["qt_state"], "TRAVELING")
         self.assertEqual(r["game_state"], "IN_GAME")
         m = ro.clean(snap, sdk={"contract": contract(), "fields": fields(), "texts": True})
-        self.assertEqual({k: m[k] for k in ("qt", "crime", "armistice", "game", "contract", "texts")},
+        self.assertEqual({k: b_of(m)[k] for k in ("qt", "crime", "armistice", "game", "contract", "texts")},
                          {k: EXPECTED[k] for k in ("qt", "crime", "armistice", "game", "contract", "texts")})
-        self.assertEqual(m["debug"], EXPECTED["debug"])
+        self.assertEqual(b_of(m)["debug"], EXPECTED["debug"])
         self.assertEqual((m["shields"], m["hull"]), (EXPECTED["shields"], EXPECTED["hull"]))
         for v in PRIVATE_CANARIES[:3]:
             self.assertNotIn(v, json.dumps(snap))
@@ -504,7 +507,7 @@ class EndToEnd(unittest.TestCase):
             self.assertTrue(m and m.get("qt"), "no model with stage B's keys: %r / %r" % (m, reader.status()))
             want = dict(EXPECTED, qt=dict(EXPECTED["qt"], distance_text="41.20 Gm"))
             for k in ("qt", "shields", "hull", "crime", "armistice", "game", "debug"):
-                self.assertEqual(m[k], want[k], k)
+                self.assertEqual(b_of(m)[k], want[k], k)
             self.assertEqual({k: m["texts"][k] for k in ("place", "system", "jurisdiction", "destination")},
                              {k: EXPECTED["texts"][k] for k in ("place", "system", "jurisdiction", "destination")})
             self.assertEqual(m["qt"]["eta_text"], "5:12")

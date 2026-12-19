@@ -1603,7 +1603,9 @@ class ShipBand(unittest.TestCase):
             for call in (r"(?<![\w$.])h\(", r"\.append\(", r"createElement", r"innerHTML", r"\.replaceChildren\(", r"insertAdjacent",
                          r"(?<![\w$.])(?:meter|icon)\("):
                 self.assertIsNone(re.search(call, body), "%s: %s" % (name, call))
-        self.assertIn('if (text === "0%" && !zero) text = null;', function_at(self.js, self.js.index("function drawGauge("))[1])
+        # a "0%" is drawn for both fuels since Dec 19, 2026 (plan T1049's ruling: a fuel of exactly 0 with the
+        # engines on is an empty tank, so the service sends QT's too): no percentage is special to the page
+        self.assertNotIn('"0%"', function_at(self.js, self.js.index("function drawGauge("))[1])
 
     def test_the_mode_cell_is_a_word_with_no_tone(self):
         """Stage M3: the MODE cell is made once in makeBand,

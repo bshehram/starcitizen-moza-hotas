@@ -19,6 +19,9 @@ Writes these files next to this script:
                     loadout puts the guns, missile racks and shields: outside turrets, or in `turrets`; never
                     who fires them; absent where it does not walk); plus
                     `fleet` (the player's ships and their job, ships.hand.json)
+  ship_weapons.json every ship weapon class (guns, rocket pods, missile and bomb racks, mining lasers, salvage
+                    heads, tractor and towing beams, EMPs, quantum interdiction) -> the name the game shows, the
+                    size and the kind. No hand file
   contracts.json    every released contract by its internal name -> mission type, kind, view, on foot
                     or in a ship, giver, title; per generator; titles; the fallback rules
   shops.json        every shop name a purchase or sale line prints -> kind, display name, place(s)
@@ -131,11 +134,11 @@ SYSTEM_ROOTS = ('Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socp
                 'Data\\ObjectContainers\\PU\\system\\pyro\\pyrosystem.socpak',
                 'Data\\ObjectContainers\\PU\\system\\nyx\\nyxsystem.socpak')
 OUTPUTS = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops',
-           'briefs', 'law', 'prices', 'mining')
+           'briefs', 'law', 'prices', 'mining', 'ship_weapons')
 MAIN_MAP = {'locations': 'locations', 'resources': 'resources', 'ores': 'ores', 'salvage': 'pieces',
             'refineries': 'stations', 'controls': 'modes', 'ships': 'ships', 'contracts': 'contracts', 'shops': 'shops',
             'briefs': 'contracts', 'law': 'infractions', 'prices': 'commodities',
-            'mining': 'ores'}
+            'mining': 'ores', 'ship_weapons': 'weapons'}
 SOURCES = {
     'game': 'Read from the installed game files for this build: Data\\Game2.dcb records, '
             'Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) '
@@ -2343,6 +2346,69 @@ def assemble_ships(ships, hand):
     if missing:
         sys.exit('ships.hand.json names fleet classes this build does not have: %s' % ', '.join(missing))
     return sort_map(ships), fleet
+
+
+# The ship weapons' names (stage EN of plan T1049, T1053). 5.0's telemetry names a weapon of the ship by its class with
+# an entity id behind it (KLWE_LaserRepeater_S1_<digits> [seen 2026-12-19, a capture]), never by the "display name" the
+# SDK's types.proto promises; the game's own name for the class (CF-117 Bulldog Repeater) is its record's
+# AttachDef.Localization.Name in global.ini [game]. The kind is the record's AttachDef Type (with the SubType for a
+# WeaponGun), and the record must also have the component that makes it one: the caps that close the Reliant's and the
+# Talon's rack ports are MissileLauncher/MissileRack with no SCItemMissileRackParams, and
+# RSI_Constellation_Taurus_Tractor_Beam is a WeaponGun with no weapon component [game, build 5.0.205.33738]. A
+# WeaponGun of another SubType is a part of a resource network (a wind turbine, a light), not a ship's, and is not looked
+# at. A SalvageHead that cannot salvage (no SWeaponActionFireSalvageRepairParams among its fire actions: the size 3
+# tractor beams, so typed to fit a salvage port) is a tractor beam. A tool's arm (ToolArm) is the mount the tool sits
+# on: no weapon, and not in the table (7 of the 20 have no name, and three ships' tractor arms are named "Mining Arm").
+WEAPON_PARAMS = 'SCItemWeaponComponentParams'
+WEAPON_RACK = 'SCItemMissileRackParams'
+WEAPON_KINDS = {('WeaponGun', 'Gun'): ('gun', WEAPON_PARAMS), ('WeaponGun', 'Rocket'): ('rocket pod', WEAPON_PARAMS),
+                'MissileLauncher': ('missile rack', WEAPON_RACK),
+                'GroundVehicleMissileLauncher': ('missile rack', WEAPON_RACK),
+                'BombLauncher': ('bomb rack', WEAPON_RACK), 'WeaponMining': ('mining laser', WEAPON_PARAMS),
+                'SalvageHead': ('salvage head', WEAPON_PARAMS), 'TractorBeam': ('tractor beam', WEAPON_PARAMS),
+                'TowingBeam': ('towing beam', WEAPON_PARAMS), 'EMP': ('EMP', 'SCItemEMPParams'),
+                'QuantumInterdictionGenerator': ('quantum interdiction', 'SCItemQuantumInterdictionGeneratorParams')}
+WEAPON_SALVAGES = 'SWeaponActionFireSalvageRepairParams'
+WEAPON_FOLDER = '/entities/scitem/'                # every weapon record sits under it [game, build 5.0.205.33738]
+WEAPON_LEFT_OUT = {
+    'no name': 'global.ini has no name for it, or only a placeholder: a reader shows the class instead',
+    'not a weapon': 'typed as a weapon but without the component that makes it one, such as a cap on a missile rack port',
+}
+
+
+def _holds_type(v, name):
+    """True when a struct of type `name` sits anywhere in a read record's part."""
+    if isinstance(v, dict):
+        return v.get('_type') == name or any(_holds_type(x, name) for x in v.values())
+    return isinstance(v, list) and any(_holds_type(x, name) for x in v)
+
+
+def build_ship_weapons(game):
+    """ship_weapons.json's two maps: every weapon class a ship's port can hold -> {name, size, kind} (the comment above
+    WEAPON_KINDS; `size` null where the record gives no whole Size), and the classes left out -> a key of
+    WEAPON_LEFT_OUT."""
+    dc, out, left = game.dc, {}, {}
+    for r in dc.records:
+        if r['struct'] != 'EntityClassDefinition' or WEAPON_FOLDER not in r['file']:
+            continue
+        d = dc.record(r, 2)
+        ad = _attach_def(d)
+        kind, needs = WEAPON_KINDS.get((ad.get('Type'), ad.get('SubType'))) or WEAPON_KINDS.get(ad.get('Type')) or (None, None)
+        if kind is None:
+            continue
+        cls, name = short_record(r['name']), ' '.join(_menu_name(game, dc.record(r, 3)).split())
+        if _comp(d, needs) is None:
+            left[cls] = 'not a weapon'
+            continue
+        if not valid_name(name):
+            left[cls] = 'no name'
+            continue
+        if kind == 'salvage head' and not _holds_type(_comp(dc.record(r, 8), WEAPON_PARAMS), WEAPON_SALVAGES):
+            kind = 'tractor beam'
+        out[cls] = {'name': name, 'size': fit_size(ad.get('Size')), 'kind': kind, 'src': 'game'}
+    if not out:
+        raise SystemExit('ship_weapons.json: no weapon record under %s; the records moved' % WEAPON_FOLDER)
+    return sort_map(out), sort_map(left)
 
 
 # The law table (stage FW2d). InfractionDefinition records (43 in 4.10.3, under
@@ -5826,6 +5892,29 @@ def main(argv=None):
           % (ship_fits['fit'], sum(ship_fits['no_fit'].values()),
              ', '.join('%s %d' % kv for kv in ship_fits['no_fit'].items()) or 'none'))
 
+    # ---- the ship weapons' names (stage EN of plan T1049); no hand file
+    weapons, weapons_left = build_ship_weapons(game)
+    hand_keys['ship_weapons'] = set()
+    weapon_kinds = defaultdict(int)
+    for v in weapons.values():
+        weapon_kinds[v['kind']] += 1
+    weapon_doc = {'_meta': meta(game, 'ship_weapons', {
+        'lookup': 'weapons.<class> is keyed by the weapon\'s entity class. The telemetry stream\'s weapons list names a '
+                  'weapon by its class with an entity id behind it (<class>_<digits>): look the name up as it is, then '
+                  'without that id, and take no other guess from it. `name` is the name the game shows, `size` the '
+                  'record\'s size, `kind` what its type makes it: gun, rocket pod, missile rack, bomb rack, mining '
+                  'laser, salvage head, tractor beam, towing beam, EMP or quantum interdiction. Classes that share a '
+                  'name are each their own entry, among them ones no player can fit (a turret\'s own gun, a Vanduul '
+                  'ship\'s). `_meta.left_out` has the classes typed as a weapon with no entry, each with its reason '
+                  '(`left_out_means`). The arm a tool sits on is no weapon and in neither.',
+        'generated_by': 'dashboard/reference/build_reference.py (do not edit by hand; this table is all the '
+                        'game\'s and has no hand file)',
+        'left_out_means': WEAPON_LEFT_OUT, 'left_out': weapons_left,
+        'counts': {'weapons': len(weapons), 'kinds': dict(sorted(weapon_kinds.items(), key=lambda kv: (-kv[1], kv[0]))),
+                   'left_out': len(weapons_left)}}), 'weapons': weapons}
+    print('  ship weapons: %d (%s), %d left out' % (len(weapons), ', '.join(
+        '%s %d' % kv for kv in weapon_doc['_meta']['counts']['kinds'].items()), len(weapons_left)))
+
     # ---- the law table (stage FW2d): every crime and jurisdiction the game defines; no hand file
     infractions, jurisdictions, law_counts = build_law(game)
     hand_keys['law'] = set()
@@ -6012,7 +6101,7 @@ def main(argv=None):
 
     docs = {'locations': loc_doc, 'resources': res_doc, 'ores': ore_doc, 'salvage': salvage_doc, 'refineries': ref_doc,
             'controls': ctl_doc, 'ships': ship_doc, 'contracts': con_doc, 'shops': shop_doc, 'briefs': brief_doc,
-            'law': law_doc, 'mining': mining_doc}
+            'law': law_doc, 'mining': mining_doc, 'ship_weapons': weapon_doc}
     if price_doc is not None:
         docs['prices'] = price_doc
     for name, doc in docs.items():
