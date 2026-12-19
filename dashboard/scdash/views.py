@@ -526,7 +526,10 @@ def _ship_readouts(sh, ground=False, rig=None, fx=None):
 FACE_WARN = 0.50              # a shield face or the hull under this is amber...
 FACE_BAD = 0.25               # ...and under this red (the design's, T1012 D2)
 FACE_KEYS = {2: "FB", 4: "FBLR"}     # CIG's order: Front, Back, Left, Right; one face is the gauge alone
-QT_WORDS = {"off": "Off", "idle": "Ready", "aligning": "Spooling", "traveling": "Traveling", "cooldown": "Cooling down"}
+# Travel's word for the drive's state. The drive spools and calibrates in IDLE and COOLDOWN, in NAV; ALIGNING is
+# the 0 to 1.6 s between the key and the jump, both ratios at 1 [seen, the capture of Dec 19, T1044], so IDLE's word
+# comes from the ratios (`_qt_idle`) and ALIGNING's is the jump starting (T1048).
+QT_WORDS = {"off": "Off", "idle": "Idle", "aligning": "Jump starting", "traveling": "Traveling", "cooldown": "Cooling down"}
 QT_BUSY = ("aligning", "traveling")
 QT_NO_FIGURES = "no time or distance for this target"
 
@@ -553,7 +556,9 @@ def _level_tone(v):
 
 def _fight(fx):
     """K1, the shields and the hull. `shields` None: the ship sent no shields message (no row). Its text
-    is CIG's, else the level's percent, else None (the page's `?`); red only at 0, never toned by a face.
+    is CIG's, else the level's percent, else None (the page's `?`); red only at 0 with the shields' power on
+    and outside NAV, never toned by a face: in NAV, and with their power off, the game itself takes them to 0
+    within seconds [seen, the capture of Dec 19, T1044], so that 0 is no alarm.
     `faces` with two or four of them; `low` the weakest, the first of the lowest in CIG's order, None when
     the faces are equal (none is weaker: all full, all down). `hull` text None: not sent."""
     sh, hull = fx.get("shields"), fx.get("hull")
@@ -564,8 +569,10 @@ def _fight(fx):
         keys = FACE_KEYS.get(len(vals), "")
         faces = [{"k": k, "fill": v, "tone": _level_tone(v)} for k, v in zip(keys, vals)]
         low = min(faces, key=lambda f: f["fill"]) if len({f["fill"] for f in faces}) > 1 else None
+        ship = fx.get("ship") or {}
+        meant_up = (ship.get("power") or {}).get("shields") is True and ship.get("master") != "NAV"
         shields = {"text": sh.get("text") or _pct(level), "fill": level if level is not None else 0,
-                   "tone": "bad" if level == 0 else None, "faces": faces or None,
+                   "tone": "bad" if level == 0 and meant_up else None, "faces": faces or None,
                    "low": {"text": "%s %s" % (low["k"], _pct(low["fill"])), "tone": low["tone"]} if low else None}
     known = _pct(hull) is not None
     return {"shields": shields,
@@ -588,19 +595,38 @@ def _fx_texts(fx):
     return fx["texts"] if isinstance(fx.get("texts"), dict) else {}
 
 
+def _qt_moving(v):
+    return _number(v) and 0 < v < 1
+
+
+def _qt_idle(spool, calibration):
+    """IDLE's word in NAV, from the two ratios: "Ready" only with both at 1."""
+    if _qt_moving(spool):
+        return "Spooling"
+    if _qt_moving(calibration):
+        return "Calibrating"
+    if spool == 1:
+        return "Ready" if calibration == 1 else "Spooled"
+    return QT_WORDS["idle"]
+
+
 def _qt(fx):
-    """K4, Travel's quantum part: None when not seated or the ship has no quantum drive. Its figures only
-    in their own states: the spool and the calibration while aligning, the time and the distance while
-    traveling (CIG's texts; `?` for a number that came without one; `note` when neither number came)."""
+    """K4, Travel's quantum part: None when not seated or the ship has no quantum drive. The spool and the
+    calibration in NAV while either is between 0 and 1, but not while the jump starts or runs; the time and the
+    distance while traveling (CIG's texts; `?` for a number that came without one; `note` when neither number
+    came). `busy` (the page's accent): the drive spools or calibrates for a jump, starts one or travels."""
     q = fx.get("qt")
     if not isinstance(q, dict):
         return None
     state = q.get("state") if q.get("state") in QT_WORDS else None
-    out = {"state": state, "word": QT_WORDS.get(state, "?"), "busy": state in QT_BUSY,
+    nav = (fx.get("ship") or {}).get("master") == "NAV"
+    bars = nav and state not in QT_BUSY and (_qt_moving(q.get("spool")) or _qt_moving(q.get("calibration")))
+    word = _qt_idle(q.get("spool"), q.get("calibration")) if nav and state == "idle" else QT_WORDS.get(state, "?")
+    out = {"state": state, "word": word, "busy": state in QT_BUSY or (bars and state == "idle"),
            "stale": fx.get("stale") is True,
            "dest": _fx_texts(fx).get("destination") if state in QT_BUSY else None,
            "spool": None, "calibration": None, "eta": None, "distance": None, "note": None}
-    if state == "aligning":
+    if bars:
         for k in ("spool", "calibration"):
             text = _pct(q.get(k))
             out[k] = {"text": text, "fill": q[k] if text is not None else 0}
@@ -650,13 +676,17 @@ def tracked_block(ctx, fx):
 
 def _where_now(fx):
     """K6, Now's place and whose law, from the stream: None while it is stale or names no place (Now then
-    shows the log's `location`, which this never changes). `law` None with no jurisdiction and no mark."""
+    shows the log's `location`, which this never changes). `law` None with no jurisdiction and no mark.
+    `system`: the game's name ("Nyx System" [seen, Dec 19]), with " system" after it only when the name lacks
+    the word."""
     texts = _fx_texts(fx)
     if fx.get("stale") is True or not texts.get("place"):
         return None
     marks = _law_marks(fx, "CrimeStat") or {"armistice": False, "crime": None}
-    name = texts.get("jurisdiction")
-    return {"name": texts["place"], "system": "%s system" % texts["system"] if texts.get("system") else None,
+    name, system = texts.get("jurisdiction"), texts.get("system")
+    if system and "system" not in system.lower().split():
+        system += " system"
+    return {"name": texts["place"], "system": system or None,
             "law": dict(marks, name=name) if name or marks["armistice"] or marks["crime"] else None}
 
 

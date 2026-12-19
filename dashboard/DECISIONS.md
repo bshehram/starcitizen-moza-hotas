@@ -41,7 +41,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-67
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-32
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-22 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
@@ -1128,6 +1128,15 @@ source are not drawn (the design draws none of them); the tracker's view has the
 **VW-67. The band's shields, hull and law marks: option A (Dec 18, the user's pick; design T1012 D2, plan T1009 stage B4).** Decoy and
 Noise share one cell and the law marks are a row under Speed, so the band keeps its lines. The faces' mark has no tooltip: the
 payload carries no text per face and the page formats none. With every face equal no weakest face is named (the lead, Dec 18).
+
+**VW-68. 5.0's parts, set right by the first real recording (Dec 19, T1048).** (1) The system is named once: the game's own name is "Nyx System", so
+" system" is added only to a name without the word. (2) The shields' 0 % is red only with their power on and outside NAV: the game takes them to 0 itself in
+NAV (3 to 6 s) and with their power off, so red stood on 12,179 of the capture's 30,190 seated frames and now on 129. (3) Travel's two bars show while the
+drive spools or calibrates, in NAV, idle or cooling down (1,580 frames, where 51 had them), not in ALIGNING, which is the 0 to 1.6 s before the jump ("Jump starting", with
+the clock). "Ready" only with both at 100 %; the words between are "Idle", "Spooling", "Spooled" (spooled, nothing calibrating) and "Calibrating". (4) The server's frame rate turns amber under
+10 and red under 5, not 20 and 10: the servers ran at a median of about 13, so 91 % of the frames were marked and now 10 %. A pair the user set stays. [seen: the
+capture of Dec 19, 5:37 to 6:26 AM, replayed through the view code before and after.] *Who:* the lead's ruling on T1044's report; the words T1048's, open to change. *Source:*
+the brief of T1048; plan T1009 P.7, items 2, 5, 6 and 10.
 
 ## 5. The page and its look
 

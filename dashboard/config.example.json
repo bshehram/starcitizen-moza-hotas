@@ -85,8 +85,8 @@
         "bad": 95
       },
       "server_fps": {
-        "warn": 20,
-        "bad": 10
+        "warn": 10,
+        "bad": 5
       },
       "ping": {
         "warn": 150,

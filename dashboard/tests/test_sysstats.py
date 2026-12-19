@@ -648,7 +648,7 @@ class TheSetting(unittest.TestCase):
         self.assertEqual(config.DEFAULTS["stats"]["limits"],
                          {"fps": {"warn": 45, "bad": 30}, "gpu_temp": None, "gpu_power_pct": {"warn": 95, "bad": 100},
                           "vram_pct": {"warn": 90, "bad": 97}, "cpu_load": {"warn": 85, "bad": 95},
-                          "mem_pct": {"warn": 85, "bad": 95}, "server_fps": {"warn": 20, "bad": 10},
+                          "mem_pct": {"warn": 85, "bad": 95}, "server_fps": {"warn": 10, "bad": 5},
                           "ping": {"warn": 150, "bad": 300}, "loss": {"warn": 2, "bad": 10}})
 
     def test_the_switch_fails_closed_and_limits_never_turn_it_off(self):

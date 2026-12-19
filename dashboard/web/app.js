@@ -2345,9 +2345,9 @@
     return h("p", "qt-state" + (q.busy === true ? " qt-state--busy" : ""), h("span", "qt-state__k", "QT"),
              h("span", "qt-state__w" + (word === "?" ? " is-unk" : ""), word), note ? h("span", "qt-state__t", note) : null);
   }
-  function qtColumn(q) {                     // the drive's figures in the clock's place; null: the clock stays
+  function qtColumn(q) {                     // the drive's figures in the clock's place; null (the jump starting too): the clock stays
     const fig = (tag, cls, x) => h(tag, cls + (x && x !== "?" ? "" : " is-unk"), x || "?");
-    if (q.state === "aligning") {
+    if (cbObj(q.spool) || cbObj(q.calibration)) {      // the model gives the two only while the drive spools or calibrates
       const row = (key, part) => {
         const p = cbObj(part) || {};
         return [h("span", "qtc__k", key), meter(p.fill, "meter--live"), fig("b", "qtc__v", cbStr(p.text))];

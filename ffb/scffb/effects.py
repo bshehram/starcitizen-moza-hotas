@@ -19,7 +19,7 @@ are each effect's own maximum: the governor scales them by strength and master, 
 rank (section 13.5), caps them and sends them; this module sends nothing, keeps no clock and reads
 no file.
 
-Every size is SIZE_PCT, 30 % of the base's full torque (raw 9,830), under the 40 % ceiling: the user's
+Every size is SIZE_PCT, 10 % of the base's full torque (raw 3,277), under the 20 % ceiling (Dec 19; 30 under 40 before): the user's
 "soft" ceiling, "30% across the board" (Dec 14, about 5:45 PM, task T828), with the
 ceiling from 50 % to 40 %; two thirds of 70 % (46.67 %) from their "Scale all by 2/3" of Dec 14 (about
 4:25 PM, task T823), and 70 % from their "set the cap to be 70%" of Dec 13 (about 6:28 PM) before that.
@@ -105,7 +105,8 @@ LOAD_MIN = 0.25                # thrust's size and stiffness's coefficient are 0
 # 30 % of full torque (raw 9,830 at the measured 32767), the user's "soft" ceiling, "30%
 # across the board" (Dec 14, about 5:45 PM, task T828) with limits.HARD_CAP_PCT at 40; two thirds of 70
 # (46.67 %) from their "Scale all by 2/3" (Dec 14, about 4:25 PM, task T823), 70.0 before that.
-SIZE_PCT = 30.0
+# 10 % since Dec 19 (task T1046), the user's "soft cap to 10%" (raw 3,277), with limits.HARD_CAP_PCT at 20.
+SIZE_PCT = 10.0
 
 # --- thrust (13.4 #1): x, sine, a bed refreshed while load is over LOAD_MIN -------------------
 THRUST_PCT, THRUST_PERIOD_MS = SIZE_PCT, 28      # SIZE_PCT at load 1.0, linear from 0 at LOAD_MIN

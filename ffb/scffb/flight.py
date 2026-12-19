@@ -114,7 +114,7 @@ WALL_MARGIN_S = 3600.0         # the effect log's lines an hour either side of t
 # missing plays instead of moving the judge with it. As effects.py and limits.py name them.
 SETTLE_S = 0.5                 # limits.SETTLE_S
 FRESH_S = 0.3                  # limits.FRESH_S: the gate closes on a snapshot older than this (T842)
-SIZE_PCT = 30.0                # every size (13.4): effects.SIZE_PCT, 30 since T828 (Dec 14; 70 x 2/3 from T823)
+SIZE_PCT = 10.0                # every size (13.4): effects.SIZE_PCT, 10 since T1046 (Dec 19; 30 from T828)
 FLOOR_PCT = 1.0                # a live bed or cadence under 1 % of torque is stopped (13.5 rule 4)
 LOAD_ZERO = 0.25               # thrust and stiffness are 0 at this load, full at 1.0
 THRUST_LOAD = LOAD_ZERO + (1.0 - LOAD_ZERO) * FLOOR_PCT / SIZE_PCT     # thrust at 1 %
