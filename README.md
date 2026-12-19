@@ -450,7 +450,7 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     enters the view of the OX's rear tractor turret, the only place its beam answers, and I could
     grab and move things with the beam there. In the other ships the knob only sets the mode.
 
-  **Written, not yet loaded in the game:**
+  **Loaded and accepted by the game, not yet confirmed in a ship:**
 
   - Twelve more buttons firing the moment they are pressed (December 18, ahead of Star Citizen
     5.0, where the missile-mode toggle is a quick tap by default): the missile-mode toggle on the
@@ -461,9 +461,6 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   - The MTQ's toggle A for Star Citizen 5.0 (December 18): the same switch with the same jobs, its
     six door and port actions moved to the actionmap where 5.0 files them (`seat_general`), so that
     the game does not drop them.
-
-  **Loaded and accepted by the game, not yet confirmed in a ship:**
-
   - The hand-held tractor beam on the Xbox controller, a trial and the controller's only custom
     bindings: on the stock layout the beam has no way to turn a box, and pulling or pushing on RB
     jerks. The third layout (loaded the morning of December 15) put the pull back on LB, held,
