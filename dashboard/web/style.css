@@ -3081,6 +3081,19 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .fleet__row--destroyed .fleet__t { color: var(--c-text-2); }
 .fleet__more { color: var(--c-text-3); font-size: var(--t-s); margin-top: var(--s-2); }
 
+/* ---- 5.0's fields: where, and whose law (plan T1009 stage B7, design T1012 D5) ---- */
+/* Now's law line under the stream's place: the key, the jurisdiction on one line, the armistice lamp (the band's own
+   `.lamp`), the CrimeStat with its icon, amber at 1 and 2, red from 3. It wraps between its parts, never inside one. */
+.place__law { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin-top: var(--s-3); font-size: var(--t-m); font-stretch: var(--w-semi); min-width: 0; }
+.place__law .qt-state__k { flex: none; font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em; text-transform: uppercase; color: var(--c-text-3); }
+.place__lawname { min-width: 0; color: var(--c-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.place__law .lamp, .place__law .cs { align-self: center; }
+.place__law .cs { display: inline-flex; align-items: center; gap: var(--s-2); font: 600 var(--t-m)/1 var(--f-ui); font-stretch: var(--w-semi); letter-spacing: .04em; }
+.place__law .cs .i { font-size: 20px; }
+.place__law .cs--warn { color: var(--c-warn); }
+.place__law .cs--bad { color: var(--c-bad); }
+.place__sys { color: var(--c-text-2); }
+
 /* ------------------------------------------------------------- S3: the place chooser */
 .places { display: flex; flex-direction: column; gap: var(--s-3); min-height: 0; flex: 1 1 auto; }
 .places__bar { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; }
