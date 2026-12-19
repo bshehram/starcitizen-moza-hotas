@@ -22,7 +22,10 @@ import re
 # lines, which scdash does not read (review T224)]. Its id is never shown: the name is "your parked
 # ship", or, where the state knows the ship (`marker_vehicle`, `State.place_word`), that ship's.
 MARKER_PREFIX = "UnattendedVehicleMarker_"
-DYNAMIC_RE = re.compile(r"^(?:MISSION_QT_|NavPoint_Dynamic_|UnattendedVehicleMarker_)")
+# Since 5.0 a destination on Nyx I is logged as a bare entity id [seen, Dec 18]: a place, its name not in the log.
+DYNAMIC_RE = re.compile(r"^(?:MISSION_QT_|NavPoint_Dynamic_|UnattendedVehicleMarker_|[0-9]+$)")
+NUMBER_RE = re.compile(r"[0-9]+")
+UNNAMED = "an unnamed place"
 DYNAMIC_NAMES = (("MISSION_QT_", "Mission beacon"), ("NavPoint_Dynamic_", "Nav point"),
                  (MARKER_PREFIX, "your parked ship"))
 MARKER_RE = re.compile(r"UnattendedVehicleMarker_([1-9][0-9]{0,19})")
@@ -94,7 +97,7 @@ class LocationNames:
         for prefix, label in DYNAMIC_NAMES:
             if code.startswith(prefix):
                 return label
-        return code
+        return UNNAMED if NUMBER_RE.fullmatch(code) else code
 
     def short(self, code):
         e = self.table.get(code)

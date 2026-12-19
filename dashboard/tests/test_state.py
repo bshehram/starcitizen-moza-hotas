@@ -542,6 +542,17 @@ class KioskMarkerTest(unittest.TestCase):
             self.assertNotIn("900000000021", text)
             self.assertNotIn("Unattended", text)
 
+    def test_a_destination_logged_as_a_bare_id_is_an_unnamed_place(self):
+        """5.0 logs a spot on Nyx I as a number (Dec 18): never shown, never "unmapped"."""
+        from scdash import views
+        st = build_state([E.SessionStart("s", 0, 0.0, "s", None, None),
+                          E.QuantumTarget("s", 1, 10.0, "ORIG_m60", "900000000007", "900000000031"),
+                          E.QuantumArrived("s", 2, 30.0, "ORIG_m60", "900000000007")], lib.NAMES)
+        self.assertEqual([x["text"] for x in st.feed][-2:], ["Quantum target: an unnamed place", "Arrived at an unnamed place"])
+        self.assertEqual(st.unmapped(), [])
+        self.assertEqual(views.alone(st, "900000000031"), "An unnamed place")
+        self.assertEqual(lib.NAMES.name("Some_Code_7"), "Some_Code_7", "a code with a word in it is as before")
+
     def test_a_marker_of_a_ship_this_state_never_saw_is_your_parked_ship(self):
         st = build_state([E.SessionStart("s", 0, 0.0, "s", None, None),
                           E.QuantumTarget("s", 1, 10.0, "DRAK_Golem_OX", "900000000007", "UnattendedVehicleMarker_900000000031"),

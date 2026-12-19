@@ -32,7 +32,7 @@ from . import readouts as readoutslib
 from . import tradedesk as tradelib                 # plan T964 H-V2: what a press asks about, the service's own rule
 from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
 from .catalogs import LAW_WORDS, SETTING_WORDS
-from .names import is_marker, norm
+from .names import UNNAMED, is_marker, norm
 from .refdata import _amount_text, _day_ok, _figure_ok, rarest_key
 from .rules import SHIP_SEATS, leading, leg_places, pin_steps, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
@@ -105,7 +105,7 @@ def alone(st, code, short=False):
     ship's marker with a capital ("Your parked Anvil Liberator"); in a sentence ("To ...", "Left
     ...", the feed's lines) `State.place_word` keeps the small letter (T215, review T224)."""
     w = st.place_word(code, short=short)
-    return w[:1].upper() + w[1:] if is_marker(code) and w else w
+    return w[:1].upper() + w[1:] if w and (is_marker(code) or w == UNNAMED) else w
 
 
 def place_words(ctx, code):
