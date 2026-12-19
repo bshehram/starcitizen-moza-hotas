@@ -27,7 +27,9 @@ that patches one sees every user follow it.
 # Lowered to 20.0 on the user's word (Dec 19, about 6:39 AM, task T1046): "lets go ahead and cut that hard
 # cap into 20% and trhe soft cap to 10%": moza.RAW_CEILING 6,553, every effect at 10 % (effects.SIZE_PCT,
 # raw 3,277), and SPRING_CAP_PCT a third of what it was, as the sizes (below).
-HARD_CAP_PCT = 20.0
+# Back to 40.0 (the user's word, Dec 19, ~10:35 AM, flying at 20 / 10: "too weak now. lets revert the max cap percent to be 40% and the soft cap to now be 30%"), with everything that moved with it.
+# 30.0 (the user's word, Dec 19, 11:37 AM: "lets adjust the force feel to 30 / 20 instead of 40 / 30 percents").
+HARD_CAP_PCT = 30.0
 
 # The dead-man: every effect command carries a duration of 1 to this many ms, so no force can
 # outlive the service by more than this (R3). SC FFB uses 600 [ref: SC FFB].
@@ -87,7 +89,9 @@ MAX_CMDS_PER_S = 60
 # size of 10, so every cadence there would stop, and the beds would share the 3.33 (governor rules 3 and
 # 4; an event takes the spring's room). At 5.56 it leaves 14.44: a full size fits.
 # The lead's reading, the same balance as before; the base's own Spring, the centering, is not touched.
-SPRING_CAP_PCT = 25.0 * 2 / 9
+# Back to two thirds of 25 with the caps (Dec 19, ~10:35 AM).
+# Two thirds of that with the sizes (30 to 20), the same balance: 11.11 %, raw 3,641.
+SPRING_CAP_PCT = 25.0 * 4 / 9
 
 # The effect slots, one per effect (plan section 5.5), all inside the range F8 reports working: 1 to 8
 # until plan section 13.4 added thrust (9), hit (10), missile_warning (11), gunfire (12),
