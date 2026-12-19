@@ -1121,7 +1121,8 @@ under the stream's name unless the two are the same text. While stale the whole 
 
 **VW-66. The contract the game tracks is a card of its own on Combat and Cargo (Dec 18; design T1012 D3, plan T1009 stage B5).** On Combat and Cargo it gives way last
 (1.8), because the view's other blocks repeat what the log or the game's tables say and this one is the game's own
-word on the next step. On Now, while it stands, the log card's kind, "Contract 1 of N" button, brief line and estimate
+word on the next step. With the log's own contract on the view too, landscape has no room for both and this one is
+mostly not drawn (Cargo always, Combat sometimes; review T1042); in portrait, the user's layout, it is, but for Cargo with the terminal on (dropped in 4 of 12 crowded scenes). On Now, while it stands, the log card's kind, "Contract 1 of N" button, brief line and estimate
 source are not drawn (the design draws none of them); the tracker's view has them. Cargo's "No haul or trade under way" stays under it when the log holds no haul. An objective whose text counts boxes may light "New" at every box **[verify: B0]**. *Who:* the Architect's plan (P.8) and T1035; open to change.
 
 **VW-67. The band's shields, hull and law marks: option A (Dec 18, the user's pick; design T1012 D2, plan T1009 stage B4).** Decoy and

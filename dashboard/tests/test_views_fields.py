@@ -26,7 +26,7 @@ from pathlib import Path
 import scdash_testlib as lib          # noqa: F401 - puts the package on the path
 import test_readouts_fields as tf
 
-from scdash import board, config, pipeline, service
+from scdash import board, config, pipeline, recorder, service
 from scdash.names import LocationNames
 from scdash.refdata import RefData
 from scdash.state import State
@@ -236,6 +236,10 @@ class Fight(unittest.TestCase):
     def test_a_low_level_is_not_toned(self):
         s = self.fight(f={}, shield_level=0.1, shield_faces=[0.1])["shields"]
         self.assertEqual((s["text"], s["tone"]), ("10%", None), "red only when the shields are down")
+
+    def test_cigs_own_text_is_the_one_shown(self):
+        f = tf.fields(shields={"v": 0.82, "text": "82.4%"})      # not what our own percent would be (review T1042)
+        self.assertEqual(self.fight(f=f)["shields"]["text"], "82.4%")
 
     def test_the_levels_percent_without_cigs_text(self):
         for level, text in ((0.825, "83%"), (0.8249, "82%"), (0.285, "29%"), (0.004, "1%"), (0.0, "0%"), (1.0, "100%")):
@@ -529,6 +533,8 @@ class ProjectionUnchanged(unittest.TestCase):
             own = service.page_projection(payload(view, scene_model("pilot", "own"), RIG))
             got = service.page_projection(payload(view, canary_model(), RIG))
             self.assertEqual((list(got), list(got["band"])), (list(own), list(own["band"])), view)
+            self.assertLessEqual(set(got), recorder.PAGE_KEYS, "no key the recorder would refuse (review T1042)")
+            self.assertEqual(set(got["band"]), recorder.BAND_KEYS)
             for v in tf.CANARY_TEXTS + tf.PRIVATE_CANARIES:
                 self.assertNotIn(v, json.dumps(got))
 

@@ -1344,7 +1344,7 @@ def setting_value(key, value, limit_rows=config.STATS_LIMIT_ROWS):
         if rgb is None:
             raise BadRequest("three whole numbers from 0 to 255, like 0,0,255")
         return "%d,%d,%d" % tuple(rgb)
-    if key == "stats.limits":                           # T658 stage S5: the word, or one to six pairs
+    if key == "stats.limits":                           # T658 stage S5: the word, or one pair or more of the rows in force
         return stats_limits_value(value, limit_rows)
     if key in SWITCH_KEYS:                              # stage S4 (F3 too): a text on the wire, true or false in the file
         if not isinstance(value, str) or value not in SWITCH_WORDS:
@@ -2605,7 +2605,7 @@ class Service:
         terminal.enabled, "on" or "off" on the wire and true
         or false in the file (409 in a replay), and (plan DX §5.7) page.controls, "show" or "hide",
         (T619 F3, T658 S2, T943 TD2) frames.enabled, stats.enabled and trade.enabled as terminal.enabled, and (T658 S5)
-        stats.limits, "recommended" or one to six pairs (the rows in force: `_st_rows`) merged pair by
+        stats.limits, "recommended" or one pair or more (the rows in force: `_st_rows`) merged pair by
         pair (`_write_limits`),
         written into config.json,
         then read back through the live look, which is the one way a setting takes effect. Not
