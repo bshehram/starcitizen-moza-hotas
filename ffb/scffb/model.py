@@ -16,8 +16,8 @@ read in telemetry_readings.py]. This module keeps that rule:
 
 Inputs never holds the balance, the seat, an entity id or a preset name (R29). `vehicle_entity`
 is kept only as `entity_changed`; to tell a change, the model keeps a digest of the last entity in
-memory, never the name. `vehicle_class` is kept only when it is 1 to 64 of [A-Za-z0-9_] (the
-touchdown effect learns by class). A state word is kept only when it looks like an enum name.
+memory, never the name. `vehicle_class` is kept only when it is 1 to 64 of [A-Za-z0-9_] (a
+change of it starts the touchdown effect's sink history afresh). A state word is kept only when it looks like an enum name.
 
 No clock: the caller gives each snapshot's time `t` (the time it was received, on the caller's
 monotonic clock), and the same snapshot object read again gives the same Inputs, with the same
@@ -41,6 +41,11 @@ Plan section 13.16.6 (RW1) adds eleven more, each None when not known and with n
 `power_powerplants` are the same readings the two rules read: the rules take them from the
 snapshot's readings, the fields keep them as booleans, and nothing reads them twice into different
 values. A trace line written before them reads with them None.
+
+T1082 (Dec 19, 2026) adds `op_mode`: the seat's operator mode in the ship's own word (5.0's
+`actor.state.operator_mode`, the dashboard's reading `operator_mode`), one of OPERATOR_MODES; None
+for anything else (not sent, UNSPECIFIED, a word the list lacks) and with no vehicle part. The game
+sends it only while seated [ref: CIG's field text]. What it decides is in effects.py (`seat_mode`).
 """
 import hashlib
 import math
@@ -54,6 +59,8 @@ FIELDS = ("seq", "t", "locomotion", "crew_role", "in_vehicle", "vehicle_type", "
           # plan T1009 stage B2: which source gave `master` and `jump` ("stream" or "rule"), None with no
           # vehicle part; before the 13.6 fields, which tests pin as the last ones
           "master_from", "jump_from",
+          # T1082: the ship's own operator mode, one of OPERATOR_MODES; here for the same reason
+          "op_mode",
           # plan section 13.6 (R55); an Inputs made without them (an old trace) has them None
           "g_limit", "boost_critical", "warn_hit", "warn_misl", "power_engines", "power_weapons",
           "weapons_ready", "master", "jump",
@@ -77,6 +84,9 @@ FLOAT_SENTINEL = 1e38          # the game's "no value" (FLT_MAX), as the reader'
 QDRV_LIT = ("NOMINAL", "MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
 MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM", "STEALTH": "STEALTH"}
 QT_STATES = ("OFF", "IDLE", "ALIGNING", "TRAVELING", "COOLDOWN")
+# The operator modes 5.0 sends (CIG's proto through the dashboard's readings table, T1082).
+OPERATOR_MODES = ("INACTIVE", "FLIGHT", "COMBAT", "TURRET", "MISSILE", "SCANNING", "MINING",
+                  "QUANTUM_NAVIGATION", "REFUEL", "SALVAGE")
 
 
 def master_field(r):
@@ -131,6 +141,12 @@ def jump_of(r):
     if not isinstance(qdrv, str) or engines is not True or any(s is not False for s in shields):
         return None
     return True
+
+
+def operator_mode(r):
+    """The seat's operator mode in the ship's own word, or None (module text)."""
+    value = r.get("operator_mode")
+    return value if isinstance(value, str) and value in OPERATOR_MODES else None
 
 
 def _enum(value):
@@ -275,6 +291,7 @@ class Model:
                 "jump": jump_of(readings),
                 "master_from": "stream" if master_field(readings) is not None else "rule",
                 "jump_from": "stream" if jump_field(readings) is not None else "rule",
+                "op_mode": operator_mode(readings),
                 "esp": _bool(readings.get("esp")),
                 "g_safe": _bool(readings.get("g_safe")),
                 "warn_prox": _enum(readings.get("warn_prox")),

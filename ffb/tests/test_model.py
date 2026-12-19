@@ -201,6 +201,28 @@ WORDS = ("warn_prox", "warn_shld")
 FRACS = ("boost_reserves", "fuel_hydrogen")
 
 
+class OperatorMode(unittest.TestCase):
+    """T1082: `op_mode`, the seat's operator mode in the ship's own word."""
+
+    def test_T1082_the_ten_words_and_none_for_anything_else(self):
+        self.assertEqual(len(set(tl.model.OPERATOR_MODES)), 10)
+        for word in tl.model.OPERATOR_MODES:
+            self.assertEqual(Model().read(fx.snapshot(operator_mode=word), 1.0).op_mode, word)
+        for bad in (fx.ABSENT, None, "UNSPECIFIED", "OPERATOR_MODE_UNSPECIFIED", "mining", "FARMING", "",
+                    4, True, ["MINING"]):
+            self.assertIsNone(Model().read(fx.snapshot(operator_mode=bad), 1.0).op_mode, bad)
+
+    def test_T1082_none_on_foot_whatever_came(self):
+        self.assertIsNone(Model().read(fx.snapshot(vehicle=False, operator_mode="MINING"), 1.0).op_mode)
+
+    def test_T1082_the_words_are_the_dashboards_and_every_one_has_a_mode_but_turret(self):
+        from scdash import operatormode
+        from scffb import effects, flight
+        self.assertEqual(set(operatormode.STREAM_WORDS), set(tl.model.OPERATOR_MODES))
+        self.assertEqual(set(tl.model.OPERATOR_MODES) - set(effects.SHIP_MODE), {"TURRET"})
+        self.assertEqual(flight.SHIP_MODE, effects.SHIP_MODE)
+
+
 class WiderFields(unittest.TestCase):
     def read(self, **values):
         return Model().read(fx.snapshot(**values), 1.0)

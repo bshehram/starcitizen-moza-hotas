@@ -185,7 +185,7 @@ profile.
 ## Where it keeps its files
 
 `ffb/data/`, which git ignores: the settings the dashboard and `set` write, the service's status,
-its logs (kept 14 days), what it learned about each ship's landing height, and the bench's records.
+its logs (kept 14 days) and the bench's records.
 Nothing personal is written there.
 
 ## Credits

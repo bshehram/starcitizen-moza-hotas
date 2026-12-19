@@ -33,6 +33,51 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
     `thrust` first plays at a load of 0.2875, `buffet` at q 53,500.
   - **The bench's own sizes follow the caps by formula** (T1063) and send at 30 / 20 what they sent
     before that day (BENCH.md's top note).
+- **The ship's own operator mode decides which tool the effects follow, not the knob (T1082, Dec 19,
+  2026; built and tested, not flown).** Until then the MTQ's mode knob alone decided. On Dec 19 at
+  2:39 PM the knob passed 4 and stopped on 5 in the Golem Teach's Special, which has no Salvage mode:
+  the ship stayed in MINING (the stream's `operator_mode` in the dashboard's recording) and the salvage
+  `beam` played 13 times over 265 s in place of `laser` `[seen]`. Now `model.Inputs.op_mode` carries
+  5.0's `actor.state.operator_mode` (one of its ten words, else None) and `effects.seat_mode` turns it
+  into the mode: COMBAT and FLIGHT guns, MISSILE missiles, SCANNING scan, MINING, SALVAGE, and
+  QUANTUM_NAVIGATION, REFUEL and INACTIVE no tool at all. With no word (not sent, unknown, on foot)
+  the knob decides, as before; so it does for TURRET, which says the seat is in a turret's view and not
+  what the turret has. What the Golem OX's tractor view sends, SALVAGE or TURRET, is not seen yet
+  `[verify]`: either way `tractor` stays live with the knob on 5. A stale or lost stream plays nothing
+  and ends every belief, as before. Seen on the recordings of Dec 18 and 19: the word follows a turn of
+  the knob by about a tenth of a second, and it moves with no turn at all (MINING, MISSILE, COMBAT from
+  the stick's button, 2:23 PM) `[seen]`. That day's trace fed to the new code with the recorded word laid
+  in: the 13 `beam` plays are 13 `laser` plays at the same times, nothing else moves; three other
+  flights of Dec 18 and 19 are the same with and without the word `[seen]`.
+
+  | What rested on the knob | What it does since T1082 |
+  | --- | --- |
+  | `laser`, `module`, `jettison`; `beam`, `tractor`; `tool_mode` | Live in the ship's MINING or SALVAGE; the knob's 4 or 5 only with no word (or TURRET). |
+  | The six firing beliefs (rules 1 and 5 of plan §13.10.5) | Kept, counted and ended by the seat's mode. A change the stick, the Stream Deck or the game made ends them too. |
+  | A press of another detent ends a belief (§13.19.11 V1) | Still so with no word. Under the ship's word the other tool's detent ends nothing (no ship of the fleet has both tools, so the ship ignores it); detents 1 to 3 still end it at once, since a round trip through one inside a read is over before the word can show it. A ship with both tools would miss such a trip by the other tool's detent. |
+  | The fire mode (`gunfire`, `missile_launch`) | The ship's word alone: guns in COMBAT or FLIGHT, missiles in MISSILE, neither elsewhere, wherever the knob is. With no word: the knob and js1 4, as before, starting from the ship's last word. |
+  | The tractor view | No change by itself: see TURRET above. |
+  | `laser`'s period (the FLAPS lever), the speed rule (30 m/s), the ping, the mute by a detent (`MUTED_DETENTS`, empty) | Not the knob's mode, or a rig matter: unchanged. |
+
+  A press inside the tenth of a second before the word arrives is not counted (a trigger pressed that
+  soon after a turn to 4): the belief is then off while the laser fires, until the next ending.
+  The trace has `op_mode` in `inputs`, and beside `knob` `mode` (`guns`, `missiles`, `scan`, `mining`,
+  `salvage`, `none`, or null) and `mode_from` (`stream` or `knob`). `flight` judges by the word and the
+  knob, restated, never by the trace's `mode`; a trace from before has no word and is judged by its knob.
+- **`touchdown` plays at the contact since T1082; before, it played in the air at every landing.** The
+  rule waited for the radar altitude to reach the height learned while `landed`. In the traces of Dec 17
+  to 19 (21 landings: the Golem OX, the Golem Teach's Special, the Origin M60) the altitude reads 1.4 to
+  2.7 m on the ground and goes on down to 0.0 to 0.5 m in the air before the gear touches, so the 17
+  bumps that came before a landing came 0.5 to 3.0 s early, with the ship still sinking; 4 landings had
+  none, and one bump had no landing within 8 s `[seen]`. And `landed` turns true while the ship still sinks, 0.06 to 0.53 s before it stops `[seen]`:
+  the plan's F4, "2 to 3 s after contact" `[ref]`, does not hold here. So the bump now plays when
+  `landed` goes from false to true with the gear DEPLOYED and a sink of 0.3 m/s or more in the last three
+  snapshots; the shapes, the size, the slot and the 1 s gap are the same. No altitude is read, so a pad
+  inside a station (-54 m while landed, Dec 18) and a ship's first landing bump too. The learned heights
+  have no reader any more: the learning is gone, and `ffb/data/learned.json` is neither read nor written.
+  `flight` called only some of those plays false because it started from the `learned.json` of now, which
+  was written after them; it reads no such file now. A trace from before T1082 (no `mode`) is not judged
+  on `touchdown`; a new one is judged at `landed`.
 - **MOZA's SDK stays the way this service drives the base** (the user, Dec 19, about 6:40 AM: "we should
   absolutely contrinue to use Moza SDK as much as possible i dont thik CIG will ever supersede that
   unless iuts something super specific to SC that we missed") `[told, through the lead]`. CIG's SDK is
@@ -330,8 +375,8 @@ Citizen (the user, Dec 19, about 6:40 AM) `[told]`.
 | `scffb/moza.py` | The only module that loads MOZA's DLL (`ctypes`): `MozaBase` (the service's), `BenchBase` (the bench's, the one class with a constant push and a damper, R4), `raw()` (each field's raw ceiling), the reads (`info()`, `torque()`), the gates `UNITS_CONFIRMED` and `SPRING_CONFIRMED`. | no |
 | `scffb/hold.py` | The machine's one hold for a sending base (`%LOCALAPPDATA%\scffb\hold.lock`, or `SCFFB_HOLD`). | no |
 | `scffb/sdkfile.py` | The pinned manifest, the hash check through the handle that is loaded, `sdk fetch` and `sdk verify`. | no |
-| `scffb/model.py` | A stream snapshot to the `Inputs` the effects and the gate read. Since stage B2 of plan T1009 (Dec 18) 5.0's own master mode and quantum state decide `master` and `jump` when the stream sends them (`master_field`, `jump_field`; `master_from` and `jump_from` say "stream" or "rule"), the rules when it does not, as in the dashboard (`../dashboard/DECISIONS.md` TM-29). | yes |
-| `scffb/effects.py` | Inputs, the rig's state and the settings to the wanted commands, one function per effect; the rig stand-ins (gunfire, missile launch, mining and salvage beliefs, the ping), the cues' chooser. Sends nothing, keeps no clock. | yes |
+| `scffb/model.py` | A stream snapshot to the `Inputs` the effects and the gate read. Since stage B2 of plan T1009 (Dec 18) 5.0's own master mode and quantum state decide `master` and `jump` when the stream sends them (`master_field`, `jump_field`; `master_from` and `jump_from` say "stream" or "rule"), the rules when it does not, as in the dashboard (`../dashboard/DECISIONS.md` TM-29). `op_mode` (T1082) is the ship's own operator mode. | yes |
+| `scffb/effects.py` | Inputs, the rig's state and the settings to the wanted commands, one function per effect; the seat's mode (`seat_mode`: the ship's word, else the knob, T1082), the rig stand-ins (gunfire, missile launch, mining and salvage beliefs, the ping), the cues' chooser. Sends nothing, keeps no clock. | yes |
 | `scffb/governor.py` | The gate, the caps, the per-axis stacking by rank, the refresh, the call budget, the fault latch; the only caller of a `Base` (bench aside). | yes |
 | `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of both devices), the telemetry stream (`Stream`: one `SdkReader` over CIG's bridge, the port rule, the word for why it is missing). | no |
 | `scffb/settings.py` | `data/settings.json`: defaults, validation, clamping, the whole-file write. | no |
@@ -446,8 +491,7 @@ nothing of them is read from a file, and settings can only lower a strength.
 
 `lock` (held for the process's life), `stop` (the `stop` command's request), `status.json` (written
 whole every 2 s and at each change, removed at the end; the dashboard reads it), `settings.json`
-(written by `set`, which the dashboard runs), `learned.json` (touchdown's rest heights per ship
-class), `log/scffb-YYYYMMDD.log` and
+(written by `set`, which the dashboard runs), `log/scffb-YYYYMMDD.log` and
 `log/effects-YYYYMMDD.jsonl` (UTC dates, kept 14 days and 20 MB), `trace/` (with `run --trace`,
 which the logon task passes since Dec 14: since T767 one file per game launch,
 `trace-YYYYMMDD-HHMMSS.jsonl` by the UTC time the service saw the game start, opened at the log's
@@ -461,9 +505,10 @@ personal is written in any of them.
 
 ## What is open (2026-12-14, about 12:20 AM; the ceiling's item, Dec 19)
 
-**Next: the user's first flight at 30 % / 20 %,** read with `python ffb/scffb.py flight`.
+**Next: the user's word on 30 % / 20 %, first flown on Dec 19, 2:07 to 3:04 PM** (684 plays, none missing `[seen]`),
+and the first flight with `touchdown` at the contact and the tools by the ship's own word (T1082).
 
-1. **Not flown at today's sizes (20 %, since Dec 19, about 11:35 AM);** flown at 30 % from Dec 14 to 19,
+1. **Flown once at today's sizes (20 %, since Dec 19, about 11:35 AM), no word on the feel yet;** flown at 30 % from Dec 14 to 19,
    at 10 % for four minutes on Dec 19, and no
    effect tuned one by one. Rounds 2 and 3 of plan §13.9 are
    the user's flights (F1 to F4 of §13.8), read with `python ffb/scffb.py flight` on the service's

@@ -36,7 +36,6 @@ two ships are never compared with a one-shot firing. Its start also sets the fir
 knob again (P4).
 """
 import math
-import re
 from collections import deque, namedtuple
 
 from . import limits
@@ -127,21 +126,15 @@ WARN_PCT, WARN_PERIOD_MS, WARN_MS, WARN_GAP_MS = SIZE_PCT, 60, 60, 400
 GEAR_STATES = ("DEPLOYING", "RETRACTING", "DEPLOYED", "RETRACTED")
 THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, THUNK_GAP_MS = SIZE_PCT, 50, 100, 300
 
-# --- touchdown (R24): learned rest height per ship class --------------------------------------
-TD_TOL = 0.15                  # m: "within" the rest height
+# --- touchdown (R24; its rule since T1082: `landed` turning true) ------------------------------
 TD_SINK = 0.3                  # m/s: the least sink rate that bumps
 TD_SINK_FULL = 5.0             # m/s: the sink rate of the largest bump
 TD_PCT = (SIZE_PCT, SIZE_PCT)  # the bump at TD_SINK and at TD_SINK_FULL, linear between: one size
                                # since the lead set both ends to 70 (Dec 13)
-TD_ARM_M = 1.0                 # m above the rest height that arms it
-TD_LEARN_S = 1.0               # s of `landed` before the radar altitude is read as a rest height
 TD_HISTORY = 3                 # snapshots of sink rate looked back on
 TD_PERIOD_MS, TD_MS = 60, 120
-TD_GAP_MS = 1000               # the least gap between two bumps (G2): a radar reading that
-                               # flickers between a pad and the ground beside it must not buzz
-REST_MAX_M = 20.0              # a height outside 0 to this is not kept (13.4 #10, H10: a ship
-                               # riding in a carrier read 26 to 126 m while landed)
-CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
+TD_GAP_MS = 1000               # the least gap between two bumps (G2): a `landed` that flickers as
+                               # the ship settles must not buzz
 
 # --- countermeasure (R25): a count lower by 1 to 8 -------------------------------------------
 CM_PCT, CM_PERIOD_MS, CM_MS = SIZE_PCT, 60, 60
@@ -183,10 +176,24 @@ ENGINES_GAP_MS = 1000
 # SPRING_CAP_PCT (G3). A test may patch this to a number; None means "the cap".
 STIFF_SATURATION_PCT = None
 
+# --- the seat's mode (T1082): the ship's own word first, the knob where it has none -----------
+# A mode is the knob's number for it: 1 guns, 2 missiles, 3 scan, 4 mining, 5 salvage; NO_TOOL is a
+# mode with no detent of its own, where no tool and no gun of these effects is live. Until Dec 19,
+# 2026, the knob alone decided. That day it passed 4 and stopped on 5 in a Golem, which has no
+# Salvage mode: the ship stayed in MINING and the salvage hum played in place of the laser's for
+# 4 min 26 s [seen]. The ship's word also follows a change that is not the knob's (the missile
+# button on the stick, the Stream Deck, the game's own). Not in the table, so the knob decides as
+# without a word: TURRET. It says the seat is in a turret's view, not which tool or gun the turret
+# has, and what the Golem OX's tractor view sends (SALVAGE or TURRET) is not seen yet [verify].
+NO_TOOL = 0
+SHIP_MODE = {"COMBAT": 1, "FLIGHT": 1, "MISSILE": 2, "SCANNING": 3, "MINING": 4, "SALVAGE": 5,
+             "QUANTUM_NAVIGATION": NO_TOOL, "REFUEL": NO_TOOL, "INACTIVE": NO_TOOL}
+FROM_SHIP, FROM_KNOB = "stream", "knob"
+
 # --- mining and salvage (13.10): six stand-ins from the rig, two of them kept by beliefs -------
 # Nothing the game writes says a laser or a beam fires (M1 to M3), so the two hums follow a belief
 # of each fire toggle, kept from the presses by the game's own toggle rule (13.10.5, N1).
-TOOL_KNOB = {"mining": 4, "salvage": 5}           # the resolved knob of each tool mode
+TOOL_KNOB = {"mining": 4, "salvage": 5}           # the mode of each tool (`seat_mode`)
 SMART_HOLD_S = 0.30            # a hold this long that turned a belief on ends it at the release
                                # (M4: the game's 0.25, plus a tick of 0.05 to spare, rule 6)
 TOOL_SPEED_MAX = 30.0          # m/s: over this for TOOL_SPEED_S without a break ends a belief
@@ -315,24 +322,18 @@ def _bed(effect, wave, axis, magnitude, period_ms, why, rank=BED):
 
 
 class State:
-    """The effects' own small state. `rest_alt` ({class: m}) is what touchdown learned; the caller
-    may load it (`State(rest_alt=...)`) and save it (`learned()`). Everything else is memory.
-    `fire_mode` ("guns", "missiles" or None) and `load` (0 to 1, or None when G is not known) are
-    read by the service for its trace, and so is `tools` (13.10.6): {"beliefs": {each of BELIEFS:
+    """The effects' own small state, all of it memory.
+    `fire_mode` ("guns", "missiles" or None), `load` (0 to 1, or None when G is not known), `mode`
+    and `mode_from` are read by the service for its trace, and so is `tools` (13.10.6): {"beliefs": {each of BELIEFS:
     bool}, "why": {each: the word of its last change of value, None until it has one}, "power":
     the lever's place with FULL as 1 (0 to 1) or None, "newest": the belief whose value changed
     last, None until one has}."""
 
-    def __init__(self, rest_alt=None):
-        self.rest_alt = {}
-        for cls, height in (rest_alt.items() if isinstance(rest_alt, dict) else ()):
-            self.learn(cls, height)
+    def __init__(self):
         self.seq = None
         self.continuous = []
         self.settle_until = None
         self.settle_count = 0          # moves by one each time the settle window starts
-        self.td_landed_since = None
-        self.td_armed = False
         self.td_class = None
         self.td_sinks = deque(maxlen=TD_HISTORY)
         self.cm_last_launch = None
@@ -348,6 +349,8 @@ class State:
         self.q_wait_false = False      # after a silent end: no spell until `jump` is known false
         self.q_esp_t = None            # the time of the last snapshot whose `esp` was True (13.19 T2)
         self.fire_mode = None
+        self.mode = None               # the seat's mode on the last tick (`seat_mode`) ...
+        self.mode_from = None          # ... and what gave it, FROM_SHIP or FROM_KNOB (T1082)
         self.fm_knob = None            # the last resolved knob the fire mode saw
         self.fm_settle = 0             # the settle_count it last set itself from
         self.tools = {"beliefs": dict.fromkeys(BELIEFS, False), "why": dict.fromkeys(BELIEFS),
@@ -381,21 +384,6 @@ class State:
         self.master_known = None       # (the last "SCM" or "NAV", when it was last seen)
         self.density = deque(maxlen=AIR_LOOKBACK)
         self.boost_armed = False
-
-    def learn(self, cls, height):
-        """Keep a rest height: a class name of [A-Za-z0-9_]{1,64} and a finite height from 0 to
-        REST_MAX_M; anything else is dropped. True when kept."""
-        if not (isinstance(cls, str) and CLASS_RE.fullmatch(cls)):
-            return False
-        if not (isinstance(height, (int, float)) and not isinstance(height, bool)
-                and math.isfinite(height) and 0 <= height <= REST_MAX_M):
-            return False
-        self.rest_alt[cls] = float(height)
-        return True
-
-    def learned(self):
-        return dict(self.rest_alt)
-
 
 # --- the shared load (P5) ---------------------------------------------------------------------
 def load(inputs, state):
@@ -450,34 +438,20 @@ def vtol(inputs, previous, state):
 
 
 def touchdown(inputs, previous, state):
-    """The learning (13.4 #10, H10): a class's rest height is the lowest altitude read after
-    TD_LEARN_S landed; a reading replaces the stored one only when it is lower, and one above
-    REST_MAX_M is not kept."""
-    cls, alt, landed = inputs.vehicle_class, inputs.radar_altitude_m, inputs.landed
-    if cls != state.td_class:
-        state.td_class, state.td_armed, state.td_landed_since = cls, False, None
+    """The bump at the contact (13.4 #10, its rule changed by T1082): `landed` going from false to
+    true with the gear DEPLOYED, when one of the last TD_HISTORY snapshots sank at TD_SINK or more.
+    No altitude is read. Until Dec 19, 2026, the bump came when the radar altitude reached the
+    height learned while landed, on the word that `landed` lags the contact by 2 to 3 s [ref]. In
+    our own traces (Dec 17 to 19, 21 landings, three ships) the altitude reads 1.4 to 2.7 m while
+    landed and goes on down to 0.0 to 0.5 m in the air before the gear touches, so every bump came
+    0.5 to 3 s early; and `landed` turns true with the ship still sinking, 0.06 to 0.53 s before it
+    stops: that is the contact [seen]."""
+    if inputs.vehicle_class != state.td_class:
+        state.td_class = inputs.vehicle_class
         state.td_sinks.clear()
     state.td_sinks.append(inputs.vertical_speed_mps)
-    if landed is True:
-        if state.td_landed_since is None:
-            state.td_landed_since = inputs.t
-        if inputs.t - state.td_landed_since >= TD_LEARN_S and cls is not None and alt is not None:
-            known = state.rest_alt.get(cls)
-            if known is None or alt < known:
-                state.learn(cls, alt)
-        state.td_armed = False
+    if previous is None or previous.landed is not False or inputs.landed is not True:
         return None
-    state.td_landed_since = None
-    rest = state.rest_alt.get(cls) if cls is not None else None
-    if landed is not False or rest is None or alt is None:
-        state.td_armed = False         # not known closes it: no bump without every input
-        return None
-    if alt > rest + TD_ARM_M:
-        state.td_armed = True
-        return None
-    if not (state.td_armed and abs(alt - rest) <= TD_TOL):
-        return None
-    state.td_armed = False             # arrived: once, bump or not
     sinks = [-v for v in state.td_sinks if v is not None]
     worst = max(sinks) if sinks else None
     if inputs.gear != "DEPLOYED" or worst is None or worst < TD_SINK:
@@ -997,15 +971,33 @@ def wanted(inputs, previous, state, settings=None):
 
 
 # --- the rig's stand-ins (R58, P3, P4) -------------------------------------------------------
-def _fire_mode(rig, knob, state):
-    """P4: None until the knob is seen; "guns" when the resolved knob turns to 1, "missiles" when
-    it turns to 2, None on 3 to 5; a knob not seen (None) changes nothing. When the settle window
-    starts (a new seat or ship) it is set from the knob again. Then each rising edge of js1 button
-    4 flips guns and missiles (nothing when None)."""
+def seat_mode(knob, inputs):
+    """(the seat's mode, what gave it): the ship's own operator mode where SHIP_MODE has its word
+    (1 to 5 or NO_TOOL, FROM_SHIP), else the resolved knob (1 to 5, or None when not seen,
+    FROM_KNOB). Pure (T1082)."""
+    word = None if inputs is None else inputs.op_mode
+    if word in SHIP_MODE:
+        return SHIP_MODE[word], FROM_SHIP
+    return knob, FROM_KNOB
+
+
+def _fire_mode(rig, knob, inputs, state):
+    """P4, and the ship's word first (T1082). With the word the fire mode is the mode's own: "guns"
+    in 1, "missiles" in 2, None in every other, whatever moved it, so js1 button 4 needs no guess.
+    Without it: None until the knob is seen; "guns" when the resolved knob turns to 1, "missiles"
+    when it turns to 2, None on 3 to 5; a knob not seen (None) changes nothing. When the settle
+    window starts (a new seat or ship) it is set from the knob again. Then each rising edge of js1
+    button 4 flips guns and missiles (nothing when None). The knob is followed under the word too,
+    so when the word goes the last mode stays until the knob next turns."""
+    mode, source = seat_mode(knob, inputs)
+    turned = knob is not None and (knob != state.fm_knob or state.fm_settle != state.settle_count)
     if knob is not None:
-        if knob != state.fm_knob or state.fm_settle != state.settle_count:
-            state.fire_mode = KNOB_MODE.get(knob)
         state.fm_knob, state.fm_settle = knob, state.settle_count
+    if source == FROM_SHIP:
+        state.fire_mode = KNOB_MODE.get(mode)
+        return state.fire_mode
+    if turned:
+        state.fire_mode = KNOB_MODE.get(knob)
     pressed = rig.ab6_pressed if rig is not None else None
     for button in (pressed or ()):
         if button == MODE_BUTTON and state.fire_mode is not None:
@@ -1065,14 +1057,21 @@ def _detent_presses(rig):
     return [b for b in pressed if b in limits.KNOB_DETENTS]
 
 
-def _other_detent(name, detents):
+def _other_detent(name, detents, source=FROM_KNOB):
     """Rule 1's clause of 13.19.11 V1: a press in this read of a knob detent other than the
-    belief's own mode's (16 + its knob: 20 for `laser`, 21 for the salvage five) ends it."""
-    return any(b != 16 + _belief_mode(name) for b in detents)
+    belief's own mode's (16 + its knob: 20 for `laser`, 21 for the salvage five) ends it. While the
+    ship's own word gives the mode (T1082) a press of the other tool's detent does not: no ship of
+    the fleet has both tools, so the ship ignores it and the word stays. One of 17 to 19 still
+    does: every seat seen has those modes, and a round trip through one inside a read is over
+    before the word can show it."""
+    own = 16 + _belief_mode(name)
+    tools = [16 + k for k in TOOL_KNOB.values()] if source == FROM_SHIP else []
+    return any(b != own and b not in tools for b in detents)
 
 
 def beliefs(rig, knob, inputs, state, now=None, live=True):
     """Keep the six beliefs by section 13.10.5's seven rules, in their order, and `tools["power"]`.
+    The mode of rules 1 and 5 is the seat's (`seat_mode`, T1082): the ship's own word, else the knob.
     Returns the presses counted on this call as [(device, button)] in the order the rig gives them
     (the AB6's, then the MTQ's); none while not `live` (rule 4). `now` None (an old caller): no
     hold is measured, so every press is a tap, and the speed spell runs on `inputs.t`. Rule 6
@@ -1082,7 +1081,9 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
     `live` the beliefs are kept as they are (rules 1 to 3 still end them), and a running hold and a
     running speed spell are forgotten. Rule 1 also ends a belief, why `mode`, on a press in this
     read of another mode's knob detent (13.19.11 V1: a round trip of the knob inside one read leaves
-    the resolved knob where it was), live or not, before rule 5's presses."""
+    the resolved knob where it was), live or not, before rule 5's presses (`_other_detent` says
+    which detents count while the ship's word gives the mode)."""
+    mode, source = seat_mode(knob, inputs)
     tools = state.tools
     flaps = None if rig is None else rig.flaps
     tools["power"] = None if flaps is None else (flaps if FLAPS_FULL_AT_ONE else 1.0 - flaps)
@@ -1090,8 +1091,8 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
     state.tool_settle = state.settle_count
     detents = _detent_presses(rig)
     for name, (device, _button) in BELIEF_BUTTONS.items():
-        if inputs is None or knob != _belief_mode(name) \
-                or _other_detent(name, detents):                               # rule 1
+        if inputs is None or mode != _belief_mode(name) \
+                or _other_detent(name, detents, source):                       # rule 1
             _set(state, name, False, "mode")
         elif seat:                                                             # rule 2
             _set(state, name, False, "seat")
@@ -1118,10 +1119,10 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
                 if own == (device, button) and name in state.tool_hold:
                     _release(state, name, now)
             continue
-        if (device, button) == ("ab6", LASER_TYPE) and knob == TOOL_KNOB["mining"]:  # rule 5
+        if (device, button) == ("ab6", LASER_TYPE) and mode == TOOL_KNOB["mining"]:  # rule 5
             _set(state, "laser", False, "type")
         for name, own in BELIEF_BUTTONS.items():
-            if own != (device, button) or knob != _belief_mode(name):
+            if own != (device, button) or mode != _belief_mode(name):
                 continue
             _set(state, name, not on[name], "press")
             if on[name] and now is not None:
@@ -1158,11 +1159,11 @@ def _ping(rig, state, presses):
     return fired
 
 
-def _jettison(rig, knob, state, presses, now):
-    """True once per hold of the MTQ's button 1 in Mining, on the tick the hold, counted from its
-    press, reaches JETTISON_HOLD_S. Needs `now`."""
+def _jettison(rig, mode, state, presses, now):
+    """True once per hold of the MTQ's button 1 in Mining (the seat's `mode`), on the tick the hold,
+    counted from its press, reaches JETTISON_HOLD_S. Needs `now`."""
     held = _device(rig, "mtq", "held")
-    if now is None or knob != TOOL_KNOB["mining"] or held is None or JETTISON not in held:
+    if now is None or mode != TOOL_KNOB["mining"] or held is None or JETTISON not in held:
         state.jettison_since, state.jettison_done = None, False
         return False
     if ("mtq", JETTISON) in presses:
@@ -1176,16 +1177,18 @@ def _jettison(rig, knob, state, presses, now):
 
 def tools_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
     """The beliefs kept (always), then section 13.10.4's six and the ping: nothing while not
-    `live`, in the settle window, or off in settings (a one-shot then only records what it saw)."""
+    `live`, in the settle window, or off in settings (a one-shot then only records what it saw).
+    Which tool's effects may play is the seat's mode (`seat_mode`, T1082)."""
+    mode, _source = seat_mode(knob, inputs)
     presses = beliefs(rig, knob, inputs, state, now, live)
     if inputs is None or not live:
         state.ping_armed, state.jettison_since, state.jettison_done = False, None, False
         return []
     ping = _ping(rig, state, presses)
-    jettison = _jettison(rig, knob, state, presses, now)
+    jettison = _jettison(rig, mode, state, presses, now)
     if state.settle_until is not None and inputs.t < state.settle_until:
         return []
-    mining, salvage = knob == TOOL_KNOB["mining"], knob == TOOL_KNOB["salvage"]
+    mining, salvage = mode == TOOL_KNOB["mining"], mode == TOOL_KNOB["salvage"]
     ab6 = {b for d, b in presses if d == "ab6"}
     on = state.tools["beliefs"]
     out = []
@@ -1226,7 +1229,8 @@ def tools_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
 def rig_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
     """Called on every tick, after `wanted`, with the rig's state (a RigNow, or None), the resolved
     knob (1 to 5 or None), and from the governor its tick clock `now` and `live` (false when the
-    gate is closed or the service is not `active`, section 13.10.6). Keeps the fire mode; returns
+    gate is closed or the service is not `active`, section 13.10.6). Keeps the seat's mode
+    (`state.mode`, `state.mode_from`: the ship's word, else the knob, T1082) and the fire mode; returns
     the gunfire cadence while its five conditions hold (button 1 held, fire mode guns, `master` SCM,
     `power_weapons` true, `weapons_ready` true) and a missile_launch event on a tick whose presses
     hold button 2 while the fire mode is missiles, `master` SCM and `power_weapons` true (not in the
@@ -1241,7 +1245,8 @@ def rig_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
     if state.cue_pending is not None and now is not None:
         state.cue_busy = max(state.cue_busy, now + state.cue_pending / 1000.0 + CUE_MARGIN_S)
     state.cue_pending = None
-    mode = _fire_mode(rig, knob, state)
+    state.mode, state.mode_from = seat_mode(knob, inputs)
+    mode = _fire_mode(rig, knob, inputs, state)
     tools = tools_wanted(rig, knob, inputs, state, settings, now, live)
     if inputs is None or rig is None:
         return tools

@@ -95,65 +95,92 @@ class GearAndVtol(unittest.TestCase):
 
 
 class Touchdown(unittest.TestCase):
-    def learned(self):
-        return effects.State(rest_alt={fx.CLASS_A: fx.REST})
+    """R24 by T1082's rule: the bump is at the contact, where `landed` turns true under a sink."""
 
     def test_R24_never_in_a_still_hover(self):
-        self.assertEqual(calls(tl.run(fx.hover(5.0), state=self.learned()), "touchdown"), [])
+        self.assertEqual(calls(tl.run(fx.hover(5.0)), "touchdown"), [])
 
-    def test_R24_never_when_the_descent_stops_above_the_rest_height(self):
-        r = tl.run(fx.descent_stops_above(2.0), state=self.learned())
-        self.assertEqual(calls(r, "touchdown"), [])
+    def test_R24_never_when_the_descent_stops_above_the_ground(self):
+        self.assertEqual(calls(tl.run(fx.descent_stops_above(2.0)), "touchdown"), [])
 
-    def test_R24_never_from_landed_alone(self):
-        r = tl.run(fx.landed_alone(), state=self.learned())
+    def test_T1082_never_in_the_air_at_the_landed_height(self):
+        """The two false plays of Dec 19, 2026: the radar altitude passing the height it reads
+        while landed, with the ship still in the air, after a landing in the same ship."""
+        landing = [p for p in fx.two_landings() if p[0] < 14.0]
+        pass_ = [(round(14.0 + t, 6), s) for t, s in fx.low_pass()]
+        r = tl.run(landing + pass_)
+        self.assertTrue(any(i is not None and i.landed is False and i.radar_altitude_m < fx.REST
+                            and t > 14.0 for t, _r, i in r.results))
+        got = calls(r, "touchdown")
+        self.assertEqual(len(got), 1)                       # the landing's own, none in the pass
+        self.assertLess(got[0].t, 10.0)
+
+    def test_R24_never_from_landed_turning_true_with_no_sink(self):
+        r = tl.run(fx.landed_alone())
         self.assertEqual(calls(r, "touchdown"), [])
         self.assertTrue(any(i is not None and i.landed for _t, _r, i in r.results))
 
-    def test_R24_never_with_the_gear_not_deployed_or_the_altitude_not_known(self):
-        for change in ({"gear": "RETRACTED"}, {"radar_altitude_m": fx.ABSENT}):
-            r = tl.run(modified(fx.two_landings(), 14.0, **change))
+    def test_R24_never_with_the_gear_not_deployed_or_landed_or_the_sink_not_known(self):
+        for change in ({"gear": "RETRACTED"}, {"landed": fx.ABSENT}, {"vertical_speed_mps": fx.ABSENT}):
+            r = tl.run(modified(fx.two_landings(), 0.0, **change))
             self.assertEqual(calls(r, "touchdown"), [], change)
 
-    def test_R24_first_landing_teaches_second_bumps_at_contact(self):
-        c1, c2 = fx.contact_times()
-        r = tl.run(fx.two_landings())
-        got = calls(r, "touchdown")
-        self.assertEqual(len(got), 1)
-        self.assertTrue(c2 <= got[0].t <= c2 + fx.DT + TICK + 1e-9, (c2, got[0].t))
+    def test_T1082_not_known_between_false_and_true_is_no_landing(self):
+        c1, _c2 = fx.contact_times()
+        hole = [(t, s) for t, s in fx.two_landings() if t < 10.0]
+        for t, s in hole:
+            if c1 <= t < c1 + 2 * fx.DT:
+                s["readings"].pop("landed")
+        self.assertEqual(calls(tl.run(hole), "touchdown"), [])
+
+    def test_R24_each_landing_bumps_at_its_contact_the_first_too(self):
+        contacts = fx.contact_times()
+        got = calls(tl.run(fx.two_landings()), "touchdown")
+        self.assertEqual(len(got), 2)
         low, high = effects.TD_PCT
         want = low + (2.0 - effects.TD_SINK) / (effects.TD_SINK_FULL - effects.TD_SINK) * (high - low)
-        self.assertEqual(got[0].args[:3], (4, "square", "y"))
-        self.assertAlmostEqual(got[0].args[3], want, places=9)
-        # A sink of 2.0 m/s is the "firm" band of 13.16.4's three shapes (RW7: 80 ms x 160 ms).
-        self.assertEqual(got[0].args[4:], (80, 160))
-        self.assertEqual(r.governor.effects_state.learned(), {fx.CLASS_A: fx.REST})
+        for c, contact in zip(got, contacts):
+            self.assertTrue(contact <= c.t <= contact + fx.DT + TICK + 1e-9, (contact, c.t))
+            self.assertEqual(c.args[:3], (4, "square", "y"))
+            self.assertAlmostEqual(c.args[3], want, places=9)
+            # A sink of 2.0 m/s is the "firm" band of 13.16.4's three shapes (RW7: 80 ms x 160 ms).
+            self.assertEqual(c.args[4:], (80, 160))
+
+    def test_T1082_the_altitude_is_not_read(self):
+        """A pad inside a station read -54 m while landed on Dec 18, 2026, and no bump came."""
+        for alt in (fx.ABSENT, -54.0, 1318.0):
+            r = tl.run(modified(fx.two_landings(), 0.0, radar_altitude_m=alt))
+            self.assertEqual(len(calls(r, "touchdown")), 2, alt)
 
     def test_R24_the_bump_grows_with_the_sink_rate_to_its_top(self):
         got = calls(tl.run(fx.two_landings(sink=6.0)), "touchdown")
-        self.assertEqual(len(got), 1)
+        self.assertEqual(len(got), 2)
         self.assertAlmostEqual(got[0].args[3], effects.TD_PCT[1], places=9)
 
-    def test_R24_G5_never_when_the_snapshots_pass_the_window(self):
-        r = tl.run(fx.descent_past_window(), state=self.learned())
-        alts = [i.radar_altitude_m for _t, _r, i in r.results if i is not None]
-        self.assertTrue(any(a > fx.REST + effects.TD_ARM_M for a in alts))          # armed
-        self.assertTrue(any(a < fx.REST - effects.TD_TOL for a in alts))            # passed under
-        self.assertFalse(any(abs(a - fx.REST) <= effects.TD_TOL for a in alts))
-        self.assertEqual(calls(r, "touchdown"), [])
+    def test_T1082_the_sink_is_the_last_three_snapshots_and_of_the_same_ship(self):
+        """The least sink is 0.3 m/s; one read three snapshots before the contact, or in another
+        ship, is not of this landing."""
+        def land(sinks, classes=None):
+            st, prev, out = effects.State(), None, []
+            for k, sink in enumerate(sinks):
+                i = fx.seated(k + 1, 10.0 + k * 0.05, landed=k == len(sinks) - 1, gear="DEPLOYED",
+                              vertical_speed_mps=-sink,
+                              vehicle_class=classes[k] if classes else "TEST_A")
+                c = effects.touchdown(i, prev, st)
+                out += [c] if c is not None else []
+                prev = i
+            return out
+        self.assertEqual(len(land([0.0, 0.3, 0.0, 0.0])), 1)
+        self.assertEqual(land([0.0, 0.29, 0.0, 0.0]), [])
+        self.assertEqual(land([1.0, 0.0, 0.0, 0.0]), [])
+        self.assertEqual(land([1.0, 1.0, 1.0, 0.0], ["TEST_A"] * 3 + ["TEST_B"]), [])
 
-    def test_R13_R24_G2_a_flickering_altitude_bumps_once_per_gap(self):
-        r = tl.run(fx.flicker(3.0), state=self.learned())
-        got = calls(r, "touchdown")
+    def test_R13_R24_G2_a_flickering_landed_bumps_once_per_gap(self):
+        got = calls(tl.run(fx.flicker(3.0)), "touchdown")
         self.assertGreaterEqual(len(got), 2)
         gaps = [b.t - a.t for a, b in zip(got, got[1:])]
         self.assertGreaterEqual(min(gaps), effects.TD_GAP_MS / 1000.0 - 1e-9)
         self.assertEqual(effects.TD_GAP_MS, 1000)
-
-    def test_R24_learned_heights_are_checked(self):
-        s = effects.State(rest_alt={"TEST_ok": 1.5, "bad name": 1.0, "TEST_far": 80.0,
-                                    "TEST_nan": float("nan"), "TEST_bool": True})
-        self.assertEqual(s.learned(), {"TEST_ok": 1.5})
 
 
 class Countermeasure(unittest.TestCase):
@@ -189,25 +216,24 @@ class Countermeasure(unittest.TestCase):
 
 class OneShotGaps(unittest.TestCase):
     def test_R13_G2_every_one_shot_of_every_fixture_has_a_gap_no_shorter_than_it(self):
-        learned = {fx.CLASS_A: fx.REST}
-        runs = [(fx.sit_down_gear_deployed(), None), (fx.gear_cycle(), None),
-                (fx.gear_flip(), None), (fx.vtol_cycle(), None), (fx.boost(), None),
-                (fx.two_landings(), None), (fx.two_landings(sink=6.0), None),
-                (fx.hover(), learned), (fx.descent_stops_above(), learned),
-                (fx.landed_alone(), learned), (fx.flicker(), learned),
-                (fx.descent_past_window(), learned), (fx.countermeasure_one(), None),
-                (fx.countermeasure_burst(), None), (fx.countermeasure_rearm(), None),
-                (fx.first_snapshot_zero_counts(), None), (fx.counts_left_out(4), None),
-                (fx.climb_thick_air(), None), (fx.turn(), None), (fx.spike(), None),
-                (fx.hole(), None), (fx.change_of_ship(), None), (fx.leave_seat_mid_boost(), None)]
+        runs = [fx.sit_down_gear_deployed(), fx.gear_cycle(),
+                fx.gear_flip(), fx.vtol_cycle(), fx.boost(),
+                fx.two_landings(), fx.two_landings(sink=6.0),
+                fx.hover(), fx.descent_stops_above(),
+                fx.landed_alone(), fx.flicker(),
+                fx.low_pass(), fx.countermeasure_one(),
+                fx.countermeasure_burst(), fx.countermeasure_rearm(),
+                fx.first_snapshot_zero_counts(), fx.counts_left_out(4),
+                fx.climb_thick_air(), fx.turn(), fx.spike(),
+                fx.hole(), fx.change_of_ship(), fx.leave_seat_mid_boost()]
         seen = []
 
         def recording(inputs, previous, state, settings=None):
             out = effects.wanted(inputs, previous, state, settings)
             seen.extend(c for c in out if not c.continuous)
             return out
-        for stream, rest in runs:
-            tl.run(stream, state=effects.State(rest_alt=rest), wanted=recording)
+        for stream in runs:
+            tl.run(stream, state=effects.State(), wanted=recording)
         self.assertEqual({c.effect for c in seen},
                          {"gear", "vtol", "touchdown", "countermeasure", "boost_kick"})
         for c in seen:
@@ -252,7 +278,6 @@ class OneShotGaps(unittest.TestCase):
             table, edge = tc.edge_table(why)
             out, st, _d, _c = tc.run(table)
             shots += [(c, edge, st.cue_busy) for _t, c in out if not c.continuous]
-        learned = effects.State(rest_alt={fx.CLASS_A: fx.REST})
         seen = []
 
         def recording(inputs, previous, st, settings=None):
@@ -260,7 +285,7 @@ class OneShotGaps(unittest.TestCase):
             seen.extend(c for c in out if not c.continuous)
             return out
         for stream, st in ((fx.gear_cycle(), effects.State()),
-                           (fx.vtol_cycle(), effects.State()), (fx.two_landings(), learned),
+                           (fx.vtol_cycle(), effects.State()), (fx.two_landings(), effects.State()),
                            (fx.countermeasure_one(), effects.State())):
             tl.run(stream, state=st, wanted=recording)
         shots += [(c, None, None) for c in seen]
