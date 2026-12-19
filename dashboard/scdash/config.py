@@ -212,7 +212,7 @@ DEFAULTS["stats"] = {"enabled": False,
                                 "vram_pct": {"warn": 90, "bad": 97},
                                 "cpu_load": {"warn": 85, "bad": 95},
                                 "mem_pct": {"warn": 85, "bad": 95},
-                                "server_fps": {"warn": 20, "bad": 10},
+                                "server_fps": {"warn": 10, "bad": 5},
                                 "ping": {"warn": 150, "bad": 300},
                                 "loss": {"warn": 2, "bad": 10}}}
 # The limits' rows (T658 stage S5, plan section 9): each pair's name, its label and unit as the settings

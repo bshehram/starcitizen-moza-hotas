@@ -3002,16 +3002,17 @@ attribute, so with no hands block the page is as it was before P2. Tests: `tests
 ### 5.0's fields on the page (plan T1009, stages B3 to B7, 2026-12-18)
 
 Drawn only with `telemetry.source` "sdk", whose model has the keys (stage BM: `STATE.md`); on `own`, `both`, 4.10 and a replay every
-part below is the page of before, held by an `OwnIsTodays` class in each stage's tests. Nothing here has been seen on the side
-monitor or with a real 5.0 stream **[verify: B0]**. The server numbers of the stats panel are in "The stats panel".
+part below is the page of before, held by an `OwnIsTodays` class in each stage's tests. The views' side has run over
+the real capture of Dec 19 (T1044, T1048); nothing here has been seen on the side monitor **[verify]**. The server numbers of the stats panel are in "The stats panel".
 
 - **Travel's quantum part** (plan T1009 stage B3, 2026-12-18; DECISIONS VW-65): with the model's `qt` (STATE.md, "`travel`"; only with
-  `telemetry.source` "sdk") the "Heading to" frame gains the drive's line (`qtLine`: `QT` and the state's word, in the accent while aligning or
-  traveling) and, in the clock's place, the drive's figures (`qtColumn`): two segmented meters while aligning, the time left and the distance while
-  traveling. The stream's name for the target leads the log's; with no target in the log it stands alone. Stale: the frame's parts at .45 and "No new
+  `telemetry.source` "sdk") the "Heading to" frame gains the drive's line (`qtLine`: `QT` and the state's word, in the accent while `busy`)
+  and, in the clock's place, the drive's figures (`qtColumn`): two segmented meters whenever the model gives `spool` and `calibration`, the time left
+  and the distance while traveling. The drive spools and calibrates in the game's IDLE and COOLDOWN, in NAV; its ALIGNING is the 0 to 1.6 s between the key and
+  the jump with both at 100 % [seen, the capture of Dec 19, T1044], so `views._qt` gives the two by their ratios, and the jump starting keeps the clock (T1048, DECISIONS VW-68). The stream's name for the target leads the log's; with no target in the log it stands alone. Stale: the frame's parts at .45 and "No new
   readings" at its foot (`qtStaleKey`, `.dest > .stale-key`). With no `qt`, or null, the frame is as before (`test_page_qt.OwnIsTodays`, its markup's
-  hashes pinned from the page before the stage). Built and tested on invented models; not yet seen with the game's 5.0 stream or on the side monitor.
-- `tests/test_page_qt.py` (21 tests, one service, one browser, about 45 s): `B3_CAPTURES` names a folder for its captures, `B3_MEASURED` a file for the figures.
+  hashes pinned from the page before the stage). Built and tested on invented models; the model's side run over the real 5.0 capture of Dec 19 (T1048); not yet seen on the side monitor.
+- `tests/test_page_qt.py` (23 tests, one service, one browser, about 60 s): `B3_CAPTURES` names a folder for its captures, `B3_MEASURED` a file for the figures.
 
 **5.0's fields in the band** (plan T1009 stage B4, Dec 18; design T1012 D2, option A; keys: `STATE.md`, "5.0's fields in the
 band"). Drawn only while the block has their keys, so on `own`, `both` and 4.10 the band is today's, node for node
@@ -3021,7 +3022,7 @@ key, 96 px meter, percent) and the cell Decoy and Noise share (`rd--cm`); `fight
 `bandLaw` and `bandCs` the LAW row under Speed (the armistice lamp, the CrimeStat with the triangle or the octagon), there only
 while one is lit; `bandSpool` the master part of MODE's word in amber with the triangle while `mode.spooling`, with the title
 "Spooling into ...". A text not sent is a dimmed `?` (the hull then has no meter); no shields message is no SHLD row. Tones are
-the payload's: the page compares no number. Lines: 2 at 1080 and 1 at 1920, but `busy` 3 / 2 and, at 1920, the two law marks
+the payload's: the page compares no number. The shields' 0 % is red only with their power on and outside NAV (`views._fight`, T1048, DECISIONS VW-68). Lines: 2 at 1080 and 1 at 1920, but `busy` 3 / 2 and, at 1920, the two law marks
 together 2 (counted without the FFB row but in `busy`; with it drawn, every count is the same but the spooling STEALTH/TURRET state at
 1920, 2, and four faces with VTOL's row at 1920, 2: measured Dec 18). With a faces' mark the line is 61 px, not 48. `test_page_static` holds that no style rule but
 `.rd__row`'s names that class and that `.rd--mode` has the one grid rule, so this block's selectors name neither. Tests:
