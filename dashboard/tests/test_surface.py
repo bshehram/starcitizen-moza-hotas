@@ -7,6 +7,7 @@ planet's number and the ground are the committed tables'. Run:
 import datetime
 import json
 import sys
+import types
 import unittest
 from pathlib import Path
 
@@ -14,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
-from scdash import rules, views  # noqa: E402
+from scdash import bestspots, picks, rules, views  # noqa: E402
 from scdash.events import EventParser  # noqa: E402
 from scdash.names import LocationNames  # noqa: E402
 from scdash.refdata import RefData  # noqa: E402
@@ -143,10 +144,18 @@ class WhereOnThePlanet(unittest.TestCase):
         self.assertIsNone(log.state.surface)
 
 
+def context(log, ores=()):
+    """The views' context of a log, with `ores` picked."""
+    st = log.state
+    ctx = views.Ctx(st, None, rules.Facts(st, None, True), st.session["last_t"])
+    ctx.picks = picks.block(ctx, dict(picks.empty(), ores=[{"ore": o, "min_quality": None} for o in ores],
+                                      ores_at="2026-12-19T18:05:00.000Z" if ores else None))
+    return ctx
+
+
 class MiningThere(unittest.TestCase):
-    def model(self, log):
-        st = log.state
-        return views.mining_view(views.Ctx(st, None, rules.Facts(st, None, True), st.session["last_t"]))
+    def model(self, log, *ores):
+        return views.mining_view(context(log, ores))
 
     def test_the_ground_of_the_town(self):
         log = Log()
@@ -154,8 +163,8 @@ class MiningThere(unittest.TestCase):
         m = self.model(log)
         self.assertEqual(m["where"], "Rocky Hold, Eastern Expanse, Nyx I")
         rows = {r["ground"]: r for r in m["ground"]["rows"]}
-        self.assertEqual(rows["arid ground"]["share"], "87%")
-        self.assertEqual([o["name"] for o in rows["arid ground"]["ores"]], ["Aluminum", "Copper"])
+        self.assertEqual(rows["arid"]["share"], "87%")
+        self.assertEqual([o["name"] for o in rows["arid"]["ores"]], ["Aluminum", "Copper"])
         text = {o["name"]: o["tier_text"] for o in m["ores"]}
         self.assertTrue(text["Copper"].endswith("arid ground, 87% near Rocky Hold"), text["Copper"])
         self.assertTrue(text["Torite"].endswith("no granite 1 ground near Rocky Hold"), text["Torite"])
@@ -166,9 +175,119 @@ class MiningThere(unittest.TestCase):
         log = Log()
         log.fly()
         m = self.model(log)
-        self.assertIsNone(m["ground"])
+        self.assertNotIn("ground", m)
         text = next(o["tier_text"] for o in m["ores"] if o["name"] == "Copper")
-        self.assertIn("arid ground: Planters Claim (Amity Gables, Green Ward", text)
+        self.assertIn("arid ground: Planters Claim (Amity Gables, Green Ward, Happy Crossings, \u2026)", text)
+
+    def test_the_picked_ores_are_marked_in_their_ground(self):
+        log = Log()
+        log.down()
+        g = self.model(log, "Copper", "Torite")["ground"]
+        self.assertEqual(g["title"], "Ground within 15 km of Rocky Hold")
+        self.assertEqual([(r["ground"], r["share"]) for r in g["rows"]], [("granite 2", "100%"), ("arid", "87%"), ("balanced", "13%")])
+        self.assertEqual([o["name"] for r in g["rows"] for o in r["ores"] if o["picked"]], ["Copper"])
+
+    def test_one_rock_at_half_the_usual_number_is_said(self):
+        log = Log()
+        log.down()
+        self.assertEqual(self.model(log)["ores_line"], "Nothing picked: the ores that stand here first \u00b7 " + views.ALONE_LINE)
+        self.assertRegex(self.model(log, "Copper")["ores_line"], "^Your picks \u00b7 .* \u00b7 each rock stands alone, half the usual number$")
+        other = {"rocks": 3, "chance": 0.5}
+        self.assertFalse(views._one_rock([{"reads": [{"rocks": 1, "chance": 1.0}, other]}]))
+        self.assertFalse(views._one_rock([{"reads": []}]))
+        # and it is so in the tables: every ship ore of Nyx I, against the same ore's rocks elsewhere
+        table = json.loads((HERE.parent / "reference" / "ores.json").read_text(encoding="utf-8"))
+        ship = {r["ore"]: r["rock"] for r in table["spots"]["nyx-i"]["rocks"]["ship"]}
+        self.assertEqual(len(ship), 14)
+        for ore, rock in ship.items():
+            rocks = table["ores"][ore]["rocks"]
+            usual = {v["signature"] for k, v in rocks.items() if v.get("mode") == "ship" and not k.endswith("_v5") and v.get("signature")}
+            if usual:
+                self.assertLess(min(abs(2 * rocks[rock]["signature"] / u - 1) for u in usual), 0.01, ore)   # Gold 1,782 and 3,585
+
+
+STREAM = {"name": "Nyx I", "system": "Nyx System", "law": {"name": "Ungoverned", "armistice": False, "crime": None}}
+
+
+class NowThere(unittest.TestCase):
+    def test_the_towns_people_weapons_pads_and_no_services(self):
+        log = Log()
+        log.down()
+        site = views.now_view(context(log))["site"]
+        self.assertEqual(site["at"], "Rocky Hold")
+        rows = {r["k"]: r["text"] for r in site["rows"]}
+        self.assertEqual(rows["People"], "13 sites friendly, 7 hostile by default, not seen in play: "
+                                         "Shattered Blade, First Legion, Moraine")
+        self.assertEqual(rows["Weapons"], "Off at Baltz's Main Site; allowed elsewhere")
+        self.assertEqual(rows["Pads"], "4 small, 6 medium, 4 large, 1 of 100 m \u00b7 1 freight elevator at Baltz's Main Site")
+        self.assertEqual(rows["Services"], "No ship services on the surface: refuel and claim at Levski")
+
+    def test_every_town_of_the_tables_has_its_lines(self):
+        towns = [c for c, e in NAMES.table.items() if e.get("kind") == "settlement" and "local" in e]
+        self.assertEqual(len(towns), 99)
+        for code in towns:
+            now = {"planet": "nyx1", "region": None, "town": code, "in_town": True, "site": False, "t": 0}
+            ctx = types.SimpleNamespace(names=NAMES, state=types.SimpleNamespace(ground_now=lambda now=now: now))
+            for r in views._site_here(ctx)["rows"]:
+                self.assertTrue(r["text"] and "?" not in r["text"] and "None " not in r["text"].replace("None in the open", ""), (code, r))
+                self.assertLessEqual(len(r["text"]), views.MAX_LINE)
+
+    def test_away_from_the_ground_nothing(self):
+        self.assertNotIn("site", views.now_view(context(Log())))
+
+    def test_outside_a_town_the_services_alone(self):
+        log = Log()
+        log.fly()
+        self.assertEqual([r["k"] for r in views.now_view(context(log))["site"]["rows"]], ["Services"])
+
+    def test_the_logs_town_over_the_streams_planet(self):
+        log = Log()
+        log.down()
+        got = views._where_on_ground(context(log), STREAM)
+        self.assertEqual((got["name"], got["system"], got["law"]), ("Rocky Hold", "Eastern Expanse, Nyx I", STREAM["law"]))
+        self.assertEqual(views.now_view(context(log))["location"]["region"], "Eastern Expanse")
+        other = dict(STREAM, name="Levski")
+        self.assertIs(views._where_on_ground(context(log), other), other)        # any other place of the stream's stands
+        self.assertIsNone(views._where_on_ground(context(log), None))
+        self.assertIs(views._where_on_ground(context(Log()), STREAM), STREAM)
+
+
+class TravelThere(unittest.TestCase):
+    TARGET = ("[Notice] <Player Selected Quantum Target - Local> %sOnPlayerSelectedQuantumTarget|Player has selected "
+              "point 900000000001 as their destination, routing locally [Team_X]" % SHIP)
+    LEVSKI = "[Notice] <RequestLocationInventory> Player[someone] requested inventory for Location[Nyx_Levski] [Team_X]"
+
+    def test_toward_it_the_towns_for_the_picked_ores(self):
+        log = Log()
+        log.line(10, self.TARGET)
+        m = views.travel_view(context(log, ("Copper", "Torite")))
+        self.assertEqual(m["arrive"][0], "For Copper and Torite: Rocky Crest (arid 95%, granite 1 100%), "
+                                         "Amity Gables (arid 100%, granite 1 93%)")
+        self.assertEqual(m["arrive"][1], "Copper on arid ground: Planters Claim (Amity Gables, Green Ward, Happy Crossings, \u2026)")
+        self.assertTrue(m["arrive"][2].startswith("Torite on granite 1 ground: "))
+        self.assertEqual(m["arrive"][-1], "No ship services on the surface: refuel and claim at Levski")
+        self.assertEqual(len(m["arrive"]), len(m["arrive_parts"]))
+        self.assertNotIn("go", m)
+        many = views.travel_view(context(log, ("Copper", "Aluminum", "Torite", "Tin", "Titanium", "Aslarite")))["arrive"]
+        self.assertEqual(many[-1], "No ship services on the surface: refuel and claim at Levski")
+        self.assertLessEqual(len(many), views.MAX_ARRIVE)
+
+    def test_at_levski_with_ores_picked(self):
+        log = Log()
+        log.line(6, self.LEVSKI)
+        go = views.travel_view(context(log, ("Gold", "Laranite")))["go"]
+        self.assertEqual(go["at"], "Nyx I")
+        self.assertTrue(any(x.startswith("Gold on granite 1 or 2 ground: ") for x in go["lines"]), go["lines"])
+        self.assertEqual(go["lines"][-1], "No ship services on the surface: refuel and claim at Levski")
+        self.assertNotIn("go", views.travel_view(context(log)))                   # nothing picked
+        self.assertNotIn("go", views.travel_view(context(log, ("Corundum",))))    # none of them stands there
+
+    def test_the_best_town_is_the_one_whose_scarcest_ground_is_largest(self):
+        towns = bestspots.ground_towns(REF, "nyx-i", ["Copper", "Torite"])
+        least = [min(s for _, s in on) for _, on in towns]
+        self.assertEqual(least, sorted(least, reverse=True))
+        self.assertEqual(bestspots.ground_towns(REF, "nyx-i", ["Beryl"]), [])     # loose rock has no map
+        self.assertEqual(bestspots.ground_towns(REF, "lyria", ["Copper"]), [])
 
 
 if __name__ == "__main__":

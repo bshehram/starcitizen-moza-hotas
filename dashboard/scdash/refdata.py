@@ -1389,6 +1389,12 @@ class RefData:
         key = self._spot_key(spot)
         return self._pick_index()[3].get(key, ()) if key is not None else ()
 
+    def ground_spots(self):
+        """The spots whose ores are listed by the ground they stand on (T1075), A to Z."""
+        spots = self._ore_table()["spots"]
+        return sorted(k for k, v in spots.items() if isinstance(v, dict) and v.get("placed") == "ground") \
+            if isinstance(spots, dict) else []
+
     def spot_ground(self, spot):
         """The ground of a spot whose ores are listed by the ground they stand on (Nyx I; ores.json's `placed` "ground",
         T1074), or None: {"grounds": {key: {"kind": "soil" | "geology" | "tag", "name", "towns", "regions"}}, "towns":

@@ -150,6 +150,12 @@ class LocationNames:
         self._index_ground()
         return self._ground.get(code)
 
+    def sites(self, town):
+        """The entries of the named sites in a town on a planet's ground, by name (T1075)."""
+        self._index_ground()
+        return sorted((self.table[c] for c, (_, t) in self._ground.items()
+                       if t == town and c != town and c in self.table), key=lambda e: str(e.get("name")))
+
     # -- stage 3: places named in words (the plan, objectives, refinery notices) -------------
 
     def _index(self):

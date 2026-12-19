@@ -5575,6 +5575,15 @@ class SlotPresets(unittest.TestCase):
                 self.assertEqual(len(rocks), len(set(rocks)))
 
 
+class LocationNumbers(unittest.TestCase):
+    def test_a_places_number_is_worked_out_of_its_record(self):
+        """The number Game.log prints for Levski [seen, Dec 19, 2026], and Nyx I's in the table (T1074)."""
+        br = import_generator()
+        self.assertEqual(br.location_id('468d4102-a210-47b5-8bc3-084f791a173c'), 3723364946)
+        self.assertEqual(br.crc32c(b'123456789'), 0xE3069283)                    # the checksum's own test value
+        self.assertEqual(load('locations.json')['locations']['nyx1']['log_id'], 2452734346)
+
+
 class GroundPlanets(unittest.TestCase):
     """Nyx I (T1067, 5.0): a planet that lists its ores by the ground they stand on, in its own planet file, and
     has no spawn table. The table, and the step of build_reference.py that makes it, on invented data."""

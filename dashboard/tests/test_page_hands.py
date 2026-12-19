@@ -200,7 +200,8 @@ READ = r"""(() => {
   const host = document.getElementById('view-host');
   return {
     cut: b.classList.contains('is-cut'), level: b.dataset.cut, shrink: b.dataset.shrink, step: b.dataset.step || null,
-    last: host.lastElementChild === b, index: Array.from(host.children).indexOf(b),
+    // the last of the view's own: after it stand at most the free blocks of plan T1049 (T1075)
+    last: Array.from(host.children).filter((x) => !x.classList.contains('blk--free')).pop() === b, index: Array.from(host.children).indexOf(b),
     icon: (b.querySelector('.ctl__title > svg use') || { getAttribute: () => null }).getAttribute('href'),
     title: txt(b.querySelector('.ctl__title > span:not(.ctl__more):not(.ctl__old)')),
     more: txt(b.querySelector('.ctl__title > .ctl__more')), old: txt(b.querySelector('.ctl__title > .ctl__old')),
@@ -218,10 +219,12 @@ READ = r"""(() => {
 })()"""
 
 # the view's own units: per block (outside the hands block) its key, its own cut, its step, each unit of it
-# (a [data-cut] node: 1 drawn, 0 dropped, "chip" a head timer chip) and each lead's size; and every box
+# (a [data-cut] node: 1 drawn, 0 dropped, "chip" a head timer chip) and each lead's size; and every box.
+# The free blocks (`blk--free`, plan T1049 stage EP3) are not the view's own: they give way to the hands block and come
+# back without it, so they are left out here; what they may never cost is `test_page_free.py`'s (T1075)
 OWN = r"""(() => {
   const host = document.getElementById('view-host');
-  return Array.from(host.children).filter((b) => !b.classList.contains('hands')).map((b) => ({
+  return Array.from(host.children).filter((b) => !b.classList.contains('hands') && !b.classList.contains('blk--free')).map((b) => ({
     key: b.dataset.key || b.className, cut: b.classList.contains('is-cut') || b.classList.contains('is-hollow'),
     step: b.dataset.step || null, grow: +getComputedStyle(b).flexGrow,
     units: Array.from(b.querySelectorAll('[data-cut]')).map((n) => (n.__chip ? 'chip'

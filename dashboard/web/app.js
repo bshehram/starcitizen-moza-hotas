@@ -2217,7 +2217,7 @@
   /* A line's icon, by what the line is about: a refinery line, a price line, else the rocks. Only a
      mark beside the model's words; the words are drawn as given. */
   function lineIcon(text) {
-    return icon(/^Refinery\b/.test(text) ? "flask" : /^(Buys|Sells)\b/.test(text) ? "sell" : "pick");
+    return icon(/^Refinery\b/.test(text) ? "flask" : /^(Buys|Sells)\b/.test(text) ? "sell" : /^No ship services\b/.test(text) ? "ship" : "pick");
   }
   function hList(lines, parts, max, ic) {          // `ic`: one icon for every line (else by the line)
     const ps = Array.isArray(parts) ? parts : [];
@@ -2373,7 +2373,7 @@
         const where = d.loc ? (d.loc.name || d.loc.short) : (d.where && d.where.text);
         row.appendChild(h("div", "now__place", cap(d.loc ? "You are at" : "Where"),
                           lead("p", "place__name", where || "Not known yet", "name", 2),
-                          d.loc && d.loc.body ? t("p", "place__sub", "Near " + d.loc.body) : null));
+                          d.loc && d.loc.body ? t("p", "place__sub", pkStr(d.loc.region) ? d.loc.region + ", " + d.loc.body : "Near " + d.loc.body) : null));
       }
       if (d.timer) {
         const tm = d.timer;
@@ -2395,6 +2395,8 @@
       }
       return row;
     }));
+    const site = siteBlock(m.site);    // T1075
+    if (site) out.push(site);
     // stage AC3 part L: an injury that stands, Combat's own line, a block of its own right
     // after the top row; it gives way at 3.1, after the notes and the other timers and before the contract
     if (pkStr(m.health)) out.push(B("health", "act__next act__next--warn now__health", m.health, (d) => cut(healthLine(d), 3.1)));
@@ -2448,6 +2450,15 @@
       out.push(emptyBlock("No plan loaded", "The plan's steps, materials and timers show here once there is one."));
     }
     return out;
+  }
+
+  /* What the game's records hold about the place on a planet's ground (T1075, the model's `site`, STATE.md): its people,
+     where weapons are off, its pads, the services it lacks, each a labeled line of the cards' look (`.ofact`). A gain
+     from the tables: it gives way at 5.9, after Here (6.5) and Picked (6) and before anything the view drew before. */
+  function siteBlock(s) {
+    const rows = cbList(cbObj(s) && s.rows).filter((r) => cbStr(r.k) && cbStr(r.text)).slice(0, 6);
+    return rows.length ? B("site", "now__site", { at: cbStr(s.at), rows: rows }, (d) => fresh(hBlock(d.at || "Here", "from the game's records",
+      h("dl", "site", d.rows.map((r) => h("div", "ofact", h("dt", "", r.k), h("dd", "", t("span", "", r.text, 2)))))), 5.9)) : null;
   }
 
   function matsPane(d) {
@@ -2565,6 +2576,12 @@
       out.push(B("arrive", "arrive--place", { at: m.dest ? (m.dest.short || m.dest.name) : null, lines: placeLines, parts: parts },
         (d) => fresh(hBlock("On arrival", pkStr(d.at), hList(d.lines, d.parts, ARRIVE_MAX)), 7.5)));
     }
+    // T1075: with no destination, where the picked ores stand on the system's ground planet (Nyx I, seen from Levski)
+    const go = cbObj(m.go), goLines = go ? strList(go.lines).slice(0, ARRIVE_MAX) : [];
+    if (goLines.length) {
+      out.push(B("go", "arrive--place", { at: cbStr(go.at), lines: goLines },
+        (d) => fresh(hBlock("Where your picks stand", d.at, hList(d.lines, null, ARRIVE_MAX)), 7.5)));
+    }
     if (m.timer) {
       out.push(B("timer", "timer-line", m.timer, (tm, live) => cut(h("div", "", icon(tm.kind === "refinery" ? "flask" : "clock"),
         t("span", "", (tm.kind === "refinery" ? "Refinery: " : "") + tm.label + (tm.where_short ? " at " + tm.where_short : "") + " · " + tm.text),
@@ -2591,7 +2608,7 @@
     const picks = picksOf(b);
     // stage P4b (NP-R17): nothing to show and a picker: the ore table stands in the view's place
     if (picks && picks.showing === null) return [B("otab", "otab", {}, pkViewRoot)];
-    const out = [headBlock("mining", m.where, b, undefined, !!picks)];
+    const out = [headBlock("mining", m.where, b, undefined, !!picks), groundBlock(m.ground)].filter(Boolean);
     const ores = m.ores || [];
     if (ores.length) {
       const fresh = "ores_line" in m;  // a service that words the line over the cards (stage P3)
@@ -2658,6 +2675,20 @@
     return out;
   }
 
+  /* What stands around here (T1075): on a planet whose ores are listed by their ground (Nyx I), each ground near the town
+     the log has the user at (the model's `ground`, STATE.md), its share of the land and the ores that stand on it, the
+     picked ones with the readings list's diamond. It stands right under the head, unframed, and gives way at 4.5: after
+     the readings list's foot (5), before the refine pane (4) and every line of the cards. */
+  function groundBlock(g) {
+    const rows = cbList(cbObj(g) && g.rows).filter((r) => cbStr(r.ground)).slice(0, 8);
+    if (!rows.length) return null;
+    return B("ground", "grnd", { title: cbStr(g.title), rows: rows }, (d) => cut(h("dl", "",
+      d.title ? h("div", "grnd__t cap", h("dt", "", d.title)) : null,
+      d.rows.map((r) => h("div", "grnd__i", h("dt", "cap", r.ground, cbStr(r.share) ? [" ", h("b", "num", r.share)] : null),
+        h("dd", "", cbList(r.ores).filter((o) => cbStr(o.name)).map((o) => (o.picked === true
+          ? h("span", "scan__k scan__k--target", h("i", "scan__m"), o.name) : h("span", "", o.name))))))), 4.5));
+  }
+
   /* The switch over Mining's cards: the other list, while both a plan's targets and
      picks stand (`picks.can_switch`). Null otherwise, and with no `picks` block (an older service). */
   function switchOf(pk) {
@@ -2679,6 +2710,7 @@
   /* An ore's card: the built card (name, tier line, Take / Skip, the readings) and its new lines.
      `half`: the dense form of four to six picks. A hand or ROC ore has one reading
      with no chance: no meter. */
+  const TIER_ONE_LINE = 60;            // a longer tier line (the towns behind an ore's ground, T1075) may take a second line
   function oreCard(o, half) {
     const rule = o.take || o.skip ? h("div", "ore__rule",
       o.take ? h("span", "q q--take", icon("ok"), h("span", "q__k", "Take"), h("b", "num", o.take)) : null,
@@ -2686,7 +2718,7 @@
     const reads = (o.reads || []).slice(0, 3);
     const one = reads.length === 1 && (reads[0].chance === null || reads[0].chance === undefined);
     return h("div", "ore" + (half ? " ore--half" : ""),
-      h("div", "ore__head", t("h2", "ore__name", o.name), o.tier_text ? t("span", "ore__tier", o.tier_text) : null, rule),
+      h("div", "ore__head", t("h2", "ore__name", o.name), o.tier_text ? t("span", "ore__tier", o.tier_text, o.tier_text.length > TIER_ONE_LINE ? 2 : 1) : null, rule),
       reads.length
         ? h("div", "reads" + (one ? " reads--one" : ""), reads.map((r) => h("div", "read" + (r.top ? " read--top" : "") + (one ? " read--one" : ""),
             h("p", "read__fig num", r.scan),

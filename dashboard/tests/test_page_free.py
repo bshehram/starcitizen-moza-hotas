@@ -204,7 +204,9 @@ class _Page(unittest.TestCase):
 MARKUP = "document.getElementById('view-host').outerHTML"
 PINNED = ("now", "travel-plan", "combat", "mining", "salvage", "cargo", "mission")
 # made on main at c8748fb, before this stage's first line. A stage that changes how one of the seven views is drawn makes
-# them again (`EP3_PINS=<file>`), after looking at why they moved; one that only touches `free` never does
+# them again (`EP3_PINS=<file>`), after looking at why they moved; one that only touches `free` never does. Mining's four
+# were made again in T1075: the ore table gained Nyx I (T1067), which the cards' best spots list; the page drew them the
+# same at fb5fd39 and after T1074 and T1075
 PINS = {
     "now_P-off": "ae525bede4fc32db", "now_P-on": "8381bff1f797f36f",
     "now_L-off": "8381bff1f797f36f", "now_L-on": "8381bff1f797f36f",
@@ -212,8 +214,8 @@ PINS = {
     "travel-plan_L-off": "2755580fcc58fafd", "travel-plan_L-on": "2755580fcc58fafd",
     "combat_P-off": "e72d0cf61b2a1ada", "combat_P-on": "19a5a83daed55999",
     "combat_L-off": "eb5bfa5e6b2def2d", "combat_L-on": "19a5a83daed55999",
-    "mining_P-off": "7bd36e486e29a422", "mining_P-on": "19339893466d79d7",
-    "mining_L-off": "95e1a6d32df51765", "mining_L-on": "19339893466d79d7",
+    "mining_P-off": "b73aa167564c3f4a", "mining_P-on": "3fed66b7095dc78a",
+    "mining_L-off": "8e7b603a834fea7b", "mining_L-on": "3fed66b7095dc78a",
     "salvage_P-off": "749c903e091a719d", "salvage_P-on": "749c903e091a719d",
     "salvage_L-off": "749c903e091a719d", "salvage_L-on": "749c903e091a719d",
     "cargo_P-off": "e44bdf8dd7f79429", "cargo_P-on": "7c288ec27f98a544",

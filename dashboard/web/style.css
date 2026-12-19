@@ -1386,7 +1386,7 @@ body.is-offline .band { display: none; }
 .ore__none { margin-top: var(--s-3); font-size: var(--t-m); }
 .ore__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-4); min-width: 0; }
 .ore__name { font: 600 var(--t-xl)/1 var(--f-ui); font-stretch: var(--w-semi); text-transform: uppercase; letter-spacing: .06em; max-width: 60%; }
-.ore__tier { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.ore__tier { min-width: 0; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
 .ore__rule { margin-left: auto; display: flex; gap: var(--s-3); align-items: stretch; }
 .q { display: inline-flex; align-items: baseline; gap: var(--s-2); padding: 4px 12px 6px; border: 1px solid currentColor;
      font-size: var(--t-cap); font-stretch: var(--w-cond); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
@@ -2614,6 +2614,15 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .scan__k { display: flex; align-items: baseline; gap: var(--s-2); }
 .scan__k--target { color: var(--c-accent); }
 
+/* what stands around here (T1075): the grounds near a town of Nyx I, in a line that wraps between them */
+.grnd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-5); padding: 0 var(--s-5); min-width: 0; }
+.grnd__t { color: var(--c-accent); }
+.grnd__i { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }
+.grnd__i > dt { flex: none; }
+.grnd__i > dt .num { color: var(--c-text); font-weight: 600; }
+.grnd__i > dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-3); min-width: 0;
+                font: 400 var(--t-m)/1.3 var(--f-ui); font-stretch: var(--w-cond); color: var(--c-text); }
+
 /* the rows run down each column, then on to the next one: a sorted list, not a grid */
 .scan__list { list-style: none; margin: 0; padding: 0; columns: 216px auto; column-gap: var(--s-4); column-rule: var(--hair); }
 .scan__row { display: grid; grid-template-columns: 10px 3.3em minmax(0, 1fr) auto; column-gap: 5px; align-items: baseline;
@@ -3149,8 +3158,9 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .spot { padding: 2px 8px 3px; }
 /* T670: a system with one group (Nyx: 12 spots, 848 px in one column) has no other group to balance it
    against, so its spots flow into the columns in the catalog's order, the head over the first; the group
-   breaks only between its grid rows, so no spot is cut (seen in all eight frames of the picker test) */
-.pgroup:only-child { break-inside: auto; }
+   breaks only between its grid rows, so no spot is cut (seen in all eight frames of the picker test).
+   T1075: so does a group of twelve spots or more beside others (Nyx since Nyx I's ores: 1 and 12) */
+.pgroup:only-child, .pgroup:has(> .spot:nth-of-type(12)) { break-inside: auto; }
 
 /* ------------------------------------------------------------- the small blocks (plan T277 stage P5)
    From the design's stylesheet, "the small blocks", the rules this markup uses, and the two
@@ -3167,6 +3177,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
    and nothing at all (no gap in the view) when both did */
 .now__duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4); align-items: stretch; }
 @container view (max-width: 1100px) { .now__duo { grid-template-columns: minmax(0, 1fr); } }
+.site { display: grid; gap: var(--s-2); margin-top: var(--s-2); }
+.site > .ofact { grid-template-columns: 6em minmax(0, 1fr); }
 .now__duo:not(:has(> :nth-child(2):not(.is-cut))) { grid-template-columns: minmax(0, 1fr); }
 .now__duo > .is-cut + * { grid-column: 1 / -1; }
 .now__duo:not(:has(> :not(.is-cut))) { display: none; }
