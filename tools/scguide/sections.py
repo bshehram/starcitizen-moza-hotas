@@ -72,7 +72,7 @@ TABLES = {
                     facets=['kind', 'giver', 'setting', 'taken.board'], layout=['brief', 'links', 'yours', 'ref', 'source']),
     'locations': _t(['place'], [('kind', 'Kind'), ('body', 'Body'), ('system', 'System')],
                     facets=['kind', 'system']),
-    'shops': _t(['shop'], [('kind', 'Kind'), ('place', 'Place')], facets=['kind']),
+    'shops': _t(['shop'], [('kind', 'Kind'), ('sells', 'Sells'), ('place', 'Place')], facets=['kind']),
     'law': _t(['crime', 'jurisdiction'], [('felony', 'Felony'), ('parent', 'Parent')]),
     # new (stages K3 to K10): every record has id, guid, kind, name, src, and optional `links`
     'ship_components': _t(['ship_item', 'maker'], [('class', 'Class'), ('size', 'Size'), ('grade', 'Grade'),
@@ -128,6 +128,8 @@ EXTENDS = [
     {'table': 'places_extra', 'part': 'places', 'kind': 'place', 'base': 'locations', 'orphans': 'fail'},
     # a planet laid out site by site (Nyx I): a site locations.json does not name yet is a place all the same
     {'table': 'surface_sites', 'part': 'places', 'kind': 'place', 'base': 'locations', 'orphans': 'node'},
+    # what a place offers (shops.json's `services`, T1072): hangars, clinics, the star map's services, notes
+    {'table': 'shops', 'part': 'services', 'kind': 'place', 'base': 'locations', 'orphans': 'fail'},
 ]
 
 

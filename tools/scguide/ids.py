@@ -380,8 +380,23 @@ def locations(table, doc, tables):
 
 
 def shops(table, doc, _tables):
+    """One node per shop, and one per place of `services`, kind `place`, which sections.EXTENDS merges into
+    locations' node: the star map's services, the largest hangar and pad, and the notes, each with its source."""
+    for pid, v in sorted((doc.get('services') or {}).items()):
+        notes = []
+        for note in v.get('notes') or []:
+            of = ': %s' % note['source'] if note.get('source') else ''
+            notes.append('%s [%s%s]' % (note['text'], note.get('src') or 'verify', of))
+        yield Node('place', pid, v.get('name'), table, {'amenities': v.get('amenities') or [], 'notes': notes,
+                                                        'hangar': v.get('hangar'), 'pad': v.get('pad')})
     for raw, v in (doc.get('shops') or {}).items():
-        n = Node('shop', raw, v.get('name'), table, v, words=[v.get('kind')])
+        v = dict(v)
+        if v.get('where'):
+            v['where'] = sorted(set(v['where'].values()))
+        if v.get('sells'):
+            v['sells_src'] = ('ref: players\' reports to UEX, read 2026-12-19' if v.get('uex')
+                              else 'verify: from its name, no report lists it')
+        n = Node('shop', raw, v.get('name'), table, v, words=[v.get('kind'), v.get('sells')] + (v.get('uex') or []))
         seen = []
         for p in [v.get('place')] + list(v.get('places') or []):
             if p and p not in seen:
