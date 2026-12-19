@@ -212,9 +212,10 @@ Two more are picked by hand only, from the menu button or the strip:
 Around the views:
 
 - **Alerts and timers.** Alerts run across the top: a missing joystick, downed or dead, a crime, a
-  contract failed, a finished refinery order, a blueprint or pay received, and others. Each has a
-  small x that hides it until it changes. Timers are your plan's, and quick timers you add from the
-  menu (5 to 120 minutes).
+  contract failed, a finished refinery order, a blueprint or pay received, low oxygen, health or
+  fuel and an incoming missile (with the game's telemetry on), and others. Each has a small x
+  that hides it until it changes. Timers are your plan's, and quick timers you add from the menu
+  (5 to 120 minutes).
 - **Your picks.** No plan file is needed: you pick what you are after, and the views follow it.
   Ores (up to six, each with a lowest quality) and a place, in the ore table: Mining shows them as
   cards with their best spots and a MODULES line (the mining modules to fit, and what to change to
