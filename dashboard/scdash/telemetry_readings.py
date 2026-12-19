@@ -118,9 +118,13 @@ VERIFIED = frozenset({"decoys", "noise",
                       "light_amplification", "power_weapons", "power_engines",
                       "power_shield_generators", "power_shield_emitters", "balance_auec"})
 
-# Rules, applied in this order: unspecified_none, empty_none, flt_max_none, zero_none, fraction,
-# withhold. Each is a quirk recorded by another tool, or my reading, and unverified. `in_other` is no
-# quirk: the field is a reading and stays in `other` too, because something reads it there.
+# Rules, applied in this order: unspecified_none, empty_none, flt_max_none, fraction, withhold. Each is
+# a quirk recorded by another tool, or my reading, and unverified. `in_other` is no quirk: the field is a
+# reading and stays in `other` too, because something reads it there. `zero_unpowered` (the two fuels, T1054,
+# the lead's ruling of Dec 19) reads a second field, so `Readings.build` applies it last: 0 is a value, an
+# empty tank, only while `power_engines` is on; with the engines off it is none, as 0 always was before.
+# `unsent_none`: a build whose field has no presence (4.10's quantum fuel) and that leaves it out gave no
+# value, not proto3's 0.
 TABLE = [
     # --- the player -------------------------------------------------------------------
     _e("balance_auec", "actor.state.uec_balance", "aUEC", (), "the wallet " + _CSR),
@@ -169,16 +173,19 @@ TABLE = [
        "quantum drive engaged for the whole jump (344.78 for 147 s) " + _REC + ", so it is not "
        "the travel speed then"),
     _e("fuel_hydrogen_frac", "vehicle.state.flight.instruments.hydrogen_fuel", "fraction",
-       ("zero_none", "fraction"),
+       ("zero_unpowered", "fraction"),
        "0 to 1; not sent until the ship has power (2 s before the engines flag), then 1.0 "
-       "falling, and it did not move during the quantum jump " + _REC + "; so 0 shows as none: "
-       "a truly empty tank shows as none too"),
+       "falling, and it did not move during the quantum jump " + _REC + "; on 5.0 it reads 0 in every "
+       "frame with the engines off [seen 2026-12-19, the capture: 1,905 of 30,190]; so 0 is none then, and "
+       "an empty tank only with the engines on (the rule above)"),
     _e("fuel_quantum_frac", "vehicle.state.flight.instruments.quantum_fuel", "fraction",
-       ("zero_none", "fraction"), "always 0 on 4.10 " + _SG + ", so 0 shows as none; never "
+       ("zero_unpowered", "unsent_none", "fraction"), "always 0 on 4.10 " + _SG + " and never "
        "sent at all in the recordings, the quantum jump included " + _REC + "; the ship band "
-       "draws its QT row, under H2, only above 0, and the user saw none in the Golem OX on "
+       "draws its QT row, under H2, only with a value, and the user saw none in the Golem OX on "
        "2026-12-02 (their report), through a quantum jump to New Babbage (arrival 8:10:50 AM) "
-       "[seen 2026-12-02, Game.log]"),
+       "[seen 2026-12-02, Game.log]; on 5.0 it is sent with the engines on and not with them off [seen "
+       "2026-12-19, the capture], and 'Not set when the vehicle has no quantum fuel capacity' [CIG "
+       "src], so a 0 is an empty tank, read as one by the rule above"),
     _e("g_force", "vehicle.state.flight.instruments.g_meter.current", "G", (),
        "spikes far past the limit on mode switches and contact " + _CSR),
     _e("g_limit", "vehicle.state.flight.instruments.g_meter.max", "G", (),
@@ -458,8 +465,6 @@ def _apply_rules(value, rules):
             value = None
         elif r == "flt_max_none" and isinstance(value, (int, float)) and value >= FLOAT_SENTINEL:
             value = None
-        elif r == "zero_none" and value == 0:
-            value = None
         elif r == "fraction" and isinstance(value, (int, float)) and not -1e-3 <= value <= 1.001:
             value = None
     return value, "withhold" in rules
@@ -519,7 +524,7 @@ class Readings:
         "events": [...]}. Live readings only: never history, never fed to the log's
         State.apply, never written to the session records. No PRIVATE_PATHS field is anywhere
         in it."""
-        readings, withheld, used = {}, {}, set()
+        readings, withheld, used, zeros = {}, {}, set(), []
         for e, steps in self.entries:
             node = decoded
             parts = e.field.split(".")
@@ -556,8 +561,14 @@ class Readings:
                 value = _default(self.schema, steps[-1])
                 if value is None:
                     continue
+                if "unsent_none" in e.rules:
+                    value = None
             value, hold = _apply_rules(value, e.rules)
             (withheld if hold else readings)[e.name] = value
+            if value == 0 and "zero_unpowered" in e.rules:
+                zeros.append(e.name)
+        if readings.get("power_engines") is not True:
+            readings.update(dict.fromkeys(zeros))
         events = events_of(decoded)
         other = _without(decoded, used | {EVENTS_PATH}, ())
         for private in _PRIVATE:

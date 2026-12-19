@@ -230,7 +230,7 @@ does not make the service save `state.json`.
 | `verified` | *Since stage M3 (2026-12-02).* True when every reading behind what the band draws for this block is one the user has compared with the cockpit (`telemetry_readings.VERIFIED`), and, while `mode.operator` is drawn, the user has checked the rig's operator rule in a ship (`operatormode.CHECKED`, true since 2026-12-03). The readings counted (`readouts.shown`): H2, gear, coupled, Lights, LAMP, the five power flags of the four lamps, decoys and noise always while `ship` is an object; the balance while `balance` is not null; QT fuel only while `qt_fuel` is not null; the speed while `jump` is false, and otherwise (in a quantum jump, or while the jump rule cannot tell) the six readings of `readouts.JUMP_RULE` instead (the speed's dash comes from them); VTOL only while `vtol` is not null; while `mode.master` is not null, 5.0's `master_mode` alone for a snapshot that carries it, and otherwise what the master rule reads (`warn_qdrv`, the shield generators and emitters, the engines, the power plant) while the rule is not yet checked in a ship (`readouts.MASTER_RULE_CHECKED`), and nothing since it is (2026-12-03: the rule's word counts as checked, and its readings count only as the Pwr lamps that draw them). Never: the seat, the vehicle and the class readings (`readouts.NEVER_SHOWN`). With `ship` null no reading is counted and it is true. Checked so far: the decoys and noise (the user, 2026-12-01, in the Liberator), and since 2026-12-02 (stage 5, the Golem OX) H2, speed, coupled, gear, VTOL, Lights, LAMP, the Wpn, Thr and Shd lamps and the balance. Since 2026-12-03 (the user's flight in the Golem, the rig's reader on: "when i switched modes the dashboard updated", with the mode knob and the NAV key) the operator rule and the master rule's word are checked in a ship. Not checked: QT fuel, the Main lamp, the jump rule's readings (`readouts.JUMP_RULE`), the quantum drive's light and 5.0's `master_mode` as readings, and the missile toggle's GUN / MSL flip (under the operator rule's check, but not settled: during many combinations of knob and stick-toggle presses, at some point the MODE cell did not reflect the game, by the user's report later that morning, the case not pinned down, task T216); so in a ship today it is false while the band draws Main (always), for Main, not for the MODE cell. The page does not draw it (since T221, 2026-12-03, `DECISIONS.md` VW-10: until then it drew the key's "Not yet checked in a ship" and a ring); it is kept for the docs, the tests and the session recorder. A stale block keeps its last fresh model, so it counts the same readings. | - |
 | `balance` | The aUEC balance, thousands separated, no unit (the page's label is "aUEC"). Sent on foot too. | null: the cell is not drawn. |
 | `fuel.text` | Hydrogen, whole percent rounded down, never "0%" for a value above 0 (then "1%"). `tone` "warn" under 20% (`views.FUEL_WARN`), "bad" under 10% (`views.FUEL_BAD`). `fill` is the fraction, 0 to 1, for the meter. | `text` null, `fill` 0: an empty meter and a dash. The stream sends no fuel until the ship has power, and cannot tell that from an empty tank. |
-| `qt_fuel` | *Added 2026-12-01 (T135).* Quantum fuel, in the same form as `fuel` (text, fill, tone, the same thresholds), sent only for a value above 0, so it never says "0%". The page draws it as a row under H2 in the H2 cell. | null: no QT row at all. That is every snapshot today: the field was never sent in the recordings of 2026-11-27, a quantum jump included [seen], other tools read it as 0 on 4.10 [ref], which is null here too, and the user saw no QT row in the Golem OX on 2026-12-02 (their report), through a quantum jump to New Babbage (target set 8:08 AM, arrival 8:10:50 AM [seen in `Game.log`]); why is task T164's. |
+| `qt_fuel` | *Added 2026-12-01 (T135).* Quantum fuel, in the same form as `fuel` (text, fill, tone, the same thresholds), sent only with a value: "0%" is an empty tank, which the model gives only while the engines' power is on (T1054; with it off 0 is "not known", for `fuel` too). The page draws it as a row under H2 in the H2 cell. | null: no QT row at all. That is every snapshot today: the field was never sent in the recordings of 2026-11-27, a quantum jump included [seen], other tools read it as 0 on 4.10 [ref], which is null here too, and the user saw no QT row in the Golem OX on 2026-12-02 (their report), through a quantum jump to New Babbage (target set 8:08 AM, arrival 8:10:50 AM [seen in `Game.log`]); why is task T164's. |
 | `speed.text` | Whole m/s, thousands separated; `unit` is always "m/s". | null in a quantum jump (the stream's speed is frozen then), when the jump rule cannot tell (`jump` null), or when missing: a dash. Since T761 (2026-12-13) a spell of the jump rule is a jump only with the drive's mark at its first snapshot (`readouts.JUMP_MARK`, `JumpMark`): ESP read true at most 2.5 s before with G-safe not on, no ESP read yet in the stay with G-safe off, or the vehicle of the last marked spell with ESP not read true since; without it the speed shows (Arena Commander's NAV, where ESP reads false for a whole flight). |
 | `gear.text` | "Up", "Down", "Moving" (`tone` "warn" while moving). | `gear` null: a dash. |
 | `vtol` | `{"text": "In" / "Out" / "Moving", "tone": ...}` as gear. Shown only for a vehicle whose VTOL the stream has shown moving (`readouts.SHOW_VTOL`), which since 2026-12-08 is a change of its VTOL word within one stay (`DECISIONS.md` TM-19; before, any word other than deployed): since 2026-12-04 remembered by the vehicle's class for the service's run, so a seat change keeps it (`DECISIONS.md` TM-17; a vehicle with no class, only since its part appeared). | null: no VTOL row under Gear (since M3's rework; before it, no cell at all). |
@@ -265,6 +265,14 @@ byte for byte, `tests/test_views_fields.py`, `OwnIsTodays`). Drawn since stage B
 - `fight.hull`: `text` null and `fill` 0 when it is not sent (`?`); toned at the same two limits.
 - `law`: null when nothing is lit. `armistice` is true only for the stream's true; `crime` null for 0 and not sent,
   "warn" for 1 and 2, "bad" for 3 to 5. No text of the game is here: whose law it is is Now's `where.law.name` alone.
+- `doors` and `ifcs` (plan T1049 5.3, stage EV) are there only from a model with stage EM's keys. `doors`:
+  `{"text": "OPEN", "tone": "warn"}`, or null with no doors message and while closed and locked; `text` is `OPEN` while
+  a door is open, else `UNLOCKED`, null (the page's `?`) when the word cannot be made; `tone` is `warn` only while the
+  ship is not landed. `ifcs`: `[{"k": "g_safe", "label": "G-SAFE", "state": "on"}]`, the lamps of `views.IFCS_BAND` whose
+  assist is installed, `state` `on`, `off` or `unknown`; null with none. `limit` (`LIMIT`, the speed limiter) is held
+  back from `IFCS_BAND` until a recording shows it follow js2 13.
+- The shield faces (`fight.shields.faces`, and `low`) are toned only while the shields' power is on and outside NAV, as
+  the level's red is (T1054).
 - `mode.spooling`: true while the game says the drawn master mode is still spooling; false with no master part drawn
   (Mining, Salvage, a ground vehicle).
 
@@ -1754,6 +1762,42 @@ it on in Settings, under Trade desk." (`views.TRADE_OFF`); with no hint at all (
 has no trade desk: it never goes online." (`views.TRADE_NO_HINT`); else `off` null. A fault costs its key only
 (each of `desk` and `margins` in a guard of its own): `margins` null, or `desk` null with `off` null. Tests:
 `tests/test_views_trade_view.py` (`tests/test_views_trade.py` is Cargo's trade keys, stage CG1b).
+
+### The status pages: `ship`, `me`, `game`
+
+Plan T1049 section 7, stage EV (T1054). In `views.MODELS`, not yet in `plan.VIEWS`: no pick reaches them before their page
+stage. The model is `{"view": name, "status": {"page", "title", "sub", "stale", "note", "sections"}}`:
+
+```json
+{"page": "ship", "title": "Invented Maker Invented Ship", "sub": "Invented Maker · Spaceship · In flight",
+ "stale": false, "note": null,
+ "sections": [{"key": "flight", "title": "Flight", "tier": 1, "cells": [
+    {"k": "alt", "label": "Altitude", "kind": "figure", "text": "1,250 m", "tone": null, "mark": null},
+    {"k": "landed", "label": "Landed", "kind": "lamp", "state": "off", "text": "IN FLIGHT", "tone": null},
+    {"k": "boost", "label": "Boost", "kind": "gauge", "text": "74%", "fill": 0.74, "tone": null, "mark": null}]}]}
+```
+
+- **Sections**, in order, each left out when its message is absent. Ship: `flight`, `doors`, `ship`, `power`, `lamps`,
+  `assists`, `weapons`, `settings`. Me: `vitals`, `surroundings`, `seat`. Game: `client`, `network`, `server`, `stream`. `tier` 1
+  to 3: the page's fit drops 3 first, never 1. The cells, their labels and order are the tables in `views.py`.
+- **Cells:** `k` (unique in its section, the same in every message), `label`, `kind` and, by kind: `figure` `text`, `tone`,
+  `mark`; `gauge` `text`, `fill` (0 to 1, null not known), `tone`, `mark`, and on Video memory `of` ("of 9,285 MB"); `text` `text`,
+  `tone`; `lamp` `state` (`on`, `off`, `na` not installed, `unknown`), `text`, `tone`; `weapon` `lamps`, three `{"label", "state"}`.
+  `text` null is the page's `?`. `tone` null, `warn` or `bad`; `mark` the word beside a toned value (and `ENGAGED` on Boost).
+- **Texts** with a catalog id are CIG's own (the model's `cig`), never formatted here. Tones come from
+  `readouts.LIMITS` (Me), the stats panel's judging (Game: `Ctx.stats_limits`, None the recommended pairs), CIG's lamp states and the
+  band's rules (doors, CrimeStat, `boost.critical`).
+- `weapons` has `more`, the weapons beyond the eight cells. A weapon's label is the game's name and size when the
+  reference tables have its class (`RefData.ship_weapon`), else the class in words.
+- `title` (the ship's name), the maker in `sub` and the preset's cell are texts the game sent, on Ship only; with
+  `telemetry.texts` off the ships table's name, no maker, "Preset 1". Me's title is "Seated · Pilot", Game's the game's state.
+- `note`: "No readings from the game" (no model, or one without these fields), "No ship: you are on foot", "No ship: you are in
+  EVA", "No ship", "No reading of you yet", "The game's Debug Info option is off" (Game, which then keeps State, Mode,
+  Pause menu and Stream).
+
+**`free`**, on `now`, `travel`, `combat`, `mining`, `salvage`, `cargo` and `mission` alone, and only from a model with stage EM's
+keys: `{"stale", "sections"}`, the very sections of the pages: in a seat `flight`, `doors` (Combat: `weapons`, `lamps`, `flight`,
+`doors`), on foot and in EVA `vitals`, `surroundings`; null when none is left. The page draws them at the view's foot while it has room.
 
 ### `reference`
 
