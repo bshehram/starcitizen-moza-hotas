@@ -22,6 +22,7 @@ import os
 import random
 import re
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -32,7 +33,8 @@ import scdash_testlib as lib
 import test_service_helpers as h
 import stream_lib as fake
 import test_readouts as rd
-from scdash import board as boardlib, config, readouts as ro, service
+from scdash import alerts as alertlib, board as boardlib, config, readouts as ro, service
+from scdash import telemetry_readings as tr
 from scdash.service import Service
 from test_service import Case, Clock, Mono, Probe, answers, make_junction, run_in_thread, settings
 
@@ -1080,6 +1082,65 @@ def status_of(port):
         return h.status(port)
     except (service.NotListening, OSError, ValueError):
         return None
+
+
+class TheOrdinarySeat(unittest.TestCase):
+    """What `PlayedStream` plays for a scene that asks for no warning lights none (T1061). A lit one is an
+    alert box of 130 px above the view, so on Dec 19, 2026 a seat that sent hydrogen 0 with the engines on
+    failed 18 layout tests whose scenes only wanted the band. Beside it `stream_lib.snapshot`'s frame."""
+
+    SEATS = {"the defaults": {}, "all power": {"power": rd.POWER_ALL},
+             "engines, no shields": {"power": ("powerplants", "engines", "weapons"), "limiter": True, "esp": False},
+             "main power alone": {"power": ("powerplants",)}, "power off": {"power": (), "fuel": None},
+             "a tank of quantum fuel": {"power": rd.POWER_ALL, "qt": 0.5},
+             "every light": {"power": rd.POWER_ALL, "annun": rd.lights(), "lights": True, "lamp": True, "cm": (0, 0)},
+             "a gunner's": {"power": rd.POWER_ALL, "role": "GUNNER"}}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.stream = h.PlayedStream(folder.name, "game.exe")
+
+    def lit(self, frame=None):
+        """(the model, the warnings' ids, the alerts' ids) after ten samples of what the stream plays now."""
+        if frame is None:
+            (frame,) = json.loads(self.stream.bridge.control.read_text(encoding="utf-8"))["frames"]
+        snap = tr.Readings(self.stream.schema, fake.RESPONSE).build(self.stream.schema.sparse(frame))
+        # as the service's own model is made (Readouts._sdk_inputs), or it has no lamps, no vitals and no radiation
+        model = ro.clean(dict(snap, stale=False), sdk={"texts": True, "contract": None, "fields": None})
+        warnings = ro.Warnings()
+        for _ in range(10):
+            lit = warnings.step(model)
+        return model, [w["id"] for w in lit], [a["id"] for a in alertlib.stream_alerts(dict(model, warnings=lit), "ok")]
+
+    def test_a_seat_that_names_no_warning_lights_none(self):
+        for what, kw in self.SEATS.items():
+            with self.subTest(what):
+                self.stream.seat(speed=186.0, **kw)
+                model, warnings, boxes = self.lit()
+                self.assertIsNotNone(model["ship"], "seated")
+                self.assertEqual((warnings, boxes), ([], []))
+        self.stream.foot()
+        model, *lit = self.lit()
+        self.assertIsNone(model["ship"], "on foot")
+        self.assertEqual(lit, [[], []])
+        model, *lit = self.lit(json.loads(fake.snapshot(self.stream.schema)))
+        self.assertIsNotNone(model["ship"], "stream_lib.snapshot")
+        self.assertEqual(lit, [[], []])
+
+    def test_the_check_sees_a_lit_one_and_a_named_fuel_is_sent_as_named(self):
+        for kw, want in (({"fuel": 0.0}, "fuel_h2"), ({"fuel": 0.15}, "fuel_h2"), ({"qt": 0.15}, "fuel_qt"),
+                         ({"annun": rd.lights(misl="MAJOR_FLASHING")}, "missile")):
+            with self.subTest(kw):
+                self.stream.seat(speed=186.0, power=rd.POWER_ALL, **kw)
+                _, warnings, boxes = self.lit()
+                self.assertEqual((warnings, boxes), ([want], ["w:" + want]))
+
+    def test_hydrogen_as_the_game_sends_it(self):
+        """0 with the engines off, which is no reading, and a value with them on [seen 2026-12-19]."""
+        for power, want in ((rd.POWER_ALL, rd.FUEL_RUNNING), (("powerplants",), None), ((), None)):
+            self.stream.seat(speed=186.0, power=power)
+            self.assertEqual(self.lit()[0]["ship"]["fuel"], want, power)
 
 
 class Instance(unittest.TestCase):
