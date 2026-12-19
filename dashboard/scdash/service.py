@@ -80,6 +80,7 @@ from . import picks as pickslib                              # PLAN T277 stage P
 from . import pickgroups                                     # stage FW1: the pick groups, the pin
 from . import ledger as ledgerlib                            # stage FW5: the ledger
 from . import dismiss as dismisslib                          # plan DX: the keys of the boxes the user dismissed
+from . import alerts as alertlib                             # stage EA: the dismissed stream warnings that are over
 from . import frames as frameslib, framecap as framecaplib  # T619 stage F3: the frame capture
 from . import sysstats as sysstatslib                        # T658 stage S2: the stats panel's sampler
 from .names import LocationNames
@@ -823,6 +824,8 @@ class ReplayFeeder(threading.Thread):
 #                                                 moved to the end of dismissed.keys, the oldest past 200 gone
 #   ("dismiss_notes", note key or None)           the note keys forgotten (plan DX §5.5): every alert key
 #                                                 kept, and of the note keys only this one (None: none)
+#   ("dismiss_over", [box keys])                  the keys of the stream's alerts whose warning is over
+#                                                 (stage EA, `alerts.stream_over`) forgotten; the rest kept
 #   ("trade_pin", record or None)                 the pinned trade run (plan T943 R-N2), replaced whole;
 #                                                 None unpins (the key then absent)
 #   ("trade_gone", [lot ids])                     the lots the user said are not carried (plan T964 H-V6),
@@ -890,6 +893,8 @@ def apply_user_op(user, op):
         out["dismissed"] = {"keys": dismisslib.added(_dismissed_keys_of(out), value)}
     elif kind == "dismiss_notes":
         out["dismissed"] = {"keys": dismisslib.notes_kept(_dismissed_keys_of(out), value)}
+    elif kind == "dismiss_over":
+        out["dismissed"] = {"keys": [k for k in _dismissed_keys_of(out) if k not in value]}
     elif kind == "trade_pin":
         if value is None:
             out.pop("trade_pin", None)
@@ -1744,6 +1749,12 @@ class Service:
         self.reader = _Reader(self.log_path or (self.paths.data / "no-log-configured"), self.names,
                               on_reset=self._session_reset, joysticks=self.expected_joysticks,
                               joysticks_refused=config.joysticks_refused(self.settings))
+        # Stage EA (plan T1049 5.4): whether the stream's warnings are alerts, `alerts.stream`, read at the
+        # start (a change needs a restart; the live look says so). A refused value means off, said once.
+        ab = self.settings.get("alerts") if isinstance(self.settings.get("alerts"), dict) else {}
+        self._stream_alerts = ab.get("stream") is True
+        if isinstance(ab.get("refused"), str):
+            self.log.warning("alerts from the stream: off (%s)", ab["refused"])
         s = self.settings
         # The main loop's heartbeat (T141, LOOP_STALE_SECONDS): real time, never self.mono (tests
         # move that one by hand). Stamped here, again when the server starts, then by the loop.
@@ -2526,7 +2537,8 @@ class Service:
         def do(now):
             if self._busy_since is not None:
                 return 503, {"error": "still reading the log: try again in a moment"}
-            if key not in boardlib.held_keys(self.reader.state, self.plans, now, bool(self.game_running)):
+            if key not in boardlib.held_keys(self.reader.state, self.plans, now, bool(self.game_running),
+                                             readouts=self._ro_model, stream_alerts=self._stream_alerts):
                 return 200, {"ok": True, "hidden": False}
             self._change_user(("dismiss", key))
             return 200, {"ok": True, "hidden": True}
@@ -6552,11 +6564,17 @@ class Service:
         if plan_block.get("notice_dropped") is True:
             # Plan DX §5.5: the user block holds a dismissed note's key that is not this note's (the
             # plan's notice changed or went), and the store's last look judged the file. Every note
-            # key but the current note's goes; alert keys never do (only the cap removes them). No
-            # `_busy_since` test: the notice does not come from the log.
+            # key but the current note's goes; the log's alerts' keys never do (only the cap removes them).
+            # No `_busy_since` test: the notice does not come from the log.
             self.log.info("a dismissed note is forgotten: the plan's notice changed or went")
             self._change_user(("dismiss_notes", plan_block.get("notice_key")))
             payload = self._build_board(now)
+        over = alertlib.stream_over(self._ro_model, _dismissed_keys_of(self.user_data)) if self._stream_alerts else []
+        if over:
+            # Stage EA (the lead's ruling, Dec 19): a dismissed warning of the stream's is over, so its next
+            # lighting is a box again. The payload is not built again: it holds no box of that warning.
+            self.log.info("a dismissed alert from the stream is forgotten: its warning is over")
+            self._change_user(("dismiss_over", over))
         self.board = payload
         self._board_sig = self._board_inputs()
         self._rec_ctx(payload)                         # stage K4 (KY-M9): a `ctx` line at a change
@@ -6572,9 +6590,10 @@ class Service:
         self.board_builds += 1
         try:
             return boardlib.build(self.reader.state, self.plans, self.user_data, now, bool(self.game_running),
-                                  readouts=self._ro_model,   # stage 6b-B: the model goes here and to pick, nowhere else
+                                  readouts=self._ro_model,   # stage 6b-B: the model goes here, to pick and to held_keys, nowhere else
                                   rig=self._rig_model(),     # stage M2: so does the operator mode
                                   keys=self._keys_now(),     # stage K4: the list's snapshot and its word
+                                  stream_alerts=self._stream_alerts,     # stage EA: the model's warnings as alerts
                                   hints=dict(self._hints()))  # PLAN T277 §4.4 (stages PR, P2 and FW1 fill it)
         except Exception as e:                         # noqa: BLE001
             self._error("building the board")

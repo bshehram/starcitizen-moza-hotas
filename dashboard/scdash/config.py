@@ -188,6 +188,12 @@ DEFAULTS["frames"] = {"enabled": False}
 # `frames`; read live (the settings pop-up's `trade.enabled`).
 DEFAULTS["trade"] = {"enabled": True}            # on by default (the user, Dec 17)
 
+# The alerts from the game's stream (stage EA, plan T1049 5.4; `alerts.stream_alerts`): low oxygen, health,
+# food, water or fuel, a body too cold or too hot, radiation, intoxication, an incoming missile. On by default;
+# read once, when the service starts; judged alone by `alerts_setting`, failing closed. The log's own alerts
+# have no switch.
+DEFAULTS["alerts"] = {"stream": True}
+
 # The stats panel (T658 stage S1; scdash/sysstats.py): the PC's load, temperatures, power and memory and
 # the game's frame rate, sampled once a second while a dashboard page is open, beside the Events feed.
 # Off in the code and in config.example.json, so a clone of the public repo, a replay and every test
@@ -687,6 +693,31 @@ def trade_setting(kind, raw):
     return {"enabled": False, "refused": why + "; a wrong value means off"}
 
 
+# Stage EA: the stream's alerts, judged alone and failing closed as `trade_setting`. The words name no value
+# and no key from the file.
+def alerts_setting(kind, raw):
+    """The `alerts` block from what `read_config` gave (`kind`, `raw`): {"stream": bool}, and "refused"
+    (a few fixed words on why it is off) when the file's value could not be used: a file that could not be
+    read or is damaged, an `alerts` that is not an object, a key in it other than `stream` (keys starting
+    with "_" are comments), a `stream` that is not true or false. No `alerts`, or one with no `stream` key,
+    is the default (on)."""
+    if kind in ("unreadable", "damaged"):
+        return {"stream": False, "refused": "%s could not be read at the start (%s); with the file unusable "
+                                            "the stream raises no alerts" % (CONFIG_NAME, raw)}
+    if kind != "object" or not isinstance(raw, dict) or "alerts" not in raw:
+        return dict(DEFAULTS["alerts"])
+    block = raw["alerts"]
+    if not isinstance(block, dict):
+        why = "alerts in %s is not an object" % CONFIG_NAME
+    elif any(not (isinstance(k, str) and (k == "stream" or k.startswith("_"))) for k in block):
+        why = "alerts in %s has a key other than stream" % CONFIG_NAME
+    elif "stream" in block and not isinstance(block["stream"], bool):
+        why = "alerts.stream in %s is not true or false" % CONFIG_NAME
+    else:
+        return {"stream": block.get("stream", DEFAULTS["alerts"]["stream"])}
+    return {"stream": False, "refused": why + "; a wrong value means off"}
+
+
 # The stats panel (T658 stage S1): judged alone and failing closed as `frames_setting`, with its limits.
 def stats_setting(kind, raw):
     """The `stats` block from what `read_config` gave (`kind`, `raw`): {"enabled": bool, "limits":
@@ -864,6 +895,7 @@ def load_settings(data_dir, overrides=None):
     frames = frames_setting(kind, raw)                # the frame capture (T619 stage F3): the same
     stats = stats_setting(kind, raw)                  # the stats panel (T658 stage S1): the same
     trade = trade_setting(kind, raw)                  # the trade desk (plan T943 stage TD2): the same
+    alerts = alerts_setting(kind, raw)                # the stream's alerts (stage EA): the same
     if kind != "object":
         if kind != "missing":
             notes.append("%s could not be read (%s); using the defaults" % (CONFIG_NAME, raw))
@@ -872,7 +904,7 @@ def load_settings(data_dir, overrides=None):
     notes.extend(joy_notes)
     for k, v in (raw or {}).items():
         if k.startswith("_") or k in ("telemetry", "rig_input", "joysticks", "record", "frames", "stats",
-                                      "trade"):    # each judged alone
+                                      "trade", "alerts"):    # each judged alone
             continue
         if k not in DEFAULTS:
             notes.append("unknown setting %r ignored" % k)
@@ -888,6 +920,7 @@ def load_settings(data_dir, overrides=None):
     s["frames"] = frames
     s["stats"] = stats
     s["trade"] = trade
+    s["alerts"] = alerts
     s["joysticks"] = joysticks
     for k, v in (overrides or {}).items():
         if v is None:

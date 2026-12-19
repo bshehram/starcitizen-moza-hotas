@@ -32,6 +32,8 @@ RUN_A = h.RUN_A.read_bytes()
 MINING_CUT = RUN_A[:10756]          # in the Golem's pilot seat: the "ship" rule, context ship:<id>
 TRAVEL_CUT = RUN_A[:12989]          # a quantum target chosen at offset 10756: the "travel" rule
 PLAN_EXAMPLE = lib.DASHBOARD / "plan.example.json"
+# the settings judged alone, off with the reason when the file cannot be used (config.load_settings)
+ALONE = ("telemetry", "rig_input", "record", "frames", "stats", "trade", "alerts")
 
 
 class Req:
@@ -1983,12 +1985,14 @@ class ThemeSettings(unittest.TestCase):
             # Every default but the telemetry stream's, which a damaged file turns off (the user's
             # decision, 2026-11-29: tests/test_readouts_service.py, TheSwitch), and the rig's buttons',
             # off by default and off with the reason then (stage M2: tests/test_riginput_service.py).
-            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats", "trade")},
-                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats", "trade")}, why)
+            self.assertEqual({k: v for k, v in s.items() if k not in ALONE},
+                             {k: v for k, v in config.DEFAULTS.items() if k not in ALONE}, why)
             self.assertIs(s["telemetry"]["enabled"], False, why)
             self.assertIn(why, s["telemetry"]["refused"])
             self.assertIs(s["rig_input"]["enabled"], False, why)
             self.assertIn(why, s["rig_input"]["refused"])
+            self.assertIs(s["alerts"]["stream"], False, why)            # stage EA, as the others
+            self.assertIn(why, s["alerts"]["refused"])
             self.assertEqual(len(notes), 1, (why, notes))
             self.assertIn(why, notes[0])
         exact = b" " * (config.MAX_CONFIG_BYTES - 14) + b'{"port":50001}'           # exactly 1 MB is read
@@ -2032,8 +2036,8 @@ class ThemeSettings(unittest.TestCase):
             self.assertEqual(s["telemetry"]["enabled"], False)
             self.assertEqual(s["rig_input"]["enabled"], False)
             self.assertIn("could not be read", s["rig_input"]["refused"])
-            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats", "trade")},
-                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats", "trade")})
+            self.assertEqual({k: v for k, v in s.items() if k not in ALONE},
+                             {k: v for k, v in config.DEFAULTS.items() if k not in ALONE})
             self.assertEqual(len(notes), 1)
             self.assertIn("could not be read", notes[0])
 
