@@ -408,7 +408,9 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   144 actions across 23 action maps — on the rig, 124 bindings plus 16 clears (12 of game
   defaults, and 4 that empty slots an earlier version of the profile filled), and on the Xbox
   controller 3 bindings and 5 clears for the hand-held tractor beam (a trial since December 14;
-  its fourth layout, loaded December 15 and working on foot). The game keeps a single input per action for each kind of device, so no action
+  its fourth layout, loaded December 15 and working on foot). Two keyboard lines (December 19, not yet
+  loaded) keep the stock keys of night vision and the landing request but ask for a short hold, so that a
+  Stream Deck key for either acts once. The game keeps a single input per action for each kind of device, so no action
   carries two joystick inputs; four actions carry one joystick and one controller line (the
   tractor beam's push, pull and rotation reset, and Interaction Mode).
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
