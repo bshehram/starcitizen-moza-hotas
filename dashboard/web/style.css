@@ -3266,6 +3266,19 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .contract--full .contract__brief { padding-left: 64px; }
 .contract__brief b { color: var(--c-text); font-weight: 600; }
 
+/* ---- 5.0's fields: the contract the game tracks (plan T1009 stage B5, design T1012 D3) ---- */
+.contract__tag { flex: none; font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em; text-transform: uppercase;
+                 color: var(--c-accent); white-space: nowrap; }
+.obj__new { flex: none; align-self: flex-start; margin-left: var(--s-2); padding: 3px 6px; font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond);
+            letter-spacing: .12em; text-transform: uppercase; color: var(--c-accent); box-shadow: inset 0 0 0 1px var(--c-accent); }
+.contract__left { color: var(--c-text); font-variant-numeric: tabular-nums; }
+.contract__left--out { color: var(--c-bad); display: inline-flex; align-items: center; gap: var(--s-1); }
+.contract__left--out .i { font-size: 18px; }
+.contract__also { margin-top: var(--s-2); padding-left: 54px; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }   /* one line: t()'s .clamp1 */
+.contract .obj__none { color: var(--c-text-3); }
+.contract.is-stale > :not(.stale-key) { opacity: .45; }
+.contract .stale-key { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-3); color: var(--c-text-3); font-size: var(--t-s); }
+
 /* ------------------------------------------------------------------ C: the desk panel's Picked, every group */
 .ppick__grp > dd { display: grid; gap: var(--s-1); }
 .ppick__fams { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
