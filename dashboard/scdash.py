@@ -758,14 +758,8 @@ def _telemetry_condition_words(t):
     if cond == "streaming":
         text = "streaming on port %s%s" % (port, " (no new readings)" if reader.get("stale") else "")
     elif cond == "waiting":
-        got = reader.get("snapshots")                # how many the reader has received, in all
-        got = got if isinstance(got, int) and not isinstance(got, bool) else None
         if reason:
             text = "waiting: %s" % reason
-        elif reader.get("connected") and got == 0:
-            text = "waiting on port %s: connected, nothing received yet" % port
-        elif reader.get("connected") and got:
-            text = "waiting on port %s: connected, %d message(s) received, none read yet" % (port, got)
         elif reader.get("connected"):
             text = "waiting on port %s: connected" % port
         else:

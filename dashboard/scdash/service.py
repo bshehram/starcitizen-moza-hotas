@@ -3236,11 +3236,11 @@ class Service:
 
         The reader is CIG's bridge (plan T1009; the one reader since stage S7). With
         `telemetry.capture` true it records to `<data>/telemetry/capture/<UTC
-        yyyymmdd-hhmmss>.sctlm`, one file per run of the service (the folder made here; nothing in
-        it is ever deleted by the service). Under the tests' fence a reader made here gets
+        yyyymmdd-hhmmss>.sctlm`, one file per start of the bridge (`_ro_capture_file`; nothing in
+        that folder is ever deleted by the service). Under the tests' fence a reader made here gets
         FENCED_BRIDGE as its program, so no test instance can start the bridge."""
         block = self.settings.get("telemetry") or {}
-        self._ro_capture = None          # the capture file handed to the bridge, or None
+        self._ro_capture = False         # the bridge is asked to record each of its runs
         self._ro_fenced = False          # the bridge pointed at FENCED_BRIDGE (the tests' fence)
         self._ro_enabled = block.get("enabled") is True if isinstance(block, dict) else False
         self._ro_refused = block.get("refused") if isinstance(block, dict) and isinstance(block.get("refused"), str) else None
@@ -3263,9 +3263,9 @@ class Service:
             if os.environ.get(GAME_FENCE_ENV):
                 bridge = {"program": self.paths.telemetry / FENCED_BRIDGE}
                 self._ro_fenced = True
-            if config.telemetry_capture(block):
-                self._ro_capture = self._ro_capture_file()
-            self.readouts = readoutslib.Readouts(live_dir=self.log_path.parent, capture_file=self._ro_capture, bridge=bridge,
+            self._ro_capture = config.telemetry_capture(block)
+            self.readouts = readoutslib.Readouts(live_dir=self.log_path.parent, bridge=bridge,
+                                                 capture_file=self._ro_capture_file if self._ro_capture else None,
                                                  texts=config.telemetry_texts(block))
         self._ro_model = None            # the model the last turn sampled: replaced whole, never changed in place
         self._ro_version = 0             # moves each time that model changes (a board input)
@@ -3291,17 +3291,25 @@ class Service:
         self._ro_bridge_lines = 0
 
     def _ro_capture_file(self):
-        """`<data>/telemetry/capture/<UTC yyyymmdd-hhmmss>.sctlm` for this run of the service, its
-        folder made (no junction or link on the way, as `_write` asks); None when it cannot be."""
+        """`<data>/telemetry/capture/<UTC yyyymmdd-hhmmss>.sctlm` for one start of the bridge, asked for
+        by the reader's thread at each start: the bridge creates its file anew, so with one name per run
+        of the service every launch of the game wrote over the last capture (T1044, Dec 19, 2026). A
+        start in the same second as a file that is there gets "-2" and so on. The folder is made here (no
+        junction or link on the way, as `_write` asks); None when it cannot be."""
         folder = self.paths.telemetry / CAPTURE_FOLDER
         try:
             if self._linked(folder, include_self=True):
                 return None
             folder.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+            path, n = folder / (stamp + ".sctlm"), 1
+            while path.exists():
+                n += 1
+                path = folder / ("%s-%d.sctlm" % (stamp, n))
+            return path
         except Exception:                              # noqa: BLE001 - no capture rather than no stream
             self._error("making the stream's capture folder")
             return None
-        return folder / (time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + ".sctlm")
 
     def _start_readouts(self):
         """In `run()`, once the server listens and before the loop: the reader's thread, idle until
@@ -3324,7 +3332,7 @@ class Service:
             self._error("starting the stream's reader")
             return
         self.log.info("telemetry: source sdk%s",       # plan T1009 stage S4a: which reader, said once
-                      "; the bridge records to the capture folder" if self._ro_capture is not None else "")
+                      "; the bridge records to the capture folder" if self._ro_capture else "")
         self.log.info("telemetry: on; the stream is read only on a port this run of the game announces in its log,"
                       " or, on 5.0, when the game's own files say telemetry is on")
 

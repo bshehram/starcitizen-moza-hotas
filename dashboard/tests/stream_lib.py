@@ -221,7 +221,7 @@ def _printed_value(lay, f, v):
     if f.type == T.T_MESSAGE:
         return printed(lay, f.type_name, v)
     if f.type == T.T_ENUM:
-        if isinstance(v, str):                       # a short name, as the readings have it
+        if isinstance(v, str) and v not in lay.full_enums[f.type_name].values():   # a short name, as the readings have it
             v = next(k for k, n in lay.enums[f.type_name].items() if n == v)
         return lay.full_enums[f.type_name].get(v, v)
     if f.type == T.T_FLOAT:
@@ -273,18 +273,20 @@ def encode(schema, type_name, obj):
 
 class Bridge:
     """`played_bridge.py` as a program at `<folder>/<name>`, with a build.json beside it that passes
-    `telemetry_sdk.check_program` (its own hash, the repo's pin), and its control file. `set(...)` says what
-    it prints from now on: `layout` (the line), `frames` (a list, cycled at `rate` a second, each with its
-    own rising `header.sequence` when the layout has one), `hold` (connected and silent), `open` (False:
-    disconnected, and connected again once True)."""
+    `telemetry_sdk.check_program` (its own hash, the repo's pin), and its control file (in the folder
+    `control`, or beside the program; its record of events is there too). `set(...)` says what it prints
+    from now on: `layout` (the line), `frames` (a list, cycled at `rate` a second), `hold` (connected and
+    silent), `open` (False: disconnected, and connected again once True)."""
 
-    def __init__(self, folder, name, layout, rate=15.0):
+    def __init__(self, folder, name, layout, rate=15.0, control=None):
         from pip._vendor.distlib.scripts import ScriptMaker
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
         self.program = self.folder / name
-        self.control = self.folder / "played_bridge.json"
-        self.record = self.folder / "played_bridge.json.record"
+        control = Path(control or self.folder)
+        control.mkdir(parents=True, exist_ok=True)
+        self.control = control / "played_bridge.json"
+        self.record = control / "played_bridge.json.record"
         self._state = {"layout": layout, "frames": [], "rate": rate, "hold": False, "open": True}
         self.set()
         source = Path(__file__).with_name("played_bridge.py")

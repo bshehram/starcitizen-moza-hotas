@@ -771,8 +771,8 @@ class Readouts:
     `game_side()` the game's switches (`telemetry_auth.read_switches`: no passphrase in this process,
     R-P7). Without it (None) nothing of the game's side is read and `game_side()` gives None.
 
-    `capture_file`: the bridge records the stream there (CIG's capture). `bridge`: keyword
-    arguments added to the SdkReader's (tests: `program`, `build`, `manifest`, `popen`, `waiter`).
+    `capture_file`: called at each start of the bridge for the file that run records the stream to
+    (CIG's capture); None: no capture. `bridge`: keyword arguments added to the SdkReader's (tests: `program`, `build`, `manifest`, `popen`, `waiter`).
     `texts` (stage B1, the setting `telemetry.texts`, config.telemetry_texts): whether the model
     carries the game's texts (`texts`); anything but True leaves them out."""
 

@@ -669,7 +669,7 @@ class OneFunction(unittest.TestCase):
     def test_the_files_read_include_every_caller(self):
         rels = {rel for rel, _ in dashboard_code()}
         for rel in ("scdash.py", "scdash/config.py", "scdash/service.py", "scdash/window.py",
-                    "scdash/telemetry.py", "screenshots/capture.py", "reference/build_reference.py"):
+                    "screenshots/capture.py", "reference/build_reference.py"):
             self.assertIn(rel, rels)
         self.assertFalse(any(r.startswith(("tests/", "data/")) for r in rels))
 
@@ -827,12 +827,6 @@ class EveryCallerUsesIt(unittest.TestCase):
         self.assertEqual(code, 1, out.getvalue())
         self.assertIn("inside the game's folder", out.getvalue())
         self.assertTrue(seen and all(isinstance(s, dict) and s.get("live") == str(game) for s in seen))
-
-    def test_the_stream_s_program_file(self):
-        from scdash import telemetry
-        with mock.patch.object(config, "live_folder", side_effect=self.fake):
-            self.assertEqual(telemetry.default_exe(), str(self.picked / "Bin64" / "StarCitizen.exe"))
-        self.assertEqual(self.calls, [None])
 
 
 class _Lines:

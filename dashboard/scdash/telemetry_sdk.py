@@ -4,8 +4,8 @@ the stream since stage S7 (Dec 19, 2026) took our own out (git tag `own-telemetr
 `SdkReader` runs `scsdk/bin/scbridge.exe` (CIG's own client, `sc-telemetry-client`, at the pinned
 commit) as a child process and reads the lines it prints (plan T1000 7.3). `Readouts` and the force
 feedback service's `Stream` hold one each: `start()`, `stop()`, `join()`, `wake()`, `set_port()`,
-`connected`, `latest()`, `take_events()`, `status()`; and three more for stage B: `contract()`,
-`fields()`, `at(sequence)`.
+`connected`, `latest()`, `take_events()`, `status()`; and two more for stage B: `contract()` and
+`fields()`.
 
 **`gap_total` counts frames the game built and did not send, not frames lost.** A frame's `sequence`
 rises by 1 for each frame the game builds (CIG's proto, `FrameHeader.sequence`), and the stream sends
@@ -57,7 +57,6 @@ EXITS_WINDOW_S = 60.0          # three exits in this long: `no bridge` / `exits`
 EXITS_MAX = 3
 EXITS_RETRY_S = 300.0          # ... and then one try this often, until a run connects
 STALE_S = 3.0                  # a frame older than this is not handed out as current (R-P6)
-RING = 64                      # frames kept by sequence for at()
 EVENT_KEEP = 64                # frames with events kept between take_events() calls
 MAX_EVENTS_PER_CALL = 64
 LOG_KEEP = 5                   # bridge stderr lines kept for status(), each as its words (log_word)
@@ -214,7 +213,9 @@ class SdkReader:
     before `set_port()` gives one; None means no process until then. `fields`: ask the bridge
     for CIG's field catalog (`--fields text`) and hand it out through `fields()`. `program`,
     `build`, `manifest`: the bridge's program, its build.json and the SDK pin (None: the repo's).
-    `capture_file`: the bridge also writes CIG's capture there, at most `capture_max` bytes.
+    `capture_file`: called at each start of the bridge, in the run thread, for the file that run writes
+    CIG's capture to, at most `capture_max` bytes (None from it, or an exception: no capture that run).
+    Each start needs a name of its own: the bridge creates the file anew, over one that is there.
     `popen`: how the program is started (tests count the starts). `waiter(event, seconds)`: the
     run loop's wait, ended by the event; None is `event.wait(seconds)`."""
 
@@ -228,7 +229,7 @@ class SdkReader:
         self.program = str(program if program is not None else DEFAULT_PROGRAM)
         self.build_file = str(build if build is not None else Path(self.program).parent / "build.json")
         self.manifest_file = str(manifest if manifest is not None else DEFAULT_MANIFEST)
-        self.capture_file = str(capture_file) if capture_file is not None else None
+        self.capture_file = capture_file
         self.capture_max = int(capture_max)
         self.stale_s = stale_s
         self.clock, self.wall = clock, wall
@@ -248,7 +249,6 @@ class SdkReader:
         self._frame_t = 0.0
         self._frame_no = 0
         self._fields = None
-        self._ring = collections.deque(maxlen=RING)       # (sequence, frame, receive time)
         self._events = collections.deque(maxlen=EVENT_KEEP)   # (wall time, events list)
         self._cache = None             # (frame number, snapshot, receive time) of the last good build
         self._failed_no = None
@@ -349,17 +349,6 @@ class SdkReader:
         if out.get("stale") != stale:
             out = dict(out, stale=stale)
         return out, age
-
-    def at(self, sequence):
-        """The snapshot of the frame with this sequence number among the last RING, or None."""
-        with self._lock:
-            hit = next(((f, t) for s, f, t in reversed(self._ring) if s == sequence), None)
-        if hit is None or self._readings is None:
-            return None
-        out = self._build(hit[0])
-        if out is not None:
-            out["stale"] = max(0.0, self.clock() - hit[1]) > self.stale_s
-        return out
 
     def take_events(self):
         """Events since the last call: [{"source", "kind", "name", "t" (epoch seconds)}], the name in
@@ -569,8 +558,12 @@ class SdkReader:
     def _args(self, port):
         args = ["--live", self.live_dir, "--addr", "%s:%d" % (LOOPBACK, port),
                 "--fields", "text" if self.want_fields else "none"]
-        if self.capture_file is not None:
-            args += ["--capture", self.capture_file, "--capture-max-bytes", str(self.capture_max)]
+        try:
+            capture = self.capture_file() if self.capture_file is not None else None
+        except Exception:                          # noqa: BLE001 - no capture rather than no stream
+            capture = None
+        if capture is not None:
+            args += ["--capture", str(capture), "--capture-max-bytes", str(self.capture_max)]
         return args
 
     def _run_once(self, stop, wake, port):
@@ -732,9 +725,6 @@ class SdkReader:
             return
         now, when = self.clock(), self.wall()
         gap = _count(obj.get("gap")) or 0
-        header = frame.get("header")
-        seq = header.get("sequence") if isinstance(header, dict) else None
-        seq = seq if _count(seq) is not None else None
         events = frame.get(readings_mod.EVENTS_PATH[0])
         events = events.get(readings_mod.EVENTS_PATH[1]) if isinstance(events, dict) else None
         fields = obj.get("fields") if self.want_fields else None
@@ -742,8 +732,6 @@ class SdkReader:
             self._frame, self._frame_t = frame, now
             self._frame_no += 1
             self._fields = fields if isinstance(fields, dict) else None
-            if seq is not None:
-                self._ring.append((seq, frame, now))
             if isinstance(events, list) and events:
                 if len(self._events) == self._events.maxlen:
                     self._st["events_dropped"] += len(self._events[0][1])

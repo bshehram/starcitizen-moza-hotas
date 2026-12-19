@@ -22,8 +22,8 @@ and absent from 4.10's layout. Until stage B1 the five 5.0 entries then known ca
 on a 5.0 test build (docs/telemetry/schema-ptu-5.0.201.txt). Units, meanings and
 quirks are **[ref]** (CSR's docs/telemetry/NOTES.md, Starglance's docs/FIELDS.md),
 my own reading, or, where a note says `[seen 2026-11-27, recordings]`, what the two
-recordings of that evening show (the Golem, the pilot's seat, one quantum jump; read offline
-with telemetry.read_capture). A recording shows how a value moves, not that it is
+recordings of that evening show (the Golem, the pilot's seat, one quantum jump; read offline by our own
+reader, which left at stage S7). A recording shows how a value moves, not that it is
 what the cockpit shows. The user compared the countermeasure counts with the cockpit on 2026-12-01,
 and on 2026-12-02 (the dashboard's final test session, stage 5) H2, speed, coupled, gear, VTOL,
 Lights, LAMP, the weapons, thrusters and shields power lamps, and the balance. VERIFIED (below)

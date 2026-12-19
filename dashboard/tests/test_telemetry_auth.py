@@ -1,17 +1,14 @@
-"""The game's side of 5.0's telemetry, read from its files (plan T981 stage A1): `Secret`, `valid` and
-`read_game_side` over invented files in a temporary folder. No test reads the real profile, and every
-passphrase here is invented (`CANARY`).
+"""The game's telemetry switches, read from its files (plan T981 stage A1): `read_switches` over invented
+files in a temporary folder, with nothing of the passphrase that stands beside them (R-P7). No test reads
+the real profile, and every passphrase here is invented (`CANARY`, `OTHER`).
 
 Run: `python -m unittest discover -s dashboard/tests -p "test_telemetry_auth.py"`.
 """
 import ast
 import builtins
-import copy
-import copyreg
 import io
 import json
 import os
-import pickle
 import sys
 import time
 import unittest
@@ -25,9 +22,20 @@ from scdash import winutil
 
 CANARY = "canary-walnut-harbor"
 OTHER = "pilot-vanguard-missile"
-THIRD = "harbor-lantern-quartz"
+PASS_ATTR, PASS_CVAR = "GameTelemetryPassphrase", "server.game.telemetry.passphrase"     # what the module never names
 REAL_OPEN_SHARED = winutil.open_shared
-NOTHING = {"profile": None, "user.cfg": None, "file": None}
+NOTHING = {"profile": None, "user.cfg": None}
+WORDS = ("walnut", "vanguard")                                   # of CANARY and of OTHER
+
+
+def on(text="canary-walnut-harbor"):
+    """A profile's lines: a passphrase, and Game Telemetry on."""
+    return [(PASS_ATTR, text), ("GameTelemetryEnabled", "1")]
+
+
+def off(text="pilot-vanguard-missile"):
+    return [(PASS_ATTR, text), ("GameTelemetryEnabled", "0")]
+
 
 # An invented profile in the game's shape (`<Attributes Version="35">`, one `<Attr name value/>` a line).
 FILLER = [("Setting%03d" % i, str(i % 7)) for i in range(120)]
@@ -40,16 +48,13 @@ def profile_text(pairs, root="Attributes"):
 
 
 class Folders:
-    """A LIVE folder and a data folder in a temporary folder."""
+    """A LIVE folder in a temporary folder."""
 
     def __init__(self, d):
         self.live = d / "LIVE"
         self.live.joinpath(*ta.PROFILE[:-1]).mkdir(parents=True)
-        self.data = d / "data"
-        self.data.mkdir()
         self.profile = self.live.joinpath(*ta.PROFILE)
         self.cfg = self.live / "user.cfg"
-        self.rescue = self.data.joinpath(*ta.RESCUE)
 
     def put_profile(self, pairs=(), data=None, root="Attributes"):
         if data is None:
@@ -59,16 +64,8 @@ class Folders:
     def put_cfg(self, text, name="user.cfg"):
         lib.write(self.live / name, text.encode("utf-8") if isinstance(text, str) else text)
 
-    def put_rescue(self, data):
-        self.rescue.parent.mkdir(exist_ok=True)
-        lib.write(self.rescue, data.encode("utf-8") if isinstance(data, str) else data)
-
-    def read(self, environ=None, data_dir=True):
-        return ta.read_game_side(self.live, self.data if data_dir else None, {} if environ is None else environ)
-
-
-def texts(side):
-    return [(source, s.reveal()) for source, s in side.candidates]
+    def read(self, environ=None):
+        return ta.read_switches(self.live, {} if environ is None else environ)
 
 
 class Case(unittest.TestCase):
@@ -80,130 +77,56 @@ class Case(unittest.TestCase):
         self._td.__exit__(None, None, None)
 
 
-# ---------------------------------------------------------------------------- R4: only valid texts
-
-# (case, text, the profile's value, the user.cfg value (None: a line cannot hold it), the rescue file's bytes
-# (None: its first line cannot hold it))
-REFUSED = [
-    ("empty", "", "", '""', b""),
-    ("129 characters", "a" * 129, "a" * 129, "a" * 129, b"a" * 129),
-    ("leading space", " " + CANARY, " " + CANARY, '" %s"' % CANARY, (" " + CANARY).encode()),
-    ("trailing space", CANARY + " ", CANARY + " ", '"%s "' % CANARY, (CANARY + " ").encode()),
-    ("tab", "canary\twalnut", "canary&#9;walnut", '"canary\twalnut"', b"canary\twalnut"),
-    ("CR", "canary\rwalnut", "canary&#13;walnut", '"canary\rwalnut"', b"canary\rwalnut"),
-    ("LF", "canary\nwalnut", "canary&#10;walnut", None, None),
-    ("non-ASCII letter", "canary-w\u00e1lnut", "canary-w\u00e1lnut", '"canary-w\u00e1lnut"',
-     "canary-w\u00e1lnut".encode("utf-8")),
-]
-ACCEPTED = [
-    ("128 characters", "b" * 128),
-    ("an inner space", "canary walnut harbor"),
-]
-
-
-class Valid(Case):
-    def test_the_refused_table(self):
-        for case, text, *_ in REFUSED:
-            with self.subTest(case):
-                self.assertFalse(ta.valid(text))
-        for other in (None, b"canary", 12, ["canary"], "\x7f", "canary\x00", "\u00a0canary"):
-            with self.subTest(other=repr(other)):
-                self.assertFalse(ta.valid(other))
-
-    def test_the_accepted_table(self):
-        for case, text in ACCEPTED + [("generated", OTHER), ("every printable", "".join(map(chr, range(0x21, 0x7F)))),
-                                      ("one character", "~")]:
-            with self.subTest(case):
-                self.assertTrue(ta.valid(text))
-
-    def test_no_refused_text_is_a_candidate_from_any_source(self):
-        for case, text, value, cfg, rescue in REFUSED:
-            with self.subTest(case=case, source="profile"):
-                self.f.put_profile([(ta.PASSPHRASE_ATTR, value)])
-                side = self.f.read()
-                self.assertEqual(side.profile, "read")
-                self.assertEqual(side.candidates, [])
-            self.f.profile.unlink()
-            if cfg is not None:
-                with self.subTest(case=case, source="user.cfg"):
-                    self.f.put_cfg("%s = %s\n" % (ta.PASSPHRASE_CVAR, cfg))
-                    self.assertEqual(self.f.read().candidates, [])
-                self.f.cfg.unlink()
-            if rescue is not None:
-                with self.subTest(case=case, source="file"):
-                    self.f.put_rescue(rescue)
-                    self.assertEqual(self.f.read().candidates, [])
-                self.f.rescue.unlink()
-
-    def test_the_accepted_texts_are_candidates_from_each_source(self):
-        for case, text in ACCEPTED:
-            with self.subTest(case=case, source="profile"):
-                self.f.put_profile([(ta.PASSPHRASE_ATTR, text)])
-                self.assertEqual(texts(self.f.read()), [("profile", text)])
-            self.f.profile.unlink()
-            with self.subTest(case=case, source="user.cfg"):
-                self.f.put_cfg("%s = %s\r\n" % (ta.PASSPHRASE_CVAR, text))
-                self.assertEqual(texts(self.f.read()), [("user.cfg", text)])
-            self.f.cfg.unlink()
-            with self.subTest(case=case, source="file"):
-                self.f.put_rescue(text + "\r\n")
-                self.assertEqual(texts(self.f.read()), [("file", text)])
-            self.f.rescue.unlink()
-
-
 # ---------------------------------------------------------------------------- R5 R6: the profile
 
 class Profile(Case):
     def test_missing(self):
         side = self.f.read()
-        self.assertEqual((side.profile, side.candidates, side.stamp["profile"]), ("missing", [], None))
+        self.assertEqual((side.profile, side.enabled, side.stamp["profile"]), ("missing", None, None))
 
     def test_the_example_of_the_brief(self):
-        self.f.put_profile([("GameTelemetryEnabled", "1"), (ta.PASSPHRASE_ATTR, CANARY)])
+        self.f.put_profile([("GameTelemetryEnabled", "1"), (PASS_ATTR, CANARY)])
         os.utime(self.f.profile, ns=(1766000000000000000, 1766000000000000000))
         size = self.f.profile.stat().st_size
         side = self.f.read()
         self.assertEqual(repr(side),
-                         "GameSide(candidates=[('profile', <passphrase>)], enabled=True, port=None, external=None,"
-                         " triggers=None, debug=None, profile='read', stamp={'profile': (1766000000000000000, %d),"
-                         " 'user.cfg': None, 'file': None})" % size)
-        self.assertEqual(side._fields, ("candidates", "enabled", "port", "external", "triggers", "debug",
-                                        "profile", "stamp"))
-        self.assertEqual(texts(side), [("profile", CANARY)])
+                         "GameSide(enabled=True, port=None, external=None, triggers=None, debug=None, profile='read',"
+                         " stamp={'profile': (1766000000000000000, %d), 'user.cfg': None})" % size)
+        self.assertEqual(side._fields, ("enabled", "port", "external", "triggers", "debug", "profile", "stamp"))
 
     def test_300_kib_is_unreadable_and_not_read(self):
         pad = [("Pad%05d" % i, "x" * 40) for i in range(5600)]
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")] + pad)
+        self.f.put_profile(on() + pad)
         size = self.f.profile.stat().st_size
         self.assertGreater(size, 300 * 1024)
         spy = Spy()
         with mock.patch.object(ta.winutil, "open_shared", spy.open_shared):
             side = self.f.read()
-        self.assertEqual((side.profile, side.candidates, side.enabled), ("unreadable", [], None))
+        self.assertEqual((side.profile, side.enabled), ("unreadable", None))
         self.assertEqual(side.stamp["profile"][1], size, "the stamp of a refused file is kept")
         self.assertNotIn(("read", "attributes.xml"), [e[:2] for e in spy.events])
         self.assertIn(("close", "attributes.xml"), [e[:2] for e in spy.events])
 
     def test_256_kib_exactly_is_read(self):
-        head = profile_text([(ta.PASSPHRASE_ATTR, CANARY)]).encode()
+        head = profile_text(on()).encode()
         tail = b"</Attributes>\n"
         body = head[:-len(tail)]
         data = body + b"<!--" + b"x" * (ta.PROFILE_CAP - len(body) - len(tail) - 8) + b"-->\n" + tail
         self.assertEqual(len(data), ta.PROFILE_CAP)
         self.f.put_profile(data=data)
-        self.assertEqual(texts(self.f.read()), [("profile", CANARY)])
+        self.assertIs(self.f.read().enabled, True)
         self.f.put_profile(data=data + b"\n")
         self.assertEqual(self.f.read().profile, "unreadable")
 
     def test_cut_in_half(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")])
+        self.f.put_profile(on())
         data = self.f.profile.read_bytes()
         self.f.put_profile(data=data[:len(data) // 2])
         side = self.f.read()
-        self.assertEqual((side.profile, side.candidates, side.enabled), ("unreadable", [], None))
+        self.assertEqual((side.profile, side.enabled), ("unreadable", None))
 
     def test_a_doctype_or_an_entity_is_refused_before_any_parsing(self):
-        doc = profile_text([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")])
+        doc = profile_text(on())
         cases = {
             "doctype": '<!DOCTYPE Attributes [<!ENTITY w "walnut">]>\n' + doc,
             "lower case": '<!doctype Attributes>\n' + doc,
@@ -217,57 +140,55 @@ class Profile(Case):
                 with mock.patch.object(ta.ET, "fromstring", side_effect=AssertionError("parsed")) as parse:
                     side = self.f.read()
                 parse.assert_not_called()
-                self.assertEqual((side.profile, side.candidates, side.enabled), ("unreadable", [], None))
+                self.assertEqual((side.profile, side.enabled), ("unreadable", None))
 
     def test_another_encoding_cannot_hide_a_doctype(self):
         doc = '<?xml version="1.0" encoding="UTF-16"?>\n<!DOCTYPE Attributes>\n' + profile_text(
-            [(ta.PASSPHRASE_ATTR, CANARY)])
+            on())
         for case, data in (("utf-16 with its mark", doc.encode("utf-16")),
                            ("utf-16 without", doc.encode("utf-16-le"))):
             with self.subTest(case):
                 self.f.put_profile(data=data)
                 side = self.f.read()
-                self.assertEqual((side.profile, side.candidates), ("unreadable", []))
+                self.assertEqual((side.profile, side.enabled), ("unreadable", None))
 
     def test_a_wrong_root_element(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")], root="Profile")
+        self.f.put_profile(on(), root="Profile")
         side = self.f.read()
-        self.assertEqual((side.profile, side.candidates, side.enabled), ("unreadable", [], None))
+        self.assertEqual((side.profile, side.enabled), ("unreadable", None))
 
     def test_the_attribute_twice_the_last_wins(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, OTHER), ("GameTelemetryEnabled", "0"),
-                            (ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")])
-        side = self.f.read()
-        self.assertEqual((texts(side), side.enabled), ([("profile", CANARY)], True))
+        self.f.put_profile(off() + on())
+        self.assertIs(self.f.read().enabled, True)
 
-    def test_an_escaped_ampersand_is_unescaped(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, "walnut&amp;harbor&lt;3")])
-        self.assertEqual(texts(self.f.read()), [("profile", "walnut&harbor<3")])
+    def test_a_value_is_what_xml_makes_of_it(self):
+        self.f.put_profile([("LocalServicesAccess", "&#101;xternal&amp;")])
+        self.assertIs(self.f.read().external, True)
 
     def test_a_byte_order_mark_and_crlf_are_read(self):
-        data = b"\xef\xbb\xbf" + profile_text([(ta.PASSPHRASE_ATTR, CANARY)]).replace("\n", "\r\n").encode()
+        data = b"\xef\xbb\xbf" + profile_text(on()).replace("\n", "\r\n").encode()
         self.f.put_profile(data=data)
-        self.assertEqual(texts(self.f.read()), [("profile", CANARY)])
+        self.assertIs(self.f.read().enabled, True)
 
     def test_junk_and_an_empty_file_are_unreadable(self):
         for case, data in (("empty", b""), ("junk", bytes(range(1, 256)) * 3), ("text", b"not a profile"),
-                           ("bad utf-8", profile_text([(ta.PASSPHRASE_ATTR, CANARY)]).encode() + b"\xff")):
+                           ("bad utf-8", profile_text(on()).encode() + b"\xff")):
             with self.subTest(case):
                 self.f.put_profile(data=data)
                 side = self.f.read()
-                self.assertEqual((side.profile, side.candidates), ("unreadable", []))
+                self.assertEqual((side.profile, side.enabled), ("unreadable", None))
 
     def test_a_folder_in_the_profile_s_place_is_unreadable(self):
         self.f.profile.mkdir()
         side = self.f.read()
-        self.assertEqual((side.profile, side.candidates), ("unreadable", []))
+        self.assertEqual((side.profile, side.enabled), ("unreadable", None))
 
     def test_the_stamp_follows_the_file(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY)])
+        self.f.put_profile(on())
         os.utime(self.f.profile, ns=(1766000000000000000, 1766000000000000000))
         first = self.f.read().stamp["profile"]
         self.assertEqual(first, (1766000000000000000, self.f.profile.stat().st_size))
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, OTHER)])
+        self.f.put_profile(off())
         os.utime(self.f.profile, ns=(1766000000100000000, 1766000000100000000))
         self.assertNotEqual(self.f.read().stamp["profile"], first)
 
@@ -307,27 +228,25 @@ class _Handle:
 
 
 class Reads(Case):
-    def all_three(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY)])
-        self.f.put_cfg("%s = %s\n" % (ta.PASSPHRASE_CVAR, OTHER))
-        self.f.put_rescue(THIRD + "\n")
+    def both(self):
+        self.f.put_profile(on())
+        self.f.put_cfg("%s = %s\n%s = 3000\n" % (PASS_CVAR, OTHER, ta.PORT[0]))
 
     def test_one_read_each_capped_and_closed_at_once(self):
-        self.all_three()
+        self.both()
         spy = Spy()
         with mock.patch.object(ta.winutil, "open_shared", spy.open_shared):
             side = self.f.read()
-        self.assertEqual(len(side.candidates), 3)
+        self.assertEqual((side.enabled, side.port), (True, 3000))
         self.assertEqual(spy.events, [
             ("open", "attributes.xml"), ("read", "attributes.xml", ta.PROFILE_CAP), ("close", "attributes.xml"),
-            ("open", "user.cfg"), ("read", "user.cfg", ta.USER_CFG_CAP), ("close", "user.cfg"),
-            ("open", "passphrase.txt"), ("read", "passphrase.txt", ta.RESCUE_CAP), ("close", "passphrase.txt")])
+            ("open", "user.cfg"), ("read", "user.cfg", ta.USER_CFG_CAP), ("close", "user.cfg")])
         self.assertEqual((ta.PROFILE_CAP, ta.USER_CFG_CAP), (256 * 1024, 64 * 1024))
 
     def test_no_other_way_of_opening_and_nothing_written(self):
         """Every file is opened through `open_shared` alone (never Python's own `open` or `os.open`), and
         nothing in the temporary folder changes."""
-        self.all_three()
+        self.both()
         root = self.f.live.parent
         before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
         seen = []
@@ -343,7 +262,7 @@ class Reads(Case):
         with mock.patch.object(builtins, "open", own(real_open)), mock.patch.object(io, "open", own(real_io_open)), \
                 mock.patch.object(os, "open", own(real_os_open)):
             side = self.f.read()
-        self.assertEqual(len(side.candidates), 3)
+        self.assertEqual((side.enabled, side.port), (True, 3000))
         self.assertEqual(seen, [])
         after = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
         self.assertEqual(after, before)
@@ -361,12 +280,12 @@ class Reads(Case):
         self.assertIn("open_shared", names)
 
     def test_a_writer_s_open_handle_does_not_stop_the_read(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY)])
+        self.f.put_profile(on())
         with open(self.f.profile, "r+b") as writer:
             side = self.f.read()
             writer.seek(0, 2)
             writer.write(b"\n")
-        self.assertEqual((side.profile, texts(side)), ("read", [("profile", CANARY)]))
+        self.assertEqual((side.profile, side.enabled), ("read", True))
 
     def game_replaces(self, posix):
         """A hook for `Spy`: while our handle on the profile is open (after the open, before the read),
@@ -377,7 +296,7 @@ class Reads(Case):
         while ANY handle is open on its target, one that shares delete included [seen 2026-12-18, Windows 11
         26300, NTFS], so no way of reading can allow that one."""
         new = self.f.profile.with_name("attributes.new")
-        lib.write(new, profile_text([(ta.PASSPHRASE_ATTR, OTHER)]).encode())
+        lib.write(new, profile_text(off()).encode())
         replaced = []
 
         def replace(held):
@@ -402,13 +321,13 @@ class Reads(Case):
         read the new one."""
         for posix in (False, True):
             with self.subTest(posix=posix):
-                self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY)])
+                self.f.put_profile(on())
                 replace, replaced = self.game_replaces(posix)
                 with mock.patch.object(ta.winutil, "open_shared", Spy(around=replace).open_shared):
                     side = self.f.read()
                 self.assertEqual(replaced, ["attributes.xml"])
-                self.assertEqual(texts(side), [("profile", CANARY)])
-                self.assertEqual(texts(self.f.read()), [("profile", OTHER)])
+                self.assertIs(side.enabled, True)
+                self.assertIs(self.f.read().enabled, False)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows sharing modes")
     def test_the_hook_catches_a_handle_that_does_not_share_delete(self):
@@ -425,13 +344,13 @@ class Reads(Case):
 
         for posix in (False, True):
             with self.subTest(posix=posix):
-                self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY)])
+                self.f.put_profile(on())
                 replace, replaced = self.game_replaces(posix)
                 with mock.patch.object(ta.winutil, "open_shared", python_open):
                     side = self.f.read()
                 self.assertEqual(replaced, [])
                 self.assertEqual(side.profile, "unreadable", "the refused replace is an error inside the read")
-                self.assertEqual(texts(self.f.read()), [("profile", CANARY)])
+                self.assertIs(self.f.read().enabled, True)
 
 
 def posix_replace(src, dst):
@@ -466,69 +385,37 @@ def posix_replace(src, dst):
 
 # ---------------------------------------------------------------------------- the order of the sources
 
-class Order(Case):
-    def test_profile_then_user_cfg_then_file(self):
-        self.f.put_rescue(THIRD)
-        self.f.put_cfg("%s = %s\n" % (ta.PASSPHRASE_CVAR, OTHER))
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY)])
-        self.assertEqual(texts(self.f.read()), [("profile", CANARY), ("user.cfg", OTHER), ("file", THIRD)])
-
-    def test_two_sources_with_the_same_text_give_one_candidate(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY)])
-        self.f.put_cfg("%s = %s\n" % (ta.PASSPHRASE_CVAR, CANARY))
-        self.f.put_rescue(CANARY)
-        self.assertEqual(texts(self.f.read()), [("profile", CANARY)])
-        self.f.profile.unlink()
-        self.assertEqual(texts(self.f.read()), [("user.cfg", CANARY)])
-        self.f.put_cfg("%s = %s\n" % (ta.PASSPHRASE_CVAR, OTHER))
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, OTHER)])
-        self.assertEqual(texts(self.f.read()), [("profile", OTHER), ("file", CANARY)])
-
-    def test_no_data_folder_no_rescue_file(self):
-        self.f.put_rescue(CANARY)
-        side = self.f.read(data_dir=False)
-        self.assertEqual((side.candidates, side.stamp["file"]), ([], None))
-        side = self.f.read()
-        self.assertEqual(texts(side), [("file", CANARY)])
-        self.assertEqual(side.stamp["file"], (self.f.rescue.stat().st_mtime_ns, self.f.rescue.stat().st_size))
-
-    def test_the_rescue_file_s_first_line_only(self):
-        for data, want in ((b"\xef\xbb\xbf" + CANARY.encode() + b"\r\nsecond", [("file", CANARY)]),
-                           (CANARY.encode() + b"\n" + OTHER.encode(), [("file", CANARY)]),
-                           (b"\n" + CANARY.encode(), []),
-                           (b"x" * 5000, [])):
-            with self.subTest(data=data[:24]):
-                self.f.put_rescue(data)
-                self.assertEqual(texts(self.f.read()), want)
-
+class UserCfg(Case):
     def test_user_cfg_lines(self):
+        name = ta.PORT[0]
         cases = [
-            ("SERVER.Game.Telemetry.Passphrase=%s\n" % CANARY, CANARY),          # names case ignored, no spaces
-            ("%s = '%s'\n" % (ta.PASSPHRASE_CVAR, CANARY), CANARY),               # single quotes
-            ("%s =   %s \t\n" % (ta.PASSPHRASE_CVAR, CANARY), CANARY),            # spaces and tabs at the ends
-            ("; %s = %s\n-- %s = %s\n" % (ta.PASSPHRASE_CVAR, CANARY, ta.PASSPHRASE_CVAR, OTHER), None),
-            ("%s %s\n" % (ta.PASSPHRASE_CVAR, CANARY), None),                     # no '=': says nothing
-            ("%s = %s\n%s = %s\n" % (ta.PASSPHRASE_CVAR, OTHER, ta.PASSPHRASE_CVAR, CANARY), CANARY),   # last wins
-            ("%s = a=b\n" % ta.PASSPHRASE_CVAR, "a=b"),                           # the first '=' splits
-            ('%s = "%s\n' % (ta.PASSPHRASE_CVAR, CANARY), '"' + CANARY),          # a lone quote is kept
+            ("GRPC.Client.Server.Port=3000\n", 3000),                      # names case ignored, no spaces
+            ("%s = '3000'\n" % name, 3000),                                # single quotes
+            ('%s = "3000"\n' % name, 3000),                                # double quotes
+            ("%s =   3000 \t\n" % name, 3000),                              # spaces and tabs at the ends
+            ("; %s = 3000\n-- %s = 3001\n" % (name, name), None),          # comments
+            ("%s 3000\n" % name, None),                                    # no '=': says nothing
+            ("%s = 3001\n%s = 3000\n" % (name, name), 3000),               # last wins
+            ('%s = "3000\n' % name, None),                                 # a lone quote is kept, so not a port
         ]
         for text, want in cases:
             with self.subTest(text=text):
                 self.f.put_cfg(text)
-                self.assertEqual(texts(self.f.read()), [("user.cfg", want)] if want else [])
-        self.f.put_cfg(b"\xef\xbb\xbf" + ("%s = %s\r\n" % (ta.PASSPHRASE_CVAR, CANARY)).encode())
-        self.assertEqual(texts(self.f.read()), [("user.cfg", CANARY)], "a byte order mark")
+                self.assertEqual(self.f.read().port, want)
+        self.assertEqual(ta._cfg_values(b"a.name = a=b\n"), {"a.name": "a=b"}, "the first '=' splits")
+        self.f.put_cfg(b"\xef\xbb\xbf" + ("%s = 3000\r\n" % name).encode())
+        self.assertEqual(self.f.read().port, 3000, "a byte order mark")
 
     def test_the_upper_case_name(self):
-        self.f.put_cfg("%s = %s\n" % (ta.PASSPHRASE_CVAR, CANARY), name="USER.cfg")
+        self.f.put_cfg("%s = 3000\n" % ta.PORT[0], name="USER.cfg")
         side = self.f.read()
-        self.assertEqual(texts(side), [("user.cfg", CANARY)])
+        self.assertEqual(side.port, 3000)
         self.assertIsNotNone(side.stamp["user.cfg"])
 
     def test_user_cfg_over_64_kib_says_nothing(self):
-        self.f.put_cfg("%s = %s\n" % (ta.PASSPHRASE_CVAR, CANARY) + ";" * (64 * 1024))
+        self.f.put_cfg("%s = 3000\n" % ta.PORT[0] + ";" * (64 * 1024))
         side = self.f.read()
-        self.assertEqual(side.candidates, [])
+        self.assertIsNone(side.port)
         self.assertEqual(side.stamp["user.cfg"][1], self.f.cfg.stat().st_size)
 
 
@@ -581,9 +468,9 @@ class Switches(Case):
                          "SERVER_GAME_TELEMETRY_TRIGGER_ACTIONS_ENABLED", "GameTelemetryTriggerActions"),
             "debug": ("server.game.telemetry.debug.displayinfo", "SERVER_GAME_TELEMETRY_DEBUG_DISPLAYINFO",
                       "GameTelemetryDebugInfo")})
-        self.assertEqual((ta.PASSPHRASE_CVAR, ta.PASSPHRASE_ATTR, ta.PORT),
-                         ("server.game.telemetry.passphrase", "GameTelemetryPassphrase",
-                          ("grpc.client.server.port", "GRPC_CLIENT_SERVER_PORT")))
+        self.assertEqual(ta.PORT, ("grpc.client.server.port", "GRPC_CLIENT_SERVER_PORT"))
+        for names in list(ta.SWITCHES.values()) + [ta.PORT]:
+            self.assertFalse([n for n in names if "passphrase" in n.lower()], names)
 
     def test_the_first_source_that_says_so(self):
         self.f.put_profile([("GameTelemetryEnabled", "1"), ("LocalServicesAccess", "local")])
@@ -616,107 +503,69 @@ class Switches(Case):
 
     def test_os_environ_when_none_is_given(self):
         with mock.patch.dict(os.environ, {"SERVER_GAME_TELEMETRY_ENABLED": "on"}):
-            self.assertIs(ta.read_game_side(self.f.live).enabled, True)
+            self.assertIs(ta.read_switches(self.f.live).enabled, True)
 
 
-# ---------------------------------------------------------------------------- R3 (A1's part): no trace of the text
+# ---------------------------------------------------------------------------- R-P7: nothing of the passphrase
 
-class NoTrace(Case):
-    def shown(self, obj):
-        out = [repr(obj), str(obj), "%s" % (obj,), "%r" % (obj,), f"{obj}", f"{obj!r}", f"{obj!s}",
-               json.dumps(obj, default=str), json.dumps([obj, {"k": obj}], default=str), "{}".format(obj)]
-        if isinstance(obj, ta.Secret):
-            out += [format(obj, ">40"), f"{obj:^30}", "%-30s|" % obj]
-        return out
+class NoPassphrase(Case):
+    """The profile and `user.cfg` each hold an invented passphrase, as text and as what XML or quotes make of
+    it: none of it is in what a read returns, in what the module keeps between reads, in what it prints, or
+    in an error."""
 
-    def test_a_secret(self):
-        s = ta.Secret(CANARY)
-        for text in self.shown(s):
-            self.assertNotIn(CANARY, text)
-            self.assertNotIn("walnut", text)
-        self.assertEqual(repr(s), "<passphrase>")
-        self.assertEqual(str(s), "<passphrase>")
-        self.assertEqual(s.reveal(), CANARY)
+    def setUp(self):
+        super().setUp()
+        ta._forget()
+        self.addCleanup(ta._forget)
 
-    def test_a_game_side(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")])
-        self.f.put_cfg("%s = %s\n" % (ta.PASSPHRASE_CVAR, OTHER))
-        side = self.f.read()
-        self.assertEqual(len(side.candidates), 2)
-        for text in self.shown(side) + self.shown(side.candidates) + self.shown(side._asdict()):
-            for word in (CANARY, OTHER, "walnut", "vanguard"):
-                self.assertNotIn(word, text)
+    def clean(self, text, where):
+        for word in (CANARY, OTHER) + WORDS:
+            self.assertNotIn(word, text, where)
 
-    def test_a_secret_keeps_its_text_to_itself(self):
-        s = ta.Secret(CANARY)
-        self.assertFalse(hasattr(s, "__dict__"))
-        with self.assertRaises(TypeError):
-            vars(s)
-        for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
-            with self.assertRaises(TypeError) as caught:
-                pickle.dumps(s, protocol)
-            self.assertNotIn(CANARY, str(caught.exception))
-        with self.assertRaises(AttributeError):
-            s.text = OTHER
-        with self.assertRaises(AttributeError):
-            s._Secret__text = OTHER
-        with self.assertRaises(AttributeError):
-            del s._Secret__text
-        self.assertIs(copy.copy(s), s)
-        self.assertIs(copy.deepcopy([s])[0], s)
-        self.assertEqual(s.reveal(), CANARY)
-        with self.assertRaises(TypeError) as caught:
-            ta.Secret(CANARY.encode())
-        self.assertNotIn("walnut", str(caught.exception))
+    def test_it_is_in_nothing_returned_kept_or_printed(self):
+        self.f.put_profile(on() + [("SomethingElse", CANARY)])
+        self.f.put_cfg('%s = "%s"\n%s = 3000\n; %s\n' % (PASS_CVAR, OTHER, ta.PORT[0], OTHER))
+        for where in (self.f.profile, self.f.cfg):              # aged, so that the reads are kept (R16)
+            os.utime(where, ns=(1766000000000000000, 1766000000000000000))
+        out = io.StringIO()
+        with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", out):
+            for _ in range(3):
+                side = self.f.read({"SERVER_GAME_TELEMETRY_PASSPHRASE": CANARY})
+        self.assertEqual((side.enabled, side.port), (True, 3000), "the files were read")
+        self.assertEqual(len(ta._STORE), 2, "and both reads kept")
+        self.assertEqual(out.getvalue(), "")
+        for text in (repr(side), str(side), json.dumps(side._asdict())):
+            self.clean(text, "returned")
+        for name, value in vars(ta).items():
+            if name != "__builtins__":
+                self.clean(repr(value), name)
+        for kept in ta._STORE.values():
+            self.assertEqual(set(kept.values) - {"GameTelemetryEnabled", ta.PORT[0]}, set(), "the switches' names alone")
 
-    def test_a_secret_gives_no_state(self):
-        # Review T992 finding 4: since Python 3.11 `object.__getstate__` is public and, for a
-        # slotted class, returns the slots, the text among them; an explicit call is blocked too.
-        s = ta.Secret(CANARY)
-        with self.assertRaises(TypeError) as caught:
-            s.__getstate__()
-        for text in (str(caught.exception), repr(caught.exception), repr(caught.exception.args)):
-            self.assertNotIn("walnut", text)
-        self.assertEqual(s.reveal(), CANARY, "the text is untouched")
-        # The pickling paths that reach for the state: the base class's reductions and copyreg's.
-        for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
-            with self.subTest(protocol=protocol):
-                with self.assertRaises(TypeError):
-                    object.__reduce_ex__(s, protocol)
-        with self.assertRaises(TypeError):
-            copyreg._reduce_ex(s, 1)
+    def test_no_function_of_the_module_gives_it_out(self):
+        """What the two readers of a file's bytes hand on, the only functions whose result is kept."""
+        data = profile_text(on()).encode()
+        self.assertEqual(ta._profile_switches(data), {"GameTelemetryEnabled": "1"})
+        self.assertEqual(ta._cfg_switches(("%s = %s\n%s = 3000\n" % (PASS_CVAR, OTHER, ta.PORT[0])).encode()),
+                         {ta.PORT[0]: "3000"})
 
-    def test_equality_and_hash_by_text(self):
-        a, b, c = ta.Secret(CANARY), ta.Secret(CANARY), ta.Secret(OTHER)
-        self.assertEqual(a, b)
-        self.assertNotEqual(a, c)
-        self.assertEqual(hash(a), hash(b))
-        self.assertEqual(len({a, b, c}), 2)
-        self.assertNotEqual(a, CANARY, "a Secret is not equal to its text")
-        self.assertFalse(a == CANARY)
-        self.assertNotEqual(ta.Secret("caf\u00e9\ud800"), a)
-
-
-# ---------------------------------------------------------------------------- R6: never raises, unknown is None
 
 class NeverRaises(Case):
-    EMPTY = ta.GameSide([], None, None, None, None, None, "missing", NOTHING)
+    EMPTY = ta.GameSide(None, None, None, None, None, "missing", NOTHING)
 
     def test_nothing_there(self):
         self.assertEqual(self.f.read(), self.EMPTY)
-        self.assertEqual(ta.read_game_side(self.f.live.parent / "no such folder", self.f.data / "nor this", {}),
-                         self.EMPTY)
-        self.assertEqual(ta.read_game_side(None, None, {}), self.EMPTY)
+        self.assertEqual(ta.read_switches(self.f.live.parent / "no such folder", {}), self.EMPTY)
+        self.assertEqual(ta.read_switches(None, {}), self.EMPTY)
 
     def test_odd_arguments(self):
-        for live, data, environ in ((12, object(), {}), (b"\x00", 3.5, {}), (self.f.live, self.f.data, 5),
-                                    (self.f.live, self.f.data, ["SERVER_GAME_TELEMETRY_ENABLED"]),
-                                    ("bad\x00folder", None, {})):
+        for live, environ in ((12, {}), (object(), {}), (b"\x00", {}), (self.f.live, 5),
+                              (self.f.live, ["SERVER_GAME_TELEMETRY_ENABLED"]), ("bad\x00folder", {})):
             with self.subTest(live=repr(live), environ=repr(environ)):
-                side = ta.read_game_side(live, data, environ)
+                side = ta.read_switches(live, environ)
                 self.assertIsInstance(side, ta.GameSide)
                 self.assertIn(side.profile, ta.PROFILE_WORDS)
-                self.assertEqual(side.candidates, [])
+                self.assertIsNone(side.enabled)
 
     def test_an_environment_that_fails_to_answer(self):
         class Bad(dict):
@@ -726,8 +575,7 @@ class NeverRaises(Case):
         self.assertIs(self.f.read(Bad()).enabled, True)
 
     def test_failures_inside_give_unknown(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY)])
-        self.f.put_cfg("%s = %s\n" % (ta.PASSPHRASE_CVAR, OTHER))
+        self.f.put_profile(on())
         for target, attr, error in ((ta.winutil, "open_shared", RuntimeError(CANARY)),
                                     (ta.winutil, "open_shared", PermissionError(13, "held")),
                                     (ta.os, "fstat", OSError(5, "no")),
@@ -736,20 +584,18 @@ class NeverRaises(Case):
             with self.subTest(attr=attr, error=type(error).__name__):
                 with mock.patch.object(target, attr, side_effect=error):
                     side = self.f.read()
-                self.assertEqual(side.profile, "unreadable")
-                self.assertNotIn(("profile", CANARY), texts(side))
-        with mock.patch.object(ta, "_read_game_side", side_effect=ValueError(CANARY)):
-            side = self.f.read()
-        self.assertEqual(side, ta.GameSide([], None, None, None, None, None, "unreadable", NOTHING))
+                self.assertEqual((side.profile, side.enabled), ("unreadable", None))
+        for part in ("_read_switches", "_read"):
+            with mock.patch.object(ta, part, side_effect=ValueError(CANARY)):
+                self.assertEqual(self.f.read(), ta.GameSide(None, None, None, None, None, "unreadable", NOTHING))
 
     def test_a_folder_in_each_file_s_place(self):
         self.f.cfg.mkdir()
-        self.f.rescue.mkdir(parents=True)
         side = self.f.read()
-        self.assertEqual((side.candidates, side.profile), ([], "missing"))
+        self.assertEqual((side.port, side.profile), (None, "missing"))
 
     def test_deep_nesting_within_the_cap(self):
-        data = ('<Attributes><Attr name="%s" value="%s"/>' % (ta.PASSPHRASE_ATTR, CANARY)
+        data = ('<Attributes><Attr name="%s" value="%s"/>' % (PASS_ATTR, CANARY)
                 + "<a>" * 20000 + "</a>" * 20000 + "</Attributes>").encode()
         self.f.put_profile(data=data)
         side = self.f.read()
@@ -759,7 +605,7 @@ class NeverRaises(Case):
 # ---------------------------------------------------------------------------- R16: opened only when changed
 
 SAME_LENGTH = "canary-walnut-harbos"        # invented, as long as CANARY
-ALL_OPENED = ["attributes.xml", "user.cfg", "passphrase.txt"]
+ALL_OPENED = ["attributes.xml", "user.cfg"]
 
 
 class OpenedOnlyWhenChanged(Case):
@@ -779,11 +625,10 @@ class OpenedOnlyWhenChanged(Case):
         os.utime(where, ns=(when, when))
         return when
 
-    def all_three_aged(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")])
-        self.f.put_cfg("%s = %s\n%s = 3000\n" % (ta.PASSPHRASE_CVAR, OTHER, ta.PORT[0]))
-        self.f.put_rescue(THIRD + "\n")
-        for where in (self.f.profile, self.f.cfg, self.f.rescue):
+    def both_aged(self):
+        self.f.put_profile(on())
+        self.f.put_cfg("%s = %s\n%s = 3000\n" % (PASS_CVAR, OTHER, ta.PORT[0]))
+        for where in (self.f.profile, self.f.cfg):
             self.age(where)
 
     def counted(self, environ=None, around=None):
@@ -794,7 +639,7 @@ class OpenedOnlyWhenChanged(Case):
         return side, [e[1] for e in spy.events if e[0] == "open"]
 
     def test_t1_unchanged_aged_files_are_not_opened_again(self):
-        self.all_three_aged()
+        self.both_aged()
         real_stat, stats = os.stat, []
 
         def stat(where, *a, **k):              # the lock is never held during a file call
@@ -811,76 +656,74 @@ class OpenedOnlyWhenChanged(Case):
         self.assertEqual(opened, [])
         for field in ta.GameSide._fields:
             self.assertEqual(getattr(second, field), getattr(first, field), field)
-        self.assertEqual(texts(second), [("profile", CANARY), ("user.cfg", OTHER), ("file", THIRD)])
         self.assertEqual((second.enabled, second.port, second.profile), (True, 3000, "read"))
         self.assertEqual(second.stamp["profile"], (self.f.profile.stat().st_mtime_ns, self.f.profile.stat().st_size))
         self.assertTrue(stats)
         self.assertNotIn(True, stats)
 
-    def test_t2_a_new_passphrase_of_the_same_length(self):
-        self.all_three_aged()
+    def test_t2_another_switch_of_the_same_length(self):
+        self.both_aged()
         first, _ = self.counted()
         size = self.f.profile.stat().st_size
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, SAME_LENGTH), ("GameTelemetryEnabled", "1")])
+        self.f.put_profile(off(SAME_LENGTH))
         self.assertEqual(self.f.profile.stat().st_size, size)
         self.age(self.f.profile, 8)
         side, opened = self.counted()
         self.assertEqual(opened, ["attributes.xml"])
-        self.assertEqual(texts(side), [("profile", SAME_LENGTH), ("user.cfg", OTHER), ("file", THIRD)])
+        self.assertEqual((first.enabled, side.enabled, side.port), (True, False, 3000))
         self.assertNotEqual(side.stamp["profile"], first.stamp["profile"])
-        self.assertEqual((side.stamp["user.cfg"], side.stamp["file"]), (first.stamp["user.cfg"], first.stamp["file"]))
+        self.assertEqual(side.stamp["user.cfg"], first.stamp["user.cfg"])
 
     def test_t3_a_fresh_write_is_opened_again_and_the_limit_that_stays(self):
-        self.all_three_aged()
+        self.both_aged()
         self.counted()
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, SAME_LENGTH)])     # written now: not settled
+        self.f.put_profile(off(SAME_LENGTH))     # written now: not settled
         for _ in range(2):
             side, opened = self.counted()
             self.assertEqual(opened, ["attributes.xml"])
-            self.assertEqual(texts(side)[0], ("profile", SAME_LENGTH))
+            self.assertIs(side.enabled, False)
         # The stated limit, pinned: content changed with the same write time and size, both aged, is
         # not seen.
         when = self.age(self.f.profile)
         side, opened = self.counted()
-        self.assertEqual((opened, texts(side)[0]), (["attributes.xml"], ("profile", SAME_LENGTH)))
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY)])
+        self.assertEqual((opened, side.enabled), (["attributes.xml"], False))
+        self.f.put_profile(on())
         os.utime(self.f.profile, ns=(when, when))
         side, opened = self.counted()
-        self.assertEqual((opened, texts(side)[0]), ([], ("profile", SAME_LENGTH)))
+        self.assertEqual((opened, side.enabled), ([], False))
 
     def test_t4_a_profile_cut_in_half_is_never_kept(self):
-        self.all_three_aged()
+        self.both_aged()
         self.counted()
         whole = self.f.profile.read_bytes()
         lib.write(self.f.profile, whole[:len(whole) // 2])
         self.age(self.f.profile, 9)
         for _ in range(2):
             side, opened = self.counted()
-            self.assertEqual((side.profile, opened), ("unreadable", ["attributes.xml"]))
-            self.assertNotIn(("profile", CANARY), texts(side))
+            self.assertEqual((side.profile, opened, side.enabled), ("unreadable", ["attributes.xml"], None))
         lib.write(self.f.profile, whole)
         self.age(self.f.profile, 8)
         side, opened = self.counted()
-        self.assertEqual((side.profile, opened, texts(side)[0]), ("read", ["attributes.xml"], ("profile", CANARY)))
+        self.assertEqual((side.profile, opened, side.enabled), ("read", ["attributes.xml"], True))
         side, opened = self.counted()
         self.assertEqual((side.profile, opened), ("read", []))
 
     def test_t5_a_deleted_profile_is_missing_without_an_open(self):
-        self.all_three_aged()
+        self.both_aged()
         self.counted()
         whole, st = self.f.profile.read_bytes(), self.f.profile.stat()
         self.f.profile.unlink()
         side, opened = self.counted()
         self.assertEqual((side.profile, opened, side.stamp["profile"]), ("missing", [], None))
-        self.assertEqual(texts(side), [("user.cfg", OTHER), ("file", THIRD)])
+        self.assertEqual((side.enabled, side.port), (None, 3000))
         # Back again, even with its old write time and size: what was kept did not outlive `missing`.
         lib.write(self.f.profile, whole)
         os.utime(self.f.profile, ns=(st.st_mtime_ns, st.st_mtime_ns))
         side, opened = self.counted()
-        self.assertEqual((side.profile, opened, texts(side)[0]), ("read", ["attributes.xml"], ("profile", CANARY)))
+        self.assertEqual((side.profile, opened, side.enabled), ("read", ["attributes.xml"], True))
 
     def test_t6_a_failed_stat_opens_the_files_as_today(self):
-        self.all_three_aged()
+        self.both_aged()
         first, _ = self.counted()
         with mock.patch.object(ta.os, "stat", side_effect=PermissionError(13, "denied")):
             side, opened = self.counted()
@@ -890,20 +733,8 @@ class OpenedOnlyWhenChanged(Case):
         side, opened = self.counted()
         self.assertEqual(opened, [])
 
-    def test_t7_no_global_of_the_module_holds_a_passphrase_in_plain(self):
-        self.all_three_aged()
-        self.counted()
-        self.counted()
-        self.assertEqual(len(ta._STORE), 3)
-        for kept in ta._STORE.values():
-            self.assertIsInstance(kept.digest.secret, ta.Secret)
-        for name, value in vars(ta).items():
-            text = repr(value)
-            for word in (CANARY, OTHER, THIRD, "walnut", "vanguard", "lantern"):
-                self.assertNotIn(word, text, name)
-
-    def test_t8_the_environment_is_read_at_every_call(self):
-        self.all_three_aged()
+    def test_t7_the_environment_is_read_at_every_call(self):
+        self.both_aged()
         debug, external = ta.SWITCHES["debug"][1], ta.SWITCHES["external"][1]
         side, _ = self.counted({debug: "1"})
         self.assertEqual((side.debug, side.external), (True, None))
@@ -912,132 +743,25 @@ class OpenedOnlyWhenChanged(Case):
         side, opened = self.counted({})
         self.assertEqual((side.debug, side.external, opened), (None, None, []))
 
-    def test_t9_a_ninth_file_drops_the_least_recently_used(self):
+    def test_t8_a_ninth_file_drops_the_least_recently_used(self):
         self.assertEqual(ta.STORE_MAX, 8)
         files = []
         for i in range(ta.STORE_MAX + 1):
-            where = self.f.data / ("kept%d.txt" % i)
-            lib.write(where, ("canary-%d\n" % i).encode())
+            where = self.f.live / ("kept%d.cfg" % i)
+            lib.write(where, ("%s = 300%d\n" % (ta.PORT[0], i)).encode())
             self.age(where)
             files.append(where)
         spy = Spy()
         with mock.patch.object(ta.winutil, "open_shared", spy.open_shared):
             for where in files:
-                got, _stamp, word = ta._read_kept(where, ta.RESCUE_CAP, ta._rescue_digest)
-                self.assertEqual((word, got.secret.reveal()), ("read", "canary-%s" % where.stem[4:]))
+                got, _stamp, word = ta._read_kept(where, ta.USER_CFG_CAP, ta._cfg_switches)
+                self.assertEqual((word, got), ("read", {ta.PORT[0]: "300" + where.stem[4:]}))
             self.assertEqual(list(ta._STORE), [str(w) for w in files[1:]])
-            ta._read_kept(files[1], ta.RESCUE_CAP, ta._rescue_digest)   # reused: now the most recent
-            ta._read_kept(files[0], ta.RESCUE_CAP, ta._rescue_digest)   # opened again: files[2] goes
+            ta._read_kept(files[1], ta.USER_CFG_CAP, ta._cfg_switches)   # reused: now the most recent
+            ta._read_kept(files[0], ta.USER_CFG_CAP, ta._cfg_switches)   # opened again: files[2] goes
         opens = [e[1] for e in spy.events if e[0] == "open"]
         self.assertEqual(opens, [w.name for w in files] + [files[0].name])
         self.assertEqual(list(ta._STORE), [str(w) for w in files[3:] + files[1:2] + files[:1]])
-
-
-# ---------------------------------------------------------------------------- read_switches (plan T1009 S4a)
-
-class Switches_Only(Case):
-    """`read_switches` (plan T1009 stage S4a, R-P7): the switches `read_game_side` gives for the same
-    files, no candidate, nothing of the passphrase in what it returns or in what the module keeps, and
-    R16's rule (an unchanged file opened once). Every passphrase is invented."""
-
-    age = staticmethod(OpenedOnlyWhenChanged.age)
-    all_three_aged = OpenedOnlyWhenChanged.all_three_aged
-    counted = OpenedOnlyWhenChanged.counted
-
-    def setUp(self):
-        super().setUp()
-        ta._forget()
-        self.addCleanup(ta._forget)
-
-    def switches(self, environ=None, around=None):
-        spy = Spy(around)
-        with mock.patch.object(ta.winutil, "open_shared", spy.open_shared):
-            side = ta.read_switches(self.f.live, {} if environ is None else environ)
-        return side, [e[1] for e in spy.events if e[0] == "open"]
-
-    def test_s1_the_same_switches_as_read_game_side(self):
-        cases = [
-            ([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1"), ("LocalServicesAccess", "external"),
-              ("GameTelemetryTriggerActions", "0"), ("GameTelemetryDebugInfo", "yes")],
-             "%s = %s\n%s = 3001\n" % (ta.PASSPHRASE_CVAR, OTHER, ta.PORT[0]), {}),
-            ([("GameTelemetryEnabled", "0")], "server.game.telemetry.enabled = 1\n", {"GRPC_CLIENT_SERVER_PORT": "4001"}),
-            ([], None, {"SERVER_GAME_TELEMETRY_ENABLED": "off"}),
-        ]
-        for i, (pairs, cfg, env) in enumerate(cases):
-            ta._forget()
-            self.f.cfg.unlink(missing_ok=True)
-            self.f.put_profile(pairs)
-            if cfg is not None:
-                self.f.put_cfg(cfg)
-            self.f.put_rescue(THIRD + "\n")
-            full = ta.read_game_side(self.f.live, self.f.data, env)
-            ta._forget()
-            only, _ = self.switches(env)
-            self.assertEqual(only.candidates, [], i)
-            for name in ("enabled", "port", "external", "triggers", "debug", "profile"):
-                self.assertEqual(getattr(only, name), getattr(full, name), (i, name))
-            self.assertEqual(only.stamp, dict(full.stamp, file=None), "no rescue file is looked for (%d)" % i)
-        self.f.profile.unlink()
-        self.f.cfg.unlink(missing_ok=True)
-        ta._forget()
-        side, opened = self.switches()
-        self.assertEqual((side.profile, side.enabled, side.port, opened), ("missing", None, None, []))
-        self.f.put_profile(data=b"<Attributes><Attr name=")
-        self.assertEqual(self.switches()[0].profile, "unreadable")
-
-    def test_s2_a_canary_passphrase_is_in_nothing_it_returns_or_keeps(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")])
-        self.f.put_cfg("%s = %s\n%s = 3000\n" % (ta.PASSPHRASE_CVAR, OTHER, ta.PORT[0]))
-        self.f.put_rescue(THIRD + "\n")
-        for where in (self.f.profile, self.f.cfg, self.f.rescue):
-            self.age(where)
-        for _ in range(3):
-            side, _ = self.switches()
-        self.assertEqual((side.enabled, side.port), (True, 3000))
-        with ta._STORE_LOCK:
-            kept = list(ta._STORE.items())
-        self.assertTrue(kept, "the reads are kept (R16)")
-        self.assertTrue(all(isinstance(k, tuple) and k[0] == "switches" for k, _ in kept), kept)
-        blob = repr(side) + repr(side._asdict()) + repr(kept)
-        for name, value in vars(ta).items():
-            if not name.startswith("__") and not callable(value) and not isinstance(value, type(ta)):
-                blob += repr(value)
-        for canary in (CANARY, OTHER, THIRD):
-            self.assertNotIn(canary, blob)
-        self.assertFalse(any(isinstance(v, ta.Secret) for _, kv in kept for v in (kv.digest.secret,)
-                             if kv.digest is not None), "no Secret is kept")
-
-    def test_s3_an_unchanged_file_is_opened_once_over_ten_calls(self):
-        self.f.put_profile([(ta.PASSPHRASE_ATTR, CANARY), ("GameTelemetryEnabled", "1")])
-        self.f.put_cfg("%s = 3000\n" % ta.PORT[0])
-        for where in (self.f.profile, self.f.cfg):
-            self.age(where)
-        opened = []
-        for _ in range(10):
-            side, names = self.switches()
-            opened += names
-        self.assertEqual(sorted(opened), ["attributes.xml", "user.cfg"])
-        self.assertEqual((side.enabled, side.port), (True, 3000))
-        self.f.put_cfg("%s = 3002\n" % ta.PORT[0])
-        self.age(self.f.cfg, 5)
-        side, names = self.switches()
-        self.assertEqual((names, side.port), (["user.cfg"], 3002), "a changed file is opened again")
-
-    def test_s4_the_two_reads_never_share_a_kept_read(self):
-        self.all_three_aged()
-        self.switches()
-        full, opened = self.counted()
-        self.assertEqual(texts(full), [("profile", CANARY), ("user.cfg", OTHER), ("file", THIRD)])
-        self.assertEqual(opened, ALL_OPENED, "read_game_side reads its own files: no switches-only read reused")
-        only, opened = self.switches()
-        self.assertEqual((only.candidates, opened), ([], []), "and the other way: its own kept read")
-
-    def test_s5_never_raises(self):
-        with mock.patch.object(ta, "_read", side_effect=RuntimeError("invented")):
-            self.f.put_profile([("GameTelemetryEnabled", "1")])
-            side = ta.read_switches(self.f.live, {})
-        self.assertEqual(side.candidates, [])
-        self.assertEqual(ta.read_switches(object(), {}).profile, "missing")
 
 
 if __name__ == "__main__":

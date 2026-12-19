@@ -127,14 +127,20 @@ class SdkStandIn:
     def fields(self): return self.fields_v
 
 
-def sampled(reader=None, source="sdk", texts=True):
+def sampled(reader=None, texts=True):
     """A Readouts on `reader` (an SdkStandIn) past the vehicle's settle second: its model."""
     clock = Clock()
-    r = ro.Readouts(None, None, reader=reader or SdkStandIn(), clock=clock, source=source, texts=texts)
+    r = ro.Readouts(reader=reader or SdkStandIn(), clock=clock, texts=texts)
     r.allow(True, port=50051)
     r.sample()
     clock.t += 2.0
     return r.sample()
+
+
+def without_stage_b(m):
+    """`m` as a model with none of stage B's keys, what `ro.clean` gives without the bridge's parts: the
+    payload for it is pinned to the one before stage B (test_views_fields, test_sysstats_server)."""
+    return {k: v for k, v in m.items() if k not in STAGE_B_KEYS}
 
 
 def b_of(m):
@@ -155,13 +161,10 @@ class TheModel(unittest.TestCase):
         m = ro.clean(s.snap, sdk={"contract": s.contract_v, "fields": s.fields_v, "texts": True})
         self.assertEqual(b_of(m), EXPECTED)
 
-    def test_the_old_readers_path_is_todays_model(self):
-        for source in ("own", "both"):
-            m = sampled(SdkStandIn(), source=source) if source == "own" else None
-            if m is not None:
-                self.assertEqual(set(m), TODAY_KEYS, source)
-        m = ro.clean(SdkStandIn().snap)            # no `sdk`: today's model
+    def test_clean_without_the_bridges_parts_has_none_of_stage_bs_keys(self):
+        m = ro.clean(SdkStandIn().snap)            # no `sdk`
         self.assertEqual(set(m), TODAY_KEYS)
+        self.assertEqual(set(without_stage_b(sampled())), TODAY_KEYS)
 
     def test_sdk_with_no_contract_and_no_fields(self):
         m = sampled(SdkStandIn(c={}, f={}))
@@ -358,7 +361,7 @@ class Privacy(trs.RoCase):
     """R-B1, R-B2 and R-B3 through a service turn."""
 
     def service_with(self, reader, **kw):
-        live = ro.Readouts(None, None, reader=reader, clock=Clock(), source="sdk")
+        live = ro.Readouts(reader=reader, clock=Clock())
         live.allow = lambda on, port=None, bridge=None: ro.Readouts.allow(live, True, 50051)
         svc = self.started(trs.RUN_A, live, **kw)
         for _ in range(3):
@@ -497,7 +500,7 @@ class EndToEnd(unittest.TestCase):
             first = json.loads(mock.stdout.readline().decode("utf-8"))
             port = int(first["addr"].rsplit(":", 1)[1])
             reader = sdk.SdkReader(live, game_running=lambda: True, default_port=port)
-            r = ro.Readouts(None, None, reader=reader, source="sdk")
+            r = ro.Readouts(reader=reader)
             r.allow(True, port)
             r.start()
             m, end = None, time.monotonic() + 15

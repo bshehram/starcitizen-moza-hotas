@@ -50,7 +50,7 @@ def main():
     threading.Thread(target=watch, daemon=True).start()
     say({"t": "hello", "bridge": "0.1.0", "sdk_tag": "sc-0.0.0-test", "sdk_commit": "000000000000",
          "schema": "sc.game.telemetry.v1"})
-    connected, n, seq = False, 0, 1000
+    connected, n = False, 0
     while True:
         plan = read(plan)
         if not plan["open"]:
@@ -66,7 +66,7 @@ def main():
             connected = True
         if plan["frames"] and not plan["hold"]:
             say({"t": "frame", "gap": 0, "frame": plan["frames"][n % len(plan["frames"])]})
-            n, seq = n + 1, seq + 1
+            n += 1
         time.sleep(1.0 / plan["rate"])
 
 

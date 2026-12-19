@@ -4,7 +4,7 @@ commands (plan T693 sections 5.2, 5.6 and 5.7; R6 to R12, R17, R20, R29 to R33, 
     python ffb/scffb.py run [--dry] [--trace] [--background] [--data DIR]
     python ffb/scffb.py status | stop [--data DIR]
     python ffb/scffb.py set KEY VALUE [--data DIR]     enabled, master, <effect>.on, <effect>.strength
-    python ffb/scffb.py replay FILE [--data DIR]       a trace of ours or a dashboard capture
+    python ffb/scffb.py replay FILE [--data DIR]       a trace of ours
 
 **The loop.** One thread. While the game is not running (`idle`) it wakes every IDLE_WAKE_S to see
 the stop file, looks at the settings and writes the status every 2 s, and looks at the process list
@@ -1208,29 +1208,11 @@ def format_call(call):
 
 
 def _replay_items(path):
-    """[(t, Inputs or snapshot, is_inputs, RigNow or None)] from a trace of ours or a dashboard
-    capture; a trace's stick lines are skipped."""
+    """[(t, Inputs, RigNow or None)] from a trace of ours; its stick lines are skipped."""
     with open(path, "rb") as fh:
         head = fh.read(16)
-    if not head.lstrip().startswith(b"{"):         # not JSON lines: a capture, or nothing
-        telemetry = sources._telemetry()
-        if not head.startswith(telemetry.CAPTURE_MAGIC):
-            raise ValueError("not a capture")
-        header, records = telemetry.read_capture(path)
-        schema = telemetry.schema_of_capture(header)
-        resp = schema.stream_response_type() if schema is not None else None
-        if resp is None:
-            raise ValueError("no schema")
-        from scdash import telemetry_readings
-        rdg = telemetry_readings.Readings(schema, resp)
-        out = []
-        for t, raw in records:
-            decoded = schema.decode_safe(resp, raw)
-            snap = rdg.build(decoded) if decoded is not None else None
-            if snap is not None:
-                snap.pop("events", None)
-                out.append((float(t), snap, False, None))
-        return out
+    if not head.lstrip().startswith(b"{"):         # not JSON lines
+        raise ValueError("not a trace")
     out = []
     with open(path, "r", encoding="utf-8") as fh:
         for line in fh:
@@ -1243,14 +1225,13 @@ def _replay_items(path):
             inputs = inputs_from_trace(obj)
             if inputs is None:
                 raise ValueError("not a trace line")
-            out.append((float(inputs.t), inputs, True, rig_from_trace(obj)))
+            out.append((float(inputs.t), inputs, rig_from_trace(obj)))
     return out
 
 
 def replay(path, cfg=None):
-    """Run a trace or a capture through the model, the effects and the governor onto a FakeBase at
-    the file's own times, a tick every TICK_S, with every flag that allows play; the base's calls,
-    as lines. A fresh effects state: nothing learned is used."""
+    """Run a trace through the effects and the governor onto a FakeBase at the file's own times, a
+    tick every TICK_S, with every flag that allows play; the base's calls, as lines. A fresh effects state: nothing learned is used."""
     items = _replay_items(path)
     if not items:
         return []
@@ -1259,7 +1240,6 @@ def replay(path, cfg=None):
     fake = FakeBase(clock, info=DRY_INFO)
     gov = governor.Governor(fake, clock)
     gov.open()
-    reader = model.Model()
     flag_kw = dict(switch=True if limits.SWITCH is not None else None,
                    knob=frozenset({limits.KNOB_DETENTS[0]}), front=True, waiting="")
     cfg = cfg if cfg is not None else settings_mod.DEFAULTS._replace(enabled=True)
@@ -1273,15 +1253,14 @@ def replay(path, cfg=None):
         fresh = {"ab6": [], "mtq": []}             # the presses of every line this tick took
         while i < len(items) and items[i][0] <= now + 1e-9:
             newest = items[i]
-            if newest[3] is not None:
-                fresh["ab6"].extend(newest[3].ab6_pressed or ())
-                fresh["mtq"].extend(newest[3].mtq_pressed or ())
+            if newest[2] is not None:
+                fresh["ab6"].extend(newest[2].ab6_pressed or ())
+                fresh["mtq"].extend(newest[2].mtq_pressed or ())
             i += 1
         inputs = age = rig = None
         if newest is not None:
             age = now - newest[0]
-            inputs = newest[1] if newest[2] else reader.read(newest[1], newest[0])
-            rig = newest[3]
+            inputs, rig = newest[1], newest[2]
             if rig is not None:                     # a line's presses count at one tick only
                 rig = rig._replace(
                     ab6_pressed=tuple(fresh["ab6"]) if rig.ab6_pressed is not None else None,
@@ -1411,7 +1390,7 @@ def cmd_replay(args):
     try:
         lines = replay(args.file, cfg)
     except (OSError, ValueError, KeyError, TypeError):
-        print("scffb: the file is not a trace or a capture this can read")
+        print("scffb: the file is not a trace this can read")
         return EXIT_FAILED
     for line in lines:
         print(line)
@@ -1439,7 +1418,7 @@ def register(subparsers):
     p.add_argument("value")
     data_arg(p)
     p.set_defaults(func=cmd_set)
-    p = subparsers.add_parser("replay", help="replay a trace or a capture through the effects")
+    p = subparsers.add_parser("replay", help="replay a trace through the effects")
     p.add_argument("file")
     data_arg(p)
     p.set_defaults(func=cmd_replay)

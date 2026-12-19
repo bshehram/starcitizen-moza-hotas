@@ -5,15 +5,16 @@ and `board.pick` and nowhere else: not to `state.json`, `status`, the service's 
 
 Tests 1 to 9 drive a `Service` in this process with a stand-in for `Readouts` (`Scripted`, or the
 real `Readouts` holding test_readouts' `StandIn` reader). Tests 10 and 11 run one background
-instance with the real reader against `PlayedStream` (test_service_helpers): a fake server in this
-process, a synthetic program file beside the instance's log, and the log line that announces it.
+instance with the real reader (`telemetry_sdk.SdkReader`) over `PlayedStream` (test_service_helpers): a
+stand-in bridge in the instance's data folder, an empty program file beside the instance's log, and the
+log line that announces the stream.
 
-**Nothing here connects to the game's port 2942.** Importing test_telemetry_fake refuses that port
-in this process; no log written here names it; and an instance takes its program file from beside
-its own log, where a test's temporary folder holds none unless a test writes it, and its gate stays
-shut without that file, whatever layout its data folder has cached (`TheGate`, `NoLayoutOrOff`: the
-review T077's D). The in-process cases put an empty file there (`RoCase.make`), which their
-stand-in readers never read, so that the gate can open.
+**Nothing here opens a connection.** The reader has none to open (its bridge does, and here that is the
+stand-in, which prints lines); no log written here names the game's port; and an instance takes its
+program file from beside its own log, where a test's temporary folder holds none unless a test writes
+it, and its gate stays shut without that file (`TheGate`, `NoLayoutOrOff`: the review T077's D). The
+in-process cases put an empty file there (`RoCase.make`), which their stand-in readers never read, so
+that the gate can open.
 Values looked for in files and logs are ones chance cannot produce (`h.STREAM_BALANCE`,
 `h.STREAM_SPEED`): a three-digit speed is in every time stamp."""
 import json
@@ -29,9 +30,9 @@ from unittest import mock
 
 import scdash_testlib as lib
 import test_service_helpers as h
-import test_telemetry_fake as fake          # noqa: F401 - also refuses port 2942 in this process
+import stream_lib as fake
 import test_readouts as rd
-from scdash import board as boardlib, config, readouts as ro, service, telemetry_proto as proto
+from scdash import board as boardlib, config, readouts as ro, service
 from scdash.service import Service
 from test_service import Case, Clock, Mono, Probe, answers, make_junction, run_in_thread, settings
 
@@ -74,8 +75,18 @@ def board(svc):
 _CLI = []
 
 
+SOURCE_LINES = "\n  Source    sdk (CIG's bridge feeds the page)\n  Bridge    "
+
+
+def condition_words(t):
+    """`cli_words()` without its two last lines, the source and the bridge, which every block has."""
+    text, sep, bridge = cli_words()(t).partition(SOURCE_LINES)
+    assert sep and "\n" not in bridge, (text, bridge)
+    return text
+
+
 def cli_words():
-    """scdash.py's `_telemetry_words`, the status line (the script loaded once, as a module)."""
+    """scdash.py's `_telemetry_words`, the status lines (the script loaded once, as a module)."""
     if not _CLI:
         import importlib.util
         spec = importlib.util.spec_from_file_location("scdash_cli_telemetry_test", str(h.SCRIPT))
@@ -476,12 +487,11 @@ class TheGate(RoCase):
                 mock.patch.object(service.config, "default_live", return_value=other):
             svc = self.make(game_process="scdashstandin_x.exe", live=str(other))
         self.assertEqual(len(made), 1)
-        self.assertEqual(Path(made[0]["exe_path"]), self.inst.log.parent / "Bin64" / "scdashstandin_x.exe")
-        self.assertEqual(Path(made[0]["cache_path"]), svc.paths.data / "telemetry" / "schema.json")
-        self.assertEqual(made[0]["cache_write"], svc._write_layout)
+        self.assertEqual(svc._ro_exe, self.inst.log.parent / "Bin64" / "scdashstandin_x.exe")
+        self.assertEqual(Path(made[0]["live_dir"]), self.inst.log.parent, "the folder the bridge is told")
         with mock.patch.object(service.readoutslib, "Readouts", side_effect=lambda **kw: made.append(kw) or Scripted()):
-            self.make(data=self.inst.dir / "odd", game_process=r"..\..\elsewhere\StarCitizen.exe")
-        self.assertEqual(Path(made[1]["exe_path"]), self.inst.log.parent / "Bin64" / "StarCitizen.exe",
+            svc = self.make(data=self.inst.dir / "odd", game_process=r"..\..\elsewhere\StarCitizen.exe")
+        self.assertEqual(svc._ro_exe, self.inst.log.parent / "Bin64" / "StarCitizen.exe",
                          "only the setting's name is used: the file stays beside the log")
 
     def test_no_game_process_no_gate(self):
@@ -579,20 +589,14 @@ class TheGate(RoCase):
         self.assertEqual(len(st.allows()), turns + 1, "one allow() a turn, the busy ones included")
         self.assertEqual(st.allows()[turns - 1], (True, PORT_A), "opened while still catching up")
 
-    def test_no_program_file_no_gate_though_a_layout_is_cached(self):
-        """The reader takes a layout cached in the data folder when the program file is missing
-        (telemetry_proto's "stale-cache"), so the gate itself asks that the program file exists
-        (the review T077, D: an instance whose data folder held a cache connected with none)."""
-        stream = h.PlayedStream(self.inst.dir / "elsewhere", "made.exe")    # a real layout, cached here
-        self.addCleanup(stream.cleanup)
-        cache = self.inst.data / "telemetry" / "schema.json"
-        self.assertEqual(proto.load_schema(str(stream.exe), str(cache))[1], "read")
-        self.assertTrue(cache.is_file())
+    def test_no_program_file_no_gate(self):
+        """With a bridge that passes its check in the data folder, the gate itself still asks that the
+        game's program file exists (the review T077, D)."""
+        h.PlayedStream(self.inst.dir, "another.exe")                # the stand-in bridge, and no game program
         svc = self.started(announced(PORT_A, RUN_A[:20000]), program=False)   # the service's own reader
         exe = svc._ro_exe
         self.assertEqual(exe, self.inst.log.parent / "Bin64" / config.DEFAULTS["game_process"])
-        self.assertEqual(proto.load_schema(str(exe), str(cache))[1], "stale-cache",
-                         "without the gate's look, this layout would be used")
+        self.assertTrue(svc.readouts.bridge_built(), "the bridge itself is fine")
         self.turn(svc, 3)
         self.assertIs(svc.readouts.status()["allowed"], False, "never allowed")
         t = svc.status()["telemetry"]
@@ -632,7 +636,7 @@ class StatusAndLog(RoCase):
     def test_status_and_the_log_hold_no_reading_and_name_both_ports(self):
         clock = rd.Clock()
         reader = rd.StandIn()
-        real = ro.Readouts(None, None, reader=reader, clock=clock)
+        real = ro.Readouts(reader=reader, clock=clock)
         svc = self.started(announced(PORT_A, RUN_A[:20000]), real)
         reader.snap = rd.snap(rd.seated(cls="ZQCLASS_Unique99", entity="ZQENTITY_Unique77", speed=float(SPEED),
                                         fuel=0.4321, cm=(77, 66)))
@@ -649,8 +653,7 @@ class StatusAndLog(RoCase):
         self.assertEqual(t["port"], PORT_A, "the log's port")
         self.assertEqual(t["reader"]["port"], 2942, "the reader's own (the stand-in's, which connects nowhere)")
         self.assertEqual((t["announced"], t["condition"], t["enabled"], t["why_off"]), (True, "streaming", True, None))
-        self.assertEqual(set(t), {"enabled", "why_off", "announced", "port", "condition", "detail", "stale_turns",
-                                  "lost", "reader"})
+        self.assertEqual(set(t), BLOCK_KEYS)
         self.assertIsNone(t["detail"])
         text = json.dumps(s) + svc.paths.log.read_text(encoding="utf-8")
         for v in SECRETS + ("ZQCLASS", "ZQENTITY"):
@@ -666,17 +669,20 @@ class StatusAndLog(RoCase):
         self.turn(svc, 2)
         seen.append(svc.status()["telemetry"]["condition"])
         self.inst.write_log(first_line("2026-11-27T01:00:00.000Z") + announcement(PORT_B, b"<2026-11-27T01:00:05.000Z>"))
-        st.state = "no-schema"
-        st.reason = "no telemetry descriptors in the program file or cache"
+        st.state, st.reason = "no bridge", "not built"
         self.turn(svc)
         seen.append(svc.status()["telemetry"]["condition"])
+        svc._ro_exe.unlink()
+        self.turn(svc)
+        seen.append(svc.status()["telemetry"]["condition"])
+        svc._ro_exe.write_bytes(b"")
         st.state, st.reason = "waiting", "no answer on port %d (refused or timed out)" % PORT_B
         self.turn(svc)
         seen.append(svc.status()["telemetry"]["condition"])
         st.model = rd.model("pilot", stale=True)
         self.turn(svc)
         seen.append(svc.status()["telemetry"]["condition"])
-        self.assertEqual(seen, ["idle", "not announced", "no layout", "waiting", "streaming"])
+        self.assertEqual(seen, ["idle", "not announced", "no bridge", "no layout", "waiting", "streaming"])
         self.assertEqual(svc.status()["telemetry"]["stale_turns"], 1)
         st.model = None
         self.turn(svc)
@@ -685,11 +691,12 @@ class StatusAndLog(RoCase):
         words = [re.search(r"telemetry: ([a-z ]+?)(?: \(|$)", x).group(1) for x in lines]
         # No "idle" line first: the condition starts as "idle", so a first turn without the game
         # logs nothing (it came after the first message, and raced test_replay: the review T077, A).
-        self.assertEqual(words, ["not announced", "no layout", "waiting", "streaming", "waiting"])
+        self.assertEqual(words, ["not announced", "no bridge", "no layout", "waiting", "streaming", "waiting"])
         self.assertIn("the log's announcement is from before this run of the game", lines[0])
         self.assertIn("port %d" % PORT_B, lines[1])
-        self.assertIn("no telemetry descriptors", lines[1])
-        self.assertIn("no answer on port %d" % PORT_B, lines[2])
+        self.assertIn("not built", lines[1])
+        self.assertIn("no program file beside the game's log", lines[2])
+        self.assertIn("no answer on port %d" % PORT_B, lines[3])
 
     def test_a_first_turn_without_the_game_logs_nothing(self):
         """The first message goes out in start_reading() (no game); the loop's first turn comes
@@ -719,9 +726,9 @@ class StatusAndLog(RoCase):
         self.assertNotIn("game not running", lines[0])
         t = svc.status()["telemetry"]
         self.assertEqual(t["condition"], "waiting")
-        self.assertEqual(cli_words()(t), "waiting on port %d" % PORT_A)
+        self.assertEqual(condition_words(t), "waiting on port %d" % PORT_A)
         st.state, st.reason = "waiting", "no answer on port %d (refused or timed out)" % PORT_A
-        self.assertEqual(cli_words()(svc.status()["telemetry"]),
+        self.assertEqual(condition_words(svc.status()["telemetry"]),
                          "waiting: no answer on port %d (refused or timed out)" % PORT_A, "a reason of its own is said")
 
     def test_thirty_flips_log_twenty_one_lines_and_a_new_run_of_the_game_logs_again(self):
@@ -776,7 +783,7 @@ class StatusLine(unittest.TestCase):
     """`scdash.py status` prints one line from the block (`_telemetry_words`)."""
 
     def test_one_line_for_each_condition(self):
-        w = cli_words()
+        w = condition_words
         reader = {"state": "waiting", "reason": "no answer on port 50123 (refused or timed out)", "connected": False}
         self.assertEqual(w({"condition": "streaming", "port": 50123, "reader": {"stale": False}}), "streaming on port 50123")
         self.assertEqual(w({"condition": "streaming", "port": 50123, "reader": {"stale": True}, "stale_turns": 3}),
@@ -784,12 +791,8 @@ class StatusLine(unittest.TestCase):
         self.assertEqual(w({"condition": "waiting", "port": 50123, "reader": reader}),
                          "waiting: no answer on port 50123 (refused or timed out)")
         self.assertEqual(w({"condition": "waiting", "port": 50123,
-                            "reader": {"state": "connected", "reason": "", "connected": True, "snapshots": 0}}),
-                         "waiting on port 50123: connected, nothing received yet")
-        self.assertEqual(w({"condition": "waiting", "port": 50123,
-                            "reader": {"state": "connected", "reason": "", "connected": True, "snapshots": 7}}),
-                         "waiting on port 50123: connected, 7 message(s) received, none read yet",
-                         "received but none read is not 'nothing received' (the review T077, F3)")
+                            "reader": {"state": "streaming", "reason": "", "connected": True}}),
+                         "waiting on port 50123: connected")
         self.assertEqual(w({"condition": "waiting", "port": 50123,
                             "reader": {"state": "idle", "reason": "game not running", "connected": False}}),
                          "waiting on port 50123", "a reason the reader gave while the gate was shut is not said (F1)")
@@ -806,14 +809,29 @@ class StatusLine(unittest.TestCase):
                             "detail": "telemetry.enabled in config.json is not true or false; a wrong value means off"}),
                          "off: telemetry.enabled in config.json is not true or false; a wrong value means off")
         self.assertEqual(w({"condition": "idle", "reader": reader}), "idle: the game is not running")
-        self.assertEqual(w({"condition": "no layout", "reader": {"reason": "no telemetry descriptors in the program file or cache"}}),
-                         "no layout to read the stream with: no telemetry descriptors in the program file or cache")
+        self.assertEqual(w({"condition": "no bridge", "reader": {"reason": "hash differs"}}),
+                         "no bridge: CIG's bridge cannot run: hash differs")
         self.assertEqual(w({"condition": "off", "why_off": "config", "reader": None}),
                          "off in config.json (telemetry.enabled is false)")
         self.assertEqual(w({"condition": "off", "why_off": "replay", "reader": None}), "not in a replay")
         self.assertEqual(w({"condition": "off", "why_off": "no log", "reader": None}), "off: no log is followed")
         self.assertEqual(w({"condition": "streaming", "port": 50123, "reader": {}, "lost": 2}),
                          "streaming on port 50123; lost 2 time(s) while announced")
+
+    def test_the_source_and_the_bridge_under_every_condition_and_no_count_of_gaps(self):
+        """The bridge's `gap_total` is the stream's normal sampling (frames the game built and did not send),
+        not frames lost, so `status` prints no count of it (the lead's correction to plan T1009 4.7)."""
+        w = cli_words()
+        self.assertEqual(w({"condition": "idle", "reader": None}),
+                         "idle: the game is not running" + SOURCE_LINES + "none made")
+        br = {"state": "streaming", "reason": "", "bridge": {"sdk_tag": "sc-5.0.0-1"}, "frames": 57253,
+              "gap_total": 81868, "exits": 1}
+        text = w({"condition": "streaming", "port": 50123, "reader": {"bridge": br, "gap_total": 81868}})
+        self.assertEqual(text, "streaming on port 50123" + SOURCE_LINES + "streaming; sdk sc-5.0.0-1; frames 57253; exits 1")
+        self.assertNotIn("gap", text)
+        self.assertNotIn("81868", text)
+        text = w({"condition": "no bridge", "reader": {"reason": "exits", "bridge": dict(br, state="no bridge", reason="exits", bridge=None)}})
+        self.assertTrue(text.endswith(SOURCE_LINES + "no bridge (exits); sdk ?; frames 57253; exits 1"), text)
 
 
 # ---------------------------------------------------------------------------- the switch fails closed
@@ -916,7 +934,7 @@ class TheSwitch(RoCase):
             self.assertEqual((t["enabled"], t["why_off"], t["condition"], t["reader"]), (False, "config", "off", None))
             self.assertEqual(t["detail"], s["telemetry"]["refused"], name)
             self.assertEqual(json.loads(json.dumps(svc.status()))["telemetry"]["detail"], t["detail"], "--json has it")
-            self.assertEqual(cli_words()(t), "off: " + t["detail"], name)
+            self.assertEqual(condition_words(t), "off: " + t["detail"], name)
             lines = self.log_lines(svc, r"telemetry: ")
             self.assertEqual(len(lines), 1, (name, lines))
             self.assertIn("WARNING telemetry: not read (%s)" % t["detail"], lines[0])
@@ -1001,50 +1019,16 @@ class TheStop(RoCase):
         self.assertEqual(self.log_lines(svc, r"telemetry: the stream's reader had not ended"), [])
 
 
-# ---------------------------------------------------------------------------- 9. the writer and the sweep
+# ---------------------------------------------------------------------------- 9. the sweep
 
-class WriterAndSweep(RoCase):
-    LAYOUT = {"format": 1, "exe": {"path": "x", "size": 1, "mtime_ns": 1}, "schema": {"files": []}}
-
-    def test_the_writer_from_another_thread_leaves_no_temporary_file(self):
-        svc = self.make()
-        target = svc.paths.telemetry / "schema.json"
-        got = []
-        th = threading.Thread(target=lambda: got.append(svc._write_layout(str(target), self.LAYOUT)))
-        th.start()
-        th.join(10)
-        self.assertEqual(got, [True])
-        self.assertEqual(service.read_json(target), self.LAYOUT)
-        self.assertEqual(os.listdir(svc.paths.telemetry), ["schema.json"])
-        self.assertEqual(svc.readouts._reader.cache_write, svc._write_layout, "the service's writer is the reader's")
-
-    def test_the_writer_writes_nothing_through_a_junction(self):
-        svc = self.make()
-        svc.paths.data.mkdir(parents=True, exist_ok=True)
-        elsewhere = self.inst.dir / "elsewhere"
-        elsewhere.mkdir()
-        if not make_junction(svc.paths.telemetry, elsewhere):
-            self.skipTest("no junction could be made here")
-        self.assertIs(svc._write_layout(str(svc.paths.telemetry / "schema.json"), self.LAYOUT), False)
-        self.assertEqual(os.listdir(elsewhere), [])
-        self.assertIs(svc._write_layout(str(self.inst.dir / "outside.json"), self.LAYOUT), False,
-                      "nor outside the data folder")
-        self.assertFalse((self.inst.dir / "outside.json").exists())
-
-    def test_a_write_that_raises_is_false_and_one_error(self):
-        svc = self.make()
-        errors = svc.errors
-        with mock.patch.object(service, "write_json", side_effect=OSError("disk gone")):
-            self.assertIs(svc._write_layout(str(svc.paths.telemetry / "schema.json"), self.LAYOUT), False)
-        self.assertEqual(svc.errors, errors + 1)
-
+class Sweep(RoCase):
     def test_the_start_sweeps_data_telemetry(self):
         self.inst.write_log(RUN_A)
         folder = self.inst.data / "telemetry"
         folder.mkdir(parents=True)
         stale = folder / ".scdash-tmp-999999999-0badf00d-schema.json.tmp"
         stale.write_text("half", encoding="utf-8")
-        kept = folder / "schema.json"
+        kept = folder / "kept.json"                        # any other file there: an old capture, say
         kept.write_text("{}", encoding="utf-8")
         svc = self.make(running=False)
         t, out = run_in_thread(svc)
@@ -1112,7 +1096,7 @@ class Instance(unittest.TestCase):
     def stream(self, **kw):
         s = h.PlayedStream(self.inst.dir, self.game.name, **kw)
         self.addCleanup(s.cleanup)
-        self.assertNotEqual(s.port, fake.GAME_PORT)
+        self.assertNotEqual(s.port, service.READOUTS_DEFAULT_PORT)
         return s
 
     def spawn(self, stream):
@@ -1143,6 +1127,8 @@ class EndToEnd(Instance):
         st = status_of(port)
         self.assertEqual(st["telemetry"]["condition"], "streaming")
         self.assertEqual(st["telemetry"]["port"], s.port)
+        self.assertEqual(len(s.starts), 1)
+        self.assertIn("127.0.0.1:%d" % s.port, s.starts[0], "the bridge is given the announced port")
         # Silent: stale within 6 s, the block gone within 16 s.
         s.silent()
         ok, took = self.wait(lambda: (ro_block(port) or {}).get("stale") is True, 6)
@@ -1171,10 +1157,11 @@ class EndToEnd(Instance):
         s.reopen()
         ok, took = self.wait(lambda: (ro_block(port) or {}).get("ship"), 30)
         self.assertTrue(ok, "the stream did not come back")
-        self.note("reopen to back (the retry ladder)", took)
+        self.note("reopen to back", took)
+        self.assertEqual(len(s.starts), 1, "the same bridge all along")
         folder = self.inst.data / "telemetry"
-        self.assertTrue((folder / "schema.json").is_file())
-        self.assertEqual(sorted(os.listdir(folder)), ["schema.json"], "no temporary file beside it")
+        self.assertEqual(sorted(os.listdir(folder)), ["build.json", service.FENCED_BRIDGE],
+                         "the service writes nothing there: no layout cache, no comparison, no capture")
         text = json.dumps(status_of(port)) + (self.inst.data / "service.log").read_text(encoding="utf-8")
         for v in SECRETS:
             self.assertNotIn(v, text)
@@ -1187,7 +1174,7 @@ class EndToEnd(Instance):
 
 
 class NoLayoutOrOff(Instance):
-    def test_no_program_file_no_connection_and_no_layout(self):
+    def test_no_program_file_no_bridge(self):
         s = self.stream(program=False)
         s.seat()
         self.spawn(s)
@@ -1196,38 +1183,15 @@ class NoLayoutOrOff(Instance):
         self.assertTrue(ok, (status_of(port) or {}).get("telemetry"))
         self.note("no layout seen", took)
         time.sleep(max(0.0, 8 - took))
-        self.assertEqual(s.connections, 0)
+        self.assertEqual(s.starts, [])
         t = status_of(port)["telemetry"]
         self.assertEqual((t["condition"], t["announced"], t["port"]), ("no layout", True, s.port))
         self.assertEqual(t["detail"], "no program file beside the game's log", "the gate's own look (T077, D)")
-        self.assertEqual(t["reader"]["connects"], 0)
+        self.assertEqual((t["reader"]["starts"], t["reader"]["allowed"]), (0, False))
         r = h.cli("status", "--data", self.inst.data)
         self.assertRegex(r.stdout, r"Telemetry +no layout to read the stream with: no program file beside the game's log")
 
-    def test_a_cached_layout_and_no_program_file_no_connection(self):
-        """The data folder holds a good layout cache (`data/telemetry/schema.json`, made from this
-        stream's own program file, which is then deleted): with no program file beside the log the
-        instance connects to nothing (the review T077, D: it connected, `schema_how` stale-cache)."""
-        s = self.stream()
-        cache = self.inst.data / "telemetry" / "schema.json"
-        self.assertEqual(proto.load_schema(str(s.exe), str(cache))[1], "read")
-        s.exe.unlink()
-        self.assertEqual(proto.load_schema(str(s.exe), str(cache))[1], "stale-cache", "the reader would use it")
-        s.seat()
-        self.spawn(s)
-        port = self.inst.port
-        ok, took = self.wait(lambda: ((status_of(port) or {}).get("telemetry") or {}).get("condition") == "no layout", 8)
-        self.assertTrue(ok, (status_of(port) or {}).get("telemetry"))
-        time.sleep(max(0.0, 8 - took))
-        self.assertEqual(s.connections, 0)
-        t = status_of(port)["telemetry"]
-        self.assertEqual((t["condition"], t["detail"], t["reader"]["allowed"]),
-                         ("no layout", "no program file beside the game's log", False))
-        self.assertEqual(t["reader"]["connects"], 0)
-        r = h.cli("status", "--data", self.inst.data)
-        self.assertRegex(r.stdout, r"Telemetry +no layout to read the stream with: no program file beside the game's log")
-
-    def test_a_damaged_config_json_at_the_start_no_connection(self):
+    def test_a_damaged_config_json_at_the_start_no_bridge(self):
         """The user's decision (2026-11-29): a config.json the service cannot read at its start
         leaves the stream alone, whatever it says; `status` and one log line say why."""
         s = self.stream()
@@ -1237,7 +1201,7 @@ class NoLayoutOrOff(Instance):
         self.spawn(s)
         port = self.inst.port
         time.sleep(3)
-        self.assertEqual(s.connections, 0)
+        self.assertEqual(s.starts, [])
         t = status_of(port)["telemetry"]
         self.assertEqual((t["condition"], t["why_off"], t["enabled"], t["reader"]), ("off", "config", False, None))
         self.assertIn("config.json could not be read at the start (not JSON)", t["detail"])
@@ -1246,7 +1210,7 @@ class NoLayoutOrOff(Instance):
         r = h.cli("status", "--data", self.inst.data)
         self.assertRegex(r.stdout, r"Telemetry +off: config.json could not be read at the start")
 
-    def test_the_setting_off_no_connection(self):
+    def test_the_setting_off_no_bridge(self):
         s = self.stream()
         s.seat()
         self.inst.data.mkdir(parents=True, exist_ok=True)
@@ -1254,10 +1218,11 @@ class NoLayoutOrOff(Instance):
         self.spawn(s)
         port = self.inst.port
         time.sleep(8)
-        self.assertEqual(s.connections, 0)
+        self.assertEqual(s.starts, [])
         t = status_of(port)["telemetry"]
         self.assertEqual((t["condition"], t["why_off"], t["enabled"], t["reader"]), ("off", "config", False, None))
-        self.assertFalse((self.inst.data / "telemetry").exists())
+        self.assertEqual(sorted(os.listdir(self.inst.data / "telemetry")), ["build.json", service.FENCED_BRIDGE],
+                         "only what the test put there")
         r = h.cli("status", "--data", self.inst.data)
         self.assertRegex(r.stdout, r"Telemetry +off in config.json")
 
@@ -1265,14 +1230,14 @@ class NoLayoutOrOff(Instance):
 
 # ---------------------------------------------------------------------------- 5.0: the game's side (plan T981 A4)
 
-OLD_KEYS = {"enabled", "why_off", "announced", "port", "condition", "detail", "stale_turns", "lost", "reader"}
-SIDE_KEYS = {"enabled", "port", "external", "triggers", "debug", "profile"}
+BLOCK_KEYS = {"enabled", "why_off", "announced", "port", "condition", "detail", "stale_turns", "lost", "reader", "source"}
+SIDE_KEYS = {"enabled", "port", "external", "triggers", "debug", "profile", "built"}
 
 
-def side(found=1, enabled=None, port=None, external=None, triggers=None):
-    """What `Readouts.game_side()` gives: the reader's six words and `found`."""
+def side(built=True, enabled=None, port=None, external=None, triggers=None):
+    """What `Readouts.game_side()` gives: the game's six switches and whether the bridge may run."""
     return {"enabled": enabled, "port": port, "external": external, "triggers": triggers, "debug": None,
-            "profile": "read", "found": found}
+            "profile": "read", "built": built}
 
 
 class Sided(Scripted):
@@ -1313,52 +1278,53 @@ class GameSideGate(RoCase):
         return svc, st
 
     def test_the_game_s_side_opens_the_gate_without_a_log_line(self):
-        svc, st = self.sided(side(found=1))
+        svc, st = self.sided(side())
         self.assertEqual(st.opened()[-1:], [2942], "no port of its own: 2942")
         t = svc.status()["telemetry"]
-        self.assertEqual((t["condition"], t["port"], t["announced"], t["found"]), ("waiting", 2942, False, 1))
-        self.assertEqual(set(t), OLD_KEYS | {"game_side", "found"})
+        self.assertEqual((t["condition"], t["port"], t["announced"], t["source"]), ("waiting", 2942, False, "sdk"))
+        self.assertEqual(set(t), BLOCK_KEYS | {"game_side"})
         self.assertEqual(set(t["game_side"]), SIDE_KEYS)
         self.assertIn("telemetry: waiting (port 2942)", self.log_lines(svc)[-1])
-        sd = side(found=2, port=3001)
+        sd = side(port=3001)
         sd.update(extra="canary-walnut-harbor", profile="canary-walnut-harbor", debug="canary-walnut-harbor")
         svc2, st2 = self.sided(sd)
         self.assertEqual(st2.opened()[-1:], [3001], "the game's side's own port")
         t = svc2.status()["telemetry"]
-        self.assertEqual(set(t["game_side"]), SIDE_KEYS, "only the six words are kept")
+        self.assertEqual(set(t["game_side"]), SIDE_KEYS, "only the seven words are kept")
         self.assertEqual((t["game_side"]["profile"], t["game_side"]["debug"]), (None, None), "each value checked again")
         self.assertNotIn("canary", json.dumps(svc2.status()) + svc2.paths.log.read_text(encoding="utf-8"))
         # The log's announcement still comes first.
-        svc3, st3 = self.sided(side(found=1, port=3001), data=announced(PORT_A, RUN_A[:20000]))
+        svc3, st3 = self.sided(side(port=3001), data=announced(PORT_A, RUN_A[:20000]))
         self.assertEqual(set(st3.opened()), {PORT_A})
 
     def test_each_input_shut_alone_keeps_it_shut(self):
-        svc, st = self.sided(side(found=1), running=False)
+        svc, st = self.sided(side(), running=False)
         self.assertEqual((st.opened(), st.side_reads, svc.status()["telemetry"]["condition"]), ([], 0, "idle"))
-        svc, st = self.sided(side(found=1), program=False)
+        svc, st = self.sided(side(), program=False)
         t = svc.status()["telemetry"]
         self.assertEqual((st.opened(), t["condition"], t["detail"]),
                          ([], "no layout", "no program file beside the game's log"))
-        svc, st = self.sided(side(found=1, enabled=False))
+        svc, st = self.sided(side(enabled=False))
         t = svc.status()["telemetry"]
         self.assertEqual((st.opened(), t["condition"]), ([], "off in game"))
-        self.assertEqual(cli_words()(t), "Telemetry off in the game's options")
+        self.assertEqual(condition_words(t), "Telemetry off in the game's options")
         self.assertIn("telemetry: off in game (the game's side says Game Telemetry is off)", self.log_lines(svc)[-1])
-        svc, st = self.sided(side(found=0))
-        self.assertEqual((st.opened(), svc.status()["telemetry"]["condition"]), ([], "not announced"))
+        svc, st = self.sided(side(built=False))
+        t = svc.status()["telemetry"]
+        self.assertEqual((st.opened(), t["condition"], t["detail"]), ([], "not announced", "CIG's bridge is not built"))
         svc, st = self.sided(None)                               # a reader made without the game's folder
         t = svc.status()["telemetry"]
         self.assertEqual((st.opened(), t["condition"]), ([], "not announced"))
-        self.assertEqual(set(t), OLD_KEYS, "today's block")
+        self.assertEqual(set(t), BLOCK_KEYS, "no game's side read")
 
-    def test_a_4_10_folder_never_opens_the_gate_without_the_log(self):
-        """The real `Readouts`, made with this test's folder as the game's: no profile, no user.cfg,
-        no passphrase file, so nothing found; the gate is today's, and so are its log lines."""
+    def test_without_a_built_bridge_only_the_log_opens_the_gate(self):
+        """The real `Readouts`, its reader with no bridge program: made without the game's folder it reads no
+        game's side; with this test's folder (no profile, no user.cfg) it reads one that names nothing and
+        says the bridge is not built. Either way the log's line alone opens the gate."""
         lines = {}
-        for name, live in (("today", None), ("4.10 folder", self.inst.dir)):
+        for name, live in (("no folder", None), ("a folder", self.inst.dir)):
             with no_side_environment():
-                real = ro.Readouts(None, None, reader=rd.StandIn(), clock=rd.Clock(), live_dir=live,
-                                   data_dir=self.inst.data if live else None)
+                real = ro.Readouts(live_dir=live, reader=rd.StandIn(), clock=rd.Clock())
                 svc, _ = self.sided(None, readouts=real, data=FIRST + b"\n")
                 svc.mono.t += 30
                 self.turn(svc, 3)
@@ -1371,18 +1337,19 @@ class GameSideGate(RoCase):
                 self.assertTrue(real.allowed(), name + ": the log's line opens it as today")
                 lines[name] += [x.split(" INFO ", 1)[1] for x in self.log_lines(svc)][len(lines[name]):]
             svc.request_stop()
-        self.assertEqual(lines["4.10 folder"], lines["today"])
-        self.assertEqual(lines["today"][0], "telemetry: not announced")
+        self.assertEqual(lines["no folder"][0], "telemetry: not announced")
+        self.assertEqual(lines["a folder"][0], "telemetry: not announced (CIG's bridge is not built)")
+        self.assertEqual(lines["a folder"][1:], lines["no folder"][1:])
 
     def test_read_at_most_every_5_s_only_while_the_game_runs_and_the_gate_is_shut(self):
-        svc, st = self.sided(side(found=0))
+        svc, st = self.sided(side(built=False))
         self.turn(svc, 3)
         self.assertEqual(st.side_reads, 1)
         svc.mono.t += 4.9
         self.turn(svc)
         self.assertEqual(st.side_reads, 1)
         svc.mono.t += 0.2
-        st.side = side(found=1)
+        st.side = side()
         self.turn(svc)
         self.assertEqual((st.side_reads, st.opened()[-1:]), (2, [2942]), "read again, and the gate opened")
         for _ in range(4):
@@ -1398,19 +1365,19 @@ class GameSideGate(RoCase):
         self.assertNotIn("game_side", svc.status()["telemetry"])
 
     def test_the_reader_s_refused_and_off_in_game(self):
-        svc, st = self.sided(side(found=1))
+        svc, st = self.sided(side())
         st.state, st.reason = "refused", "the game refused the passphrase from profile"
         self.turn(svc)
         t = svc.status()["telemetry"]
         self.assertEqual(t["condition"], "refused")
-        self.assertEqual(cli_words()(t), "Telemetry refused on port 2942: the game refused the passphrase from profile")
+        self.assertEqual(condition_words(t), "Telemetry refused on port 2942: the game refused the passphrase from profile")
         self.assertIn("telemetry: refused (port 2942; the game refused the passphrase from profile)",
                       self.log_lines(svc)[-1])
         st.state, st.reason = "off in game", "the game's server answers and its telemetry service is off"
         self.turn(svc)
         t = svc.status()["telemetry"]
         self.assertEqual(t["condition"], "off in game")
-        self.assertEqual(cli_words()(t), "Telemetry off in the game's options")
+        self.assertEqual(condition_words(t), "Telemetry off in the game's options")
         self.assertIn("telemetry: off in game (port 2942; the game's server answers and its telemetry service is off)",
                       self.log_lines(svc)[-1])
         st.model = rd.model("pilot")
@@ -1419,17 +1386,17 @@ class GameSideGate(RoCase):
 
     def test_each_caution_once_per_run_of_the_game(self):
         pattern = r" WARNING telemetry: caution: "
-        svc, st = self.sided(side(found=0, triggers=True, external=True))
+        svc, st = self.sided(side(built=False, triggers=True, external=True))
         for _ in range(3):
             svc.mono.t += 10
             self.turn(svc)
         got = self.log_lines(svc, pattern)
         self.assertEqual([x.split("caution: ", 1)[1] for x in got],
                          ["the game's Trigger Actions option is on", "the game's local services accept other computers"])
-        words = cli_words()(svc.status()["telemetry"])
+        words = condition_words(svc.status()["telemetry"])
         self.assertEqual(words.splitlines()[1:], ["  Caution   the game's Trigger Actions option is on",
                                                   "  Caution   the game's local services accept other computers"])
-        st.side = side(found=1, triggers=True, external=True)    # the gate opens: still once
+        st.side = side(triggers=True, external=True)    # the gate opens: still once
         svc.mono.t += 10
         self.turn(svc, 3)
         self.assertEqual(len(self.log_lines(svc, pattern)), 2)
@@ -1438,22 +1405,21 @@ class GameSideGate(RoCase):
         svc.probe.on = True
         self.turn(svc)
         self.assertEqual(len(self.log_lines(svc, pattern)), 4, "the next run of the game says them again")
-        svc, st = self.sided(side(found=1, triggers=False, external=None))
+        svc, st = self.sided(side(triggers=False, external=None))
         self.turn(svc, 2)
         self.assertEqual(self.log_lines(svc, pattern), [])
-        self.assertEqual(len(cli_words()(svc.status()["telemetry"]).splitlines()), 1)
+        self.assertEqual(len(condition_words(svc.status()["telemetry"]).splitlines()), 1)
 
 
 class CanaryRun(Instance):
-    """A whole run of a background instance against a played stream that wants a passphrase, the
-    invented `canary-walnut-harbor` in an invented profile beside the instance's log, the port in
-    an invented user.cfg, and no announcement in the log: the gate opens by the game's side, the
-    passphrase reaches the request, and it is in no file the run wrote, no `/api/status` or
-    `/api/state` body, no `service.log` line and no `scdash.py status` output (plan T981 R3)."""
+    """A whole run of a background instance with a passphrase, the invented `canary-walnut-harbor`, in an
+    invented profile beside the instance's log, the port in an invented user.cfg, and no announcement in
+    the log: the gate opens by the game's side, the bridge is told the folder (`--live`) and never the
+    passphrase, and the passphrase is in no argument, no file the run wrote, no `/api/status` or
+    `/api/state` body, no `service.log` line and no `scdash.py status` output (plan T981 R3, R-P7)."""
 
-    def test_the_passphrase_reaches_the_request_and_nothing_else(self):
+    def test_the_passphrase_is_in_nothing_the_run_hands_on_or_writes(self):
         s = self.stream()
-        s._server.set_passphrase(fake.CANARY)
         s.seat(speed=float(SPEED), fuel=0.5, gear="RETRACTED", power=("powerplants", "engines"))
         profile = self.inst.dir / "user" / "client" / "0" / "Profiles" / "default" / "attributes.xml"
         profile.parent.mkdir(parents=True)
@@ -1471,9 +1437,11 @@ class CanaryRun(Instance):
         self.note("canary: first ship part", took)
         t = status_of(port)["telemetry"]
         self.assertEqual((t["condition"], t["port"], t["announced"]), ("streaming", s.port, False))
-        self.assertEqual((t["reader"]["auth"], t["reader"]["auth_source"]), ("sent", "profile"))
+        self.assertEqual(t["reader"]["auth"], "profile")
         self.assertEqual(t["game_side"]["enabled"], True)
-        self.assertIn(fake.CANARY, s._server.bearers, "the passphrase reached the request")
+        self.assertEqual(len(s.starts), 1)
+        self.assertEqual(s.starts[0][s.starts[0].index("--live") + 1], str(self.inst.dir), "the folder, for the bridge to read")
+        self.assertNotIn(fake.CANARY, json.dumps(s.starts), "no argument carries it")
         canary = fake.CANARY.encode("ascii")
         bodies = [service.http_call(port, "GET", path)[1] for path in ("/api/status", "/api/state")]
         r = h.cli("status", "--data", self.inst.data)
