@@ -2544,7 +2544,7 @@ class Bench:
         t0 = self.clock()
         bb = EffectsBase(self, t0)
         gov = governor.Governor(bb, bb.clock, cap=EFFECTS_CAP,
-                                state=effects.State(rest_alt={EFFECTS_CLASS: EFFECTS_REST_M}))
+                                state=effects.State())
         cfg = _effects_settings(scene.on)
         row = {"name": scene.name, "on": list(scene.on), "length_s": scene.length, "failed": []}
         samples, words = [], []
@@ -5589,8 +5589,8 @@ BUFFET_SPEED_MPS = 330.0       # the buffet scenes: q = 1.2 x 330^2 = 130,680, o
                                # (120,000 since plan 13.19 T1; 250 m/s, q 75,000, gave only 25 of 70)
 EFFECTS_FOLLOW_TOL = 0.1        # a size that follows a reading (thrust, buffet): its largest
 EFFECTS_START_S = 0.6           # a scene's events: after the settle window (limits.SETTLE_S)
-EFFECTS_CLASS = "BENCH_CLASS"   # an invented ship class, with an invented learned rest height
-EFFECTS_REST_M = 1.6
+EFFECTS_CLASS = "BENCH_CLASS"   # an invented ship class ...
+EFFECTS_REST_M = 1.6            # ... and its radar altitude on the ground
 # A scene's Inputs: a seated pilot in an invented spaceship in SCM, gear up, weapons powered and
 # ready, every light NOMINAL; a scene's own values replace these.
 EFFECTS_FLYING = dict(locomotion="SEATED", crew_role="PILOT", in_vehicle=True,
@@ -5850,13 +5850,13 @@ def effects_scenes():
 
 
 def _touchdown(sink):
-    """Gear down, 3 m up (armed, over the rest height + 1 m), down at `sink` m/s from
-    EFFECTS_START_S to the rest height, landed 0.2 s after arriving (13.4 #10, 13.16.4's three
-    shapes by the sink rate, X6)."""
+    """Gear down, 3 m up, down at `sink` m/s from EFFECTS_START_S to the ground, `landed` true as it
+    arrives, still sinking on the snapshot before (13.4 #10 by T1082's rule, 13.16.4's three shapes
+    by the sink rate, X6)."""
     def values(t):
         alt = max(EFFECTS_REST_M, 3.0 - sink * max(0.0, t - EFFECTS_START_S))
         arrive = EFFECTS_START_S + (3.0 - EFFECTS_REST_M) / sink
-        return {"gear": "DEPLOYED", "radar_altitude_m": alt, "landed": t >= arrive + 0.2,
+        return {"gear": "DEPLOYED", "radar_altitude_m": alt, "landed": t >= arrive,
                 "vertical_speed_mps": -sink if EFFECTS_START_S <= t < arrive else 0.0}
     return values
 

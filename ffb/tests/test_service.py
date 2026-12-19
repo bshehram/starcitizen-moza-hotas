@@ -756,18 +756,14 @@ class Settings(Base):
         self.assertEqual(h.svc.settings_word, "ok")
         self.assertEqual(h.svc.state, "active")
 
-    def test_learned_heights_loaded_and_saved_through_a_temporary_file(self):
-        with open(os.path.join(self.tmp, "learned.json"), "w") as fh:
-            json.dump({"schema": 1, "rest_alt": {"TEST_Skiff": 1.6, "bad name!": 2, "TEST_B": 99}},
-                      fh)
-        h = harness(self.tmp)
-        self.assertEqual(h.svc.effects_state.learned(), {"TEST_Skiff": 1.6})
-        h.svc.effects_state.learn("TEST_Skiff", 1.62)               # within 0.05 m: not saved
-        steps(h, 0.1)
-        h.svc.effects_state.learn("TEST_Barge", 3.0)
-        steps(h, 0.1)
-        with open(os.path.join(self.tmp, "learned.json")) as fh:
-            self.assertEqual(json.load(fh)["rest_alt"], {"TEST_Skiff": 1.62, "TEST_Barge": 3.0})
+    def test_T1082_a_learned_json_of_before_is_neither_read_nor_written(self):
+        path = os.path.join(self.tmp, "learned.json")
+        with open(path, "w") as fh:
+            fh.write('{"schema": 1, "rest_alt": {"TEST_Skiff": 1.6}}')
+        st = os.stat(path)
+        steps(harness(self.tmp), 0.3)
+        self.assertEqual((os.stat(path).st_mtime_ns, os.stat(path).st_size), (st.st_mtime_ns, st.st_size))
+        self.assertFalse([n for n in vars(effects.State()) if n.startswith("rest")])
 
 
 class Trace(Base):
@@ -785,6 +781,7 @@ class Trace(Base):
         for line in snaps:
             self.assertEqual(set(line), {"t", "inputs", "state", "why", "flags", "rig",
                                          "fire_mode", "load", "q", "knob", "tools",
+                                         "mode", "mode_from",                    # T1082
                                          "tunnel", "tunnel_g", "rush"})          # 13.16.6
             self.assertEqual(set(line["inputs"]), set(model.FIELDS))
         self.assertEqual(snaps[0]["flags"]["knob"], [17])
@@ -1113,6 +1110,22 @@ class ToolsInService(Base):
         snaps = [x for x in trace_lines(h.tmp) if "inputs" in x]
         self.assertEqual([(x["knob"], x["flags"]["knob"]) for x in snaps],
                          [(4, [20]), (5, [21]), (5, [])])
+
+    def test_T1082_the_trace_says_the_ships_mode_and_what_gave_it(self):
+        """The knob on 5, the ship in MINING, then a snapshot with no word."""
+        h = self.harness(masks={"mtq": bit(21), "ab6": 0})
+        h.reader.snap = fx.snapshot(operator_mode="MINING")
+        steps(h, 0.3)
+        h.reader.snap = fx.snapshot()
+        steps(h, 0.3)
+        h.reader.snap = fx.snapshot(operator_mode="QUANTUM_NAVIGATION")
+        steps(h, 0.3)
+        h.svc.shutdown()
+        got = [(x["knob"], x["inputs"]["op_mode"], x["mode"], x["mode_from"])
+               for x in trace_lines(h.tmp) if "inputs" in x]
+        self.assertEqual([g for i, g in enumerate(got) if not i or g != got[i - 1]],
+                         [(5, "MINING", "mining", "stream"), (5, None, "salvage", "knob"),
+                          (5, "QUANTUM_NAVIGATION", "none", "stream")])
 
     def test_R69_the_trace_tools_as_written(self):
         from types import SimpleNamespace as NS

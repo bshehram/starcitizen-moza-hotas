@@ -481,6 +481,104 @@ class Beliefs(unittest.TestCase):
         self.assertEqual(s.state.tools["newest"], "left")
 
 
+class TheShipsWord(unittest.TestCase):
+    """T1082: the ship's own operator mode (`op_mode`) decides which tool is live; the knob does
+    where the stream has no word for it."""
+
+    def test_T1082_the_recorded_case_the_knob_on_5_in_a_ship_that_stays_in_mining(self):
+        """Dec 19, 2026, 2:39 PM, with invented numbers: the knob left 3, passed 4 and stopped on 5 in
+        a ship with no Salvage mode; the ship said SCANNING, then MINING. The laser's hum, not the
+        salvage beam's, and the other Mining effects, until the ship's word changes."""
+        t = Tool(knob=3)
+        t.tick(op_mode="SCANNING")
+        out = t.tick(op_mode="SCANNING", knob=5, mtq_held={21},
+                     mtq_changes=((19, 0), (20, 1), (20, 0), (21, 1)))
+        ship = dict(op_mode="MINING", mtq_held={21})
+        out += t.ticks(3, **ship)
+        self.assertEqual(whys(out), [])
+        got = t.tap(**dict(op_mode="MINING")) + t.ticks(5, **ship)
+        self.assertEqual(set(whys(got)), {"laser"})
+        self.assertEqual((t.on(), t.on("focused")), (True, False))
+        self.assertEqual((t.state.mode, t.state.mode_from), (MINE, "stream"))
+        self.assertIn("module", whys(t.tap(12, op_mode="MINING")))
+        self.assertEqual(whys(t.tap(11, op_mode="MINING")), ["laser"])      # Salvage's modifier: no
+        self.assertIn("tool mode", whys(t.tap(24, op_mode="MINING")))       # ends the belief too
+        self.assertEqual((t.on(), t.why()), (False, "type"))
+        self.assertIn("jettison", whys(t.hold(8, 1, "mtq", op_mode="MINING")))
+        t.tap(op_mode="MINING")
+        self.assertTrue(t.on())
+        self.assertEqual(whys(t.tick(op_mode="SCANNING")), [])
+        self.assertEqual((t.on(), t.why()), (False, "mode"))
+
+    def test_T1082_every_word_against_every_knob_place(self):
+        cfg = tl.cfg(tractor=(True, 100))
+        for word, mode in effects.SHIP_MODE.items():
+            for knob in KNOBS:
+                with self.subTest(word=word, knob=knob):
+                    t = Tool(knob)
+                    kw = dict(op_mode=word, settings=cfg)
+                    got = set(whys(t.tick(**kw) + t.tap(**kw) + t.tap(12, **kw) + t.tap(2, **kw)))
+                    tools = {"laser", "beam scrape", "module", "tractor throw"}
+                    want = {MINE: {"laser", "module"}, SALV: {"beam scrape", "tractor throw"}}
+                    self.assertEqual(got & tools, want.get(mode, set()))
+                    self.assertEqual((t.state.mode, t.state.mode_from), (mode, "stream"))
+
+    def test_T1082_without_a_word_the_knob_decides_as_before(self):
+        """None (not sent, unknown, UNSPECIFIED: the model gives None for each) and TURRET, whose
+        seat can be the Golem OX's tractor view."""
+        for word in (None, "TURRET"):
+            for knob in KNOBS:
+                with self.subTest(word=word, knob=knob):
+                    t = Tool(knob)
+                    t.tick(op_mode=word)
+                    got = set(whys(t.tap(op_mode=word)))
+                    self.assertEqual("laser" in got, knob == MINE)
+                    self.assertEqual("beam scrape" in got, knob == SALV)
+                    self.assertEqual((t.state.mode, t.state.mode_from), (knob, "knob"))
+        self.assertEqual(whys(Tool(SALV).tap(2, op_mode="TURRET", settings=tl.cfg(tractor=(True, 100)))),
+                         ["tractor throw"])
+
+    def test_T1082_the_stream_lost_ends_the_belief_and_the_word_lost_leaves_it_to_the_knob(self):
+        t = Tool(MINE)
+        t.tap(op_mode="MINING")
+        self.assertTrue(t.on())
+        t.tick()                                        # no word, the knob on 4: still Mining
+        self.assertTrue(t.on())
+        t = Tool(SALV)
+        t.tap(op_mode="MINING")
+        t.tick()                                        # no word, the knob on 5: Salvage
+        self.assertEqual((t.on(), t.why()), (False, "mode"))
+        t = Tool(MINE)
+        t.tap(op_mode="MINING")
+        effects.rig_wanted(fx.rig(), MINE, None, t.state, now=t.t)          # no Inputs at all
+        self.assertEqual((t.on(), t.why(), t.state.mode_from), (False, "mode", "knob"))
+
+    def test_T1082_a_change_that_is_not_the_knobs_ends_the_tool(self):
+        """The missile button on the stick (the ship went MINING, MISSILE, COMBAT with the knob on
+        4 at 2:23 PM that day), the Stream Deck, the game itself."""
+        for word in ("MISSILE", "COMBAT", "QUANTUM_NAVIGATION", "INACTIVE", "SALVAGE"):
+            t = Tool(MINE)
+            t.tap(op_mode="MINING")
+            self.assertTrue(t.on())
+            self.assertEqual(whys(t.tick(op_mode=word)), [], word)
+            self.assertEqual((t.on(), t.why()), (False, "mode"), word)
+
+    def test_T1082_the_other_tools_detent_does_not_end_it_one_of_the_first_three_does(self):
+        """13.19.11 V1 under the ship's word: the ship that stays in Mining ignored the detent of
+        Salvage; a round trip by guns, missiles or scan inside one read is over before the word."""
+        for tool, belief, own, other in (("MINING", "laser", 20, 21), ("SALVAGE", "focused", 21, 20)):
+            t = Tool(MINE)
+            t.tap(op_mode=tool)
+            t.tick(op_mode=tool, mtq_changes=((own, 0), (other, 1)), mtq_held={other}, knob=other - 16)
+            t.tick(op_mode=tool, mtq_pressed=(other,), mtq_held={other})
+            self.assertEqual((t.on(belief), t.why(belief)), (True, "press"), tool)
+            for detent in (17, 18, 19):
+                t = Tool(MINE)
+                t.tap(op_mode=tool)
+                t.tick(op_mode=tool, mtq_changes=((own, 0), (detent, 1), (detent, 0), (own, 1)))
+                self.assertEqual((t.on(belief), t.why(belief)), (False, "mode"), (tool, detent))
+
+
 class Hums(unittest.TestCase):
     """R66: laser and beam."""
 
@@ -702,6 +800,13 @@ class ThroughTheGovernor(unittest.TestCase):
         self.assertTrue(hum)
         self.assertTrue(all(c.t >= 1.0 - 1e-9 for c in hum))
         self.assertEqual({c.args[1:5] for c in hum}, {("sine", "x", SIZE, 40)})
+
+    def test_T1082_the_ships_word_through_the_governor(self):
+        """The knob on 5 throughout, the ship in MINING: slot 18 (laser) plays, slot 19 (beam) never."""
+        run = fx.drive(self.stream(3.0, op_mode="MINING"), rig_at=fx.presses([("ab6", 1, 1.0, 1.1)]),
+                       knob_at=lambda t: 21)
+        self.assertTrue(fx.slot_sends(run, effects.SLOT["laser"]))
+        self.assertEqual(fx.slot_sends(run, effects.SLOT["beam"]), [])
 
     def test_R68_the_ab6_lost_with_laser_on_ends_the_hum_within_max_life(self):
         lost = 2.0

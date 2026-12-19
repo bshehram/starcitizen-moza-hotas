@@ -1157,16 +1157,14 @@ class Touchdown(unittest.TestCase):
 
     @staticmethod
     def landing(sink):
-        rest = fx.REST
+        rest, contact = fx.REST, 1.0 + 3.0 / sink
 
         def values(t):
-            if t < 1.6:
-                return {"landed": True, "radar_altitude_m": rest, "gear": "DEPLOYED"}
-            if t < 2.6:
-                return {"radar_altitude_m": rest + 3.0, "gear": "DEPLOYED"}
-            alt = max(rest, rest + 3.0 - sink * (t - 2.6))
-            return {"radar_altitude_m": alt, "gear": "DEPLOYED", "vertical_speed_mps": -sink}
-        return rows(2.6 + 3.0 / sink + 0.5, values)
+            alt = max(0.0, 3.0 - sink * max(0.0, t - 1.0))
+            down = t >= contact
+            return {"landed": down, "radar_altitude_m": rest if down else alt, "gear": "DEPLOYED",
+                    "vertical_speed_mps": -sink if 1.0 <= t < contact else 0.0}
+        return rows(contact + 0.5, values)
 
     def test_RW7_the_three_bands(self):
         for sink, want in ((0.5, (60, 120, "touchdown")), (2.0, (80, 160, "touchdown firm")),

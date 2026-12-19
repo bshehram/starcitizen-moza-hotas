@@ -20,7 +20,9 @@ ENTITY_A, ENTITY_B = "TEST_Skiff_100000001", "TEST_Barge_100000002"
 BALANCE = 4242424
 SEAT = "TEST_seat_pilot_100000003"
 PRESET = "TEST preset alpha"
-REST = 1.6                     # the invented rest height of CLASS_A
+REST = 1.6                     # CLASS_A's radar altitude while landed ...
+TOUCH = 0.2                    # ... and in the air as its gear touches: the reading goes on down past
+                               # REST before the contact, as the real one does (T1082)
 ABSENT = object()              # a value that removes its key
 
 
@@ -131,27 +133,27 @@ def _descend(top, start, floor, rate=2.0):
 
 
 def two_landings(sink=2.0):
-    """Two landings of CLASS_A at `sink` m/s onto its rest height REST, `landed` true 2.5 s after
-    each contact: the first teaches the rest height (after 1 s landed), the second bumps."""
-    c1 = 1.0 + (10.0 - REST) / sink
-    c2 = 15.2 + (10.0 - REST) / sink
-    d1, d2 = _descend(10.0, 1.0, REST, sink), _descend(10.0, 15.2, REST, sink)
+    """Two landings of CLASS_A at `sink` m/s. As in the traces of Dec 17 to 19, 2026 (T1082): the
+    radar altitude passes REST in the air and reads TOUCH at the contact, `landed` turns true there
+    with the ship still sinking for 0.1 s, and reads REST from then on."""
+    c1, c2 = contact_times(sink)
+    d1, d2 = _descend(10.0, 1.0, TOUCH, sink), _descend(10.0, 15.2, TOUCH, sink)
     return _flight([
         (1.0, lambda t: 10.0, lambda t: 0.0, False),
-        (c1 + 2.5, d1[0], d1[1], False),
-        (10.0, lambda t: REST, lambda t: 0.0, True),
+        (c1, d1[0], d1[1], False),
+        (10.0, lambda t: REST, lambda t: -sink if t < c1 + 0.1 else 0.0, True),
         (14.2, lambda t: min(10.0, REST + 2.0 * (t - 10.0)), lambda t: 2.0, False),
         (15.2, lambda t: 10.0, lambda t: 0.0, False),
-        (c2 + 2.5, d2[0], d2[1], False),
-        (c2 + 5.0, lambda t: REST, lambda t: 0.0, True)])
+        (c2, d2[0], d2[1], False),
+        (c2 + 2.5, lambda t: REST, lambda t: -sink if t < c2 + 0.1 else 0.0, True)])
 
 
 def contact_times(sink=2.0):
-    return 1.0 + (10.0 - REST) / sink, 15.2 + (10.0 - REST) / sink
+    return 1.0 + (10.0 - TOUCH) / sink, 15.2 + (10.0 - TOUCH) / sink
 
 
 def hover(height=5.0):
-    """A still hover `height` m above REST for 5 s (the test supplies the learned rest height)."""
+    """A still hover `height` m above REST for 5 s."""
     return _flight([(5.0, lambda t: REST + height, lambda t: 0.0, False)])
 
 
@@ -162,41 +164,27 @@ def descent_stops_above(gap=2.0):
 
 
 def landed_alone():
-    """Armed at 10 m, down at 2 m/s onto ground whose radar altitude reads 0.8 m above REST, then
-    `landed` true 2.5 s after contact: the radar never comes within TD_TOL of the rest height."""
-    floor = REST + 0.8
-    alt, vs = _descend(10.0, 0.5, floor, 2.0)
-    contact = 0.5 + (10.0 - floor) / 2.0
-    return _flight([(contact + 2.5, alt, vs, False),
-                    (contact + 5.0, lambda t: floor, lambda t: 0.0, True)])
+    """Still on the ground with `landed` false for 2.5 s, then true: no sink, so no landing."""
+    return _flight([(2.5, lambda t: REST, lambda t: 0.0, False),
+                    (5.0, lambda t: REST, lambda t: 0.0, True)])
 
 
 def flicker(seconds=3.0):
-    """CLASS_A (the test supplies its learned rest height) sinking at 1 m/s with the gear DEPLOYED,
-    while the radar altitude alternates, snapshot by snapshot, between 3 m above REST (arming) and
-    REST (arriving): a reading that flickers between a pad and the ground beside it (G2)."""
+    """CLASS_A sinking at 1 m/s with the gear DEPLOYED while `landed` alternates, snapshot by
+    snapshot: a ship settling on uneven ground (G2)."""
     def at(t):
-        up = int(round(t / DT)) % 2 == 0
-        return snapshot(radar_altitude_m=REST + 3.0 if up else REST, vertical_speed_mps=-1.0)
+        return snapshot(radar_altitude_m=REST, vertical_speed_mps=-1.0,
+                        landed=int(round(t / DT)) % 2 == 1)
     return stream(seconds, at)
 
 
-def descent_past_window():
-    """Armed at 10 m; from 1 s a fast descent (0.5 m a snapshot) whose snapshots pass from 0.25 m
-    above REST (over the window) to 0.25 m under it (more than TD_TOL under), then still there:
-    no snapshot is ever within TD_TOL of REST (G5). `landed` turns true 2.5 s later."""
-    steps = 16
-
-    def at(t):
-        i = int(round(t / DT))
-        k = i - int(round(1.0 / DT))
-        if k < 0:
-            return snapshot(radar_altitude_m=10.0)
-        if k <= steps:
-            return snapshot(radar_altitude_m=round(REST + 0.25 + 0.5 * (steps - k), 6),
-                            vertical_speed_mps=-0.5 / DT)
-        return snapshot(radar_altitude_m=REST - 0.25, landed=(k - steps) * DT >= 2.5)
-    return stream(5.0, at)
+def low_pass():
+    """Down at 2 m/s through REST to 0.4 m, then up again, never landed: the radar altitude crosses
+    the landed height twice in the air (the old rule bumped here, T1082)."""
+    low = 0.5 + (10.0 - 0.4) / 2.0
+    return _flight([(0.5, lambda t: 10.0, lambda t: 0.0, False),
+                    (low, lambda t: 10.0 - 2.0 * (t - 0.5), lambda t: -2.0, False),
+                    (low + 4.0, lambda t: 0.4 + 2.0 * (t - low), lambda t: 2.0, False)])
 
 
 def counts_left_out(after, before=5):

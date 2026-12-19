@@ -69,7 +69,7 @@ class Flight:
             if a <= line["t"] - T0 < b:
                 for k, v in values.items():
                     if k in ("rig", "fire_mode", "load", "q", "state", "knob", "tools", "tunnel",
-                             "tunnel_g", "rush"):
+                             "tunnel_g", "rush", "mode"):
                         line[k] = v
                     else:
                         line["inputs"][k] = v
@@ -185,7 +185,7 @@ class FlightTests(unittest.TestCase):
         code, text = self.read(f)
         self.assertEqual(code, 0, text)
         self.assertIn("Not judged: thrust, boost kick, gunfire, hit, missile launch, missile "
-                      "warning, buffet, quantum spool, quantum exit, stiffness, engines on, "
+                      "warning, touchdown, buffet, quantum spool, quantum exit, stiffness, engines on, "
                       "engines off, laser, module, tool mode, jettison, beam, tractor, tunnel "
                       "entry, tunnel bed, tunnel exit, proximity, proximity major, ground rush, "
                       "autopilot, shields up, shields down, to nav, to scm, power on, air edge, "
@@ -1045,6 +1045,52 @@ class MiningAndSalvage(unittest.TestCase):
         code, text = self.read(f)
         self.assertEqual([x[:4] for x in self.findings(text)],
                          [["+13.250", "s", "missing", "jettison"]])
+
+    def test_T1082_the_ships_word_beats_the_knob_and_the_traces_own_mode(self):
+        """The knob on 5, the ship in MINING, the laser believed on: the laser's play is right, a
+        salvage beam's is false, and the figures count the time as Mining. The line's own `mode`
+        (what the effects used) does not move the judge."""
+        for hum, code, words in (("laser", 0, "No false and no missing play"),
+                                 ("beam", 1, "false    beam")):
+            f = Flight()
+            f.at(0.0, 20.0, knob=5, op_mode="MINING", mode="salvage")
+            f.at(4.0, 8.0, tools=tools("press", laser=True))
+            f.play(4.03, hum, "laser" if hum == "laser" else "beam scrape").end(8.03, hum)
+            got, text = self.read(f)
+            self.assertEqual(got, code, text)
+            self.assertIn(words, text)
+            self.assertIn("Mining: 19.9 s in the mode", text)
+            self.assertNotIn("Salvage: ", text)
+        # no word, or TURRET: the knob's mode, as every trace before this one
+        for word in (None, "TURRET"):
+            f = Flight()
+            f.at(0.0, 20.0, knob=5, op_mode=word)
+            f.at(4.0, 8.0, tools=tools("press", beams=("focused",)))
+            f.play(4.03, "beam", "beam scrape").end(8.03, "beam")
+            self.assertEqual(self.read(f)[0], 0, word)
+
+    def test_T1082_a_touchdown_is_judged_at_landed_and_not_in_the_air(self):
+        def flight_(play, **kw):
+            f = Flight()
+            f.at(0.0, 20.0, gear="DEPLOYED", mode="guns", radar_altitude_m=1.6)
+            f.at(6.0, 10.0, vertical_speed_mps=-1.0)
+            f.at(10.0, 20.0, landed=True)
+            f.at(0.0, 20.0, **kw)
+            return f if play is None else f.play(play, "touchdown", "touchdown", 120)
+        self.assertEqual(self.read(flight_(10.03))[0], 0)
+        code, text = self.read(flight_(8.0))                # 2 s before the contact
+        self.assertEqual(code, 1)
+        self.assertIn("+8.000 s  false    touchdown", text)
+        self.assertIn("+10.000 s  missing  touchdown", text)
+        self.assertEqual(self.read(flight_(None))[0], 1)
+        for kw in ({"gear": "RETRACTED"}, {"vertical_speed_mps": -0.29}, {"landed": None}):
+            self.assertEqual(self.read(flight_(None, **kw))[0], 0, kw)
+        # a trace from before T1082 (no `mode`) is not judged on it
+        f = Flight()
+        f.at(10.0, 20.0, landed=True).play(8.0, "touchdown", "touchdown", 120)
+        code, text = self.read(f)
+        self.assertEqual(code, 0)
+        self.assertIn("the trace has no mode", text)
 
     def test_outside_mining_a_press_is_no_signal_and_its_play_is_false(self):
         f = mining_flight().press(16.0, 12).press(16.5, 24)
