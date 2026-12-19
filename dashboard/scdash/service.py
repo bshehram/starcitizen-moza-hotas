@@ -3278,7 +3278,8 @@ class Service:
             self._ro_capture = config.telemetry_capture(block)
             self.readouts = readoutslib.Readouts(live_dir=self.log_path.parent, bridge=bridge,
                                                  capture_file=self._ro_capture_file if self._ro_capture else None,
-                                                 texts=config.telemetry_texts(block))
+                                                 texts=config.telemetry_texts(block),
+                                                 say=lambda text: self.log.warning("telemetry: %s", text))
         self._ro_model = None            # the model the last turn sampled: replaced whole, never changed in place
         self._ro_version = 0             # moves each time that model changes (a board input)
         self._ro_base = None             # follower.sessions when the game process appeared (the gate's third condition)

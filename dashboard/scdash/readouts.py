@@ -1063,7 +1063,7 @@ class Readouts:
     carries the game's texts (`texts`); anything but True leaves them out."""
 
     def __init__(self, live_dir=None, reader=None, clock=time.monotonic, capture_file=None, bridge=None,
-                 texts=True):
+                 texts=True, say=None):
         self._on = False
         self.texts = texts is True    # stage B1, `telemetry.texts`: False leaves the model's `texts` out
         self._port = None
@@ -1087,7 +1087,7 @@ class Readouts:
         self._live_dir = live_dir
         if reader is None:
             reader = telemetry_sdk.SdkReader(live_dir, game_running=self.allowed, default_port=None,
-                                             fields=True, capture_file=capture_file, **dict(bridge or {}))
+                                             fields=True, capture_file=capture_file, say=say, **dict(bridge or {}))
         self._reader = reader
 
     # -- the reader's life -------------------------------------------------

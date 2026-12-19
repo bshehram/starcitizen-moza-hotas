@@ -619,7 +619,7 @@ class Service:
         self.game = game if game is not None else sources.Game()
         self._make_rig = make_rig if make_rig is not None else (lambda: sources.Rig(clock=clock))
         self._make_stream = make_stream if make_stream is not None else (
-            lambda port, running: sources.Stream(port, running))
+            lambda port, running: sources.Stream(port, running, say=lambda text: self.logs.line("stream: %s" % text)))
         if make_base is None:
             make_base = (lambda: FakeBase(clock, info=DRY_INFO)) if self.dry else live_base
         self.paths = {name: self.data / name for name in (LOCK, STOP, STATUS, SETTINGS, LEARNED)}

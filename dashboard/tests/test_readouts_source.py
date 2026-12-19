@@ -126,6 +126,8 @@ class SourceService(rs.RoCase):
                             for x in lines), lines)
         self.assertTrue(any("INFO telemetry: source sdk" in x for x in lines), lines)
         self.assertEqual(rs.cli_words()(t).split("\n")[0], "no bridge: CIG's bridge cannot run: not built")
+        svc.readouts._reader.say("not held (invented)")        # what the reader says goes to the service's log (T1060)
+        self.assertEqual(len(self.log_lines(svc, r"WARNING telemetry: not held \(invented\)")), 1)
 
     def test_the_fence_starts_nothing_even_with_a_built_default_bridge(self):
         # A bridge that would pass its check where the code looks by default (the repo's scsdk/bin/, as on

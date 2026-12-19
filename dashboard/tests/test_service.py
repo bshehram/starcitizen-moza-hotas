@@ -1223,13 +1223,15 @@ class Bounds(unittest.TestCase):
 
 
 class NothingEndsAProcess(unittest.TestCase):
-    """Nothing in scdash signals, suspends or ends another program's process. The
-    one thing scdash ends is the Claude terminal's job: the program it started itself in a
-    pseudo-console, and everything that program started (stage 4b). The calls that start and end it
-    (CreateProcessW, CreatePseudoConsole, TerminateJobObject; and AssignProcessToJobObject, which
-    nothing uses: the job holds the program from birth) are in winutil.py alone, and the winutil
-    functions that use them are called from terminal.py alone. Two kinds of process handle are held:
-    the one CreateProcessW returned for that program, and (plan T452, DECISIONS TL-13) one handle to
+    """Nothing in scdash signals, suspends or ends another program's process. What scdash ends
+    it started itself: the Claude terminal's job, its program in a
+    pseudo-console and everything that program started (stage 4b); and the stream's bridge (below). The
+    calls that start and end the terminal's (CreateProcessW, CreatePseudoConsole, TerminateJobObject)
+    are in winutil.py alone, and the winutil
+    functions that use them are called from terminal.py alone. AssignProcessToJobObject is in winutil.py
+    alone too, for `hold_in_job`, which telemetry_sdk.py alone calls: its bridge ends with the service
+    (T1060, review T1057 F4). Three kinds of process handle are held:
+    the one CreateProcessW returned for that program, the one subprocess.Popen holds for a child, and (plan T452, DECISIONS TL-13) one handle to
     each of the RSI Launcher's processes that can only wait for its end (`winutil.open_to_wait`,
     `OpenProcess` with SYNCHRONIZE and nothing else, called from `window.EndWatch` alone; never to the
     game); otherwise it uses `GetCurrentProcess()`, this process's own pseudo-handle. Its messages to
@@ -1584,6 +1586,9 @@ class NothingEndsAProcess(unittest.TestCase):
             if f.name in ("winutil.py", "terminal.py"):
                 continue
             used, renamed = references(f)
+            if f.name == "telemetry_sdk.py":        # T1060: the bridge it started, held to this process's life
+                self.assertEqual(used, {"kill_on_close_job", "hold_in_job", "close_handle"})
+                continue
             self.assertEqual(used, set(), "%s uses the terminal's winutil functions: only terminal.py may" % f.name)
             self.assertEqual(renamed, [], "%s imports winutil under another name" % f.name)
         self.assertTrue({"pseudo_console", "start_in_pseudo_console", "end_job"}

@@ -568,7 +568,7 @@ class TheReader(OutsideTheFence):
         s = self.make(3000, Side(3100))
         reader, = SdkStandIn.made
         self.assertEqual((reader.live, reader.started, self.asked), ("LIVE-STAND-IN", 1, ["LIVE-STAND-IN"]))
-        self.assertEqual(reader.kw, {"game_running": GAME, "default_port": 3000, "fields": False})
+        self.assertEqual(reader.kw, {"game_running": GAME, "default_port": 3000, "fields": False, "say": None})
         self.assertEqual(s.latest(), ({"readings": {}}, 0.2))
         s.close()
         self.assertEqual(reader.stopped, 1)

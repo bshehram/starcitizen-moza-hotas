@@ -22,7 +22,7 @@ from unittest import mock
 import scdash_testlib as lib
 import test_telemetry_layout as tl
 
-from scdash import telemetry_sdk as sdk
+from scdash import telemetry_sdk as sdk, winutil
 
 FAKE = str(Path(__file__).resolve().parent / "fake_bridge.py")
 PORT = 47911                      # invented; never the game's
@@ -660,6 +660,94 @@ class SlowProc:
 
     def kill(self):
         self.returncode = -9
+
+
+HOLDER = """
+import json, os, sys, time
+sys.path[:0] = json.loads(sys.argv[1])
+import scdash_testlib
+import test_telemetry_sdk as ts
+from scdash import telemetry_sdk as sdk
+live, program, build, manifest, script, how = sys.argv[2:]
+la = ts.Launcher(script)
+r = sdk.SdkReader(live, program=program, build=build, manifest=manifest, popen=la, default_port=ts.PORT)
+r.start()
+ts.wait_for(lambda: r.connected)
+print(la.procs[-1].pid, r.status()["state"], flush=True)
+sys.stdin.readline()                               # the test has looked at the bridge (or kills this one)
+if how == "crashed":
+    os._exit(3)
+r.stop()                                           # and no join(): as the force feedback service stops
+"""
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "a job object is Windows' own")
+class Held(Base):
+    """Review T1057 F4: a bridge that does not notice its closed stdin ends with its service, in a job
+    object. The service here is a process of its own that holds a reader, and the bridge the stand-in
+    that ignores stdin (it ends by itself after 40 s, should a test fail)."""
+
+    def born(self, pid):
+        return next((created for p, _name, created in winutil.process_table() if p == pid), None)
+
+    def test_a_hung_bridge_ends_with_its_service_however_that_ends(self):
+        for how in ("stopped", "crashed", "killed"):
+            with self.subTest(how=how):
+                la = self.script([CONNECTED, {"sleep": 40}, {"exit": 0}], ignore_stdin=True)
+                folders = [str(Path(__file__).resolve().parent), str(lib.DASHBOARD)]
+                p = subprocess.Popen([sys.executable, "-c", HOLDER, json.dumps(folders), str(self.live), str(self.program),
+                                      str(self.build), str(self.manifest), la.script, how],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                try:
+                    pid, state = p.stdout.readline().split()
+                    born = self.born(int(pid))
+                    self.assertEqual((state, born is not None), ("streaming", True))
+                    if how == "killed":
+                        p.kill()
+                    else:
+                        p.stdin.write("\n")
+                        p.stdin.flush()
+                    p.wait(15)
+                finally:
+                    if p.poll() is None:
+                        p.kill()
+                    p.wait(5)
+                    p.stdin.close()
+                    p.stdout.close()
+                self.assertTrue(wait_for(lambda: self.born(int(pid)) != born, 3), "the bridge outlived its service")
+
+    def test_one_job_for_a_run_of_the_reader_closed_at_its_end(self):
+        la = self.script([CONNECTED, {"wait_stdin": True}])
+        r = self.reader(la, default_port=PORT)
+        with mock.patch.object(winutil, "kill_on_close_job", wraps=winutil.kill_on_close_job) as made, \
+                mock.patch.object(winutil, "hold_in_job", wraps=winutil.hold_in_job) as held, \
+                mock.patch.object(winutil, "close_handle", wraps=winutil.close_handle) as closed:
+            r.start()
+            self.assertTrue(wait_for(lambda: r.connected))
+            r.set_port(PORT + 1)
+            self.assertTrue(wait_for(lambda: len(la.runs()) == 2 and r.connected))
+            self.assertEqual((made.call_count, held.call_count, closed.call_count), (1, 3, 0), "layout and two runs, one job")
+            self.assertGreaterEqual(winutil.job_accounting(r._job)["processes"], 1, "the one that runs now")
+            r.stop()
+            self.assertTrue(r.join(8))
+            self.assertEqual((closed.call_count, r._job), (1, None))
+
+    def test_a_job_that_cannot_be_made_is_said_once_and_changes_nothing(self):
+        for part in ("kill_on_close_job", "hold_in_job"):
+            with self.subTest(part=part):
+                la, said = self.script([CONNECTED, {"wait_stdin": True}]), []
+                error = OSError(22, "invented", None, 5)
+                with mock.patch.object(winutil, part, side_effect=error):
+                    r = self.reader(la, default_port=PORT, say=lambda text: said.append(text) or 1 / 0)
+                    r.start()
+                    self.assertTrue(wait_for(lambda: r.connected))
+                    r.set_port(PORT + 1)
+                    self.assertTrue(wait_for(lambda: len(la.runs()) == 2 and r.connected))
+                    r.stop()
+                    self.assertTrue(r.join(8))
+                self.assertEqual(len(said), 1, said)
+                self.assertIn("not held in a job object (PermissionError 5)", said[0])
+                self.assertTrue(all(p.poll() is not None for p in la.procs))
 
 
 class Lifetime(Base):

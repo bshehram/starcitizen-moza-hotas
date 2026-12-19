@@ -5357,6 +5357,14 @@ false and with a `config.json` damaged at the start, no bridge is started.
   open. A stream the game cuts (its server restarts, a loading screen) is a `disconnected` line: the bridge
   lives on and connects again by itself, and nothing is counted. The gate shut and open again (the next run
   of the game), or a bridge built anew, gets its own try at once; with the count not cleared, one exit there is `exits` again.
+- **A bridge never outlives its service** (T1060, review T1057 F4): on Windows each child the reader starts is
+  put in a job object that ends it with this process (`SdkReader._hold`; `winutil.kill_on_close_job`,
+  `hold_in_job`), one job for each run of the reader's thread. The closed stdin still ends the real
+  bridge at once in every ordinary case; the job is for one that hangs while the service stops (the stop
+  waits `READOUTS_JOIN_SECONDS`, 2 s, which is under the reader's 3 s before its own kill; the force
+  feedback service does not wait at all), crashes or is killed. A job that cannot be made or joined is one
+  WARNING in the service's log and changes nothing else. Between the start and the call that puts it in the
+  job the bridge is for a moment in none.
 - **What `status` keeps of its stderr** (the lead's ruling on T1022 F4): of each line only
   `telemetry_sdk.log_word`'s words, its level, its target and the gRPC code's name when the line carries
   one (`WARN sc_telemetry_client::stream Unauthenticated`), each from a closed set (`LOG_LEVELS`,

@@ -492,9 +492,10 @@ class NoBridge:
 
 class Stream:
     """The telemetry stream's one reader, started at once (module text). `reader` and `side` (the port
-    rule's game side) are a test's stand-ins; under the fence a real reader is refused."""
+    rule's game side) are a test's stand-ins; under the fence a real reader is refused. `say(text)`: the
+    reader's one line for the log (`SdkReader`'s `say`)."""
 
-    def __init__(self, port=None, game_running=None, reader=None, side=None):
+    def __init__(self, port=None, game_running=None, reader=None, side=None, say=None):
         live = None
         if reader is None:
             if fenced():
@@ -505,7 +506,7 @@ class Stream:
         self._port, self._use = port, self._port_for(port)
         if reader is None:
             reader = NoBridge() if live is None else _telemetry_sdk().SdkReader(
-                live, game_running=game_running, default_port=self._use, fields=False)
+                live, game_running=game_running, default_port=self._use, fields=False, say=say)
         self._reader = reader
         reader.start()
 

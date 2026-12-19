@@ -22,7 +22,9 @@ of `BRIDGE_COMMANDS`, no shell and no window, and only after its file passed the
 as they were (`files_key`), a failure is tried again every CHECK_S. The stdout thread only parses a line
 and swaps the newest frame in under the lock; the frame is put in the sparse form
 (`Layout.sparse`) and through `Readings.build()` in the caller's thread, once per new frame.
-Standard library only.
+On Windows the child is held in a job object that ends it with this process (`SdkReader._hold`), so a
+bridge that hangs does not outlive its service, whatever ended that.
+Standard library only, with `winutil` for the job.
 """
 import collections
 import hashlib
@@ -36,6 +38,7 @@ import time
 from pathlib import Path
 
 from . import telemetry_readings as readings_mod
+from . import winutil
 from .telemetry_layout import SCHEMA, Layout
 
 SOURCE = readings_mod.SOURCE
@@ -229,11 +232,13 @@ class SdkReader:
     CIG's capture to, at most `capture_max` bytes (None from it, or an exception: no capture that run).
     Each start needs a name of its own: the bridge creates the file anew, over one that is there.
     `popen`: how the program is started (tests count the starts). `waiter(event, seconds)`: the
-    run loop's wait, ended by the event; None is `event.wait(seconds)`."""
+    run loop's wait, ended by the event; None is `event.wait(seconds)`. `say(text)`: called at most once,
+    from the run thread, with a line for the service's log: the bridge could not be held in a job
+    object (`_hold`)."""
 
     def __init__(self, live_dir, game_running=None, default_port=None, fields=True, program=None,
                  capture_file=None, capture_max=CAPTURE_MAX, stale_s=STALE_S, clock=time.monotonic,
-                 wall=time.time, popen=subprocess.Popen, build=None, manifest=None, waiter=None):
+                 wall=time.time, popen=subprocess.Popen, build=None, manifest=None, waiter=None, say=None):
         self.live_dir = str(live_dir)
         self.game_running = game_running
         self.default_port = default_port
@@ -247,6 +252,9 @@ class SdkReader:
         self.clock, self.wall = clock, wall
         self._popen = popen
         self.waiter = waiter
+        self.say = say
+        self._job = None               # the job object the bridge is held in, from a run's first start to its end
+        self._job_said = False
         self._lock = threading.Lock()
         self._life = threading.Lock()
         self._thread = None
@@ -510,6 +518,9 @@ class SdkReader:
                     self._set(state="waiting", reason="restarting")
                     next_try = now + RESTART_S
         finally:
+            job, self._job = self._job, None
+            if job is not None:
+                winutil.close_handle(job)          # ends a bridge that not even _kill() ended
             with self._lock:
                 self._streaming = False
             self._set(state="stopped", reason="")
@@ -547,8 +558,33 @@ class SdkReader:
         if command not in BRIDGE_COMMANDS:
             raise ValueError("not a bridge command")
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        return self._popen([self.program, command, *rest], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        proc = self._popen([self.program, command, *rest], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, creationflags=flags)
+        self._hold(proc)
+        return proc
+
+    def _hold(self, proc):
+        """The bridge in a job object whose one handle is ours, so that Windows ends it when this
+        process ends, however it ends (review T1057 F4). Its closed stdin is what ends it in every
+        ordinary case; this is for a bridge that hangs while its service stops (which waits for it for
+        a bounded time, or not at all), crashes or is killed. One job for a run of this thread, made at
+        its first start. A job that cannot be made or joined is said once and changes nothing else."""
+        if sys.platform != "win32":
+            return
+        try:
+            if self._job is None:
+                self._job = winutil.kill_on_close_job()
+            winutil.hold_in_job(self._job, proc._handle)
+        except Exception as exc:                   # noqa: BLE001 - the stream goes on without the job
+            if self._job_said or proc.poll() is not None:
+                return                             # said already, or it ended by itself before the call
+            self._job_said = True
+            try:
+                if self.say is not None:
+                    self.say("the stream's bridge is not held in a job object (%s%s): one that hangs could outlive this "
+                             "service" % (type(exc).__name__, " %d" % exc.winerror if getattr(exc, "winerror", None) else ""))
+            except Exception:                      # noqa: BLE001 - a log that fails is the caller's
+                pass
 
     def _load_layout(self):
         try:
