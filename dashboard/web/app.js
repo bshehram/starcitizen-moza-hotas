@@ -1996,9 +1996,34 @@
 
   // ---------------------------------------------------------------- the views
 
-  /* Now (stage P5 adds): with no plan the view leads with the place: the log's ("You are
-     at"), else, while the message has a `picks` block, the effective place under "Place" with its system
-     and its source's words, or "Place not known" and a way to pick one (T435 ruling P1); then the contract and the timers as
+  /* 5.0's fields: where, and whose law (plan T1009 stage B7, design T1012 D5). `where` is Now's key for the place the
+     game's own stream names: missing (the game's log alone) or null (no fresh reading, or no place in it) leaves the
+     place cell as it was. `name`, `system` and `law.name` are texts the game sent, already cleaned and cut by the
+     service: they are drawn as text nodes, whole in their titles. On foot this line is the only place the two marks
+     show: the band is not drawn there. */
+  function whereBlock(w) {
+    return h("div", "now__place", cap("You are at"), lead("p", "place__name", w.name, "name", 2),
+             pkStr(w.system) ? h("p", "place__sub", t("span", "place__sys", w.system, 1)) : null, lawLine(pkObj(w.law)));
+  }
+  /* The law line: the key and the jurisdiction (neither without a name), the armistice lamp (only when lit), then the
+     CrimeStat; nothing to say is no line. */
+  function lawLine(law) {
+    if (!law) return null;
+    const name = pkStr(law.name), crime = pkObj(law.crime);
+    const parts = [name ? h("span", "qt-state__k", "Law") : null, name ? t("span", "place__lawname", name, 1) : null,
+                   law.armistice === true ? h("span", "lamp", "Armistice") : null, crime && pkStr(crime.text) ? placeCs(crime) : null].filter(Boolean);
+    return parts.length ? h("p", "place__law", parts) : null;
+  }
+  function placeCs(crime) {            // the model's words in the model's tone: amber with the triangle, red with the octagon
+    const bad = crime.tone === "bad";
+    return h("span", "cs cs--" + (bad ? "bad" : "warn"), icon(bad ? "stop" : "warn"), crime.text);
+  }
+
+  /* Now (stage P5 adds): with no plan the view leads with the place: the game's own (`where`, stage B7:
+     "You are at", its system, the law line), which wins over the log's ("You are
+     at"); with neither, while the message has a `picks` block, the effective place under "Place" with its system
+     and its source's words, or "Place not known" and a way to pick one (T435 ruling P1). With no place from
+     the log the picks block's place keeps its block whatever `where` says. Then the contract and the timers as
      built, then Here (the model's digest `here`, told from the plan's `here` by its `lines` list) and
      Picked (`picked`) side by side where the region allows. Here gives way first (6.5), then Picked (6),
      both before anything the view drew before (5 and under). "No plan loaded" stays only for a service
@@ -2016,8 +2041,10 @@
     // reads from `picks.place`, so a new pick redraws it
     const pick = pl && pkStr(pl.spot) && pkStr(pl.name)
       ? { name: pl.name, sub: [pkStr(pl.system), PICK_SOURCE[pl.from] || null].filter(Boolean).join(" · ") } : null;
+    // stage B7: the stream's place (5.0), the block's data so that a change redraws it; null without a name
+    const game = pkObj(m.where) && pkStr(m.where.name) ? m.where : null;
     out.push(B("top", "now__top", { next: m.next, steps: m.steps || [], loc: m.location, where: b.strip && b.strip.where,
-                                    timer: main, planned: hasPlan, picks: !!picks, pick: pick }, (d, live) => {
+                                    timer: main, planned: hasPlan, picks: !!picks, pick: pick, game: game }, (d, live) => {
       const row = h("div", "");
       if (d.planned) {
         const left = h("div", "now__next", cap("Next step"), d.next ? lead("p", "next", d.next, "sentence", 3) : null);
@@ -2031,11 +2058,14 @@
         // name, and under it its system and where it comes from, as given (T435 ruling P1)
         row.appendChild(h("div", "now__place", cap("Place"), lead("p", "place__name", d.pick.name, "name", 2),
                           d.pick.sub ? t("p", "place__sub", d.pick.sub, 1) : null));
-      } else if (!d.loc && d.picks) {
-        // stage P5: no place the dashboard knows, and a picker: the words and a way to pick one (P4b's chooser)
+      } else if (!d.loc && d.picks && !d.game) {
+        // stage P5: no place the dashboard knows (nor the stream, stage B7), and a picker: the words and a way to pick
+        // one (P4b's chooser)
         row.appendChild(h("div", "now__place", cap("Place"), lead("p", "place__name", PICK_NO_PLACE, "name", 2),
                           h("p", "place__sub", pkButton("pbtn--sm pbtn--quiet", "pin", "Pick a place",
                                                          (e) => { if (e.detail < 2) pkOpenPlaces("view"); }))));
+      } else if (d.game) {
+        row.appendChild(whereBlock(d.game));             // the stream's place wins over the log's while it is fresh
       } else {
         const where = d.loc ? (d.loc.name || d.loc.short) : (d.where && d.where.text);
         row.appendChild(h("div", "now__place", cap(d.loc ? "You are at" : "Where"),
