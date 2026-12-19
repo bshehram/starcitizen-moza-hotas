@@ -81,7 +81,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import display, ids, sections
+from . import boards, display, ids, sections
 from .kb import common
 
 SCHEMA = 1
@@ -324,6 +324,7 @@ def make_nodes_ext(tables, files):
                                                             'orphans': 0, 'bare': 0, 'done': set()})
             st['bare'] = sum(1 for a, n in nodes.items() if n.table == e['base'] and n.kind == e['kind']
                              and a not in st['done'] and not n.data.get('no_base'))
+    boards.join(nodes, ctx, lambda table, n: (plain_node(n), add(table, n)))      # the guild halls (T1077)
     for n in nodes.values():                     # ruling T876, 1.4: the spec's mark wins
         if n.table == 'ships':
             spec = n.data.get('ship_specs')

@@ -1150,8 +1150,9 @@ class RulingT876(Base):
 
     def test_the_registry_holds_the_rulings_rows_and_is_sound(self):
         self.assertEqual(sections.problems(), [])
-        # 39 rows, contract giver twice, and T886's stock parts (the lead's ruling, after the ruling's 39)
-        self.assertEqual(len({(s, r) for s, r, _d in sections.RELATIONS}), 39)
+        # 39 rows, contract giver twice, and T886's stock parts (the lead's ruling, after the ruling's 39), and the
+        # five of the contract boards and guilds (T1077)
+        self.assertEqual(len({(s, r) for s, r, _d in sections.RELATIONS}), 39 + 5)
         self.assertEqual(sections.RELATIONS[('ship_item', 'maker', 'maker')]['ceiling'], 1)
         self.assertEqual(sections.RELATIONS[('contract', 'giver', 'org')]['ceiling'], None)
         # a second relation onto `set` with the back name `contracts` but other words

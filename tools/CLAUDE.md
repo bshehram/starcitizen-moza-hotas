@@ -963,8 +963,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - `reputation.py` (K8, T861): ladders (`ladder`), organizations (`org`) and AI factions (`faction`) in
     `records`, with `loose_ranks` (named rank records no kept ladder lists, kept), `contexts` and
     `reward_sizes`; 30 of 46 ladders, 208 of 377 rank slots, 37 of 39 organizations, 42 of 60 factions kept;
-    the six ladders of `dashboard/reference/briefs.json` agree (`briefs_problems`). Tests
-    `test_guide_kb_reputation.py` (25).
+    the six ladders of `dashboard/reference/briefs.json` agree (`briefs_problems`). In 5.0 six organizations are
+    guilds (`_meta.guilds`, `is_guild`): five `FactionReputation_Guild_*` records share the ladder of scope `Guild`,
+    and the Bounty Hunters Guild has its own. Lore the game has not written ("TBD", "WIP Area", a leadership that is
+    only a year) is left out and named in `_meta.lore_unwritten` (T1077). Tests `test_guide_kb_reputation.py` (27).
   - `surface.py` (T1068, 2026-12-19): table `surface_sites`, a planet laid out site by site in its own container
     (5.0's Nyx I, `nyx1.socpak`): 8 regions, 99 towns and lone sites, 635 named sites, each with its position, who
     runs it, friend or foe, weapons off or not, pads, freight elevators, guild halls, medical beds, turrets, and what
@@ -1135,6 +1137,24 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   stage is done when it is empty. `compile.changes_module()` is part B's hook (`scguide/changes_app.py`; absent,
   `changes` is null). Tests: `python -m unittest discover -s tools -p "test_guide_display.py"` (18) on the compile
   fixture; `test_guide_compile.py`'s small chunk limit is 2,400 since C3 (pages make details larger).
+- **`scguide/boards.py` and `display_boards.py`: the contract boards and the guilds, joined** (T1077, 2026-12-19, for
+  5.0's Nyx I). `boards.join()` runs once in `compile.make_nodes_ext`, after every adapter and before the links are
+  resolved, and reads four tables that do not name each other: `briefs` (`boards`, `guilds`, each row's `board` and
+  `guild`, T1071), `contracts`, `reputation` and `surface_sites` (T1068). It makes a record per contract board (kind
+  `board`, table `contracts`, section Missions: four guild boards and the notice board), and adds `taken` to a
+  contract (board, reach, whose site, size, target, how many such sites the planet has, guild standing), `work` and
+  `class` to a guild's and a company's organization (ranks, what each opens, its contracts under the rank that opens
+  them, the companies, the halls), `boards` to a town and to its hall's site, and `at_boards` to a blueprint and a
+  pool. Five relations, all hard (`sections.RELATIONS`, 2.3). Nothing is written into a table, so the joins are made
+  anew at each build, and without `boards` and `guilds` in `briefs.json` nothing is added. **Counted as briefs counts
+  them:** a sub-contract's row is its parent's, and a contract of a guild's board that pays no guild standing is under
+  the guild's first rank. **Inferred, and said on the page or in the docstring:** every hall hands out every board's
+  contracts (the generators name no hall); the count of sites is by owner and size alone, shown only where a size or
+  outlaws are asked for; "Covalex Independent Contractors" is Covalex (a contractor text that begins with the name of
+  a company of the guild). `display_boards.add(table, kind, lines, top=)` adds lines to a page another module declares.
+  A new reach, size, owner or target word of a patch fails `RealTables.test_every_word_is_known`. Tests: `python -B -m
+  unittest discover -s tools -p "test_guide_boards.py"` (20, an invented planet; `RealTables` as in
+  `test_guide_display_items.py`); 18 of 19 hand mutations caught, the 19th changes nothing.
 - **Retired at the cutover (2026-12-15), plan T854 stage X1.** SC Guide replaced the SC Game Plan page
   (the user's go, Dec 15). Removed: `gameplan.py`, `test_gameplan.py`, `gameplan_fixture/` (the page's
   writer: its plan writer lives on as `scguide/dashplan.py`, its catalog fold in `scguide/kb/armor.py`);

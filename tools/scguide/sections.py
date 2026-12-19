@@ -37,7 +37,7 @@ KINDS = {
     'ship': 'ships', 'maker': 'ships',
     'ship_item': 'ship-items',
     'gear': 'gear', 'loot': 'gear', 'item': 'gear',
-    'contract': 'missions', 'set': 'missions', 'giver': 'missions', 'event': 'missions',
+    'contract': 'missions', 'set': 'missions', 'giver': 'missions', 'event': 'missions', 'board': 'missions',
     'org': 'reputation', 'ladder': 'reputation', 'faction': 'reputation', 'rank': 'reputation',
     'place': 'places', 'shop': 'places', 'jurisdiction': 'places', 'crime': 'places',
     # the store's (plan 4.5)
@@ -66,8 +66,10 @@ TABLES = {
     'ships': _t(['ship'], [('maker', 'Maker'), ('career', 'Career'), ('crew', 'Crew'), ('cargo_scu', 'Cargo (SCU)'),
                            ('_variant', 'Variant')], facets=['maker', 'career', '_variant'],
                 layout=['stats', 'loadout', 'links', 'yours', 'ref', 'source']),
-    'contracts': _t(['contract', 'set'], [('kind', 'Kind'), ('giver', 'Giver'), ('setting', 'Setting')],
-                    facets=['kind', 'giver', 'setting'], layout=['brief', 'links', 'yours', 'ref', 'source']),
+    # the `board` records and a contract's `taken` are joined at the build (boards.py, T1077)
+    'contracts': _t(['contract', 'set', 'board'], [('kind', 'Kind'), ('giver', 'Giver'), ('setting', 'Setting'),
+                                                   ('taken.board', 'Contract board')],
+                    facets=['kind', 'giver', 'setting', 'taken.board'], layout=['brief', 'links', 'yours', 'ref', 'source']),
     'locations': _t(['place'], [('kind', 'Kind'), ('body', 'Body'), ('system', 'System')],
                     facets=['kind', 'system']),
     'shops': _t(['shop'], [('kind', 'Kind'), ('place', 'Place')], facets=['kind']),
@@ -87,7 +89,7 @@ TABLES = {
     'misc_items': _t(['item'], [('class', 'Class')], facets=['class']),
     # no facet `kind` (it named no column, seen in C1's build): the split by kind is the category (C3, display.py)
     'reputation': _t(['org', 'ladder', 'faction', 'rank'], [('_owner', 'Organization'), ('class', 'Class')],
-                     facets=[],
+                     facets=['class'],           # an organization's: a guild, or a company at a guild's board (T1077)
                      layout=['stats', 'rungs', 'links', 'yours', 'source']),
     'mission_extras': _t(['giver', 'event', 'contract'], [('class', 'Class')], facets=['class']),
     # its `records` are the makers; its `places` extend `locations` (EXTENDS)
@@ -100,7 +102,7 @@ TABLES = {
 # the words the app prints over each table's list (ruling T876, 2.4; a proposal the design renames)
 LABELS = {
     'blueprints': 'Blueprints and pools', 'ores': 'Ores', 'resources': 'Resources',
-    'refineries': 'Refineries and methods', 'ships': 'Ships and vehicles', 'contracts': 'Contracts and mission sets',
+    'refineries': 'Refineries and methods', 'ships': 'Ships and vehicles', 'contracts': 'Contracts, mission sets and contract boards',
     'locations': 'Places', 'shops': 'Shops', 'law': 'Crimes and jurisdictions', 'ship_components': 'Ship components',
     'ship_weapons': 'Ship weapons and tools', 'ship_specs': 'Flight blades and paints', 'fps_weapons': 'Personal weapons',
     'armor': 'Armor', 'clothing': 'Clothing', 'tools': 'Tools and gadgets', 'consumables': 'Food, drink and medical',
@@ -143,6 +145,8 @@ LABEL_OF = {
     'rep_contracts': 'Missions that move it', 'makes': 'Makes', 'made_by': 'Blueprint', 'found': 'Found at',
     'parent': 'Part of', 'children': 'Holds', 'system': 'System', 'in_system': 'In this system',
     'set': 'Mission set', 'pool': 'Blueprint pools',
+    'board': 'Contract board', 'boards': 'Contract boards', 'hall': 'Stands at', 'guild': 'Guild',
+    'guild_contracts': 'Contracts that count for it', 'guild_companies': 'Companies',
 }
 
 
@@ -203,6 +207,12 @@ _r('shop', 'place', 'place', 'shops', S, 5)
 _r('refinery', 'place', 'place', 'refineries', S, 5)
 _r('jurisdiction', 'parent', 'jurisdiction', 'children', S, 5)
 _r('jurisdiction', 'enforces', 'crime', 'enforced_in', S, 5)
+# 2.3 made by the join of the contract boards and guilds (boards.py, T1077): each end is a record it has in hand
+_r('contract', 'board', 'board', 'contracts', H)
+_r('contract', 'guild', 'org', 'guild_contracts', H)
+_r('board', 'hall', 'place', 'boards', H)
+_r('board', 'guild', 'org', 'boards', H)
+_r('org', 'guild', 'org', 'guild_companies', H)
 del H, S
 
 
