@@ -42,7 +42,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-36
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-37
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-23 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
@@ -1687,6 +1687,12 @@ reach not proven in play: PLAN T544 4.1].
 
 *Who:* the default and the spare aboard, the user; the rest Claude's. *Source:* `reference/mining.hand.json`;
 [`STATE.md`][state], "Mining modules"; `.claude/scbot/notes/T1073/` (git-ignored: the same formulas coded apart, `indep.py`).
+
+**PG-37. The page says where a contract is taken (Dec 19; T1071, T1076).** 5.0 hands out 282 contracts at the boards of Nyx I's 25 guild halls, most
+of them not in the mobiGlas. A family's row, a picked family's card and a held contract say the hall's board and how far the job lies; the
+guild's rank stands beside the company's, its standing beside the job's; a filter "Taken at" (mobiGlas, guild board, notice board). A contract only in the
+mobiGlas says nothing. *Who:* the user, Dec 19, about 12:41 PM (contracts and guild missions, on the dashboard before SC Guide); the wording and
+the places Claude's, open to change. *Source:* `CLAUDE.md`, "Where a contract is taken".
 
 ## 6. Settings: color, light look, layout
 

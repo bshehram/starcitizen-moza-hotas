@@ -2814,6 +2814,14 @@ bool, a text, 7.0, a 0 and an 8, the scales' eighth word "No content like this y
 | `harm` | Stage CB1 (`catalogs.harm_text`): the family's do-not-harm flags in words: "Allies: do not harm" ("all"), "Allies: do not harm on some" ("some"), the same with "Civilians", allies first, joined by "; "; null with neither, with "none", or with no flags. |
 | `site.own_text` | Stage CB1 (`catalogs.own_text`), in every site cell: who stands at the listed sites, in words: "The site's own people are not hostile by default at all 37 sites" ("at its 1 site" for one), "... at 22 of 43 sites" ("some"), "The site's own people: ?" ("?"), null for "none". Cut at `CARD_CHARS`, not 60. |
 
+**Where a contract is taken (T1076, Dec 19):**
+
+- Contract catalog, a row's new keys: `taken` (null for the mobiGlas, else {`text` 'Guild hall: Mercenary Guild board' / 'Guild hall: notice board' / 'Guild hall board, some in the mobiGlas', `hall` the card's sentence, `job` 'job: same town, same region, Nyx I', `where` 'indoors', 'indoors on 3, partly indoors on 4', 'indoors or open: ?' on foot with no word, or null}), `taken_at` (the filter's words that fit: "mobiGlas", "Guild board", "Notice board"; [] with a table that knows no boards), `guild` ({`name`, `rank` 'none to Contractor (1,550)' or null, `rank_min`, `rep` '+100 to +200 Mercenary Guild'} or null). `filters.taken`: the words some row has, [] with fewer than two.
+- A card (`after`): `taken` and `guild`, over the pick's part.
+- `picks.contracts.items[]`: `taken`, the row's `text` over the pick's part, or null.
+- A contract block's `brief.taken` ('Guild hall: ...' or null); `brief.needs` adds ' and Mercenary Guild Contractor (1,550)'; `payout.rep` adds ', +100 with Mercenary Guild'. `brief.site` of a board contract: `where` from the template's hand word, `own` whose site the job picks ('An outlaws' site', 'Not an outlaws' site', 'A neutral site', else "?"), `candidates` null. On foot an unknown `where` reads "?" (toned on Combat as any "?" there); off foot a contract with no word has no `site`.
+- The giver of a notice board's contract: 'Notice board' (`state._generator_words`).
+
 ### The goods catalog (`GET /api/catalog/goods`)
 
 Stage FW3 (`catalogs.build_goods`). Built with the contract catalog.
