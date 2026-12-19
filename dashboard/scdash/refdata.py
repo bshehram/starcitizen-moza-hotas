@@ -234,7 +234,9 @@ def _ores_hook(d):
     if "scan" in d and "lookalikes" in d and "rocks" not in d:               # a rock alone (`alone`)
         return ("A", d.get("scan"), tuple(x for x in d.get("lookalikes") or () if isinstance(x, tuple)))
     if "ore" in d and "rock" in d and "share" in d:                           # a spot's rock row
-        return ("M", _s(d.get("ore")), _s(d.get("rock")), d.get("share"), _s(d.get("mix")), _s(d.get("cluster")))
+        row = ("M", _s(d.get("ore")), _s(d.get("rock")), d.get("share"), _s(d.get("mix")), _s(d.get("cluster")))
+        on = d.get("grounds")                 # T1074: a ground spot's row ends with the grounds it stands on
+        return row + (tuple(_s(g) for g in on if isinstance(g, str)),) if isinstance(on, list) else row
     if "resistance" in d and "instability" in d:                              # element figures
         return None
     return d
@@ -1386,6 +1388,28 @@ class RefData:
         count. The spot matched as `spot_info` matches it. Never raises."""
         key = self._spot_key(spot)
         return self._pick_index()[3].get(key, ()) if key is not None else ()
+
+    def spot_ground(self, spot):
+        """The ground of a spot whose ores are listed by the ground they stand on (Nyx I; ores.json's `placed` "ground",
+        T1074), or None: {"grounds": {key: {"kind": "soil" | "geology" | "tag", "name", "towns", "regions"}}, "towns":
+        {town's name: {"region", "ground": {key: its share of the land within 15 km}}}, "ores": {ore: its ground keys}}.
+        Never raises."""
+        spots = self._ore_table()["spots"]
+        key = self._spot_key(spot)
+        sp = spots.get(key) if key is not None and isinstance(spots, dict) else None
+        if not isinstance(sp, dict) or sp.get("placed") != "ground":
+            return None
+        grounds = {k: v for k, v in (sp.get("grounds") or {}).items() if isinstance(v, dict)} \
+            if isinstance(sp.get("grounds"), dict) else {}
+        towns = {k: v for k, v in (sp.get("towns") or {}).items() if isinstance(v, dict) and isinstance(v.get("ground"), dict)} \
+            if isinstance(sp.get("towns"), dict) else {}
+        ores = {}
+        for rocks in (sp.get("rocks") or {}).values() if isinstance(sp.get("rocks"), dict) else ():
+            for r in rocks if isinstance(rocks, list) else ():
+                if isinstance(r, tuple) and r[0] == "M" and len(r) == 7 and isinstance(r[1], str):
+                    have = ores.setdefault(r[1], [])
+                    have.extend(g for g in r[6] if g in grounds and g not in have)
+        return {"grounds": grounds, "towns": towns, "ores": ores}
 
     def ore_reading(self, ore):
         """One ore's reading for the catalog's row and, from stage P3, a card: {"ore": the table's key,

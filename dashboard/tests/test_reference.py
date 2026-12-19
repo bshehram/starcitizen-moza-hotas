@@ -3521,6 +3521,7 @@ class PlanetOrder(unittest.TestCase):
                    'meta': mock.Mock(side_effect=lambda g, n, e: dict(e)),
                    'assemble_ores': mock.Mock(return_value=({}, spots)),
                    'build_systems': mock.Mock(side_effect=br.PlanetOrderError('the numbering disagrees')),
+                   'build_surface': mock.Mock(return_value=({}, [], {}, {})),
                    'write_outputs': mock.Mock()}
         with mock.patch.multiple(br, **patches), mock.patch('builtins.print'):
             for argv in ([], ['--check']):
@@ -4402,7 +4403,11 @@ class RigInTheHash(unittest.TestCase):
         for name in TABLES:
             if name != 'controls':
                 with self.subTest(table=name):
-                    self.assertEqual(self.br.table_inputs(name), self.br.inputs_hash())
+                    # T1074: a planet's own places come through tools/scguide/kb/surface.py, so only
+                    # locations.json is stale when that reader changes
+                    extra = (self.br.SURFACE_FILE,) if name == 'locations' else ()
+                    self.assertEqual(self.br.table_inputs(name), self.br.inputs_hash(extra))
+        self.assertNotEqual(self.br.table_inputs('locations'), self.br.inputs_hash())
 
     def test_what_controls_json_does_not_read_does_not_move_it(self):
         def change(doc):

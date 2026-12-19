@@ -191,6 +191,9 @@ def grade_text(bands, draw):
     return "%d-%d" % (int(round(_snap(bands, draw[0]))), int(round(_snap(bands, draw[1]))))
 
 
+GROUND_CHARS = 120               # a ground spot's words in the place of its body (`ground_text`)
+
+
 def _nearest(ref, spot, system):
     """The refinery nearest a spot within its system (`RefData.refinery_places`): (place, name,
     meters), the nearer first and on equal distances the place's key A to Z; None when the spot has no
@@ -233,6 +236,25 @@ def _body(info, name):
     return None
 
 
+def ground_text(ref, spot, ore):
+    """Where an ore stands on a spot listed by its ground (Nyx I, T1074), in words: "arid ground: Planters Claim
+    (Amity Gables, Green Ward)", the regions and towns that are nearly all that ground; None on any other spot."""
+    g = ref.spot_ground(spot)
+    keys = (g or {"ores": {}})["ores"].get(ore) or []
+    if not keys:
+        return None
+    named = [g["grounds"][k] for k in keys if g["grounds"][k].get("kind") != "tag"]
+    if not named:
+        return "among %s" % " or ".join(str(g["grounds"][k].get("name") or k) for k in keys)
+    head = " or ".join(str(x.get("name") or "?") for x in named) + " ground"
+    towns = [t for t in named[0].get("towns") or [] if isinstance(t, dict) and t.get("name")]
+    if not towns:
+        return head
+    region = towns[0].get("region")
+    return "%s: %s (%s)" % (head, region or "?", ", ".join(
+        t["name"] for t in towns if t.get("region") == region and t["name"] != region) or "?")
+
+
 def block(ref, ore, floor=None, system=None):
     """An ore's best spots: {"floor", "floor_text", "system", "in_system", "grade", "count", "shown",
     "total", "spots"}, or None for an ore with no spawn record (or a table that judges nothing).
@@ -264,7 +286,8 @@ def block(ref, ore, floor=None, system=None):
         order = (later, -round(weight, WEIGHT_DIGITS), near is None, near[2] if near else 0.0,
                  name.casefold(), spot)
         rows.append((order, {
-            "spot": spot, "name": name, "body": _body(info, name),
+            "spot": spot, "name": name,
+            "body": catalog.cut(ground_text(ref, spot, key), GROUND_CHARS) or _body(info, name),
             "system": info["system"],
             "share": catalog.share_text(share),
             "odds": odds_text(*o) if o else None,

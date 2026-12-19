@@ -1884,6 +1884,63 @@ def _best_here(ctx, place, n):
     return out[:n]
 
 
+# T1074: a planet whose ores are listed by the ground they stand on (Nyx I). A town's shares are of the land within
+# 15 km of it [game, ores.json]; what stands on loose rock or grass has no map, so it is never said to be missing.
+GROUND_LEAST = 0.02                    # a ground with less of the land near a town than this is not named there
+
+
+def _ground_here(ctx, spot):
+    """The ground around the user at `spot`, or None (no ground list, or no town known): {"town", "in_town", "ground":
+    {key: share}, "of": `RefData.spot_ground`}. The town is the one the log has the user in; outside one, the town
+    whose sites the game loads around them (State.ground_now), said as such ("toward")."""
+    g = ctx.ref.spot_ground(spot) if spot else None
+    now = ctx.state.ground_now() if g else None
+    if not now or not now["town"] or ctx.names.place(now["planet"]) != spot:
+        return None
+    name = ctx.names.name(now["town"])
+    t = g["towns"].get(name)
+    return {"town": name, "in_town": now["in_town"], "ground": t["ground"], "of": g} if t else None
+
+
+def _ore_ground(ctx, spot, ore, here):
+    """Where an ore stands, for its card at a ground spot: near the town known, the largest of its grounds and its share
+    there ("arid ground, 87% near Rocky Hold", "no arid ground near Happy Crest"), else `bestspots.ground_text`."""
+    if not here:
+        return bestspots.ground_text(ctx.ref, spot, ore)
+    grounds = here["of"]["grounds"]
+    keys = [k for k in here["of"]["ores"].get(ore) or [] if grounds[k].get("kind") != "tag"]
+    if not keys:
+        return bestspots.ground_text(ctx.ref, spot, ore)
+    best = max(keys, key=lambda k: (here["ground"].get(k, 0.0), k))
+    share = here["ground"].get(best, 0.0)
+    if share < GROUND_LEAST:
+        return "no %s ground near %s" % (" or ".join(str(grounds[k].get("name")) for k in keys), here["town"])
+    return "%s ground, %d%% near %s" % (grounds[best].get("name"), round(share * 100), here["town"])
+
+
+def _stands_here(here, ore):
+    """Does an ore's ground lie near the town known? True too for one with no mapped ground."""
+    keys = here["of"]["ores"].get(ore) or []
+    mapped = [k for k in keys if here["of"]["grounds"][k].get("kind") != "tag"]
+    return not mapped or any(here["ground"].get(k, 0.0) >= GROUND_LEAST for k in mapped)
+
+
+def _ground_block(ctx, spot, marked):
+    """Mining's `ground`: {"title", "note", "rows": [{"ground", "share", "ores": [{"name", "picked"}]}]}, each ground an
+    ore stands on near the town known, the most of it first; None with no such town."""
+    here = _ground_here(ctx, spot)
+    if here is None:
+        return None
+    want, rows = {norm(o) for o in marked}, []
+    for k, share in sorted(here["ground"].items(), key=lambda x: (-x[1], x[0])):
+        names = sorted(o for o, keys in here["of"]["ores"].items() if k in keys)
+        if share >= GROUND_LEAST and names and k in here["of"]["grounds"]:
+            rows.append({"ground": "%s ground" % here["of"]["grounds"][k].get("name"), "share": "%d%%" % round(share * 100),
+                         "ores": [{"name": o, "picked": norm(o) in want} for o in names]})
+    return {"title": "Ground near %s" % here["town"] if here["in_town"] else "Ground toward %s" % here["town"],
+            "note": "of the land within 15 km", "rows": rows} if rows else None
+
+
 def _place_ores(ctx, spot):
     """The ores the Mining view shows at a spot with nothing picked and no plan (PLAN T277 §4.2 Q3,
     §4.5): every ore of the place, the rarest tier first, within one tier by name A to Z, the ROC and
@@ -1891,7 +1948,9 @@ def _place_ores(ctx, spot):
     ship = ctx.ref.spot_ores(spot)
     others = [e[0] for e in ctx.ref.spot_mix(spot) if e[2] != "ship"]
     tier = {o: (ctx.ref.ore_reading(o) or {}).get("tier") for o in ship}
-    return sorted(ship + others, key=lambda o: rarest_key(tier.get(o), o))
+    here = _guard(lambda: _ground_here(ctx, spot))          # T1074: near a town, what its ground holds comes first
+    return sorted(ship + others, key=lambda o: ((not _stands_here(here, o)) if here else False,) + tuple(
+        [rarest_key(tier.get(o), o)]))
 
 
 def _rocks_line(names):
@@ -2080,6 +2139,8 @@ def mining_view(ctx):
     tmap = {norm(t["ore"]): t for t in targets}
     spot_name = ref["spot_name"] or (leg["to"] if leg else None)
     here_mix = {e[0] for e in ctx.ref.spot_mix(spot)} if spot else set()
+    on_ground = _guard(lambda: ctx.ref.spot_ground(spot)) if spot else None       # T1074
+    ground_here = _guard(lambda: _ground_here(ctx, spot)) if on_ground else None
     system = (place or {}).get("system")
     ores, alike = [], []
     for o in ref["ores"]:
@@ -2103,13 +2164,16 @@ def mining_view(ctx):
             tier_text = TIER_DEPOSIT[mode]
         else:
             for i, r in enumerate(o.get("reads") or []):
-                reads.append({"rocks": r["rocks"], "rocks_text": "%d rocks" % r["rocks"], "scan": number(r["scan"]),
+                reads.append({"rocks": r["rocks"], "rocks_text": "%d rock%s" % (r["rocks"], "" if r["rocks"] == 1 else "s"), "scan": number(r["scan"]),
                               "chance": r["chance"], "chance_text": "%d%%" % round((r["chance"] or 0) * 100),
                               "top": i == 0})
                 for a in r["alike_here"]:
                     alike.append({"ore": o["ore"], "alike": a["ore"], "scan": number(a["scan"]), "rocks": r["rocks"]})
             tier = o.get("tier")
-            if o.get("share") is not None:
+            stands = _guard(lambda: _ore_ground(ctx, spot, o["ore"], ground_here)) if on_ground else None
+            if stands:
+                tier_text = _cut("%s · %s" % (tier, stands) if tier else stands, MAX_LINE)
+            elif o.get("share") is not None:
                 tier_text = "%s · %d%% of rocks here" % (tier, round(o["share"] * 100))
             elif ref["spot_known"]:
                 tier_text = "%s · not in this spot's rock mix" % tier if tier else "Not in this spot's rock mix"
@@ -2170,9 +2234,15 @@ def mining_view(ctx):
     # keeps the head of before, whatever pick stands.
     where = (_place_where(place) if place and spot == place["spot"] else None) or \
         ", ".join(x for x in (spot_name, body) if x)
+    here = _here_name(ctx)
+    if on_ground and here and place and place["from"] == "body" and spot == place["spot"]:
+        now = ctx.state.ground_now()                         # T1074: the town and its region, not "Near Nyx I"
+        region = ctx.names.name(now["region"]) if now and now["region"] else None
+        where = ", ".join(dict.fromkeys(x for x in (here, region, spot_name) if x))
     if ctx.run:
         where = (where + " · " if where else "") + "plan: %s" % ctx.run["name"]
     made = {"view": "mining",
+            "ground": _guard(lambda: _ground_block(ctx, spot, marked)),
             "where": where or None,
             "spot": spot, "spot_known": ref["spot_known"],
             "ores_from": ores_from,

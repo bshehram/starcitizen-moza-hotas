@@ -78,6 +78,14 @@ CRIPPLED, DESTROYED = 1, 2
 TALLY_KEEP = 100                                     # vehicles remembered for the tally
 BURST_GAP = 2.0                                      # seconds between items of one recovery burst
 
+# T1074, a planet laid out in one file (Nyx I): which town its ground's number stands for.
+MAX_SITES_SEEN = 60            # the newest sites the game loaded that count as evidence of where the user is
+SITE_KEEP_S = 300.0            # on entering another region, sites loaded longer ago than this no longer count
+TOWN_LEAST = 5                 # a town needs this many of those sites, and TOWN_LEAD times the next town's
+TOWN_LEAD = 2
+MAX_PLANETS = 64               # planets whose number in this session's log is remembered
+MAX_GROUND_IDS = 400           # numbers of a planet's regions, towns and sites remembered
+
 GAME_STATES = ("not_running", "menu", "in_game", "ended")
 
 # Things a downed or dead player cannot do. While downed or dead, one of these means the user is
@@ -444,6 +452,16 @@ class State:
         self.near = None
         self.zone = {"jurisdiction": None, "armistice": None, "monitored": None, "monitored_down": None,
                      "t": None}
+        # T1074: `planets`, the log's number of each planet it loaded -> its code (`planet_seen`); `surface`,
+        # where the user is on a planet laid out in one file, or None away from one: {"planet": its code, "t",
+        # "stack": the numbers of the region, town and site the user is in, outermost first}. The log gives
+        # those numbers as the user moves, never the names: `_ground_ids` (number -> code) is worked out from
+        # `_sites`, the newest sites the game loaded around the user (`_name_ground`).
+        self.planets = {}
+        self.surface = None
+        self._sites = deque(maxlen=MAX_SITES_SEEN)
+        self._close_by = {}
+        self._ground_ids = {}
         self.ship = None
         self.vehicles = {}
         self.quantum = None
@@ -528,6 +546,7 @@ class State:
         if in_world and self.session["game"] != "in_game":
             self.stay = None                       # left the world (the menu, a disconnect, a quit): the stay ends
             self._landed_in_play = False           # and the landing's standing with it (round 5e, NP-R62)
+            self._leave_ground()                   # T1074: and the planet's ground
             self._kiosk_reset()                    # plan T964 H-S1: and the kiosk's ship with them
         if self.mined_t is None and self._mining_seen(ev):
             self.mined_t = ev.t
@@ -1180,6 +1199,11 @@ class State:
     # Babbage's city to a sub-location while `b` stays the same. So the landing id is the place,
     # and `RequestLocationInventory`, logged just after, names it.
     def _on_inventory_location(self, ev):
+        out = self._landing_changed(ev)
+        ground = self._ground_moved(ev)
+        return out or ground
+
+    def _landing_changed(self, ev):
         # PLAN T277 §4.9 (round 4): whether this landing was made in play, judged at this line's
         # moment against the id held before it. The time of the line that later names the place
         # decides nothing: at a first log-in it can come a minute into play [seen: run_a.log
@@ -1218,6 +1242,141 @@ class State:
         if code:
             return self._arrive(ev, code, "inventory", True, ev.landing_to)
         return None
+
+    # T1074. A planet laid out in one file (Nyx I, 5.0) has no codes in the log for its places. The same line
+    # gives a number per region, town and site, and the planet's own number above them [seen, three flights of
+    # Dec 18 and 19, 2026]: `Landing [0] -> Location [planet]` over it, then one non-zero number, the same in both
+    # fields, per step in (the region's, the town's, the site's) and per step back out. The planet's number is
+    # worked out from its star-map record (names.planet_of); the others are made while the game runs and are
+    # in no file. So how deep the user is comes from the numbers, and the names from the sites the game loads
+    # around them (`_on_site_loaded`): on every flight those were all in one region and most of them in one town.
+    def _ground_moved(self, ev):
+        planet = self.names.planet_of(ev.location_to)
+        s = self.surface
+        if planet is not None:                                # over the planet, in no region
+            if s is None or s["planet"] != planet:
+                self._leave_ground()
+                s = self.surface = {"planet": planet, "t": ev.t, "stack": []}
+            s["stack"], self._close_by = [], {}
+            return self._ground_place(ev)
+        if s is None:
+            return None
+        if not ev.landing_to or ev.landing_to == "0" or ev.landing_to in self._loc_ids:
+            planet, loc = s["planet"], self.location          # off to space, or straight to a place with a code
+            self._leave_ground()
+            if loc and not loc["docked"] and loc["left"] is None and loc["how"] in ("surface", "quantum") \
+                    and self.names.entry(loc["code"]).get("body") == self.names.entry(planet).get("body"):
+                loc["left"], self.stay = ev.t, None
+                return MAJOR, "Left %s" % self._place(planet)
+            return None
+        n, stack = ev.landing_to, s["stack"]
+        if n in stack:
+            del stack[stack.index(n) + 1:]
+        else:
+            if not stack:
+                while self._sites and ev.t - self._sites[0][0] > SITE_KEEP_S:
+                    self._sites.popleft()                     # another region: what loaded over the last one is old
+            if len(stack) >= 2:
+                del stack[2:]                                 # sites lie side by side in a town
+            stack.append(n)
+        if len(stack) < 2:
+            self._close_by = {}
+        return self._ground_place(ev)
+
+    def _leave_ground(self):
+        self.surface = None
+        self._sites.clear()
+        self._close_by = {}
+
+    def _on_planet_seen(self, ev):
+        if len(self.planets) < MAX_PLANETS or ev.entity in self.planets:
+            self.planets[ev.entity] = ev.name
+
+    def _on_site_loaded(self, ev):
+        at = self.names.ground(ev.site)
+        if at is None:
+            return None
+        self._sites.append((ev.t, at))
+        s = self.surface
+        if not self._on_ground():
+            return None
+        # Ground with no name of its own loads only a few kilometers away, a named site from far off [seen].
+        if len(s["stack"]) > 1 and at[1] is not None and not self.names.known(ev.site):
+            self._close_by[at[1]] = self._close_by.get(at[1], 0) + 1
+        return self._ground_place(ev)
+
+    def _on_town_zone(self, ev):
+        at, s = self.names.ground(ev.town), self.surface
+        if at is None or at[1] is None or s is None:
+            return None
+        self._sites.append((ev.t, at))
+        if len(s["stack"]) > 1:
+            self._close_by[at[1]] = self._close_by.get(at[1], 0) + 1
+        return self._ground_place(ev) if self._on_ground() else None
+
+    def _on_ground(self):
+        """Is the user on the planet's ground by the log's numbers, and the location still the ground's own? What
+        loads names the ground the user is on; it never moves them from a place another line gave."""
+        s, loc = self.surface, self.location
+        return bool(s and s["stack"] and loc and (
+            loc["how"] == "surface" or self.names.place(loc["code"]) == self.names.place(s["planet"])))
+
+    def _ground_top(self, level, taken=()):
+        """The code most of the newest loaded sites name (level 0 the region, 1 the town), or None when too few do,
+        or too few more than name the next one. `taken`: codes another number already stands for."""
+        n = {}
+        for _t, at in self._sites:
+            if at[level] is not None and at[level] not in taken:
+                n[at[level]] = n.get(at[level], 0) + 1
+        top = sorted(n.items(), key=lambda x: (-x[1], x[0]))[:2]
+        if not top or top[0][1] < TOWN_LEAST or (len(top) > 1 and top[0][1] < TOWN_LEAD * top[1][1]):
+            return None
+        return top[0][0]
+
+    def _name_ground(self):
+        """Names the region and the town of `surface` (`_ground_ids`) from the evidence held now."""
+        ids, stack = self._ground_ids, self.surface["stack"]
+        close = sorted(self._close_by.items(), key=lambda x: (-x[1], x[0]))[:2]
+        close = close[0][0] if close and (len(close) == 1 or close[0][1] > close[1][1]) else None
+        for level, n in enumerate(stack[:2]):
+            got = close if level == 1 and close else None     # what loads close by settles the town
+            if got is None and n not in ids:
+                got = self._ground_top(level, [c for k, c in ids.items() if k != n])
+            if got is not None:
+                if n not in ids and len(ids) >= MAX_GROUND_IDS:
+                    ids.clear()
+                ids[n] = got
+        if len(stack) > 1 and stack[1] in ids:                # a town is in one region, and the file says which
+            region = (self.names.ground(ids[stack[1]]) or (None,))[0]
+            if region is not None:
+                ids[stack[0]] = region
+
+    def ground_now(self):
+        """Where the user is on a planet's ground (T1074): {"planet", "region", "town": codes or None, "in_town": the
+        log has them inside that town, "site": inside one of its sites (which one the log does not say)}, or None
+        away from such a planet. Outside a town, `town` is the one whose sites the game loads most."""
+        s = self.surface
+        if s is None:
+            return None
+        ids, stack = self._ground_ids, s["stack"]
+        town = ids.get(stack[1]) if len(stack) > 1 else self._ground_top(1) if stack else None
+        region = ids.get(stack[0]) if stack else None
+        return {"planet": s["planet"], "region": region, "town": town, "in_town": len(stack) > 1 and town is not None,
+                "site": len(stack) > 2, "t": s["t"]}
+
+    def _ground_place(self, ev):
+        """The location after a step on the planet's ground, or after more of it has loaded: the town the user is
+        in, else the region, else the planet, as far as each is known."""
+        self._name_ground()
+        g = self.ground_now()
+        code = (g["town"] if g["in_town"] else None) or g["region"] or g["planet"]
+        if self._arrive(ev, code, "surface", False) is None:
+            return None
+        region = self._place(g["region"]) if g["region"] else None
+        if g["in_town"]:
+            return MAJOR, "Near %s%s" % (self._place(code), ", %s" % region if region else "")
+        return MAJOR, "In %s, %s" % (region, self._place(g["planet"])) if region \
+            else "Over %s" % self._place(g["planet"])
 
     def _stay_seen(self, t, arrival=False):
         """`stay` after a location event at `t` (PLAN T277 §4.9): the unbroken time at one place key
@@ -1328,7 +1487,7 @@ class State:
     # start is kept too.
     def _on_quantum_target(self, ev):
         q = self.quantum
-        if q and q["target"] == ev.code and q["vehicle_id"] != ev.vehicle_id and ev.t - q["selected"] < 1.0:
+        if q and q["_id"] == ev.code and q["vehicle_id"] != ev.vehicle_id and ev.t - q["selected"] < 1.0:
             # Two ships log the same selection at once: a ship and the carrier it sits in [seen:
             # an M80 and the Liberator carrying it, 2026-11-20 8:11:25 PM, the same millisecond].
             # One travel, which belongs to the ship the user boarded: the class that fits its name
@@ -1371,8 +1530,11 @@ class State:
         q = self.quantum
         if q and q["closed"] is None and q["arrived"] is None:
             q["closed"], q["closed_by"] = ev.t, "new target"
+        number = code
+        if self.names.known(self.planets.get(code)):          # T1074: 5.0 gives Nyx I as the planet's number
+            code = self.planets[code]
         self.codes.add(code)
-        q = {"target": code, "vehicle_id": vid, "vehicle_class": cls, "selected": ev.t,
+        q = {"target": code, "_id": number, "vehicle_id": vid, "vehicle_class": cls, "selected": ev.t,
              "offset": ev.offset, "start": None, "fuel": None, "obstructed": None,
              "arrived": None, "closed": None, "closed_by": None}
         self.quantum = q
@@ -1400,7 +1562,7 @@ class State:
 
     def _route_for_jump(self, ev):
         q = self.quantum
-        return q if (q and q["target"] == ev.code and q["arrived"] is None and
+        return q if (q and q["_id"] == ev.code and q["arrived"] is None and
                      (q["vehicle_id"] is None or ev.vehicle_id == q["vehicle_id"])) else None
 
     def _on_route_start(self, ev):
@@ -2571,6 +2733,14 @@ class State:
         act = [c for c in self.contracts.values() if c["status"] == "active"]
         return sorted(act, key=lambda c: c["touched"] or c["t"] or 0, reverse=True)
 
+    def _surface_out(self):
+        g = self.ground_now()
+        if g is None:
+            return None
+        return {"planet": self.names.place(g["planet"]), "region": self.names.place(g["region"]) if g["region"] else None,
+                "town": self.names.place(g["town"]) if g["town"] else None, "in_town": g["in_town"], "site": g["site"],
+                "t": iso(g["t"])}
+
     def to_dict(self, private=False):
         """The state as JSON-ready data. With private=False (what is shown or saved), other
         players' names are replaced in every text; private=True keeps them and adds `me` (the
@@ -2610,6 +2780,7 @@ class State:
             "location": dict(place(loc["code"]), how=loc["how"], t=iso(loc["t"]),
                              docked=loc["docked"], left=iso(loc["left"])) if loc else None,
             "places": [dict(place(p["code"]), t=iso(p["t"]), how=p["how"]) for p in self.places],
+            "surface": self._surface_out(),
             "stay": {"place": self.stay["place"], "t": iso(self.stay["t"]),
                      "docked_t": iso(self.stay["docked_t"])} if self.stay else None,
             "mined_t": iso(self.mined_t),
