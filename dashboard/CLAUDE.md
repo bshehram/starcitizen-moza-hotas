@@ -5193,7 +5193,7 @@ None):
    state): `off`, `idle`, `not announced`, `no layout` (no program file beside the log), `streaming` (a
    model, stale included), `no bridge` (the gate open and the reader's state of that name, its reason
    `not built`, `hash differs`, `pin differs`, `no layout` or `exits`: three exits inside a minute, after
-   which it is tried once every 5 minutes), `refused` (the reader's state `refused`: the game refused the
+   which it is tried once every 5 minutes until a run has lasted a minute), `refused` (the reader's state `refused`: the game refused the
    passphrase, wants one and none was found, or asked to slow down), `off in game` (the reader's state
    `off in game`, or the gate's own, above), `waiting`. The cautions (plan T981 5.6, `_ro_caution_turn`):
    one WARNING line each per run of the game, `telemetry: caution: the game's Trigger Actions option is on` (`triggers` True) and
@@ -5340,6 +5340,13 @@ false and with a `config.json` damaged at the start, no bridge is started.
   `run`; a `start()` right after a `stop()` joins the old run thread before its first start, so two
   bridges of ours are never alive; a changed port restarts a running bridge once; a bridge that does not
   end within 3 s of its input closing is killed. An unexpected exit is followed by a new start 5 s later.
+- **The exit rule** (plan T1009 4.3; review T1057 F3, T1060, 2026-12-19): the third unexpected exit inside 60 s
+  is `no bridge` / `exits`, and from then on the bridge gets one try every 300 s. Only a run that lasted
+  `RUN_GOOD_S` (60 s) clears the count, not `connected`: a bridge that connects and dies each time was
+  started every 5 s for ever and never said so. An exit is the bridge's process ending while the gate is
+  open. A stream the game cuts (its server restarts, a loading screen) is a `disconnected` line: the bridge
+  lives on and connects again by itself, and nothing is counted. The gate shut and open again (the next run
+  of the game), or a bridge built anew, gets its own try at once; with the count not cleared, one exit there is `exits` again.
 - **What `status` keeps of its stderr** (the lead's ruling on T1022 F4): of each line only
   `telemetry_sdk.log_word`'s words, its level, its target and the gRPC code's name when the line carries
   one (`WARN sc_telemetry_client::stream Unauthenticated`), each from a closed set (`LOG_LEVELS`,

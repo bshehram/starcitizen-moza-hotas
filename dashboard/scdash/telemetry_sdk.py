@@ -56,7 +56,8 @@ CHECK_S = 5.0                  # a check or a layout call that failed is made ag
 RESTART_S = 5.0                # after an unexpected exit
 EXITS_WINDOW_S = 60.0          # three exits in this long: `no bridge` / `exits`
 EXITS_MAX = 3
-EXITS_RETRY_S = 300.0          # ... and then one try this often, until a run connects
+EXITS_RETRY_S = 300.0          # ... and then one try this often, until a run has lasted RUN_GOOD_S
+RUN_GOOD_S = 60.0              # a run that lasted this long clears the exits before it; connecting alone does not
 STALE_S = 3.0                  # a frame older than this is not handed out as current (R-P6)
 EVENT_KEEP = 64                # frames with events kept between take_events() calls
 MAX_EVENTS_PER_CALL = 64
@@ -473,6 +474,7 @@ class SdkReader:
                 wake.clear()
                 is_open, reason, port = self._gate()
                 if not is_open:
+                    next_try = None                # the next run of the game gets its own try at once
                     self._set(state="idle", reason=reason)
                     self._wait(wake, GATE_S)
                     continue
@@ -482,17 +484,21 @@ class SdkReader:
                     self._set(state="no bridge", reason=problem)
                     self._wait(wake, CHECK_S)
                     continue
-                if self._passed != passed:
-                    continue                       # a fresh check and layout call (up to LAYOUT_TIMEOUT_S): stop and the gate first (R-P3)
+                if self._passed != passed:         # a fresh check and layout call (up to LAYOUT_TIMEOUT_S)
+                    next_try = None                # a bridge built anew does not wait out the old one's exits
+                    continue                       # stop and the gate first (R-P3)
                 if next_try is not None and self.clock() < next_try:
                     self._wait(wake, min(EXITS_WINDOW_S, next_try - self.clock()))
                     continue
                 next_try = None
+                started = self.clock()
                 unexpected = self._run_once(stop, wake, port)
-                if not unexpected:
-                    continue
                 now = self.clock()
                 with self._lock:
+                    if now - started >= RUN_GOOD_S:    # not on `connected`: a bridge may connect and die each time
+                        self._exit_times, self._exits_mode = [], False
+                    if not unexpected:
+                        continue
                     self._exit_times = [t for t in self._exit_times if now - t <= EXITS_WINDOW_S] + [now]
                     if len(self._exit_times) >= EXITS_MAX:
                         self._exits_mode = True
@@ -766,7 +772,6 @@ class SdkReader:
                 self._st.update(state="waiting", reason=REASON_CONNECTING)
             elif state == "connected":
                 self._streaming = True
-                self._exit_times, self._exits_mode = [], False
                 self._st.update(state="streaming", reason="", actions=_count(obj.get("actions")))
             elif state == "disconnected":
                 self._streaming = False

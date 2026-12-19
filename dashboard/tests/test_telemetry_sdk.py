@@ -507,14 +507,27 @@ class Check(Base):
                 r.stop()
                 self.assertTrue(r.join(8))
 
-    def test_three_exits_in_sixty_seconds_then_one_try_every_300(self):
+    def stepping(self):
+        """A clock that only the run loop's long waits move, and the waiter that moves it."""
         clock = Clock()
 
         def waiter(ev, s):
             if s >= sdk.RESTART_S:
                 clock.t += s
             ev.wait(0.01)
-        la = self.script([{"exit": 3}])
+        return clock, waiter
+
+    def test_three_exits_in_sixty_seconds_then_one_try_every_300(self):
+        self.three_exits([{"exit": 3}])
+
+    def test_a_bridge_that_connects_and_then_dies_each_time_is_no_bridge_too(self):
+        """Review T1057 F3: `connected` is no sign of health; it cleared the count, so a bridge like
+        this one was started every 5 s for ever."""
+        self.three_exits([HELLO, CONNECTING, CONNECTED, frame(1, SHIP), {"exit": 101}])
+
+    def three_exits(self, steps):
+        clock, waiter = self.stepping()
+        la = self.script(steps)
         at = []
 
         def timed(argv, **kw):
@@ -532,7 +545,65 @@ class Check(Base):
         self.assertTrue(wait_for(lambda: self.state(r) == ("no bridge", sdk.REASON_EXITS)))
         r.stop()
         self.assertTrue(r.join(8))
-        self.assertEqual(r.status()["exits"], 4)
+        self.assertEqual(r.status()["exits"], len(la.runs()))
+
+    def crashed_out(self, then):
+        """A reader in `no bridge` / `exits` after three runs that connected and died, whose later
+        runs follow the script `then`; its launchers and its clock."""
+        clock, waiter = self.stepping()
+        bad, good = self.script([CONNECTED, {"exit": 101}]), self.script(then)
+
+        def popen(argv, **kw):
+            return (good if len(bad.runs()) == 3 else bad)(argv, **kw)
+        r = self.reader(popen, default_port=PORT, clock=clock, waiter=waiter)
+        r.start()
+        self.assertTrue(wait_for(lambda: self.state(r) == ("no bridge", sdk.REASON_EXITS) or good.runs(), 30))
+        return r, bad, good, clock
+
+    def test_a_run_that_lasted_a_minute_clears_the_exits_and_a_shorter_one_does_not(self):
+        for lasts, after in ((sdk.RUN_GOOD_S - 1, ("no bridge", sdk.REASON_EXITS)), (sdk.RUN_GOOD_S, ("waiting", "restarting"))):
+            with self.subTest(lasts=lasts):
+                r, _bad, good, clock = self.crashed_out([CONNECTED, {"sleep": 1.0}, {"exit": 101}])
+                self.assertTrue(wait_for(lambda: r.connected))
+                clock.t += lasts                   # the run goes on for this long
+                seen = []
+                self.assertTrue(wait_for(lambda: seen.append(self.state(r)) or not r.connected))
+                self.assertTrue(wait_for(lambda: seen.append(self.state(r)) or after in seen, 3), (after, set(seen)))
+                r.stop()
+                self.assertTrue(r.join(8))
+
+    def test_a_stream_the_game_cuts_and_opens_again_is_no_exit(self):
+        """A server that restarts, or a loading screen that cuts the stream: the bridge says
+        `disconnected` and lives on, so nothing counts, however often."""
+        cut = [{"line": {"t": "status", "state": "disconnected", "why": why, "retry_ms": 500}}
+               for why in ("ended", "connect", "unavailable", "unimplemented", "rpc")]
+        steps = [HELLO, CONNECTED]
+        for line in cut * 2:
+            steps += [line, CONNECTING, CONNECTED]
+        la = self.script(steps + [frame(9, SHIP), {"sleep": 0.5}, {"exit": 101}])
+        clock, _ = self.stepping()
+        r = self.reader(la, default_port=PORT, clock=clock)      # the clock stands still: no second start
+        r.start()
+        self.assertTrue(wait_for(lambda: r.status()["frames"] == 1))
+        st = r.status()
+        self.assertEqual((st["state"], st["starts"], st["exits"], r._exit_times), ("streaming", 1, 0, []))
+        self.assertTrue(wait_for(lambda: self.state(r) == ("waiting", "restarting")), "then it does exit, once")
+        self.assertEqual(len(r._exit_times), 1)
+
+    def test_the_next_run_of_the_game_gets_a_try_at_once_after_exits(self):
+        r, _bad, good, clock = self.crashed_out([CONNECTED, {"wait_stdin": True}])
+        r.waiter = lambda ev, s: ev.wait(0.02)     # from here the clock stands: no 300 s go by
+        self.running = False
+        self.assertTrue(wait_for(lambda: self.state(r) == ("idle", sdk.REASON_NOT_RUNNING)))
+        self.running = True
+        self.assertTrue(wait_for(lambda: r.connected), self.state(r))
+
+    def test_a_bridge_built_anew_gets_a_try_at_once_after_exits(self):
+        r, _bad, good, clock = self.crashed_out([CONNECTED, {"wait_stdin": True}])
+        r.waiter = lambda ev, s: ev.wait(0.02)
+        self.program.write_bytes(b"invented program bytes, built again")
+        self.write_build()
+        self.assertTrue(wait_for(lambda: r.connected), self.state(r))
 
 
 class Privacy(Base):
