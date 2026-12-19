@@ -2,7 +2,8 @@
 
 A scripted stand-in for `telemetry_sdk.SdkReader` (`SdkStandIn`) gives the plan's invented frame
 (as the readings `Readings.build()` makes of it), its contract and CIG's formatted fields; the
-model's new keys are checked against plan 5.4's example key for key, each range check, the texts
+model's new keys are checked against plan 5.4's example key for key (with stage BM's `waiting`, class
+`Waiting`), each range check, the texts
 rule (R-B3) and its setting `telemetry.texts`, and the privacy rules R-B1, R-B2 and R-B3. `RealPath`
 builds the snapshot from a printed frame through the real layout (`scbridge layout`) and
 `EndToEnd` replays a capture of invented frames through `scbridge-mock.exe` and the real bridge;
@@ -41,13 +42,16 @@ EXPECTED = {
     "game": {"state": "in_game", "menu": False},
     "debug": {"fps": 58.0, "frame_ms": 17.2, "main_ms": 11.5, "render_ms": 8.2, "gpu_ms": 9.1,
               "vram_used_mb": 8397, "vram_budget_mb": 10240, "ping_ms": 64.0, "loss_pct": 0.4, "server_fps": 28.0},
-    "contract": {"revision": 3, "done": 2, "total": 5, "ends_in_s": 872},
+    "contract": {"revision": 3, "done": 2, "total": 5, "ends_in_s": 872, "waiting": False},
     "texts": {"place": "Invented Outpost", "system": "Stanton", "jurisdiction": "Invented Law",
               "destination": "Invented Station", "contract_title": "Invented Contract",
               "contract_giver": "Invented Giver", "contract_objective": "Deliver 3/5 boxes to Invented Place"},
 }
 STAGE_B_KEYS = set(EXPECTED)
 TODAY_KEYS = {"seat", "eva", "balance", "stale", "seat_entries", "ship"}
+
+
+DROP = object()
 
 
 def readings(**over):
@@ -66,14 +70,14 @@ def readings(**over):
     return {k: v for k, v in r.items() if v is not DROP}
 
 
-DROP = object()
-
-
-def other(hierarchy=("Stanton", "Invented Moon", "Invented Outpost"), game_ms=GAME_MS):
+def other(hierarchy=("Stanton", "Invented Moon", "Invented Outpost"), game_ms=GAME_MS, tracked=DROP):
+    """The snapshot's `other` tree; `tracked` the frame's own `tracked_contract` message, when given."""
     o = {"header": {"sequence": 7, "game_time_unix_ms": game_ms}}
     if hierarchy is not None:
         o["actor"] = {"state": {"location": {"hierarchy": [{"id": "x%d" % i, "display_name": n}
                                                            for i, n in enumerate(hierarchy)]}}}
+    if tracked is not DROP:
+        o.setdefault("actor", {}).setdefault("state", {})["tracked_contract"] = tracked
     return o
 
 
@@ -253,9 +257,16 @@ class Ranges(unittest.TestCase):
                      r=readings(jurisdiction=long, qt_destination=long), o=other(hierarchy=(long, long)))
         t = m["texts"]
         for key, cut in ro.TEXT_CUTS.items():
-            self.assertEqual(t[key], "T" * cut, key)
+            self.assertEqual(t[key], "T" * (cut - 1) + "\u2026", key)
+            self.assertEqual(len(t[key]), cut, key)
         self.assertEqual((ro.TEXT_CUTS["place"], ro.TEXT_CUTS["contract_title"], ro.TEXT_CUTS["contract_giver"],
                           ro.TEXT_CUTS["contract_objective"], ro.TEXT_CUTS["jurisdiction"]), (48, 60, 40, 120, 48))
+
+    def test_a_text_as_long_as_its_cut_is_whole_and_a_cut_one_drops_the_space_before_the_mark(self):
+        cut = ro.TEXT_CUTS["contract_title"]
+        self.assertEqual(self.one(c=contract(title="T" * cut))["texts"]["contract_title"], "T" * cut)
+        self.assertEqual(self.one(c=contract(title="T" * (cut - 3) + "  tail"))["texts"]["contract_title"],
+                         "T" * (cut - 3) + "\u2026")
 
     def test_a_text_with_control_characters(self):
         m = self.one(c=contract(title="Invented\x00 Con\u202etract\tTitle\n"))
@@ -289,6 +300,25 @@ class Ranges(unittest.TestCase):
         self.assertEqual((m["contract"]["done"], m["contract"]["total"]), (0, 0))
         m = self.one(c=contract(objectives_total=10_000))
         self.assertIsNone(m["contract"]["total"])
+
+
+class Waiting(unittest.TestCase):
+    """Stage BM (plan T1009 K8): the frame says a contract is tracked before its details arrive."""
+
+    def test_a_tracked_revision_with_no_latched_contract_is_waiting(self):
+        m = sampled(SdkStandIn(o=other(tracked={"revision": 4}), c={}))
+        self.assertEqual(m["contract"], {"revision": 4, "done": None, "total": None, "ends_in_s": None, "waiting": True})
+        self.assertEqual((m["texts"]["contract_title"], m["texts"]["contract_giver"], m["texts"]["contract_objective"]),
+                         (None,) * 3)
+
+    def test_a_latched_contract_beside_a_frames_revision_is_not_waiting(self):
+        m = sampled(SdkStandIn(o=other(tracked={"revision": 4})))
+        self.assertEqual(m["contract"], EXPECTED["contract"])
+
+    def test_no_revision_is_no_contract(self):
+        for tracked in ({"revision": 0}, {"revision": -1}, {"revision": True}, {"revision": "4"}, {"revision": 4.0},
+                        {"revision": None}, {}, None, 4, DROP):
+            self.assertIsNone(sampled(SdkStandIn(o=other(tracked=tracked), c={}))["contract"], repr(tracked))
 
 
 class TextsSetting(unittest.TestCase):
@@ -373,15 +403,6 @@ class Privacy(trs.RoCase):
         for v in CANARY_TEXTS:
             self.assertNotIn(v, status)
 
-    def test_the_page_json_carries_none_of_the_new_keys_yet(self):
-        """B1 changes no page: views.readouts is a whitelist of today's cells (stage B3 to B7 add them)."""
-        svc, live = self.service_with(canary_reader())
-        page = trs.board(svc)
-        self.assertIsInstance(page["readouts"], dict)
-        self.assertFalse(STAGE_B_KEYS & set(page["readouts"]))
-        for v in CANARY_TEXTS:
-            self.assertNotIn(v, json.dumps(page))
-
 
 # --------------------------------------------------------------------------- the real layout
 
@@ -428,6 +449,15 @@ class RealPath(unittest.TestCase):
         self.assertEqual((m["shields"], m["hull"]), (EXPECTED["shields"], EXPECTED["hull"]))
         for v in PRIVATE_CANARIES[:3]:
             self.assertNotIn(v, json.dumps(snap))
+
+    def test_a_printed_frames_tracked_revision_reaches_the_model(self):
+        """Stage BM's `waiting` from the printed frame: the revision is in the snapshot's `other` tree."""
+        lay = tl.real_layout_or_skip(self)
+        frame = printed_frame()
+        frame["actor"]["state"]["tracked_contract"] = {"revision": 4}
+        snap = tr.Readings(lay, lay.frame).build(lay.sparse(frame))
+        m = ro.clean(snap, sdk={"contract": None, "fields": None, "texts": True})
+        self.assertEqual((m["contract"]["revision"], m["contract"]["waiting"]), (4, True))
 
 
 def capture_bytes(lay, frames):

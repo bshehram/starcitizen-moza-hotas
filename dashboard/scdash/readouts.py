@@ -20,8 +20,9 @@ type and range, and builds a small fixed dict of numbers, booleans and words fro
 No text the game sent reaches it but the seven cut texts under `texts` (stage B, the SDK path
 only, plan T1009 R-B3: below): the ship's class is kept only when it has the shape of a class
 name, as a key for the reference table (and, in `Readouts`, for the VTOL row's memory, MAX_VTOL_CLASSES
-below), and is never shown as it is. The `other` tree, where a
-later build's new fields land (a 5.0 build may add some that name players), is never read.
+below), and is never shown as it is. Of the `other` tree, where a
+later build's new fields land (a 5.0 build may add some that name players), only `_stage_b` reads, on the
+SDK path: the place's names, the frame's game clock and the tracked contract's revision, each by its path.
 
 **The readings never enter the state.** The model goes to `board.build` beside the state; it is
 never in `State`, `to_dict()`, `state.json` or a session summary, so it cannot move the
@@ -207,7 +208,10 @@ SEAT_EVENT = "ACTOR_ENTER_SEAT"
 # it is hidden, the jump rule outside a jump) cannot keep the ring up. This list stays as the record
 # of what the model reads; the tests pin which of it the user has not compared with the cockpit.
 # `warn_shld` is not used: the shield power flags say the same, and the rule reads them. Stage B's
-# readings (5.0, the SDK path only) are STAGE_B below: no cell of the band draws one yet.
+# readings (5.0, the SDK path only) are STAGE_B below. The band's payload words some of them since stage BM
+# (`views._fight`, `views._law_marks`), and `shown()` does not count those yet: it must (shield_level,
+# shield_faces, hull_health, crime_stat, armistice) before telemetry_readings.VERIFIED is widened so far that
+# the key ring can go (plan T1009 P.8).
 USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class", "vehicle_type", "speed_mps",
         "speed_limiter", "esp", "g_safe", "fuel_hydrogen_frac", "fuel_quantum_frac", "gear", "vtol",
         "coupled", "lights_on", "light_amplification",
@@ -280,7 +284,8 @@ DEBUG = (("fps", "debug_fps", "num", 10000.0), ("frame_ms", "debug_frame_ms", "n
          ("loss_pct", "debug_loss_pct", "num", 100.0), ("server_fps", "debug_server_fps", "num", 10000.0))
 # R-B3: the texts the game sent, each through words.clean_text and cut to this many characters. The
 # plan names place 48, jurisdiction 48, title 60, giver 40 and objective 120; the system and the
-# destination are cut as the place is. They live under the model's `texts` and nowhere else: never in
+# destination are cut as the place is. A text cut short ends in "…", which counts (`_text`, stage BM), so
+# the page never cuts one itself. They live under the model's `texts` and nowhere else: never in
 # `status`, the service's log, a session record or a recording (tests/test_readouts_fields.py).
 TEXT_CUTS = {"place": 48, "system": 48, "jurisdiction": 48, "destination": 48, "contract_title": 60,
              "contract_giver": 40, "contract_objective": 120}
@@ -452,8 +457,10 @@ def _stage_b(r, other, ship_shown, sdk):
     and the system: `actor.state.location.hierarchy`, and the frame's `header.game_time_unix_ms`), and
     `sdk`: {"contract", "fields", "texts"} (`clean()`). `qt`, `shields` and `hull` follow the ship
     part: None while it is not drawn. A block is None when its message is absent (R-B5); a value inside
-    one is None when it is not sent or out of range. `texts` is left out whole when `sdk["texts"]` is
-    not True. Pure."""
+    one is None when it is not sent or out of range. `contract` is the latched one ("waiting": False); with
+    none, while the frame itself says one is tracked (`actor.state.tracked_contract.revision` above 0: its
+    details have not arrived), that revision with no figures and "waiting": True (stage BM), else None.
+    `texts` is left out whole when `sdk["texts"]` is not True. Pure."""
     fields = sdk.get("fields") if isinstance(sdk.get("fields"), dict) else {}
     contract = sdk.get("contract") if isinstance(sdk.get("contract"), dict) else None
     details = contract.get("details") if contract is not None else None
@@ -485,7 +492,12 @@ def _stage_b(r, other, ship_shown, sdk):
         block = {"revision": _int(contract.get("revision"), 2 ** 32 - 1),
                  "done": _int(details.get("objectives_completed", 0), MAX_OBJECTIVES),
                  "total": _int(details.get("objectives_total", 0), MAX_OBJECTIVES),
-                 "ends_in_s": _ends_in(details.get("ends_at_unix_ms"), _path(other, ("header", "game_time_unix_ms")))}
+                 "ends_in_s": _ends_in(details.get("ends_at_unix_ms"), _path(other, ("header", "game_time_unix_ms"))),
+                 "waiting": False}
+    else:
+        revision = _int(_path(other, ("actor", "state", "tracked_contract", "revision")), 2 ** 32 - 1)
+        if revision:                       # tracked, its details not here yet (None and 0: nothing tracked)
+            block = {"revision": revision, "done": None, "total": None, "ends_in_s": None, "waiting": True}
     out = {"qt": qt, "shields": shields,
            "hull": _fraction(r.get("hull_health")) if ship_shown else None,
            "crime": _int(r.get("crime_stat"), MAX_CRIME), "armistice": _bool(r.get("armistice")),
@@ -626,11 +638,14 @@ def _cig_text(fields, fid):
 
 
 def _text(v, cut):
-    """A text the game sent (R-B3): through words.clean_text, spaces at its ends dropped, cut to
-    `cut` characters; None for a text that is not a string or is empty after that."""
+    """A text the game sent (R-B3): through words.clean_text, spaces at its ends dropped, and one longer
+    than `cut` characters cut to its first `cut - 1`, spaces at the end dropped, and "…"; None for a
+    text that is not a string or is empty after that."""
     if not isinstance(v, str):
         return None
-    v = clean_text(v).strip()[:cut].rstrip()
+    v = clean_text(v).strip()
+    if len(v) > cut:
+        v = v[:cut - 1].rstrip() + "…"
     return v or None
 
 

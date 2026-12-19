@@ -240,6 +240,32 @@ does not make the service save `state.json`.
 | `power` | Always these four, in this order: the master power rocker and the AB6 right wing's three toggles. "Shd" needs both the shield generators and the emitters; it is off in NAV mode, which is normal, never a fault. | A flag that is missing reads off. |
 | `decoys`, `noise` | The countermeasures left, thousands separated. | null: a dash. |
 
+**5.0's fields in the band** (stage BM of plan T1009, 2026-12-18; `views._ship_readouts`, `_fight`, `_law_marks`).
+With `telemetry.source` "sdk" the `ship` part has two more keys, `fight` and `law`, and `mode` one, `spooling`; on
+"own" and "both", and on a 4.10 stream, none of the three exists (absent, not null: the block is the one above,
+byte for byte, `tests/test_views_fields.py`, `OwnIsTodays`). Not drawn yet (stage B4). An example (invented):
+
+```json
+"fight": {"shields": {"text": "82%", "fill": 0.82, "tone": null,
+                      "faces": [{"k": "F", "fill": 1.0, "tone": null}, {"k": "B", "fill": 0.4, "tone": "warn"},
+                                {"k": "L", "fill": 0.9, "tone": null}, {"k": "R", "fill": 0.9, "tone": null}],
+                      "low": {"text": "B 40%", "tone": "warn"}},
+          "hull": {"text": "97%", "fill": 0.97, "tone": null}},
+"law": {"armistice": true, "crime": {"text": "CS 2", "tone": "warn"}}
+```
+
+- `fight.shields` is null when the ship sends no shields message (no row). `text` is CIG's own formatted percent,
+  else the level's whole percent (half up, "0%" only for 0), else null (the page's `?`); `fill` the level, 0 when it
+  is not known; `tone` "bad" at 0 (down), else null, never toned by a face. `faces`: null with one face or none, F
+  and B with two, F, B, L and R with four, each "warn" under 50% (`views.FACE_WARN`) and "bad" under 25%
+  (`views.FACE_BAD`). `low`: the weakest face, the first of the lowest in that order, in its tone; null with no
+  `faces` and when the faces are equal (all full, all down).
+- `fight.hull`: `text` null and `fill` 0 when it is not sent (`?`); toned at the same two limits.
+- `law`: null when nothing is lit. `armistice` is true only for the stream's true; `crime` null for 0 and not sent,
+  "warn" for 1 and 2, "bad" for 3 to 5. No text of the game is here: whose law it is is Now's `where.law.name` alone.
+- `mode.spooling`: true while the game says the drawn master mode is still spooling; false with no master part drawn
+  (Mining, Salvage, a ground vehicle).
+
 - **What hides it.** The whole block is null with no model: the stream off (the game was not
   started with it, or `telemetry.enabled` is false in `config.json`, or a `telemetry` value there
   that cannot be used, or a `config.json` that could not be read when the service started), a
@@ -252,7 +278,8 @@ does not make the service save `state.json`.
   part appears (its first message is partial), and while seated with no vehicle part yet (the
   climb in).
 - **Only its own words.** Every string in the block is one of the table's words or digits the
-  code formatted. Nothing the game typed reaches it; the vehicle's class is used only as a key
+  code formatted, or CIG's formatted shield percent (`fight.shields.text`, at most 16 printable ASCII characters).
+  No name or text the game typed reaches it; the vehicle's class is used only as a key
   into the reference table.
 - **Seat entries** (stage M1, for stage M2). The model the service samples, not this block,
   carries `seat_entries`: how many of the stream's `ACTOR_ENTER_SEAT` events the reader has taken
@@ -285,14 +312,18 @@ does not make the service save `state.json`.
 *Added 2026-12-18 with stage B1 of plan T1009 (`readouts._stage_b`, `telemetry_readings.TABLE`).* With
 `telemetry.source` "sdk" the model `readouts.Readouts.sample()` gives has these keys beside today's (`seat`,
 `eva`, `balance`, `stale`, `seat_entries`, `ship`); with "own" or "both", and from `readouts.clean()` without
-`sdk`, it has none of them (the model is today's). **No view reads them yet**: `views.readouts` is a whitelist of
-today's cells, so none reaches the payload (`tests/test_readouts_fields.py` pins that); stages B3 to B7 draw them.
+`sdk`, it has none of them (the model is today's). **The views read them since stage BM** (2026-12-18): the band's
+`fight`, `law` and `mode.spooling` ("`readouts`"), Travel's `qt`, `tracked` on Now, Combat and Cargo, and Now's
+`where`, each described in its view's section; every one hangs on `views._fx` (the model has the key `game`), so on
+"own" and "both" no payload changes. `game` and `debug` reach no view. No page draws the new keys yet (stages B3 to
+B7).
 Stage B2 (the same day, `DECISIONS.md` TM-29) adds four keys to the `ship` part, on the SDK path only: `master_from` and
 `jump_from`, "stream" when the game's own word decided `master` or `jump`, else "rule"; `master_spooling`, True
 while the stream's `master_mode_spooled` is False beside its own word; and `operator`, `{"word", "from"}`: the
-game's operator mode in the dashboard's words (`operatormode.STREAM_WORDS`), or `{None, "rule"}`. Of these only the
-operator word is read yet: `Service._rig_turn` hands it to the tracker, so it reaches the MODE cell through the
-views' `rig`, as the rule's word does (and, as that, only while the rig's inputs are on).
+game's operator mode in the dashboard's words (`operatormode.STREAM_WORDS`), or `{None, "rule"}`. Of these the
+operator word is read by `Service._rig_turn`, which hands it to the tracker, so it reaches the MODE cell through the
+views' `rig`, as the rule's word does (and, as that, only while the rig's inputs are on); `master_spooling` by the
+band's `mode.spooling` (stage BM).
 An example (invented):
 
 ```python
@@ -303,7 +334,7 @@ An example (invented):
 "game": {"state": "in_game", "menu": False},
 "debug": {"fps": 58.0, "frame_ms": 17.2, "main_ms": 11.5, "render_ms": 8.2, "gpu_ms": 9.1,
           "vram_used_mb": 8397, "vram_budget_mb": 10240, "ping_ms": 64.0, "loss_pct": 0.4, "server_fps": 28.0},
-"contract": {"revision": 3, "done": 2, "total": 5, "ends_in_s": 872},
+"contract": {"revision": 3, "done": 2, "total": 5, "ends_in_s": 872, "waiting": False},
 "texts": {"place": "Invented Outpost", "system": "Stanton", "jurisdiction": "Invented Law",
           "destination": "Invented Station", "contract_title": "Invented Contract",
           "contract_giver": "Invented Giver", "contract_objective": "Deliver 3/5 boxes to Invented Place"}
@@ -318,13 +349,18 @@ An example (invented):
 | `armistice` | True inside an armistice zone. | No `location` message. |
 | `game` | `state` one of "front_end", "loading", "in_game"; `menu` True while the pause menu is open. | Neither reading (the game message's fields absent: a 4.10 layout). |
 | `debug` | The game's Debug Info statistics: `fps`, `frame_ms`, `main_ms`, `render_ms`, `gpu_ms`, `ping_ms`, `loss_pct` (0 to 100), `server_fps` floats to 0.1; `vram_used_mb`, `vram_budget_mb` whole MiB. | The whole block: the game's *Game Telemetry Debug Info* option is off (no debug message). A value: not sent (`gpu_ms`, the `vram`, `network` and `server` parts each have their own "Not set" rule) or out of range. |
-| `contract` | The tracked contract (`SdkReader.contract()`): `revision`, `done` and `total` (the visible objectives completed, and active or completed; 0 to 999), `ends_in_s` the whole seconds from the frame's `header.game_time_unix_ms` to its `ends_at_unix_ms` (both the server's clock, never the PC's; 0 once past). | The whole block: nothing tracked. `ends_in_s`: no time limit, no game time in the frame, or past a year. |
-| `texts` | The seven texts the game sent, each through `words.clean_text`, its ends stripped and cut: `place` (the last of `actor.state.location.hierarchy`, 48), `system` (its first, 48), `jurisdiction` (48), `destination` (the quantum target, 48, only with `qt`), `contract_title` (60), `contract_giver` (40), `contract_objective` (120). Shown on the page only, with `textContent` (plan T1009 R-B3). | The key is absent when `telemetry.texts` is false (config.json; default true, the user's answer to plan Q1). A value is None when not sent or empty once cleaned; `place` is None with fewer than two levels of hierarchy. |
+| `contract` | The tracked contract (`SdkReader.contract()`): `revision`, `done` and `total` (the visible objectives completed, and active or completed; 0 to 999), `ends_in_s` the whole seconds from the frame's `header.game_time_unix_ms` to its `ends_at_unix_ms` (both the server's clock, never the PC's; 0 once past), `waiting` False. Since stage BM also while one is tracked whose details have not arrived (no latched contract, and the frame's own `actor.state.tracked_contract.revision` is a whole number above 0): that `revision`, `done`, `total` and `ends_in_s` None, `waiting` True. | The whole block: nothing tracked. `ends_in_s`: no time limit, no game time in the frame, or past a year. |
+| `texts` | The seven texts the game sent, each through `words.clean_text`, its ends stripped and cut (since stage BM a longer text is its first characters and "…", together at most its cut, so the page cuts none): `place` (the last of `actor.state.location.hierarchy`, 48), `system` (its first, 48), `jurisdiction` (48), `destination` (the quantum target, 48, only with `qt`), `contract_title` (60), `contract_giver` (40), `contract_objective` (120). Shown on the page only, with `textContent` (plan T1009 R-B3). | The key is absent when `telemetry.texts` is false (config.json; default true, the user's answer to plan Q1). A value is None when not sent or empty once cleaned; `place` is None with fewer than two levels of hierarchy. |
 
 **What never holds a text** (R-B1 to R-B3, `tests/test_readouts_fields.py`): the trade desk's request (its place and
 system stay the log's), `status`, `service.log`, the session records and the recordings (the recorder keeps only its
 own named readings and the numbers and flags of `other`). The four private paths (`player_name`, `contract_id`,
 `shard_id`, `shard_name`) never reach the model.
+
+**Where a text may be in the payload** (PG-2, `tests/test_views_fields.py`, `TextsOnlyWhereNamed`): Travel's `qt.dest`;
+`tracked.giver`, `.title` and `.objective` on Now, Combat and Cargo; Now's `where.name`, `.system` and `.law.name`.
+Nowhere else: not in the strip, `readouts`, an alert or a key `service.page_projection` reads, so a recording's
+`page` line has the keys it had (`ProjectionUnchanged`).
 
 ### How the page draws `readouts` (stage 6b-C)
 
@@ -1005,6 +1041,30 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 | `crafts` | Since stage AC2a (ruling U125): the picked blueprints in a line each, `{"lines": [...], "more"}` (`views.now_crafts`, in a guard of its own), or null with no blueprint table or no picked blueprint the table has. At most `MAX_NOW_CRAFTS` = 2 lines, one a picked blueprint in the group's order: the name as the Crafting card words it, ": ", then every need in the recipe's order as "<what> <amount>" (the card's `what` and `amount`), a choice with " (a choice)" after it (`catalogs.CHOICE_WORDS`), joined by ", " in whole pieces within 160 characters, ", +N more" when pieces are left out. `more` counts the other picked blueprints the table has. `picked` is unchanged (U125). Drawn since stage AC3 part L: each line one line of Now's "Picked" block, after the ore and place lines, then "+N more" with `more` alone (above 0); with no ore or place picked the block holds them alone, with no "as of". |
 | `health` | Since stage AC2b: while the state holds an injury (`State.health["injuries"]` not empty), the newest one in Combat's words, `"Severe injury: left arm, tier 2"` (`views.injury_words`, which Combat's `health` also calls: the two are the same text). Null otherwise, also while downed or dead with no injury (the strip says that), and after the med bed's line or a respawn, which clear the injuries. At most 125 characters. Made in a guard of its own: a fault costs this line only. Drawn since stage AC3 part L as Combat draws its own ("Health" and the text on up to two lines), a block right after Now's top row. |
 
+**`tracked`, the contract the game tracks, and `where`, the stream's place** (stage BM of plan T1009, 2026-12-18;
+`views.tracked_block`, `views._where_now`). Both exist only with `telemetry.source` "sdk"; `contract` and `location`
+above are the log's as before, whatever these say. Not drawn yet (stages B5 and B7). An example (invented):
+
+```json
+"tracked": {"wait": false, "stale": false, "revision": 3, "giver": "Invented Giver", "title": "Invented Contract",
+            "objective": "Deliver 3/5 boxes to Invented Place", "progress": "2 of 5 done", "left": "14:32 left",
+            "out": false, "same": false, "also": "The log's newest contract: Example Bounty Contract"},
+"where": {"name": "Invented Outpost", "system": "Stanton system",
+          "law": {"name": "Invented Law", "armistice": true, "crime": {"text": "CrimeStat 2", "tone": "warn"}}}
+```
+
+- `tracked` is null with nothing tracked, and with `telemetry.texts` false. `wait`: tracked, the details not here yet
+  (the model's `waiting`): the texts, `progress` and `left` are null and the page shows `?`. Otherwise a null
+  `giver` is "No giver", a null `objective` "No objective shown in the game", a null `title` `?`. `progress` is null
+  at 0 of 0 and when a count is not known. `left` is `m:ss` under an hour, `h:mm:ss` from one; null with no limit
+  and once the time is up, when `out` is true. It moves with the stream's frames, not with a clock of the page.
+  `same`: the log's leading contract has this title (the log's cut to 60 as the model cuts the game's, then
+  compared by `names.norm`); when it has not, `also` names it (null with no contract in the log). `stale`: the
+  values are the last ones.
+- `where` is null while the stream is stale, when it names no place (fewer than two levels of hierarchy) and with
+  `telemetry.texts` false: Now's place is then `location`. `law` is null with no jurisdiction and no mark;
+  `armistice` and `crime` as the band's `law`, worded "CrimeStat 2".
+
 ```json
 {"view": "now", "next": "Run B: mine Agricium and Beryl at CRU-L5",
  "steps": [{"text": "High-quality ore for two quantum drives", "state": "now"},
@@ -1039,6 +1099,23 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 | `run_there` | Plan T943 stage TD3 (R-M6): `{"text": "Pinned run: buy 64 SCU Tin there"}` while the destination's place (`names.place` of the target) is the place of the step of Cargo's `run` whose `state` is "now" (its `place` through `names.find_place`); null otherwise, with no pinned run, and while the trade desk is off. Made in a guard of its own (`views._run_there`). `text` at most 160 characters. |
 | `timer` | The soonest running timer, or null (the mockup's timer line). |
 | `controls` | The travel controls. |
+
+**`qt`, the quantum drive** (stage BM of plan T1009, 2026-12-18; `views._qt`). It exists only with
+`telemetry.source` "sdk"; `dest` and the clock above are the log's as before. Not drawn yet (stage B3). Null when
+not seated or the ship has no quantum drive. An example (invented):
+
+```json
+"qt": {"state": "traveling", "word": "Traveling", "busy": true, "stale": false, "dest": "Invented Station",
+       "spool": null, "calibration": null, "eta": "5:12", "distance": "41.2 Gm", "note": null}
+```
+
+- `state` "off", "idle", "aligning", "traveling", "cooldown" or null; `word` "Off", "Ready", "Spooling", "Traveling",
+  "Cooling down" or "?". `busy`: aligning or traveling, the only states with `dest`, the game's name for the target
+  (null when it sends none). `stale`: the values are the last ones.
+- `spool` and `calibration`, `{"text": "64%", "fill": 0.64}`, only while aligning (`text` null and `fill` 0 when not
+  known).
+- `eta` and `distance` only while traveling: CIG's own texts; "?" when the number came without one; with neither
+  number both are null and `note` is "no time or distance for this target". Nothing here formats a time or a distance.
 
 ```json
 {"view": "travel",
@@ -1144,6 +1221,9 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 | `telemetry` | `{"decoys": "31", "noise": "4"}`: the countermeasures left, from the stream, when its model is fresh and has a ship part (each null when not sent); null otherwise (no stream, a stale model, on foot), and then no countermeasure figures are drawn. |
 | `ship_left` | null here. |
 
+**`tracked`** (stage BM of plan T1009, 2026-12-18): the contract the game tracks, the same object as Now's ("`now`"),
+only with `telemetry.source` "sdk"; `contract` above is unchanged beside it. Not drawn yet (stage B5).
+
 ```json
 {"view": "combat", "on_foot": false, "downed": false, "where": "Pilot seat · Origin M80",
  "ship": {"name": "Origin M80", "note": null,
@@ -1175,7 +1255,8 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 The same model with `on_foot` true: `ship`, `tally` and `controls` are null (the rig is not in
 use on foot), and `ship_left` says where the ship was left: `{"name", "where", "when"}`, `where`
 null when the log named no place. The log records no kills on foot: show no tally. `brief`, `after`,
-`after_more`, `after_est_from` and `law.crime` are as in a ship. On an on-foot contract `brief.site`
+`after_more`, `after_est_from`, `law.crime` and (stage BM, with `telemetry.source` "sdk" only) `tracked` are as in a
+ship. On an on-foot contract `brief.site`
 is filled, `expect` holds the people line, and the cautions are toned; with no contract the cards of
 on-foot families come first. A card of an on-foot family (invented values):
 
@@ -1231,6 +1312,9 @@ on-foot families come first. A card of an on-foot family (invented values):
 | `manifest` | Since stage CG1a (ruling U100): the stops of every held cargo contract by place, their total, what is still to deliver, the seated ship's grid against it, and the counts the log leaves open. Null when no active contract has the view `cargo`. Described below. |
 | `brief` | Since stage CG1a (ruling U101): the shown contract's haul from its record, `{"caption", "lines", "line", "orders", "orders_more", "orders_line"}`, or null. A key of its own beside `contract`: the block's `brief` (stage TR1) is not this one. Described below. |
 | `pickup` | Since stage CG1a (ruling U102): `{"text": "Pickup: ?"}` when Cargo shows a contract none of whose logged stops (withdrawn ones apart) is a pickup; null with no contract or a pickup logged. |
+
+**`tracked`** (stage BM of plan T1009, 2026-12-18): the contract the game tracks, the same object as Now's ("`now`"),
+only with `telemetry.source` "sdk"; `contract`, `stops` and the rest are the log's as before. Not drawn yet (stage B5).
 
 No figure for what is aboard: the log cannot see cargo. No key of stage CG1a says what
 is aboard, and none of its words is "aboard", "loaded" or "held". Every key before the stage keeps its
