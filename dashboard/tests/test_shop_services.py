@@ -13,11 +13,12 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 REF = HERE.parent / 'reference'
-for p in (HERE.parent, REF):
+for p in (HERE.parent, REF, HERE):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
 import build_reference as br  # noqa: E402
+import scdash_testlib as lib  # noqa: E402,F401  (the browser tripwire)
 from scdash.refdata import RefData  # noqa: E402
 
 NYX_STATIONS = ('alpha', 'delta', 'theta', 'lambda')

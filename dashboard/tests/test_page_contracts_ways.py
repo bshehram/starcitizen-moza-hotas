@@ -9,7 +9,7 @@
   on all, and Back returns to the view under the layer;
 - an older service (no `picks.contracts`): no way in anywhere;
 - the frames: every T screen in the four frames at both regions (the bar off and drawn), with the catalog built from
-  the real `reference/briefs.json` (198 families on 5.0; an invented pay table whose `_meta.change` is copied from
+  the real `reference/briefs.json` (195 families on 5.0; an invented pay table whose `_meta.change` is copied from
   `reference/contracts.json` at test time, so rows read "est.") and with the design brief's longest values
   (test_page_contracts_table's `long_doc`): no text under 18 px, no box past the layer, only the rows scroll, and the
   rows wholly in sight at least the design's figure.
@@ -118,7 +118,7 @@ class ContractWaysInTheBrowser(unittest.TestCase):
         cls.ref = TVT.tables(holder, pay=TC.PAY)
         cls.doc = CT.doc_of(cls.ref)
         cls.real = real_doc(holder)
-        assert len(cls.real["rows"]) == 198 and cls.real["families_text"].startswith("198 "), cls.real["families_text"]
+        assert len(cls.real["rows"]) == 195 and cls.real["families_text"].startswith("195 "), cls.real["families_text"]
         assert cls.real["est_from"] and any(r.get("pay_from") == "estimate" for r in cls.real["rows"]), "estimates are live"
         rows = {r["giver"]: r for r in cls.doc["rows"]}
         cls.SHIP, cls.FOOT = rows["Example Guild"], rows["Example Gang"]
