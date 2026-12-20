@@ -52,6 +52,13 @@ class Catalog(unittest.TestCase):
         self.assertEqual((levski["Cordry's"]["n"], levski["Cordry's"]["day"], levski["Cordry's"]["sells"]), (0, None, "armor, helmets, undersuits, backpacks"))
         self.assertEqual([s["name"] for s in self.doc["shops"] if s["place"] == "checkmate"], ["Guns"])   # its shops are not matched
 
+    def test_one_thing_gives_a_shop_no_kind(self):
+        """T1084: one player's report of one thing made "Bounty Office (medical supplies)"."""
+        kind = lambda n, sells=None: shops._shop_kind({"sells": sells, "kinds": {"medical supplies": n} if n else {}, "n": n})
+        self.assertEqual([kind(n) for n in (0, 1, 2)], [None, None, "medical supplies"])
+        self.assertIsNotNone(kind(1, "armor, helmets"), "a range written down says it without any")
+        self.assertEqual(shops._shop_kind({"sells": None, "kinds": {shops.FOOD: 1}, "n": 1}), shops.FOOD, "Pyro's stalls have one each")
+
     def test_without_a_price_table_the_shops_stand_alone(self):
         doc = shops.shops_doc(ref(stock=False))
         self.assertEqual((doc["things"], doc["prices_from"], doc["shops_text"]), ([], None, None))
@@ -101,8 +108,8 @@ class LoadingFee(unittest.TestCase):
         self.assertIn("%d a trip, then about 43 a SCU in boxes of 32, 45 in 16s, 60 in 1s" % (2 * fees.BASE), views.MG_FEE_OWN)
 
     def test_a_row_says_the_estimate_apart_from_its_net(self):
-        self.assertEqual(views._fee({"loading_fee": 3020, "fees": 4240}), {"fee": "loading fee, est. 3,020, both ends (CargoDeck took off 4,240)"})
-        self.assertEqual(views._fee({"loading_fee": 3020}), {"fee": "loading fee, est. 3,020, both ends"})
+        self.assertEqual(views._fee({"loading_fee": 3020, "fees": 4240}), {"fee": "loading fee, rough est. 3,020, both ends (CargoDeck took off 4,240)"})
+        self.assertEqual(views._fee({"loading_fee": 3020}), {"fee": "loading fee, rough est. 3,020, both ends"})
         self.assertEqual(views._fee({"fees": 4240}), {})
 
 

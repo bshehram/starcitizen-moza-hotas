@@ -9181,7 +9181,7 @@
   const SX_KINDS = new Set(["figure", "gauge", "lamp", "text", "weapon"]);
   const SX_MAX = Object.freeze({ sections: 12, cells: 40, lamps: 3 });     // drawn at most: a model holds 8 sections, 14 cells
   const SX_TONE = { warn: " sc--warn", bad: " sc--bad" };
-  const SX_LAMP = { on: "on", off: "off", na: "na" };                      // any other state is not known
+  const SX_LAMP = { on: "on", off: "off" };                                // any other state is not known
   const sxStr = (x) => (typeof x === "string" ? x : num(x) ? String(x) : null);
   const sxName = (x) => (typeof x === "string" && /^[a-z0-9_]{1,24}$/.test(x) ? x : "other");     // a key as a class
 
@@ -9213,8 +9213,8 @@
   // the two marks of a tone, its triangle and its octagon (PG-1): the cell's tone class shows its own
   const sxMarks = () => [icon("warn", "sc__warn"), icon("stop", "sc__bad")];
 
-  /* One cell: { node, put(c) }. A lamp's state is told by its square first (on filled, off empty, not installed a
-     dash, not known dashed), then by the label's shade, then by the word. */
+  /* One cell: { node, put(c) }. A lamp's state is told by its square first (on filled, off empty,
+     not known dashed), then by the label's shade, then by the word. */
   function sxCell(shape, big) {
     const base = "sc sc--" + shape.kind + " sc--f-" + shape.k;
     const key = sxT("span", "sc__k", shape.label);

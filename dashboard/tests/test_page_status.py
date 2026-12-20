@@ -121,7 +121,7 @@ READ = r"""
 
 # ------------------------------------------------------------------------------------------ the models
 PAGES = ("ship", "me", "game")
-LAMP_WORDS = {"on": "ON", "off": "OFF", "na": "N/I", "unknown": None}
+LAMP_WORDS = {"on": "ON", "off": "OFF", "unknown": None}
 
 
 def base(name, **over):
@@ -205,7 +205,7 @@ def ship(state):
     put(m, "ship", type="Spaceship")
     put(m, "power", **{c["k"]: "off" if c["k"] == "gravity_generators" else "on" for c in section(m, "power")["cells"]})
     put(m, "lamps", **warnings(**dict(dict.fromkeys(LAMPS, "NOMINAL"), cool="OFF")))
-    put(m, "assists", **{c["k"]: {"cruise": "na", "g_safe": "off", "proximity_assist": "off", "proximity_assist_landing": "off"}.get(c["k"], "on")
+    put(m, "assists", **{c["k"]: {"cruise": "off", "g_safe": "off", "proximity_assist": "off", "proximity_assist_landing": "off"}.get(c["k"], "on")
                          for c in section(m, "assists")["cells"]})
     put(m, "settings", **{c["k"]: "off" if c["k"] in ("gimbals_locked", "precision_lines", "fading_pips", "single_pips", "hud_nav", "fallback_convergence") else "on"
                           for c in section(m, "settings")["cells"]})
@@ -310,7 +310,7 @@ SEATED = BF.sdk()                                                     # the band
 def want_cell(c, big):
     """What a cell of the model is on the page: its label, its value whole, and its mark word."""
     if c["kind"] == "weapon":
-        return {"label": c["label"], "lamps": [{"on": "sq sq--on", "off": "sq sq--off", "na": "sq sq--na"}.get(x["state"], "?") for x in c["lamps"]]}
+        return {"label": c["label"], "lamps": [{"on": "sq sq--on", "off": "sq sq--off"}.get(x["state"], "?") for x in c["lamps"]]}
     text = c["text"] if c["text"] is not None else "?"
     word, unit = text, None
     if big and c["kind"] in ("figure", "gauge") and text[0] in "+-0123456789" and " " in text:
@@ -476,13 +476,13 @@ class States(_Page):
         dash = self.cells(got, "Flight")["Above ground"]
         self.assertEqual((dash["word"], dash["color"]), ("\u2014", got["tokens"]["text"]), "the game's own mark is a value")
 
-    def test_a_lamps_four_states(self):
+    def test_a_lamps_three_states(self):
         got = self.read(put(ship("flight"), "assists", esp="unknown"))
         c, t = self.cells(got, "Assists"), got["tokens"]
-        self.assertEqual([(c[n]["sq"], c[n]["word"], c[n]["key"], c[n]["color"]) for n in ("Coupled", "G-safe", "Cruise control", "ESP")],
+        self.assertEqual([(c[n]["sq"], c[n]["word"], c[n]["key"], c[n]["color"]) for n in ("Coupled", "G-safe", "ESP")],
                          [("sq sq--on", "ON", t["text"], t["text2"]), ("sq sq--off", "OFF", t["text2"], t["dim"]),
-                          ("sq sq--na", "N/I", t["dim"], t["dim"]), ("sq sq--q", "?", t["text2"], t["dim"])])
-        self.assertEqual(len({c[n]["cls"].split(" sc--")[-1] for n in ("Coupled", "G-safe", "Cruise control", "ESP")}), 4)
+                          ("sq sq--q", "?", t["text2"], t["dim"])])
+        self.assertEqual(len({c[n]["cls"].split(" sc--")[-1] for n in ("Coupled", "G-safe", "ESP")}), 3)
 
     def test_an_absent_section_and_the_note(self):
         for state, gone in (("nodoors", "Doors"), ("noweapons", "Weapons")):
@@ -579,8 +579,8 @@ def walk(name, i):
                 for k, x in enumerate(c["lamps"]):
                     x["state"] = ("on", "off", "unknown")[(j + k) % 3]
             elif c["kind"] == "lamp":
-                c["state"] = ("on", "off", "na", "unknown")[j % 4]
-                c["text"] = {"on": "MAJOR FLASHING", "off": "NOMINAL", "na": "N/I"}.get(c["state"])
+                c["state"] = ("on", "off", "unknown")[j % 3]
+                c["text"] = {"on": "MAJOR FLASHING", "off": "NOMINAL"}.get(c["state"])
                 c["tone"] = (None, "warn", "bad")[j % 3] if c["state"] == "on" else None
             else:
                 c["tone"] = (None, "warn", "bad")[j % 3]

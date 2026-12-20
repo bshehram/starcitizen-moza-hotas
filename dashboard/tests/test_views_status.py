@@ -164,7 +164,7 @@ def fig(k, label, text, tone=None, mark=None):
 
 
 def lamp(k, label, state, text=DROP, tone=None):
-    return (k, label, "lamp", state, {"on": "ON", "off": "OFF", "na": "N/I", "unknown": None}[state] if text is DROP else text, tone)
+    return (k, label, "lamp", state, {"on": "ON", "off": "OFF", "unknown": None}[state] if text is DROP else text, tone)
 
 
 class WithoutStageE(unittest.TestCase):
@@ -227,7 +227,7 @@ class Pages(unittest.TestCase):
                 ("hit", "Hit", "bad"), ("misl", "Missile", None))])
         self.assertEqual(short(s["assists"]), [
             lamp("coupled", "Coupled", "on"), lamp("esp", "ESP", "off"), lamp("gravity_compensation", "Gravity compensation", "on"),
-            lamp("g_safe", "G-safe", "on"), lamp("cruise", "Cruise control", "na"), lamp("speed_limiter", "Speed limiter", "on"),
+            lamp("g_safe", "G-safe", "on"), lamp("cruise", "Cruise control", "off"), lamp("speed_limiter", "Speed limiter", "on"),
             lamp("proximity_assist", "Proximity assist", "off"), lamp("proximity_assist_landing", "Proximity (landing)", "off"),
             lamp("stability", "Stability assist", "on"), lamp("ifcs_core", "IFCS core", "on"),
             lamp("wind_compensation", "Wind compensation", "off"), lamp("command_behaviour", "Control surfaces", "off")])
@@ -247,7 +247,7 @@ class Pages(unittest.TestCase):
             lamp("fallback_convergence", "Fallback convergence", "off")])
 
     def test_the_two_switched_assists_read_their_switch(self):
-        """T1083: G-safe and the speed limiter as the band's lamps, never "not installed"; the rest as before."""
+        """T1083: G-safe and the speed limiter as the band's lamps; T1084: no assist is ever said to be not installed."""
         def cells(**over):
             return {c[0]: c[3:5] for c in short(sections(status("ship", full(**over)))["assists"])}
         base = cells()
@@ -255,8 +255,12 @@ class Pages(unittest.TestCase):
             self.assertEqual(cells(**{k + "_available": False}), dict(base, **{k: ("off", "OFF")}), k)
             self.assertEqual(cells(**{k: False}), dict(base, **{k: ("on", "ON")}), k)
             self.assertEqual(cells(**{k + "_available": DROP})[k], ("unknown", None), k)
-        self.assertEqual(cells(esp_available=False)["esp"], ("na", "N/I"))
         self.assertEqual(cells(esp=True)["esp"], ("on", "ON"))
+        for k in (k for k, _label in views.ASSIST_CELLS if k not in views.SWITCHED_ASSISTS):
+            for switch in (True, False, DROP):
+                self.assertEqual(cells(**{k: True, k + "_available": switch})[k], ("on", "ON"), (k, switch))
+                self.assertEqual(cells(**{k: False, k + "_available": switch})[k], ("off", "OFF"), (k, switch))
+                self.assertEqual(cells(**{k: DROP, k + "_available": switch})[k], ("unknown", None), (k, switch))
 
     def test_me(self):
         st = status("me", rich())

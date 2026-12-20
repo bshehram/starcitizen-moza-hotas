@@ -398,6 +398,17 @@ class NoFlicker(_Room):
         seen = [tuple(drawn(self.room(BOTH + (5 if i % 2 else -5)))) for i in range(20)]
         self.assertLessEqual(sum(a != b for a, b in zip([("Flight", "Doors")] + seen, seen)), 1)
 
+    def test_a_view_that_grows_with_the_same_data_takes_the_room_back(self):
+        """T1084: the decision stands while the view's data does, but never over a view that no longer fits."""
+        self.need(BOTH)
+        self.case("travel")
+        self.assertEqual(drawn(self.room(BOTH)), ["Flight", "Doors"])
+        tall = "(() => { const r = %s.cssRules, x = r[r.length - 1].style; x.minHeight = (parseFloat(x.minHeight) + %%d) + 'px'; })()" % SHEET
+        self.page.js(tall % 40)                 # the view's own block, taller by 40 px than the room has to give
+        got = self.case("travel")
+        self.assertEqual(drawn(got), ["Flight"])
+        self.assertEqual(standing(got), standing(self.case("travel", None)))
+
     def test_the_memory_is_the_views_and_the_seats(self):
         self.need(BOTH)
         for other in ("now-foot", "now"):

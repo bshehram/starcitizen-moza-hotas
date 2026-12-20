@@ -700,10 +700,15 @@ def _stage_e(out, r, other, ship_shown, sdk):
         mode = r.get("game_mode")
         out["game"]["mode"] = mode if isinstance(mode, str) and GAME_MODE_RE.fullmatch(mode) else None
     if "texts" in out:
-        ship = _text(r.get("vehicle_entity"), TEXT_CUTS_E["ship"]) if ship_shown else None
-        out["texts"].update(ship=ship if ship is None or not ID_RE.search(ship) else None,
-                            maker=_text(r.get("vehicle_manufacturer"), TEXT_CUTS_E["maker"]) if ship_shown else None,
-                            preset=_text(r.get("weapon_preset"), TEXT_CUTS_E["preset"]))
+        out["texts"].update(ship=_text_e(r.get("vehicle_entity"), "ship") if ship_shown else None,
+                            maker=_text_e(r.get("vehicle_manufacturer"), "maker") if ship_shown else None,
+                            preset=_text_e(r.get("weapon_preset"), "preset"))
+
+
+def _text_e(v, key):
+    """One of TEXT_CUTS_E's three, cut to its length; None for one that holds ID_RE (R-E4)."""
+    text = _text(v, TEXT_CUTS_E[key])
+    return text if text is None or not ID_RE.search(text) else None
 
 
 def _weapons(r, items):

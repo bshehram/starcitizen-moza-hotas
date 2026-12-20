@@ -436,7 +436,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `left_out`). `demand` null for 0; `takes` the smaller of the SCU and a known demand; `fetch` = `takes` x price,
     before the kiosk's loading and unloading fees (charged on the buy and the sale, [told] Dec 17; the game's files state it (GlobalShopCommodityParams [game]), and `sctrade/fees.py` (T1079, Dec 19) makes the
     estimate: the fewest boxes the commodity, the ship and both terminals take, the base once an end, nothing for an
-    end loaded by hand; that the figures add up is inferred. `routes` shows it beside the profit, never inside it;
+    end loaded by hand; that the figures add up is inferred, and the one trade of Dec 17 took more at the buy and none seen at the sale (`fees.py`'s docstring). `routes` shows it beside the profit, never inside it;
     `sell` and `fetch` still count none); `minutes` the reader's estimate to the terminal plus its unloading (`routes.handle_min`),
     null with `--no-start` or no `--ship`; `jumps` null with no start. Exit 2 for a bad `--hold` (NAME=SCU, SCU above
     0, at most 100,000, two decimals), a fourth one, a commodity given twice or not known, `--no-start` with `--from`,

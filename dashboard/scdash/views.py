@@ -884,6 +884,8 @@ ASSIST_CELLS = (("coupled", "Coupled"), ("esp", "ESP"), ("gravity_compensation",
 # of 2:07 PM; T1083], though the SDK's comment on it says "installed and can be toggled". `on`, `.active`, is whether the
 # assist is acting now: G-safe's goes off in a quantum jump, in a boost and with the engines off, and the limiter's is on
 # through a jump with the switch off [seen, the same day].
+# No assist is ever said to be "not installed" (T1084): `.enabled` was False for Coupled for one second in flight [seen, Dec
+# 19, 10:47 AM, the Golem], so False does not say it. The other ten show `on` alone.
 SWITCHED_ASSISTS = ("g_safe", "speed_limiter")
 FLIGHT_SETTING_CELLS = (("spacebrake_boost", "Spacebrake uses boost"), ("g_safe_off_by_boost", "G-safe off in boost"),
                         ("hud_scm", "Advanced HUD in SCM"), ("hud_nav", "Advanced HUD in NAV"), ("hud_labels", "HUD labels"),
@@ -973,10 +975,10 @@ def _lit(on):
     return "on" if on is True else "off" if on is False else "unknown"
 
 
-def _c_lamp(k, label, on, words=("ON", "OFF"), can=True):
-    """A lamp from a flag: lit, dark, not installed (`can` False) or not known (no flag: no word either)."""
-    state = "na" if can is False else _lit(on)
-    text = {"on": words[0], "off": words[1], "na": "N/I"}.get(state)
+def _c_lamp(k, label, on, words=("ON", "OFF")):
+    """A lamp from a flag: lit, dark or not known (no flag: no word either)."""
+    state = _lit(on)
+    text = {"on": words[0], "off": words[1]}.get(state)
     return {"k": k, "label": label, "kind": "lamp", "state": state, "text": text, "tone": None}
 
 
@@ -1049,14 +1051,13 @@ def _sx_lamps(ex):
 
 
 def _sx_assists(ex):
-    """Never toned: an assist that is off is a state (fact 7). Lit: in effect now; `na`: the ship has none. The two of
-    SWITCHED_ASSISTS read their switch, as the band's lamps do, so never `na`."""
+    """Never toned: an assist that is off is a state (fact 7). Lit: in effect now; the two of SWITCHED_ASSISTS read
+    their switch, as the band's lamps do."""
     a = ex.get("assists")
     if not isinstance(a, dict):
         return None
     return _sx("assists", "Assists", 2, [
-        _c_lamp(k, label, _of(a, k).get("can")) if k in SWITCHED_ASSISTS
-        else _c_lamp(k, label, _of(a, k).get("on"), can=_of(a, k).get("can")) for k, label in ASSIST_CELLS])
+        _c_lamp(k, label, _of(a, k).get("can" if k in SWITCHED_ASSISTS else "on")) for k, label in ASSIST_CELLS])
 
 
 def _weapon_label(ref, cls):
@@ -2315,12 +2316,16 @@ def _ores_line(ctx, ores_from, alone=False, near=False):
     return None
 
 
+def _rocks_text(n):
+    return "%d rock%s" % (n, "" if n == 1 else "s")
+
+
 def _alike_anywhere(ctx, ores):
     """`alike` with no place: the cards' ship ores' look-alikes anywhere (`RefData.ore_alikes`)."""
     items = []
     for ore in ores:
         for rocks, other, scan in ctx.ref.ore_alikes(ore):
-            items.append("%s %s reads like %s at %d rocks" % (other, number(scan), ore, rocks))
+            items.append("%s %s reads like %s at %s" % (other, number(scan), ore, _rocks_text(rocks)))
     if not items:
         return "None within 1% anywhere."
     return _cut("Within 1%% anywhere: %s." % "; ".join(items[:MAX_ALIKE]), MAX_LINE * 2)
@@ -2379,7 +2384,7 @@ def mining_view(ctx):
             tier_text = TIER_DEPOSIT[mode]
         else:
             for i, r in enumerate(o.get("reads") or []):
-                reads.append({"rocks": r["rocks"], "rocks_text": "%d rock%s" % (r["rocks"], "" if r["rocks"] == 1 else "s"), "scan": number(r["scan"]),
+                reads.append({"rocks": r["rocks"], "rocks_text": _rocks_text(r["rocks"]), "scan": number(r["scan"]),
                               "chance": r["chance"], "chance_text": "%d%%" % round((r["chance"] or 0) * 100),
                               "top": i == 0})
                 for a in r["alike_here"]:
@@ -2410,7 +2415,7 @@ def mining_view(ctx):
         alike_text = None
     elif alike:
         alike_text = "Within 1%% here: %s." % "; ".join(
-            "%s %s reads like %s at %d rocks" % (a["alike"], a["scan"], a["ore"], a["rocks"]) for a in alike[:4])
+            "%s %s reads like %s at %s" % (a["alike"], a["scan"], a["ore"], _rocks_text(a["rocks"])) for a in alike[:4])
     elif ref["spot_known"]:
         alike_text = "None within 1%% at %s." % spot_name
     elif spot is None:
@@ -4050,7 +4055,7 @@ def _fee(r):
     ours, theirs = _num(r.get("loading_fee")), _num(r.get("fees"))
     if ours is None:
         return {}
-    return {"fee": "loading fee, est. %s, both ends%s" % (money(ours), " (CargoDeck took off %s)" % money(theirs) if theirs else "")}
+    return {"fee": "loading fee, rough est. %s, both ends%s" % (money(ours), " (CargoDeck took off %s)" % money(theirs) if theirs else "")}
 
 
 def _own_leg(ctx, leg, asked_t):
@@ -4802,8 +4807,9 @@ MG_CD_PART = "CargoDeck answered in part: %s not cross-checked."
 MG_CD_NOT_ASKED = "CargoDeck was not asked."
 MG_FEES = "CargoDeck counts about %s a SCU in kiosk fees; not taken off"
 # T1079: ours, from the game's own figures (tools/sctrade/fees.py [game]; that they add up is inferred): two ends' base, and
-# two ends' figure of a box by its SCU; test_shops.py holds the words to that table
-MG_FEE_OWN = "Loading fee, est., both ends: 300 a trip, then about 43 a SCU in boxes of 32, 45 in 16s, 60 in 1s; not taken off"
+# two ends' figure of a box by its SCU; test_shops.py holds the words to that table. "Rough": the one trade it could be
+# held against took 40 % more at the buy (T1084; the module's docstring)
+MG_FEE_OWN = "Loading fee, rough est., both ends: 300 a trip, then about 43 a SCU in boxes of 32, 45 in 16s, 60 in 1s; not taken off"
 MG_NET_HOW = "before fees"      # M-N3: a margin pin's run, its sum line the margin a SCU
 MG_LEFT = (("illegal", "%d illegal"), ("unknown_legality", "%d of unknown legality"),
            ("unconfirmed", "%d unconfirmed"), ("no_stock", "%d with no stock"),

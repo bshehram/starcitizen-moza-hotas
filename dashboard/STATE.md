@@ -1811,7 +1811,7 @@ stage. The model is `{"view": name, "status": {"page", "title", "sub", "stale", 
   to 3: the page's fit drops 3 first, never 1. The cells, their labels and order are the tables in `views.py`.
 - **Cells:** `k` (unique in its section, the same in every message), `label`, `kind` and, by kind: `figure` `text`, `tone`,
   `mark`; `gauge` `text`, `fill` (0 to 1, null not known), `tone`, `mark`, and on Video memory `of` ("of 9,285 MB"); `text` `text`,
-  `tone`; `lamp` `state` (`on`, `off`, `na` not installed, `unknown`), `text`, `tone`; `weapon` `lamps`, three `{"label", "state"}`.
+  `tone`; `lamp` `state` (`on`, `off`, `unknown`), `text`, `tone`; `weapon` `lamps`, three `{"label", "state"}`.
   `text` null is the page's `?`. `tone` null, `warn` or `bad`; `mark` the word beside a toned value (and `ENGAGED` on Boost).
 - **Texts** with a catalog id are CIG's own (the model's `cig`), never formatted here. Tones come from
   `readouts.LIMITS` (Me), the stats panel's judging (Game: `Ctx.stats_limits`, None the recommended pairs), CIG's lamp states and the

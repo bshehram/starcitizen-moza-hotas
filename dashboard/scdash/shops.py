@@ -146,11 +146,14 @@ def _make_shops(ref):
 
 def _shop_kind(s):
     """What kind of shop it is, in a few words: the first thing its hand-written range names, else the kinds of goods
-    most of its reports are of (at most two, the second only with a fifth of them)."""
+    most of its reports are of (at most two, the second only with a fifth of them); None for a shop with one
+    thing reported, which shows no kind (T1084: "Bounty Office (medical supplies)" came from one), but a food stall."""
     if s["sells"]:
         first = s["sells"].split(",")[0].strip()
         return FOOD if _is_food(first) else SHORT.get(first, first)
-    if s["kinds"].get("medical supplies", 0) * 3 >= s["n"] > 0:
+    if s["n"] < 2:
+        return FOOD if s["kinds"].get(FOOD) else None
+    if s["kinds"].get("medical supplies", 0) * 3 >= s["n"]:
         return "medical supplies"           # UEX files the medical gun under Personal Weapons
     kinds = sorted(s["kinds"].items(), key=lambda kv: (-kv[1], kv[0]))
     most = [k for k, n in kinds if n * 5 >= s["n"]][:2] or [k for k, _n in kinds[:1]]

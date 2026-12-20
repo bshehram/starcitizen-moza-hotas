@@ -7,8 +7,8 @@ stage, byte for byte (requirement PG-1; the reader that gave such models left at
 still hold what the views make of the older readings).
 
 - `WithoutStageB`: the digests of `board.build`'s payload for five scenes and four views (`PINNED`).
-  **Pinned on commit bc14aea**, the tree before the stage's first edit, and unchanged since but Cargo's
-  four with a ship, made again at ce98784 (toggle A's two rows read `flown`: with the rig data of the
+  **Pinned on commit bc14aea**, the tree before the stage's first edit, and unchanged since but four of
+  Cargo's, made again at ce98784 (toggle A's two rows read `flown`: with the rig data of the
   commit before it the old pins hold). The
   scenes read tracked samples and the tracked `reference/` folder only (a RefData with `prices` in an
   empty folder, as views_baseline.py builds it), so a stage that changes one of those tables, or a view

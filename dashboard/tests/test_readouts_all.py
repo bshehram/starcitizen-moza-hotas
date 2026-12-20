@@ -629,6 +629,13 @@ class Canaries(trs.RoCase):
             self.assertNotIn(ID_A, json.dumps(m))
         self.assertEqual(model(r=full(vehicle_entity="Invented 300i Ship"))["texts"]["ship"], "Invented 300i Ship")
 
+    def test_nor_is_a_makers_or_a_presets_that_holds_one(self):
+        for reading, key in (("vehicle_manufacturer", "maker"), ("weapon_preset", "preset")):
+            m = model(r=full(**{reading: "Invented " + ID_A}))
+            self.assertIsNone(m["texts"][key], key)
+            self.assertNotIn(ID_A, json.dumps(m))
+            self.assertEqual(model(r=full(**{reading: "Invented 4"}))["texts"][key], "Invented 4")
+
     def test_none_is_in_the_page_status_log_or_a_recording(self):
         svc, live = self.service_with(canary_reader(), record={"enabled": True})
         self.assertEqual(svc._ro_model["texts"]["ship"], SHIP_C, "the model carries them")

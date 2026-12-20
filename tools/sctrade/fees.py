@@ -1,9 +1,11 @@
 """The kiosk's fee for loading or unloading a stored ship by itself, an estimate (T1079).
 
 The game's files state the figures (`GlobalShopCommodityParams`, build 5.0.205.33738 [game, read by T1072]): a base,
-and a figure for each box by its size. That one order's fee is the base plus the sum over its boxes is inferred: no
-kiosk screen has been compared with it. So every figure made here is said as "loading fee, est.", stands beside a
-profit and is never taken off it. CargoDeck's own fees are another estimate, its own, and stay as it gives them."""
+and a figure for each box by its size. That one order's fee is the base plus the sum over its boxes is inferred, and
+the one trade it could be held against does not fit it (T1084; Dec 17, 2026, on 4.10): 62 SCU of Beryl in 31 boxes of 2
+took the price and 2,595 off the balance, where this gives 1,855 for that end; the auto-loaded sale of the same boxes paid
+its logged price whole, with no fee seen at that moment [seen, the log and the balance]. 5.0's kiosks are still to be
+compared. So every figure made here is said as a rough estimate, stands beside a profit and is never taken off it. CargoDeck's own fees are another estimate, its own, and stay as it gives them."""
 
 BASE = 150
 PER_BOX = {1: 30, 2: 55, 4: 100, 8: 190, 16: 360, 24: 495, 32: 680}

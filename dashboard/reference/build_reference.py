@@ -1291,6 +1291,9 @@ class Locations:
             return name + ' field'
         if kind == 'gateway':
             return '%s (%s)' % (name, system)
+        if kind == 'station' and name.startswith("People's Service Station "):
+            return name[len("People's "):]      # Nyx's four: a card cut the one word that tells them apart (T1084);
+                                                # their key stays the whole name's (`build`)
         return name
 
     # ---------------------------------------------------------------- build
@@ -1326,7 +1329,7 @@ class Locations:
         # place ids: from the short name; any id two records would share falls back to the record code
         sl = defaultdict(list)
         for code, p in places.items():
-            sl[slug(p['short'])].append(code)
+            sl[slug(p['name'] if p['short'].startswith('Service Station ') else p['short'])].append(code)
         for sid, codes in sl.items():
             for code in codes:
                 places[code]['place'] = sid if len(codes) == 1 else slug(code)
