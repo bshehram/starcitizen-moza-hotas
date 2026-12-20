@@ -8,11 +8,14 @@ and other tools' parsers, so every test on one says "unverified" in its name: th
 reads has not been seen in a log of the user's yet.
 """
 import json
+import re
+import tempfile
 import unittest
+from pathlib import Path
 
 import scdash_testlib as lib
 from scdash import events as E
-from scdash import pipeline, timeline
+from scdash import alerts, pipeline, timeline
 from scdash.refdata import RefData
 from scdash.state import State, build_state
 from scdash.summary import build_summary
@@ -30,6 +33,12 @@ def read(name, names=NAMES):
 def run(*evs):
     head = [E.SessionStart(S, 0, 0.0, S, None, None), E.Character(S, 1, 0.5, PID, True),
             E.Login(S, 2, 1.0, HANDLE), E.JoinServer(S, 3, 2.0, "x"), E.Spawned(S, 4, 3.0)]
+    return build_state(head + list(evs), NAMES)
+
+
+def no_login(*evs):
+    """`run` with no login line read."""
+    head = [E.SessionStart(S, 0, 0.0, S, None, None), E.Character(S, 1, 0.5, PID, True), E.JoinServer(S, 3, 2.0, "x"), E.Spawned(S, 4, 3.0)]
     return build_state(head + list(evs), NAMES)
 
 
@@ -171,6 +180,62 @@ class TallyTest(unittest.TestCase):
         self.assertEqual((st.tally["lost"], st.tally["destroyed"]), (1, 0))
         st = run(at(E.VehicleDestroyed, 10, 10, "AEGS_Gladius", "5", "0", "SelfDestruct", 0, 2, HANDLE, PID))
         self.assertEqual(st.tally["destroyed"], 0)                # never trust the killer on a self-destruct
+
+    def test_a_self_destruct_credited_to_another_player_says_so(self):
+        """T1083: in the feed, the alert, the summary and the timeline, and never the name."""
+        whole = lib.sample_bytes("courier.log")
+        swapped = re.sub(rb"(reason \[SelfDestruct\][^\n]*killer )'[^']*' \[\d+\]", rb"\1'OtherPilot_1' [900000000099]", whole)
+        self.assertNotEqual(swapped, whole)
+        with tempfile.TemporaryDirectory() as tmp:
+            for data, want in ((whole, "(SelfDestruct)"), (swapped, "(SelfDestruct, credited to another player)")):
+                log = Path(tmp) / "x.log"
+                log.write_bytes(data)
+                r = pipeline.read_whole(log, NAMES)
+                line = next(x for x in timeline.render_summary(r.summary(complete=True), r.state) if "Ships lost" in x)
+                self.assertTrue(line.endswith("ORIG_m80 " + want), line)
+
+        def lost(*tail, reason="SelfDestruct", head=run):
+            st = head(at(E.VehicleDestroyed, 10, 10, "ANVL_C8R_Pisces", "7", PID, reason, 0, 2, *tail))
+            alert = next(a for a in alerts.build_alerts(st, 20.0, True)[0] if a["kind"] == "Ship lost")
+            sm = build_summary(st, complete=True)
+            texts = [x["text"] for x in st.feed if "was" in x["text"]]
+            self.assertNotIn("OtherPilot", json.dumps([texts, alert, sm, st.to_dict()]))
+            self.assertEqual("credited" in texts[0], sm["ships_lost"][0]["credited_other"])
+            self.assertEqual(texts, [alert["title"] + (" in a collision" if reason == "Collision" else "")])
+            return texts[0].split(" was ")[1]
+        said = "self-destructed, credited to another player"
+        self.assertEqual(lost("OtherPilot_1", "900000000012"), said)
+        # the five other killers the logs hold [seen]: the user, the ship itself, an entity named with its id, nobody
+        for tail in ((HANDLE, PID), ("ANVL_C8R_Pisces_7", "7"), ("OOC_Example_Gateway_900000000012", "900000000012"),
+                     ("unknown", "0"), ("null", "900000000012"), ("OtherPilot_1", "0")):
+            self.assertEqual(lost(*tail), "self-destructed", tail)
+        self.assertEqual(lost("OtherPilot_1", "900000000012", reason="Collision"), "destroyed in a collision")
+        # with no handle read the ids still tell it; with no player id nothing does
+        self.assertEqual(lost("OtherPilot_1", "900000000012", head=no_login), said)
+        self.assertEqual(lost(HANDLE, PID, head=no_login), "self-destructed")
+
+    def test_with_no_handle_read_no_name_is_the_users(self):
+        """T1083: 5.0's changed login line. Every name counted as the user's until then."""
+        st = no_login(at(E.ChannelJoined, 10, 10, "Drake Golem", "OtherPilot_1"),
+                      at(E.ItemDrawn, 11, 11, "OtherPilot_1", "behr_example", "55"))
+        self.assertTrue(st.handle_missing())
+        self.assertIs(st.ship["own"], False)
+        self.assertIsNone(st.held)
+        self.assertEqual(st.feed[-1]["text"], "Aboard a ship (whose is not known): Drake Golem")
+        self.assertNotIn("OtherPilot_1", public(st) + st.scrub("OtherPilot_1 was here"))
+        st = run(at(E.ChannelJoined, 10, 10, "Drake Golem", "OtherPilot_1"))
+        self.assertFalse(st.handle_missing())
+        self.assertEqual(st.feed[-1]["text"], "Aboard another player's Drake Golem")
+        # not yet in a world: the login line may still come
+        self.assertFalse(build_state([E.SessionStart(S, 0, 0.0, S, None, None)], NAMES).handle_missing())
+        # and the timeline says it
+        whole = lib.sample_bytes("courier.log")
+        with tempfile.TemporaryDirectory() as tmp:
+            for data, want in ((whole, False), (b"".join(x for x in whole.splitlines(keepends=True) if b"User Login Success" not in x), True)):
+                log = Path(tmp) / "x.log"
+                log.write_bytes(data)
+                r = pipeline.read_whole(log, NAMES)
+                self.assertEqual("Handle      the user's handle was not found" in "\n".join(timeline.render_summary(r.summary(complete=True), r.state)), want)
 
     def test_courier_session_lost_one_ship(self):
         st = read("courier.log").state

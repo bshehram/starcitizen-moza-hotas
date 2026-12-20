@@ -108,6 +108,8 @@ def hostile_lines():
         "[ActorState] Place": ["placed 'Mining_Gadget_" + rep("a_1")],
         "AccountLoginCharacterStatus_Character": ["geid 1 " + rep(" state")],
         "Legacy login response": ["User Login Success - Handle[" + rep("a")],
+        "CLoginSession": ["[CompleteAuthentication] {success} Fully authenticated : handle[" + rep("a"),
+                          rep("[CompleteAuthentication] {success} ")],
         "Join PU": [rep("shard[")],
         "Update Inventory Location": ["Landing [1] -> [1]. Location [1] -> [" + rep("1")],
         "RequestLocationInventory": ["requested inventory for Location[" + rep("a")],

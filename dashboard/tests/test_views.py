@@ -417,7 +417,7 @@ class ReferenceViewsTest(unittest.TestCase):
         from scdash import events as E
         st = State(NAMES, ref)
         s = "s"
-        for ev in [E.SessionStart(s, 0, 1.8e9, s, None, None), E.JoinServer(s, 1, 1.8e9 + 1, "x"),
+        for ev in [E.SessionStart(s, 0, 1.8e9, s, None, None), E.Login(s, 0, 1.8e9, "Pilot_Example"), E.JoinServer(s, 1, 1.8e9 + 1, "x"),
                    E.Spawned(s, 2, 1.8e9 + 2)]:
             st.apply(ev)
         if how == "quantum":
@@ -506,7 +506,8 @@ class SoldLinesTest(unittest.TestCase):
         from scdash import events as E
         s, t = "s", 1.8e9
         st = State(NAMES)
-        for ev in [E.SessionStart(s, 0, t, s, None, None), E.JoinServer(s, 1, t + 1, "x"), E.Spawned(s, 2, t + 2)]:
+        for ev in [E.SessionStart(s, 0, t, s, None, None), E.Login(s, 0, t, "Pilot_Example"), E.JoinServer(s, 1, t + 1, "x"),
+                   E.Spawned(s, 2, t + 2)]:
             st.apply(ev)
         n = 3
         for (code, shop), quantity in sales:
@@ -1082,6 +1083,7 @@ class Stop:
         self.t = T("2026-11-30T16:00:00.000Z")
         self.off = itertools.count(1)
         self.ev(E.SessionStart, name="Build(1) 30 Nov 26 (08 00 00)", build="1", local=None)
+        self.ev(E.Login, handle="Pilot_Example")
         if world:
             self.enter()
 

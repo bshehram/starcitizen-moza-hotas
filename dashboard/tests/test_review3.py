@@ -230,7 +230,7 @@ class DeathBurstTest(unittest.TestCase):
         """Review 8: a gear burst from another body, then the user's body 1 s later."""
         s = "s"
         # The user's body has the id of the body the game gave the user (T194).
-        evs = [E.SessionStart(s, 0, 0.0, s, None, None), E.JoinServer(s, 1, 1.0, "x"),
+        evs = [E.SessionStart(s, 0, 0.0, s, None, None), E.Login(s, 0, 0.5, "Pilot_Example"), E.JoinServer(s, 1, 1.0, "x"),
                E.BodyReceived(s, 2, 1.5, "Pilot_Example", "900000000050"), E.Spawned(s, 3, 2.0),
                E.ItemLost(s, 4, 10.0, "rifle_gear", "Weapon_ItemPort"),
                E.ItemLost(s, 5, 10.5, "helmet_gear", "Helmet_ItemPort"),

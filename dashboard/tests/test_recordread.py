@@ -56,7 +56,8 @@ BASE_TEL = {"locomotion": "SEATED", "crew_role": "PILOT", "in_vehicle": True, "v
             "power_engines": True, "power_powerplants": True, "power_shield_generators": True,
             "power_weapons": True, "warn_qdrv": "OFF", "decoys": 10, "noise": 5, "boost_engaged": False,
             "boost_reserves_frac": 1.0, "speed_limiter": False, "g_safe": False, "light_amplification": False,
-            "doors_open": "CLOSED", "doors_locked": "LOCKED", "coupled": True}
+            "doors_open": "CLOSED", "doors_locked": "LOCKED", "coupled": True,
+            "speed_limiter_available": True, "g_safe_available": True}
 BASE_BAND = {"fuel": "99%", "qt": None, "dash": False, "gear": "Down", "vtol": None, "flight": "Coupled",
              "lights": "Off", "lamp": "Off", "power": [1, 1, 1, 1], "decoys": "10", "noise": "5"}
 # NAV with the engines on, ESP on: with `speed_limiter` on and `esp` off on top of these readouts' jump rule
@@ -853,14 +854,29 @@ class Rulings(Case):
         got = self.verdicts(boost(2500, 900, power_engines=False), "js2_button65")                                 # 18
         self.assertEqual(([g["verdict"] for g in got], got[0]["why"]), (["seen"], "the engines are not powered"))
 
-    def test_x1_x2_limiter_and_g_safe_unconfirmed(self):
-        got = self.verdicts(Build().press("MTQ", 13, PRESS), "js2_button13")
-        self.assertEqual([g["verdict"] for g in got], ["seen"])
-        self.assertIn("unconfirmed", got[0]["why"])
-        b = Build(tel={"boost_engaged": True}).press("MTQ", 16, PRESS).tel(PRESS + 500, boost_engaged=False)
-        got = self.verdicts(b.tel(PRESS + 600, g_safe=True), "js2_button16")
-        self.assertEqual([g["verdict"] for g in got], ["seen"])
-        self.assertIn("boost", got[0]["why"])
+    def test_x1_x2_limiter_and_g_safe_by_their_switches(self):
+        """T1083: judged by the `.enabled` readings, in a quantum jump and a boost too, where the `.active` ones say
+        nothing of the press; the moves and their times are the recording's of Dec 19, 2:14 PM."""
+        jump = dict(NAV_TEL, esp=False, speed_limiter=True, g_safe=False, boost_engaged=True)
+        for button, name, acting in ((13, "speed_limiter_available", "speed_limiter"), (16, "g_safe_available", "g_safe")):
+            control = "js2_button%d" % button
+            b = Build(tel=jump).page(300, band=dict(BASE_BAND, dash=True), master="NAV")
+            for at, after in ((PRESS, False), (PRESS + 4000, True)):
+                b.press("MTQ", button, at, hold=230).tel(at + 870, **{name: after})
+            ctx = self.ctx(b)
+            got = [r for r in ctx.results if r["control"] == control]
+            self.assertEqual([g["verdict"] for g in got], ["agreed", "agreed"], got)
+            self.assertIn("%s from true to false" % name, got[0]["evidence"][0].lower())
+            self.assertEqual(recordcheck.rollup(recordcheck.RULE_OF[control], got), ("agreed", None))
+            self.assertEqual(recordcheck.rollup(recordcheck.RULE_OF[control], got[:1])[0], "seen", "one way only")
+            # the acting reading moves and the switch does not: the press did nothing
+            b = Build(tel=jump).press("MTQ", button, PRESS).tel(PRESS + 600, **{acting: button == 16})
+            self.assertEqual([g["verdict"] for g in self.verdicts(b, control)], ["differed"])
+            # a recording from before the switches were kept: not known, never a verdict
+            b = Build(tel=dict(jump, **{name: None})).press("MTQ", button, PRESS).tel(PRESS + 600, **{acting: button == 16})
+            got = self.verdicts(b, control)
+            self.assertEqual([g["verdict"] for g in got], ["seen"])
+            self.assertIn("not known (%s None)" % name, got[0]["why"])
 
     def test_r7_28_to_30_knob_moves_judged(self):
         def knob(*moves):
@@ -1058,9 +1074,8 @@ class RulingsRest(Case):
     def test_x1_x2_preconditions_before_the_mark(self):
         got = self.verdicts(Build(tel={"power_engines": False}).press("MTQ", 13, PRESS), "js2_button13")
         self.assertEqual(([g["verdict"] for g in got], got[0]["why"]), (["seen"], "the engines are not powered"))
-        b = Build(tel={"boost_engaged": True}).press("MTQ", 16, PRESS).tel(PRESS + 500, boost_engaged=False)
-        got = self.verdicts(b.tel(PRESS + 600, g_safe=True), "js2_button16")
-        self.assertTrue(got[0]["why"].startswith("a boost in or just before the window"), got)
+        got = self.verdicts(Build(tel={"power_engines": False}).press("MTQ", 16, PRESS), "js2_button16")
+        self.assertEqual(([g["verdict"] for g in got], got[0]["why"]), (["seen"], "the engines are not powered"))
 
     def test_r9_35_to_38_a_reading_not_changing_is_watched(self):
         tap = Build().press("MTQ", 57, PRESS, hold=120)
@@ -1325,8 +1340,7 @@ class Survivors(Case):
         self.assertSeen(self.verdicts(b, "js1_button53"), "the master mode is not SCM")
 
     def test_k43_to_k47_the_extras(self):
-        b = Build(tel={"boost_engaged": True}).press("MTQ", 16, PRESS).tel(PRESS + 600, g_safe=True)        # K43
-        self.assertSeen(self.verdicts(b, "js2_button16"), "a boost in or just before the window")
+        # K43 (G-safe's boost precondition) went with T1083: its switch does not move in a boost
         b = Build().press("MTQ", 65, PRESS, hold=1000).tel(PRESS + 500, boost_engaged=True)               # K44
         self.assertSeen(self.verdicts(b, "js2_button65"), "held under 2 s")
         b = Build(tel={"boost_reserves_frac": 0.05}).press("MTQ", 65, PRESS, hold=2500).tel(PRESS + 500, boost_engaged=True)

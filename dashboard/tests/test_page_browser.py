@@ -69,6 +69,10 @@ def find_edge():
 
 # ---------------------------------------------------------------- a minimal DevTools client
 
+# the desk panel's door to the Shops table (T1079)
+SHOPS_GROUP = ["Shops", "What each shop sells, and who sells a thingShops table"]
+
+
 class WS:
     """A WebSocket client, just enough for the DevTools protocol (text frames, no extensions)."""
 
@@ -4190,7 +4194,8 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(b["bal"], {"text": "918,273,645,546", "stale": False, "none": False})
         self.assertEqual(b["ship"], "Origin M80")
         band = b["band"]
-        self.assertEqual(band["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "Lights", "LAMP", "Pwr", "Decoy", "Noise"],
+        # IFCS: LIMIT alone, the played ship's limiter switched on and no word of G-safe (T1083)
+        self.assertEqual(band["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "Lights", "LAMP", "Pwr", "IFCS", "Decoy", "Noise"],
                          "Flight a row under MODE in the first cell (M3's rework); no VTOL row before it moved; QT is never"
                          " a cell of its own (a row of H2's, none sent here); the hull alone in 5.0's fight cell (no shields sent)")
         c = band["cells"]
@@ -4253,7 +4258,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         b = self.seat_until(12, entity=e, cls=c, vtol="DEPLOYED", gear="DEPLOYED")
         self.assertNotIn("VTOL", b["band"]["order"])
         b = self.seat_until(13, entity=e, cls=c, vtol="RETRACTING", gear="DEPLOYED")
-        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
+        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "IFCS", "Decoy", "Noise"])
         v = b["band"]["cells"]["VTOL"]
         self.assertEqual((v["v"], v["cls"], v["row_of"]), ("Moving", "rd__row rd--vtol rd--warn", "Gear"), "a row under Gear (design AB)")
         self.assertEqual(b["band"]["cells"]["Gear"]["cls"], "rd rd--gear", "VTOL's amber is its row's, not Gear's")
@@ -4464,7 +4469,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(b["ship"], "Drake Ironclad Assault")
         self.assertEqual((b["band"]["cells"]["Speed"]["v"], b["band"]["cells"]["Decoy"]["v"], b["band"]["cells"]["Noise"]["v"]),
                          ("1,888", "188", "188"), "LONGEST's digits (review T136, F2)")
-        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
+        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "IFCS", "Decoy", "Noise"])
         self.assertEqual((b["band"]["cells"]["H2"]["qt"]["v"], b["band"]["cells"]["Lights"]["v"], b["band"]["cells"]["LAMP"]["v"]),
                          ("100%", "Off", "Off"), "the longest words of the three cells")
         for w, h, term in FOUR_SHAPES:
@@ -7892,7 +7897,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         self.panel()
         r = self.js(self.PANEL_READ)
         self.assertEqual(r["groups"], [["Ores", "Nothing picked"], ["Place", "ARC L4 · from the log"], ["Contracts", "Nothing pickedContract table"],
-                                       ["Goods", "Nothing pickedGoods table"], ["Blueprints", "Nothing pickedBlueprint table"]], r)
+                                       ["Goods", "Nothing pickedGoods table"], SHOPS_GROUP, ["Blueprints", "Nothing pickedBlueprint table"]], r)
         # CG2 part B2: the goods group, empty: its line and its door; AC3 part T: the blueprints group after it, the same
         self.assertEqual(r["buttons"], [["Pick ores", False]], r)
         self.assertTrue(r["inside"])
@@ -7904,7 +7909,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         self.panel()
         r = self.js(self.PANEL_READ)
         self.assertEqual(r["groups"], [["Ores", "Laranite 600+, Titanium"], ["Place", "Lyria · " + text], ["Contracts", "Nothing pickedContract table"],
-                                       ["Goods", "Nothing pickedGoods table"], ["Blueprints", "Nothing pickedBlueprint table"]], r)
+                                       ["Goods", "Nothing pickedGoods table"], SHOPS_GROUP, ["Blueprints", "Nothing pickedBlueprint table"]], r)
         self.assertEqual(r["bold"], "Lyria")
         self.assertEqual([b for b, _ in r["buttons"]], ["Ore table", "Clear"], r)
         # "Ore table" opens the layer and closes the panel
@@ -9409,6 +9414,8 @@ class SmallBlocksInTheBrowser(_StreamPage, unittest.TestCase):
     def draw(self, view, keys=None, govern=None, bar=None, bare=None, **opt):
         """The view drawn from the real model with `keys` written over it, in its governing region (else
         `bare` and `bar` as given); returns P5_READ."""
+        if view == "now":                   # the sample's place has services (T1079): test_page_shops.py's matter, not these blocks'
+            keys = dict({"site": None}, **(keys or {}))
         g_bare, g_bar = govern or P5_GOVERN[view]
         spec = dict(view=view, keys=keys or {}, check=[k for k in (keys or {}) if k in P5_CHECK[view]],
                     bar=g_bar if bar is None else bar, bare=g_bare if bare is None else bare, **opt)
@@ -10534,7 +10541,7 @@ class ContractsInTheBrowser(unittest.TestCase):
         self.assertEqual(self.text(grp + " .ppick__when"), "Pinned 4:20 PM")
         self.assertEqual(self.text(grp + " .ppick__acts .pbtn", True), ["Contracts", "Clear"])
         self.assertEqual(self.page.js("Array.from(document.querySelectorAll('#panel .ppick__grp')).map((g) => g.dataset.group)"),
-                         ["ores", "place", "contracts", "goods", "blueprints", "pin"])
+                         ["ores", "place", "contracts", "goods", "shops", "blueprints", "pin"])      # shops: T1079
         # the goods group since CG2 part B2; the blueprints group since AC3 part T, after the goods group and before the
         # pin's, drawn exactly when picks.crafts is an object (the service's picks carry it)
         self.assertEqual(self.click(grp + " .ppick__acts .pbtn:first-child"), [{"path": "/api/view", "body": {"view": "contracts"}}])

@@ -150,8 +150,11 @@ def one_haul(ref):
 def old_keys(model):
     # Stage CG1b's five keys (U98; `views_baseline.CG1B_CARGO_PATHS`) are new too, and plan T943 TD3's two
     # (`desk`, `run`: `views_baseline.TD3_CARGO_PATHS`).
-    return {k: v for k, v in model.items()
-            if k not in NEW_CARGO + ("goods", "goods_from", "goods_line", "buy_here", "trades", "desk", "run")}
+    # `taken` in the contract's brief is T1076's: where a board contract is taken.
+    m = {k: v for k, v in model.items()
+         if k not in NEW_CARGO + ("goods", "goods_from", "goods_line", "buy_here", "trades", "desk", "run")}
+    brief = (m.get("contract") or {}).get("brief")
+    return dict(m, contract=dict(m["contract"], brief={k: v for k, v in brief.items() if k != "taken"})) if brief else m
 
 
 # Cargo's model of `one_haul` less the three new keys, made on `main` (2dff1ad) from an export

@@ -1145,7 +1145,8 @@ built and held back** (`views.IFCS_BAND`) until a press of js2 13 in a recording
 reading has changed twice with none [seen]. **A plain `UNLOCKED` on a four-face ship may take a second line in landscape** (the lead, Dec 19): the design had measured the
 plain word as `OPEN` only. Portrait keeps its lines in every state [measured on the built page]. *Who:* the user, Dec 19, about 7:45 AM (picture `q3-band-rows.png`,
 "Add both (Recommended)") [told]; LIMIT's hold the plan's, kept by the lead. *Turned down:* the two assists as a third row of MODE's cell (the band taller in
-every state). *Source:* `CLAUDE.md`, "The band's DOORS and IFCS rows".
+every state). *Since T1083 (Dec 19):* both lamps show the pilot's switch, not whether the assist acts now, and LIMIT is drawn: the presses of js2 13 and
+js2 16 at 2:14 PM that day showed the stream's `.enabled` follow both ways [seen, the recording]. *Source:* `CLAUDE.md`, "The band's DOORS and IFCS rows".
 
 **VW-70. Everything 5.0's telemetry offers, on three pages and in the free lower part of the views (Dec 19; plan T1049).** The user: "i want you to add everything the 5.0
 telemetry now offers" [told]. A page each for the ship, for the user's own body and surroundings, and for the game and its server (Ship, Me, Game), drawn in one grammar and picked by

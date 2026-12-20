@@ -28,6 +28,7 @@ from . import modules
 from . import operatormode
 from . import pickgroups
 from . import plan as planlib
+from . import shops as shoplib                         # T1079: a place's shops and services
 from . import readouts as readoutslib
 from . import sysstats as statslib                     # plan T1049 7.3: the stats panel's own judging
 from . import taken as takenlib                        # T1076: where a board's contract is taken, its guild
@@ -878,6 +879,12 @@ ASSIST_CELLS = (("coupled", "Coupled"), ("esp", "ESP"), ("gravity_compensation",
                 ("cruise", "Cruise control"), ("speed_limiter", "Speed limiter"), ("proximity_assist", "Proximity assist"),
                 ("proximity_assist_landing", "Proximity (landing)"), ("stability", "Stability assist"),
                 ("ifcs_core", "IFCS core"), ("wind_compensation", "Wind compensation"), ("command_behaviour", "Control surfaces"))
+# The two assists the rig switches (js2 16 and js2 13) show the pilot's switch, here and on the band: `can`, the stream's
+# `.enabled`, went off, on and off again within a second of each of three presses of each [seen, Dec 19, 2026, the recording
+# of 2:07 PM; T1083], though the SDK's comment on it says "installed and can be toggled". `on`, `.active`, is whether the
+# assist is acting now: G-safe's goes off in a quantum jump, in a boost and with the engines off, and the limiter's is on
+# through a jump with the switch off [seen, the same day].
+SWITCHED_ASSISTS = ("g_safe", "speed_limiter")
 FLIGHT_SETTING_CELLS = (("spacebrake_boost", "Spacebrake uses boost"), ("g_safe_off_by_boost", "G-safe off in boost"),
                         ("hud_scm", "Advanced HUD in SCM"), ("hud_nav", "Advanced HUD in NAV"), ("hud_labels", "HUD labels"),
                         ("course_prediction", "Course prediction"))
@@ -1040,12 +1047,14 @@ def _sx_lamps(ex):
 
 
 def _sx_assists(ex):
-    """Never toned: an assist that is off is a state (fact 7). Lit: in effect now; `na`: the ship has none."""
+    """Never toned: an assist that is off is a state (fact 7). Lit: in effect now; `na`: the ship has none. The two of
+    SWITCHED_ASSISTS read their switch, as the band's lamps do, so never `na`."""
     a = ex.get("assists")
     if not isinstance(a, dict):
         return None
-    return _sx("assists", "Assists", 2, [_c_lamp(k, label, _of(a, k).get("on"), can=_of(a, k).get("can"))
-                                         for k, label in ASSIST_CELLS])
+    return _sx("assists", "Assists", 2, [
+        _c_lamp(k, label, _of(a, k).get("can")) if k in SWITCHED_ASSISTS
+        else _c_lamp(k, label, _of(a, k).get("on"), can=_of(a, k).get("can")) for k, label in ASSIST_CELLS])
 
 
 def _weapon_label(ref, cls):
@@ -1281,10 +1290,8 @@ def _with_free(ctx, made):
     return made
 
 
-# The band's two rows (plan T1049 5.3). IFCS_BAND: the lamps the IFCS row may draw, in order. `limit` is held back
-# (Q2): no recording shows `speed_limiter` follow a press of js2 13, and it has changed with no press; the lead adds
-# it, ("g_safe", "limit"), once a recording shows it, or when the user says so.
-IFCS_BAND = ("g_safe",)
+# The band's two rows (plan T1049 5.3). IFCS_BAND: the lamps the IFCS row may draw, in order (`limit` since T1083).
+IFCS_BAND = ("g_safe", "limit")
 IFCS_LAMPS = {"g_safe": ("G-SAFE", "g_safe"), "limit": ("LIMIT", "speed_limiter")}     # the label, the assist
 
 
@@ -1300,13 +1307,13 @@ def _band_doors(ex):
 
 
 def _band_ifcs(ex):
-    """The IFCS row's lamps: each assist of IFCS_BAND the ship has, lit while it is in effect now; None with none."""
+    """The IFCS row's lamps: each assist of IFCS_BAND whose switch the stream sends, lit while it is on; None with none."""
     out = []
     for k in IFCS_BAND:
         label, name = IFCS_LAMPS[k]
         a = _of(_of(ex, "assists"), name)
-        if a.get("can") is True:
-            out.append({"k": k, "label": label, "state": _lit(a.get("on"))})
+        if a.get("can") is not None:
+            out.append({"k": k, "label": label, "state": _lit(a.get("can"))})           # SWITCHED_ASSISTS
     return out or None
 
 
@@ -1352,7 +1359,8 @@ def now_view(ctx):
             "crafts": _guard(lambda: now_crafts(ctx)),
             "notes": list((plan or {}).get("notes") or []),
             "location": place_words(ctx, loc["code"]) if loc and loc["left"] is None else None}
-    _with(made, site=_guard(lambda: _site_here(ctx)))    # T1075: the game's records on the place on a planet's ground
+    # T1075: the game's records on the place on a planet's ground; T1079: the services and shops of any other place
+    _with(made, site=_guard(lambda: _site_here(ctx) or _services_here(ctx)))
     now = ctx.state.ground_now()
     if made["location"] and now and now["in_town"] and now["region"]:
         made["location"]["region"] = ctx.names.name(now["region"])
@@ -1480,7 +1488,8 @@ def travel_view(ctx):
         # No list from the plan (PLAN T277 §4.5): built from the destination, its own guard.
         lines, parts = _guard(lambda: _place_lines(ctx, _spot_of(ctx, q["target"])[0],
                                                    ctx.names.place(q["target"]), MAX_ARRIVE), ([], []))
-        services = GROUND_SERVICES.get(ctx.names.place(q["target"]))             # T1075
+        services = (GROUND_SERVICES.get(ctx.names.place(q["target"]))             # T1075
+                    or _guard(lambda: shoplib.arrival_line(ctx.ref, ctx.names.place(q["target"]))))      # T1079
         if services:
             lines, parts = lines[:MAX_ARRIVE - 1] + [services], parts[:MAX_ARRIVE - 1] + [None]
         if lines:
@@ -2083,6 +2092,19 @@ def _site_here(ctx):
         rows.append({"k": "Services", "text": GROUND_SERVICES[planet]})
     return {"at": _cut(name or ctx.names.name(now["region"] or now["planet"]), MAX_NAME_TEXT),
             "rows": [dict(r, text=_cut(r["text"][:1].upper() + r["text"][1:], MAX_LINE)) for r in rows]} if rows else None
+
+
+def _services_here(ctx):
+    """Now's `site` at a place with services or shops (T1079; `shops.place_rows`): {"at", "src", "rows", "shops"}:
+    Services, Beds, Trade, then its shops, a row a deck; `shops` is the place's key when the Shops table has shops there. None anywhere else."""
+    here = ctx.f.here
+    rows = shoplib.place_rows(ctx.ref, here) if here else None
+    if not rows:
+        return None
+    made = {"at": _cut(ctx.names.place_name(here), MAX_NAME_TEXT), "src": "the game's files; what shops sell: UEX", "rows": rows}
+    if shoplib.at_place(ctx.ref, here):
+        made["shops"] = here
+    return made
 
 
 def _place_ores(ctx, spot):
@@ -3976,10 +3998,19 @@ def _desk_row(ctx, r, asked_t, balance, pin_key):
             "cost": _desk_money(cost), "over_balance": _over(cost, balance),
             "net": _desk_money(r.get("net_profit")),
             "net_how": DESK_CD_NET_HERE if isinstance(r.get("capped"), dict) else DESK_CD_NET,     # plan T1000 T1
-            "minutes": _minutes_text(r.get("minutes")),
+            "minutes": _minutes_text(r.get("minutes")), **_fee(r),
             "per_hour": _desk_money(r.get("profit_per_hour")), "start": _start_text(r.get("start_minutes")),
             "jump": r.get("jump") if isinstance(r.get("jump"), bool) else None,
             "check": _desk_check(r.get("check")), "pinned": key is not None and key == pin_key}
+
+
+def _fee(r):
+    """A desk row's `fee`, a key only when known (T1079): the kiosks' loading fee for both ends, the reader's estimate from the game's own figures,
+    never inside the net the row shows; with CargoDeck's own figure, which its net has taken off, beside it."""
+    ours, theirs = _num(r.get("loading_fee")), _num(r.get("fees"))
+    if ours is None:
+        return {}
+    return {"fee": "loading fee, est. %s, both ends%s" % (money(ours), " (CargoDeck took off %s)" % money(theirs) if theirs else "")}
 
 
 def _own_leg(ctx, leg, asked_t):
@@ -4002,7 +4033,7 @@ def _own_row(ctx, r, rank, asked_t, balance, pin_key):
             "commodity": ", then ".join(x["commodity"] for x in shown) if circuit else first["commodity"],
             "load": first["load"], "buy": first["buy"], "sell": first["sell"],
             "cost": _desk_money(cost), "over_balance": _over(cost, balance),
-            "net": _desk_money(r.get("profit")), "net_how": DESK_OWN_NET, "minutes": _minutes_text(r.get("minutes")),
+            "net": _desk_money(r.get("profit")), "net_how": DESK_OWN_NET, "minutes": _minutes_text(r.get("minutes")), **_fee(r),
             "per_hour": _desk_money(r.get("profit_per_hour")), "start": _start_text(r.get("start_minutes")),
             "jump": None if not jumps or None in jumps else any(j > 0 for j in jumps),
             "check": None, "flags": _words(r.get("flags")), "legs": shown if circuit else None,
@@ -4730,6 +4761,9 @@ MG_CD_FAILED = "CargoDeck did not answer: not cross-checked."
 MG_CD_PART = "CargoDeck answered in part: %s not cross-checked."
 MG_CD_NOT_ASKED = "CargoDeck was not asked."
 MG_FEES = "CargoDeck counts about %s a SCU in kiosk fees; not taken off"
+# T1079: ours, from the game's own figures (tools/sctrade/fees.py [game]; that they add up is inferred): two ends' base, and
+# two ends' figure of a box by its SCU; test_shops.py holds the words to that table
+MG_FEE_OWN = "Loading fee, est., both ends: 300 a trip, then about 43 a SCU in boxes of 32, 45 in 16s, 60 in 1s; not taken off"
 MG_NET_HOW = "before fees"      # M-N3: a margin pin's run, its sum line the margin a SCU
 MG_LEFT = (("illegal", "%d illegal"), ("unknown_legality", "%d of unknown legality"),
            ("unconfirmed", "%d unconfirmed"), ("no_stock", "%d with no stock"),
@@ -4923,7 +4957,8 @@ def _mg_source(divs, heads):
 
 
 def _mg_fees(divs):
-    """M-M5's `fees`: from the shown rows' `cd.fee_per_scu`, one figure or a range; None when no row has one."""
+    """M-M5's `fees`: from the shown rows' `cd.fee_per_scu`, one figure or a range; None when no row has one (the page's
+    line is then our own estimate alone, `fee_own`, T1079)."""
     fees = sorted({f for k in MG_DIVISIONS for r in _items(_obj(divs.get(k)).get("rows"), MAX_MG_ROWS)
                    for f in [_num(_obj(r.get("cd")).get("fee_per_scu"))] if f is not None and f > 0})
     if not fees:
@@ -4969,6 +5004,7 @@ def _margins_block(answer, asked_system, system_now, here, failed, now, asked_t,
     text, out["note"], out["note_tone"] = _guard(lambda: _mg_source(divs, heads), (MG_SOURCE, None, None))
     out["source"] = {"text": text, "sub": MG_SUB}
     out["fees"] = _guard(lambda: _mg_fees(divs))
+    _with(out, fee_own=MG_FEE_OWN if any(_items(_obj(divs.get(k)).get("rows"), 1) for k in MG_DIVISIONS) else None)
     return out
 
 
@@ -5058,6 +5094,7 @@ def _run(ctx):
     ans, balance, key = _answer(t), _desk_balance(ctx), _row_key(pin)
     source = pin.get("source") if pin.get("source") in RUN_SOURCE else None
     margin = source == "margins"            # plan T998 M-N3: no load and no net; the sum line is the margin a SCU
+    fee = None                             # T1079: the loading fee, est.: a row of the latest answer alone has one
     if margin:
         ans = _held(t)
     asked_t = parse_time(ans.get("asked")) if ans else None
@@ -5073,7 +5110,7 @@ def _run(ctx):
         shown = model.get("legs") or [model]
         changed = _changed(legs, _raw_legs(raw, kind), model["check"])
         cost, over, net = model["cost"], model["over_balance"], model["net"]
-        net_how, check = model["net_how"], model["check"]
+        net_how, check, fee = model["net_how"], model["check"], model.get("fee")
     else:
         shown = [{"buy": _end(ctx, e["buy"].get("place"), e["buy"].get("system"), e["buy"].get("price"),
                               _desk_age(ctx, e["buy"].get("ts")), e["buy"].get("src")),
@@ -5111,7 +5148,7 @@ def _run(ctx):
     return {"title": _cut("; then ".join(titles), MAX_LINE),
             "pinned": "Pinned %s" % ctx.when(at) if at is not None else "Pinned ?",
             "source": RUN_SOURCE.get(source, "?"),
-            "steps": steps, "cost": cost, "over_balance": over, "net": net, "net_how": net_how, "check": check,
+            "steps": steps, "cost": cost, "over_balance": over, "net": net, "net_how": net_how, "check": check, **({"fee": fee} if fee else {}),
             "changed": changed, "finished": all(s["state"] == "done" for s in steps)}
 
 

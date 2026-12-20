@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
+import scdash_testlib as lib  # noqa: E402,F401  (the browser tripwire)
 from scdash import bestspots, picks, rules, views  # noqa: E402
 from scdash.events import EventParser  # noqa: E402
 from scdash.names import LocationNames  # noqa: E402

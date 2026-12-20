@@ -23,7 +23,10 @@ kind; `not_station`). A circuit is made of listed legs only, so it passes both a
 A leg is flagged `manual load` when either terminal is not auto-load, `auto-load ?` when either has
 no record and neither is manual (R-A3), and `one scan` when either figure rests on a leading
 CargoDeck scan (R-X3; such a leg is listed by default). Its `auto_load` is [buy end, sell end],
-each true, false or None (R-A4). No auto-load fee and no fuel is counted (R-A5).
+each true, false or None (R-A4). No fee and no fuel is taken off a profit (R-A5); since T1079 each leg
+and row has `loading_fee`, the kiosks' fee for both ends, an estimate from the game's own figures
+(`fees.py`: {"buy", "sell", "total", "box"} on a leg, the sum or None on a row), in the largest boxes of
+the commodity that the ship and both terminals take.
 
 Distance and minutes (R-R3, R-R4), every constant from `model.TIME_MODEL` (all assumed, T088's
 estimates, never timed in flight):
@@ -62,7 +65,7 @@ Order (R-R7, R-R8): `--sort hour` by profit an hour (rows whose minutes are `?` 
 import math
 from collections import deque
 
-from . import render
+from . import fees, render
 from .model import TIME_MODEL
 from .names import norm
 
@@ -316,6 +319,8 @@ def candidate_legs(ds, ship, systems, opts, geo, left):
                 handling = (handle_min(ta_, load, sizes, ship_box) + handle_min(tb_, load, sizes, ship_box))
                 legs.append({'buy_t': tb, 'sell_t': ts, 'c': c, 'fb': fb, 'fs': fs, 'load': load, 'auto_load': ends,
                              'profit': load * (fs['price'] - fb['price']), 'sizes': sizes,
+                             'fee': fees.trip(load, box_for(sizes, ship_box, ta_.get('max_box')),
+                                              box_for(sizes, ship_box, tb_.get('max_box')), ends),
                              'flags': ordered(flags), 'trip': trip, 'minutes': add(trip['minutes'], handling)})
     return legs
 
@@ -330,7 +335,7 @@ def leg_json(ds, leg):
             'sell': side(leg['sell_t'], leg['fs']), 'load': leg['load'], 'profit': leg['profit'],
             'distance_m': None if d is None else round(d), 'distance_how': leg['trip']['how'],
             'jumps': leg['trip']['jumps'], 'minutes': rnd(leg['minutes']), 'flags': list(leg['flags']),
-            'auto_load': list(leg['auto_load'])}
+            'auto_load': list(leg['auto_load']), 'loading_fee': dict(leg['fee'])}
 
 
 def rnd(x, n=2):
@@ -397,13 +402,14 @@ def build(ds, ship, start, options):
         for _, leg, st, minutes in one[:top]:
             shown.append({'kind': 'leg', 'legs': [leg_json(ds, leg)], 'profit': leg['profit'],
                           'minutes': rnd(minutes), 'profit_per_hour': rnd(per_hour(leg['profit'], minutes), 0),
-                          'start_minutes': rnd(st), 'flags': list(leg['flags'])})
+                          'start_minutes': rnd(st), 'flags': list(leg['flags']), 'loading_fee': fees.whole([leg['fee']])})
     if legs_opt in ('2', 'both'):
         for _, l1, l2, x, lap, st in circ[:top]:
             profit = l1['profit'] + l2['profit']
             row = {'kind': 'circuit', 'legs': [leg_json(ds, l1), leg_json(ds, l2)], 'profit': profit,
                    'minutes': rnd(lap), 'profit_per_hour': rnd(per_hour(profit, lap), 0),
-                   'start_minutes': rnd(st), 'flags': ordered(l1['flags'] + l2['flags'])}
+                   'start_minutes': rnd(st), 'flags': ordered(l1['flags'] + l2['flags']),
+                   'loading_fee': fees.whole([l1['fee'], l2['fee']])}
             row['legs'][1]['via'] = None if x == place_of(l1['sell_t']) else ds.places[x]['name']
             shown.append(row)
     sp = ds.places[s_key] if s_key else None

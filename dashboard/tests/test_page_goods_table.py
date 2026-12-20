@@ -290,7 +290,7 @@ class GoodsTableInTheBrowser(unittest.TestCase):
         self.assertEqual(len(re.findall(r"otabTable\(GOODS_TABLE,", src)), 1)
         self.assertEqual(len(re.findall(r'h\("div", "orow"', src)), 1, "a row is built in the component alone")
         part = src[src.index("// ---------------------------------------------------------------- the goods table"):
-                   src.index("// ---------------------------------------------------------------- the contract tracker")]
+                   src.index("// ---------------------------------------------------------------- the shops table (T1079)")]
         self.assertNotIn("innerHTML", part)
         self.assertNotIn('"est."', part, "no est. added")
         self.assertNotIn("toLocaleString", part, "the page formats no figure")

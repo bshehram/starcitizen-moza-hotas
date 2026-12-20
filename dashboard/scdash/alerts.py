@@ -37,7 +37,7 @@ from . import dismiss
 from . import readouts as readoutslib
 from .config import is_default_joysticks
 from .names import norm
-from .state import clock_facts, expected_of, match_joysticks
+from .state import SELF_DESTRUCTED_OTHER, clock_facts, expected_of, match_joysticks
 from .words import clock, day_clock, duration, iso, local, money
 
 BAD, WARN, OK = "bad", "warn", "ok"
@@ -400,7 +400,8 @@ def _all_alerts(state, now, game_running, tz=None, readouts=None, stream=True):
             continue
         v = state.vehicles.get(x["vehicle_id"]) or {}
         name = v.get("name") or state._class_word(x["class"])
-        how = "self-destructed" if x.get("reason") == "SelfDestruct" else "destroyed"
+        how = SELF_DESTRUCTED_OTHER if x.get("credited_other") else \
+            "self-destructed" if x.get("reason") == "SelfDestruct" else "destroyed"
         out.append(_alert("lost:%s:%d" % (x["vehicle_id"], _ms(x["t"])), WARN, "Ship lost",
                           "Your %s was %s" % (name, how), None, None, t=x["t"], until=until))
         nxt.append(until)

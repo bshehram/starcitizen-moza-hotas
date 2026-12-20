@@ -91,16 +91,19 @@ def scene_model(name):
     return dict(m, stale=True) if name == "stale" else m
 
 
-def before_t1076(p):
-    """Without `brief.taken`, where a board contract is taken (T1076, 2026-12-19): the pins are older."""
+NEWER = {"brief": ("taken",), "catalog_revs": ("shops",), "model": ("site",)}
+
+
+def older(p):
+    """The payload without what came after the pins: `brief.taken`, where a board contract is taken (T1076), the shop
+    catalog's revision and Now's `site`, the place's services (T1079), all of 2026-12-19."""
     if isinstance(p, dict):
-        return {k: before_t1076({x: y for x, y in v.items() if x != "taken"} if k == "brief" and isinstance(v, dict) else v)
-                for k, v in p.items()}
-    return [before_t1076(x) for x in p] if isinstance(p, list) else p
+        return {k: older({x: y for x, y in v.items() if x not in NEWER.get(k, ())} if isinstance(v, dict) else v) for k, v in p.items()}
+    return [older(x) for x in p] if isinstance(p, list) else p
 
 
 def digest(p):
-    return hashlib.sha256(json.dumps(before_t1076(p), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(json.dumps(older(p), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
                           .encode("utf-8")).hexdigest()
 
 

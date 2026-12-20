@@ -503,6 +503,8 @@ class HandsInTheBrowser(unittest.TestCase):
                     for kind in (("band", "crowd") if tall is None else ("crowd",)):
                         with self.subTest(view=view, frame=frame, tall=tall, kind=kind):
                             model, timers = (self.model(view), None) if kind == "band" else self.crowded(view)
+                            if view == "now":             # a place's services go before the hands block (T1079):
+                                model = dict(model, site=None)       # test_page_shops.py's matter
                             self.show(view, model, OFF, timers=timers)
                             base = self.own()
                             self.show(view, model, FOOT, timers=timers)

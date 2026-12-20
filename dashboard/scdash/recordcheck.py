@@ -25,8 +25,8 @@ press. A press of the same control again inside one window is judged by T262 R5 
 `agreed` needs the change within WINDOW_MS and the before-state held for the whole second before the
 press; `differed` needs no change through the window and what a no-change verdict needs (`no_change`:
 the reading, the page and the recording watched to WATCH_MS, `watch_why`, and the rule's `nochange`).
-Anything else is `seen`, with the failed precondition. A rule marked unconfirmed (Flight Ready, the
-limiter, G-safe: `confirmed` False, [verify]) gives `seen` once its preconditions hold, naming what it
+Anything else is `seen`, with the failed precondition. A rule marked unconfirmed (Flight Ready alone
+since T1083: `confirmed` False, [verify]) gives `seen` once its preconditions hold, naming what it
 would have given, until the lead clears the mark after a recording has shown the change. An `agreed`
 is what may mark a binding flown, through the roll-up of §7.3 (`rollup`).
 
@@ -90,14 +90,14 @@ BINDINGS = (
        [("doors_open", ("OPENED",), ("CLOSED",)), ("doors_locked", ("UNLOCKED",), ("LOCKED",))], items=("32",)),
     _b("js2_button23", "power off (rocker left)", "set", [("power_powerplants", (True,), (False,))]),
     _b("js2_button24", "Flight Ready (rocker right)", "toggle", [("power_engines", TOGGLE, TOGGLE)], confirmed=False),
-    # T262 X1: `speed_limiter` (.active) is not the user's limiter. It read on for the whole of every stretch
-    # with a vehicle class in the recordings of 2026-12-04 and 05 (8,032 s, never off) [seen, T317], jumps and
-    # no jumps alike, so the old note that it reads on for exactly a quantum jump [2026-11-27] was wrong
-    _b("js2_button13", "speed limiter (upper encoder press)", "toggle", [("speed_limiter", TOGGLE, TOGGLE)],
-       extra=("engines_on", "not_jump"), confirmed=False),
-    # T262 X2: `g_safe` reads `.active`, off during each boost [seen 2026-11-27]
-    _b("js2_button16", "G-safe (lower encoder press)", "toggle", [("g_safe", TOGGLE, TOGGLE)],
-       extra=("engines_on", "not_jump", "not_boost"), confirmed=False),
+    # T1083: the limiter's and G-safe's switches are their `.enabled` readings (`_available`): each of three presses of
+    # each, inside a quantum jump on 2026-12-19, moved its own within a second, off, on and off [seen], and neither has
+    # moved in a boost or a jump by itself. The `.active` readings are whether the assist is acting now (T262 X1 and X2):
+    # `speed_limiter` stayed on through those presses to the jump's end, `g_safe` was off already. A recording from before
+    # 2026-12-19 has no `_available` reading, and none holds a press of either [seen]: such a press would be `seen`.
+    _b("js2_button13", "speed limiter (upper encoder press)", "toggle", [("speed_limiter_available", TOGGLE, TOGGLE)],
+       extra=("engines_on",)),
+    _b("js2_button16", "G-safe (lower encoder press)", "toggle", [("g_safe_available", TOGGLE, TOGGLE)], extra=("engines_on",)),
     # T262 R4: true while held; whether the game engages boost with no thrust asked is not known (M3)
     _b("js2_button65", "boost (Left Module button)", "hold", [("boost_engaged", (False,), (True,))],
        extra=("held_2s", "reserves", "engines_on"), differed_ok=False),
@@ -283,8 +283,6 @@ def _extra(ctx, rule, p, name):
         return _vtol_out_seen(ctx, m)
     if name == "engines_on":
         return None if ctx.reading("power_engines", m - 1) is True else "the engines are not powered"
-    if name == "not_jump":
-        return None if ctx.page("band.dash", m - 1) is not True else "in a quantum jump"
     if name == "scm":                         # at the press and at the window's end (T262 R10)
         if ctx.reading("master", m - 1) == "SCM" and ctx.reading("master", m + WINDOW_MS) == "SCM":
             return None
@@ -294,11 +292,6 @@ def _extra(ctx, rule, p, name):
     if name == "reserves":
         v = ctx.reading("boost_reserves_frac", m - 1)
         return None if isinstance(v, (int, float)) and v > 0.1 else "boost reserves at 0.1 or under"
-    if name == "not_boost":
-        series = ctx.reading("boost_engaged", m - 1)
-        if series is True or changes(ctx.series("boost_engaged"), m - QUIET_MS, m + WINDOW_MS):
-            return "a boost in or just before the window (G-safe reads off during each boost)"
-        return None
     if name in ("decoys_left", "noise_left"):
         v = ctx.reading(name[:-5], m - 1)
         return None if isinstance(v, int) and v > 0 else "the game refuses it: %s at 0" % name[:-5]

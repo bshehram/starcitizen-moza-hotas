@@ -33,7 +33,7 @@ order, and each row also carries `cd_rank` (its place in CargoDeck's answer) and
 figures for a row whose load the budget cut, else None); the object carries `local_budget` ({"budget",
 "capped", "left_out"}). Without one, none of the three keys is there.
 """
-from . import cargodeck, routes
+from . import cargodeck, fees, routes
 from .names import norm, norm_commodity
 from .render import age_text, money
 
@@ -185,7 +185,9 @@ def check(ds, answer, ship, start, options):
         commodity = c if c in ds.commodities else None
         row = {'rank': rank, 'commodity': r['commodity'], 'load': r['scu'], 'net_profit': r['net_profit'],
                'fees': r['fees'], 'fuel': r['fuel'], 'minutes': r['minutes'], 'profit_per_hour': r['profit_per_hour'],
-               'distance_gm': r['distance_gm'], 'jump': r['jump'], 'start_minutes': None}
+               'distance_gm': r['distance_gm'], 'jump': r['jump'], 'start_minutes': None,
+               # T1079: our own estimate of the kiosks' fee for both ends, beside CargoDeck's `fees`
+               'loading_fee': fees.trip(r['scu'], r['max_box'], r['max_box'])['total'] if r.get('max_box') else None}
         if 'cd_rank' in r:                                  # plan T1000 T1: a budget applied here
             row['cd_rank'], row['capped'] = r['cd_rank'], r.get('capped')
         for cd_side, side in SIDES:
