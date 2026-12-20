@@ -895,7 +895,7 @@ WEAPON_SETTING_CELLS = (("gimbals_locked", "Gimbals locked"), ("staggered_fire",
 WEAPON_LAMPS = (("powered", "Power"), ("ready", "Ready"), ("in_preset", "Preset"))
 MAX_WEAPON_CELLS = 8
 # The words: the model's word -> the page's.
-DOOR_WORDS, LOCK_WORDS = {"open": "Open", "closed": "Closed"}, {"locked": "Locked", "unlocked": "Unlocked"}
+DOOR_WORDS = {"open": "Open", "closed": "Closed"}
 TYPE_WORDS = {"SPACESHIP": "Spaceship", "GROUND": "Ground vehicle", "GRAVLEV": "Gravlev", "BOAT": "Boat"}
 TRANSFORM_WORDS = {"in": "Retracted", "out": "Deployed", "moving": "Moving"}
 LOCO_WORDS = {"foot": "On foot", "eva": "EVA", "seated": "Seated"}
@@ -1003,13 +1003,15 @@ def _sx_flight(ex):
 
 
 def _sx_doors(ex):
+    """Open or closed only. The stream's lock state is never shown (Dec 19): it stands still per ship (UNLOCKED on the
+    M80, M60 and Pisces, LOCKED on the Golem), through toggle A's lock at 4:59:02 PM too [seen], while the user's doors
+    and ports were locked [told]. The recorder still keeps it; show it again only once a recording has it change."""
     d = _of(ex, "systems").get("doors")
     if not isinstance(d, dict):
         return None
     tone = "warn" if _of(ex, "flight").get("landed") is False else None
     return _sx("doors", "Doors", 1, [
-        _c_text("open", "Doors", DOOR_WORDS.get(d.get("open")), tone if d.get("open") == "open" else None),
-        _c_text("lock", "Locks", LOCK_WORDS.get(d.get("lock")), tone if d.get("lock") == "unlocked" else None)])
+        _c_text("open", "Doors", DOOR_WORDS.get(d.get("open")), tone if d.get("open") == "open" else None)])
 
 
 def _sx_ship(ex):
@@ -1296,13 +1298,12 @@ IFCS_LAMPS = {"g_safe": ("G-SAFE", "g_safe"), "limit": ("LIMIT", "speed_limiter"
 
 
 def _band_doors(ex):
-    """The DOORS row: None with no doors message and while closed and locked; one word, amber only while the ship is
-    not landed. `text` None (the page's `?`): the word cannot be made."""
+    """The DOORS row: OPEN, amber only while the ship is not landed; None with no doors message and while closed. `text`
+    None (the page's `?`): the state is not known. The lock state is not read (`_sx_doors`)."""
     d = _of(ex, "systems").get("doors")
-    if not isinstance(d, dict) or (d.get("open") == "closed" and d.get("lock") == "locked"):
+    if not isinstance(d, dict) or d.get("open") == "closed":
         return None
-    text = "OPEN" if d.get("open") == "open" else \
-        "UNLOCKED" if d.get("open") == "closed" and d.get("lock") == "unlocked" else None
+    text = "OPEN" if d.get("open") == "open" else None
     return {"text": text, "tone": "warn" if text and _of(ex, "flight").get("landed") is False else None}
 
 

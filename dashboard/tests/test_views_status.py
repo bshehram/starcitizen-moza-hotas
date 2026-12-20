@@ -212,7 +212,7 @@ class Pages(unittest.TestCase):
             fig("heading", "Heading", "heading txt"), lamp("landed", "Landed", "off", "IN FLIGHT"),
             fig("g", "G-force", "g_current txt"), fig("g_peak", "Peak G", "g_max txt"), fig("density", "Air density", "atmo_density txt"),
             ("boost", "Boost", "gauge", "74%", None, None, 0.74), ("boost_out", "Boost output", "gauge", "0%", None, None, 0.0)])
-        self.assertEqual(short(s["doors"]), [("open", "Doors", "text", "Closed", None), ("lock", "Locks", "text", "Locked", None)])
+        self.assertEqual(short(s["doors"]), [("open", "Doors", "text", "Closed", None)])
         self.assertEqual(short(s["ship"]), [("type", "Type", "text", "Spaceship", None),
                                             ("transformation", "Transformation", "text", "Deployed", None)])
         self.assertEqual(short(s["power"]), [
@@ -444,11 +444,12 @@ class Band(unittest.TestCase):
         return payload("now", full(**over), RIG)["readouts"]["ship"]
 
     def test_doors(self):
-        o, u = "OPEN", "UNLOCKED"
+        """The lock state never shows: it stands still per ship, whatever the locks do [seen, Dec 19, 2026]."""
+        o = "OPEN"
         for opened, lock, landed, want in (
-                ("CLOSED", "LOCKED", False, None), ("OPENED", "LOCKED", False, (o, "warn")), ("CLOSED", "UNLOCKED", False, (u, "warn")),
-                ("OPENED", "UNLOCKED", False, (o, "warn")), ("OPENED", "LOCKED", True, (o, None)), ("CLOSED", "UNLOCKED", DROP, (u, None)),
-                (DROP, "UNLOCKED", False, (None, None)), ("CLOSED", DROP, False, (None, None)), ("OPENED", DROP, False, (o, "warn")),
+                ("CLOSED", "LOCKED", False, None), ("OPENED", "LOCKED", False, (o, "warn")), ("CLOSED", "UNLOCKED", False, None),
+                ("OPENED", "UNLOCKED", False, (o, "warn")), ("OPENED", "LOCKED", True, (o, None)), ("CLOSED", "UNLOCKED", DROP, None),
+                (DROP, "UNLOCKED", False, (None, None)), ("CLOSED", DROP, False, None), ("OPENED", DROP, False, (o, "warn")),
                 (DROP, DROP, False, None)):
             want = want and {"text": want[0], "tone": want[1]}
             self.assertEqual(self.ship(doors_open=opened, doors_locked=lock, landed=landed)["doors"], want, (opened, lock, landed))

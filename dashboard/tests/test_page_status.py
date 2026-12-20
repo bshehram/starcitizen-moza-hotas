@@ -199,7 +199,7 @@ def ship(state):
     st.update(title=TITLE, sub=SUB, stale=state == "stale", note=None)
     put(m, "flight", alt="134.8k", radar_alt="—", climb="-3.2 m/s", heading="271.5°", g="1.2 G", g_peak="6.8 G", density="0.000 kg/m³",
         boost=gauge("74%", 0.74, None, "ENGAGED"), boost_out=gauge("38%", 0.38), landed={"state": "off", "text": "IN FLIGHT"})
-    put(m, "doors", open="Closed", lock="Locked")
+    put(m, "doors", open="Closed")
     sec = section(m, "ship")
     sec["cells"] = [c for c in sec["cells"] if c["k"] == "type"]
     put(m, "ship", type="Spaceship")
@@ -219,7 +219,7 @@ def ship(state):
         st.update(title=LONG48, sub=MAKER48 + " · Spaceship · In flight")
         put(m, "flight", alt="9,876 m", radar_alt="1,204 m", climb="-1,204.3 m/s", heading="345.0°", g="60.2 G", g_peak="60.2 G", density="1.104 kg/m³",
             boost=gauge("4%", 0.04, "bad", "CRITICAL"), boost_out=gauge("100%", 1))
-        put(m, "doors", open={"text": "Open", "tone": "warn"}, lock={"text": "Unlocked", "tone": "warn"})
+        put(m, "doors", open={"text": "Open", "tone": "warn"})
         put(m, "power", gravity_generators="on")
         put(m, "lamps", **warnings(thr="MAJOR ON", radr="MINOR ON", hit="MAJOR FLASHING", misl="MAJOR ON"))
         put(m, "assists", g_safe="on", proximity_assist="on", proximity_assist_landing="on", cruise="on")

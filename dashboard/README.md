@@ -617,8 +617,9 @@ order:
   shown moving. A ship you sit in with its VTOL already in gets the row once its VTOL moves, unless
   a ship of its kind moved its VTOL earlier while the dashboard was running.
 - **Lights** and **LAMP** (light amplification): On or Off. A **Doors** row comes under Lights while a
-  door is open or the doors are unlocked: OPEN or UNLOCKED, amber unless the ship is landed. No row means
-  closed and locked.
+  door is open: OPEN, amber unless the ship is landed. The locks are not shown: what the game sends about
+  them never changes, whatever they do. No row means
+  closed.
 - **Pwr**: four lamps, the master power and the weapons, thrusters and shields power. Shields read
   off in NAV mode, which is normal. The master power lamp has not been compared with the cockpit
   yet. Under them, **G-SAFE** is lit while G-force safety is limiting the ship: it goes dark during a boost
