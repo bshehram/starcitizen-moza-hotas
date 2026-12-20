@@ -7681,6 +7681,49 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         self.until("!document.querySelector('#layer .places') && !!document.querySelector('#layer .otab__rows .orow')", "back to the table")
         self.assertIn("Lyria", self.read()["place"])
 
+    def test_nyx_i_opens_its_towns_by_the_maps_names(self):
+        """T1081: the planet's button opens a second level: its regions, their towns by the name the star map shows, a search
+        over the towns and every site; a click picks the town with the planet."""
+        towns = r"""Array.from(document.querySelectorAll('#layer .gtowns .spot')).map((b) => [b.querySelector('.spot__n b').textContent,
+                    b.querySelector('.spot__t').textContent, b.classList.contains('spot--unnamed')])"""
+        self.open_table()
+        self.click_words("#layer", "button", "Pick a place")
+        self.until("!!document.querySelector('#layer .places .seg')", "the chooser")
+        self.js("Array.from(document.querySelectorAll('#layer .seg__b')).find((b) => b.textContent.startsWith('Nyx')).click()")
+        time.sleep(SETTLE)
+        self.click_words("#layer .pgroups", ".spot", "Nyx I")
+        self.until("!!document.querySelector('#layer .gtowns')", "its towns")
+        self.assertEqual(self.posts(), [], "opening it picks nothing")
+        self.assertEqual(self.js("document.querySelectorAll('#layer .seg--wrap .seg__b').length"), 8)
+        self.js("Array.from(document.querySelectorAll('#layer .seg--wrap .seg__b')).find((b) => b.textContent.startsWith('Planters Claim')).click()")
+        rows = self.js(towns)
+        self.assertEqual((len(rows), rows[0]), (14, ["Burchard's Main Site", "Liar's Ford", False]))
+        self.assertEqual(rows[-1][1:], ["no name on the map", True])
+        self.assertIn(["Moraine Lab of Fortitude-V?", "Bloody Crest", False], rows)
+        find = "((q) => { const n = document.querySelector('#layer .find__in'); n.focus(); n.value = q; n.dispatchEvent(new Event('input')); })(%s)"
+        for q, want in (("liar", ["Burchard's Main Site", "Liar's Ford, Planters Claim", False]),         # the town's name
+                        ("burchard's main", ["Burchard's Main Site", "Liar's Ford, Planters Claim", False]),   # the map's
+                        ("burchard's constr", ["Burchard's Construction Site", "Crystal Rock, Planters Claim", False])):   # any site
+            self.js(find % json.dumps(q))
+            self.assertEqual(self.js(towns), [want], q)
+        self.js(find % json.dumps("a"))
+        self.assertEqual(len(self.js(towns)), 24)
+        self.assertRegex(self.js("document.querySelector('#layer .gtowns > p').textContent"), r"^\+[0-9]+ more: type more of the name$")
+        self.msg()                                         # a message that changes nothing leaves the field and its cursor
+        time.sleep(0.4)
+        self.assertEqual(self.js("[document.activeElement.className, document.activeElement.value]"), ["find__in", "a"])
+        self.js(find % json.dumps("qqq"))
+        self.assertIn("No town or site on Nyx I", self.js("document.querySelector('#layer .gtowns').textContent"))
+        self.js(find % json.dumps("liar"))
+        time.sleep(SETTLE)
+        self.js("document.querySelector('#layer .gtowns .spot').click()")
+        self.until("window.__pk.posts.some((p) => p.path === '/api/picks/place')", "the pick's request")
+        self.assertEqual(self.posts(), [{"path": "/api/picks/place", "body": {"spot": "nyx-i", "town": "liar-s-ford"}}])
+        self.msg()
+        self.until("!document.querySelector('#layer .places')", "closed by the message that carries it")
+        self.assertIn("Burchard's Main Site", self.read()["place"])
+        self.assertIn("Liar's Ford, Nyx I", self.read()["place"])
+
     def test_a_sort_on_here_goes_with_the_place(self):
         self.open_table()
         self.click_words("#layer .otab__cols", "button.colh", "Likeliest")

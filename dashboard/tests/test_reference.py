@@ -5826,6 +5826,24 @@ class GroundPlanets(unittest.TestCase):
                 self.assertTrue(t['name'] and t['region'])
         self.assertTrue(0.3 < self.spot['sea'] < 0.5)
 
+    def test_the_towns_a_user_can_find_stand_first(self):
+        """T1081: each ground's towns by the name the star map shows, the guild halls' sites, the guesses, then none."""
+        def put(towns):
+            g = {'x': {'ground': {'towns': {t: {'region': 'R', 'ground': {}} for t in towns},
+                                  'grounds': {'a': {'towns': [{'name': t, 'region': 'R'} for t in towns]}, 'b': {}}}}}
+            self.br.put_map_names(g, {'1': {'kind': 'settlement', 'name': 'Guessed', 'region': 'R', 'map_name': 'G', 'map_guess': True},
+                                      '2': {'kind': 'settlement', 'name': 'Hub', 'region': 'R', 'map_name': 'H'},
+                                      '3': {'kind': 'settlement', 'name': 'Bare', 'region': 'Other', 'map_name': 'No'}})
+            return g['x']['ground']
+        got = put(['Bare', 'Guessed', 'Hub'] + ['T%d' % i for i in range(9)])
+        self.assertEqual([t['name'] for t in got['grounds']['a']['towns']], ['Hub', 'Guessed', 'Bare', 'T0', 'T1', 'T2'])
+        self.assertEqual(got['towns']['Guessed'], {'region': 'R', 'ground': {}, 'map_name': 'G', 'map_guess': True})
+        self.assertNotIn('map_name', got['towns']['Bare'])                                # the same name in another region
+        table = load('locations.json')['locations']
+        for name, t in self.spot['towns'].items():
+            e = next(v for v in table.values() if v['kind'] == 'settlement' and v['name'] == name and 'local' in v)
+            self.assertEqual((t.get('map_name'), t.get('map_guess')), (e.get('map_name'), e.get('map_guess')))
+
     def test_the_slots_that_hold_an_ore_stay(self):
         """Nyx I's table is no spawn table: Sadaryx keeps the breaker stations, whose own slots hold it."""
         slots = [f for f in self.doc['ores']['Sadaryx']['found'] if f.get('slots')]

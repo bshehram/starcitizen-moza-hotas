@@ -458,7 +458,7 @@ PADS_WORDS = {'S': 'small', 'M': 'medium', 'L': 'large', 'XL': 'extra large'}
 
 
 @custom('site_facts', [SITE + k for k in (
-    'use', 'land', 'size', 'run_by', 'stance', 'armistice', 'pos', 'lat', 'lon', 'altitude', 'radius', 'pads.S', 'pads.M', 'pads.L',
+    'use', 'map_name', 'map_guess', 'land', 'size', 'run_by', 'stance', 'armistice', 'pos', 'lat', 'lon', 'altitude', 'radius', 'pads.S', 'pads.M', 'pads.L',
     'pads.XL', 'pads.100 m', 'pads.140 m',
     'freight', 'guild_halls', 'med_beds', 'turrets', 'guard_spots.open', 'guard_spots.indoors', 'sites', 'towns', 'friendly', 'hostile')])
 def site_facts(table, node, ctx):
@@ -470,7 +470,9 @@ def site_facts(table, node, ctx):
     spots = s.get('guard_spots') or {}
     pos = s.get('pos')
     return stats_block('On the ground', [
-        ('Site', [('What it is', s.get('use'), None), ('Land', s.get('land'), None), ('Size', s.get('size'), None),
+        ('Site', [('What it is', s.get('use'), None),
+                  ('On the star map', '%s%s' % (s['map_name'], ' (a guess: its largest site)' if s.get('map_guess') else '')
+                   if s.get('map_name') else None, None), ('Land', s.get('land'), None), ('Size', s.get('size'), None),
                   ('Run by', s.get('run_by'), None), ('People', s.get('stance'), None),
                   ('Weapons', 'off' if s.get('armistice') else 'on', None)]),
         ('Services', [('Guild halls', fmt(s.get('guild_halls')), None), ('Landing pads', pads, None),
@@ -494,7 +496,7 @@ head body | Body
 head system | System
 custom amenities
 text surface_sites.overview | Overview
-table surface_sites.town_list[] | Towns | town:Town:@link, use:What it is, region:Region, land:Land, guild_hall:Guild hall, pads:Landing pads, beds:Medical beds, friendly:Friendly sites, hostile:Hostile sites
+table surface_sites.town_list[] | Towns | town:On the star map (town):@link, use:What it is, region:Region, land:Land, guild_hall:Guild hall, pads:Landing pads, beds:Medical beds, friendly:Friendly sites, hostile:Hostile sites
 table surface_sites.targets[] | Where missions send you | what:What, open:In the open, indoors:Indoors
 text surface_sites.orbit | In orbit
 custom site_facts
@@ -509,6 +511,7 @@ hide surface_sites.body | the planet, which the head of the page shows
 hide surface_sites.system | the system, which the head of the page shows
 hide surface_sites.region | the region's id, a link the links block shows
 hide surface_sites.town | the town's id, a link the links block shows
+hide surface_sites.map_site | the id of the site the town stands under on the star map, which the title names
 hide no_base | a site the game's place list does not name yet
 text shops.notes | Shops and services
 text shops.amenities | Services the star map lists

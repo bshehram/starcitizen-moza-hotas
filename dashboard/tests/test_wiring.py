@@ -3383,7 +3383,11 @@ class PicksRoutes(WiringCase):
         ({}, "missing field"),
         ({"spot": True}, "no such place: True"),
         ({"spot": "nowhere"}, "no such place: nowhere"),
-        ({"spot": "y" * 10000}, "no such place: " + "y" * 40)],
+        ({"spot": "y" * 10000}, "no such place: " + "y" * 40),
+        ({"spot": "nyx-i", "town": "nowhere"}, "no such town: nowhere"),            # T1081: a town of a ground spot
+        ({"spot": "nyx-i", "town": 7}, "no such town: 7"),
+        ({"spot": "lyria", "town": "liar-s-ford"}, "no such town: liar-s-ford"),
+        ({"spot": None, "town": "liar-s-ford"}, "no such town: liar-s-ford")],
         "/api/picks/show": [
         ({"show": "picks", "x": 1}, "unexpected field"),
         ({"show": True}, "show must be one of: picks, plan"),
@@ -3446,6 +3450,11 @@ class PicksRoutes(WiringCase):
             self.assertEqual(svc.user_data["picks"]["place"]["spot"], "lyria")
             self.assertEqual(svc.user_data["picks"]["place"]["anchor"], "new-babbage")
             self.assertEqual(board(svc)["picks"]["place"]["from"], "pick")
+            self.assertNotIn("town", svc.user_data["picks"]["place"])
+            status, _, raw = self.post(port, "/api/picks/place", {"spot": "nyx-i", "town": "liar-s-ford"}, token)
+            self.assertEqual(status, 200, raw)
+            self.assertEqual(self.saved_user()["picks"]["place"]["town"], "liar-s-ford")
+            self.assertEqual(board(svc)["picks"]["place"]["town"]["map"], "Burchard's Main Site")
             self.assertEqual(self.post(port, "/api/picks/show", {"show": "plan"}, token)[0], 200)
             self.assertIsNone(svc.user_data["picks"]["over"])
             self.assertEqual(self.post(port, "/api/picks/place", {"spot": None}, token)[0], 200)

@@ -110,6 +110,27 @@ class Sites(unittest.TestCase):
         self.assertEqual((habs['guild_halls'], habs['med_beds'], habs['freight'], habs['pads']), (1, 1, 1, {'L': 1}))
         self.assertEqual(self.p['test-town']['guild_halls'], 1)
 
+    def test_the_name_the_star_map_shows(self):
+        """T1081: the guild hall's site, else the largest (a guess), else none."""
+        t = self.p['test-town']
+        self.assertEqual((t['map_name'], t['map_site'], t.get('map_guess')), ('Test Habs', 'test-habs', None))
+        for row in (self.p['test-habs'], self.p['test-expanse']):
+            self.assertNotIn('map_name', row)
+        small, big = {'name': 'B', 'radius': 90}, {'name': 'A', 'radius': 500}
+        self.assertEqual(surface.map_site([small, big]), (big, True))
+        self.assertEqual(surface.map_site([dict(small, guild_halls=1), big])[0]['name'], 'B')
+        self.assertEqual(surface.map_site([{'name': 'Z'}, {'name': 'C'}]), ({'name': 'C'}, True))
+        self.assertEqual(surface.map_site([]), (None, False))
+
+    def test_a_town_leads_with_the_maps_name(self):
+        nodes = {n.raw: n for n in ids.surface_sites('surface_sites', self.doc, {'surface_sites': self.doc})}
+        self.assertEqual([nodes[k].name for k in ('test-town', 'test-habs')], ['Test Habs (Test Town)', 'Test Habs'])
+        self.assertEqual(ids.town_name({'name': 'T', 'map_name': 'M', 'map_guess': True}), 'M? (T)')
+        self.assertEqual(ids.town_name({'name': 'T'}), 'T')
+        grounds = {'g': {'name': 'arid', 'towns': [{'name': 'T', 'region': 'R', 'map_name': 'M'}]}}
+        row = ids.ore_grounds({'found': [{'spot': 's', 'name': 'P', 'grounds': ['g']}]}, {'s': {'grounds': grounds}})[0]
+        self.assertEqual(row['towns'], ['M (T), R'])
+
     def test_positions_and_codes(self):
         habs = self.p['test-habs']
         self.assertEqual((habs['lat'], habs['altitude']), (90.0, 200))

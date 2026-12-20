@@ -139,6 +139,12 @@ def clean(raw):
             out["place"] = {"spot": spot, "at": _time(p.get("at"), left, "a place pick time"),
                             "at_event": _time(p.get("at_event"), left, "a place pick's event time"),
                             "anchor": anchor}
+            town = p.get("town")                # T1081: only on a ground spot's pick; unusable: the spot stands alone
+            if town is not None:
+                if _name(town, MAX_ANCHOR):
+                    out["place"]["town"] = town
+                else:
+                    left.append("a place pick's town that is no name")
     # Stage FW1: the pick groups and the pin (the KNOWN_KEYS that are pickgroups.KEYS), each kept
     # only when the file held it as an object (absent otherwise: a block without them reads as
     # nothing picked; `pin` is never null). With KNOWN_KEYS cut back to P1's four this is P1's
@@ -203,11 +209,13 @@ def anchor_of(state):
     return (state.names.place(loc["code"]) or NO_PLACE)[:MAX_ANCHOR]
 
 
-def place_record(state, spot, now):
+def place_record(state, spot, now, town=None):
     """What a place pick stores: the spot (the table's own key), the service's clock (`at`, for
     the words), the log's last event time (`at_event`, what the drop rule compares; None before
-    any event, which counts as earlier than every event) and the anchor."""
-    return {"spot": spot, "at": iso(now), "at_event": iso(state.session["last_t"]), "anchor": anchor_of(state)}
+    any event, which counts as earlier than every event) and the anchor. `town`: the place key of a town of a
+    ground spot (Nyx I), picked with it (T1081); left out with none."""
+    out = {"spot": spot, "at": iso(now), "at_event": iso(state.session["last_t"]), "anchor": anchor_of(state)}
+    return dict(out, town=town) if town else out
 
 
 def place_dropped(state, place, ref):
@@ -321,6 +329,11 @@ def block(ctx, picks, hints=None):
     if place:
         at = parse_time((picks.get("place") or {}).get("at")) if place["from"] == "pick" else None
         place["text"] = "Picked %s" % ctx.when(at) if at is not None else None
+        if place["from"] == "pick" and pl.get("town"):       # T1081: the town picked with a ground spot, by its names
+            body = (ref.spot_info(place["spot"]) or {}).get("name")
+            town = ctx.names.town(ctx.names.town_code(pl["town"], body))
+            if town and ref.spot_ground(place["spot"]):
+                place["town"] = town
     out["place"] = place
     # T534: each picked ore's best spots for the picker's row: at the pick's own floor (800 for Any),
     # the place's system first. Made in a guard of its own: a fault costs that ore's list (null).

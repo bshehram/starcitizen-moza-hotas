@@ -90,7 +90,11 @@ FIELDS = {
     'body': 'the planet', 'system': 'the star system', 'use': 'what it is, from its entity name',
     'land': "the kind of land, from the region's entity name",
     'size': 'the size in its entity name, XS to XL', 'region': 'the region it lies in (place id)',
-    'town': 'the town it belongs to (place id)', 'run_by': 'who runs it, from its own file',
+    'town': 'the town it belongs to (place id)',
+    'map_name': "a town's name on the star map, which shows its sites and not the town: its guild hall's site, else its "
+                'largest site', 'map_site': 'that site (place id)',
+    'map_guess': 'true: the town has no guild hall, so its largest site is named, a guess',
+    'run_by': 'who runs it, from its own file',
     'stance': "friendly or hostile: the standing reaction of that group's guards; none for nobody's ground",
     'armistice': 'true: weapons are off here, by its green-zone flags', 'pos': "meters from the planet's center, x y z",
     'lat': "degrees on the container's own axes", 'lon': "degrees on the container's own axes",
@@ -312,7 +316,7 @@ def read_planet(planet, files, parse, tiles):
         for tw in children(reg):
             t = new(tw, 'town', rid, None, land)
             tid = keep(t) if t['name'] else None
-            t_unnamed, t_count = Counter(), Counter()
+            t_unnamed, t_count, t_sites = Counter(), Counter(), []
             for lo in children(tw):
                 s = new(lo, 'site', rid, tid, land)
                 if s['name'] in UNNAMED:
@@ -321,11 +325,15 @@ def read_planet(planet, files, parse, tiles):
                 keep(s)
                 add_content(s, paks_of(lo), tiles)
                 t_count[s['stance'] or 'nobody'] += 1
+                t_sites.append(s)
             r_unnamed.update(t_unnamed)
             r_count.update(t_count)
             if tid is None:
                 continue
             add_content(t, paks_of(tw), tiles)
+            on_map, guess = map_site(t_sites)
+            if on_map:
+                t.update(map_name=on_map['name'], map_site=on_map['place'], map_guess=guess or None)
             good, bad = t_count['friendly'], t_count['hostile']
             t.update(sites=sum(t_count.values()), friendly=good, hostile=bad, unnamed=dict(sorted(t_unnamed.items())),
                      run_by=None, stance='mixed' if good and bad else 'friendly' if good else 'hostile' if bad else None)
@@ -337,6 +345,16 @@ def read_planet(planet, files, parse, tiles):
     keep_zero = ('lat', 'lon', 'altitude')
     return {k: {f: v for f, v in rec.items() if v is not None and (v not in ([], {}, 0) or f in keep_zero)}
             for k, rec in out.items()}
+
+
+def map_site(sites):
+    """(the site a town stands under on the star map, is it a guess), or (None, False) for a town with no named site.
+    The map shows the names of the sites, not the towns' [told by the user, Dec 19, 2026, over Nyx I: "Burchard's Main
+    Site" for Liar's Ford]. The site with the guild hall is the town's hub, the one a quantum jump ends at [seen]; a
+    town without one is named by its largest site, which nobody has looked for on the map."""
+    halls = [s for s in sites if s.get('guild_halls')]
+    best = min(halls or sites, key=lambda s: (-(s.get('radius') or 0), s['name']), default=None)
+    return best, best is not None and not halls
 
 
 def in_orbit(root):
@@ -401,6 +419,10 @@ def overview(p, rows):
                    'move that. By those figures it can be breathed (a reading, not a test).'
                    % (', '.join('%g %% %s' % (v, re.sub(r'(?<!^)([A-Z])', r' \1', k).lower()) for k, v in air['gases'].items()
                                 if v >= 1), air.get('pressure'), air['temperature']))
+    if any(r.get('map_name') for r in towns):
+        out.append('The star map names a town\'s main site, not the town (seen in play, Dec 19, 2026), so a town leads with '
+                   'that name here, its own in brackets. A name with a "?" is the largest site of a town with no guild '
+                   'hall: a guess.')
     out.append('Where to land: %d towns have a guild hall, with the four guild career boards, two notice boards and two '
                'medical beds; weapons are off at the hall\'s own site, not in the whole town. Open pads take every size, %d of them '
                'with a freight elevator. '

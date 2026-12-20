@@ -78,7 +78,7 @@ class Mining(_Ground):
                 self.draw("mining", m)
                 self.assertEqual(self.page.js(STANDS), before, "no block of the view's pays, none of its lines")
                 self.assertEqual(self.page.js("Array.from(document.getElementById('view-host').children).slice(0, 3).map((n) => n.dataset.key)")[1], "ground")
-                self.assertIn("Ground within 15 km of Rocky Hold", self.page.js(TEXT % json.dumps(".grnd:not(.is-cut)")))
+                self.assertIn("Ground within 15 km of Baltz's Main SiteRocky Hold", self.page.js(TEXT % json.dumps(".grnd:not(.is-cut)")))
                 marked = self.page.js("Array.from(document.querySelectorAll('.grnd .scan__k--target')).map((n) => n.textContent)")
                 self.assertEqual(sorted(marked), sorted(o for o in ores if o not in ("Torite", "Iron")))
                 self.bad(".grnd, .grnd *")
@@ -111,8 +111,10 @@ class NowAndTravel(_Ground):
         m["where"] = json.loads(json.dumps(VW._where_on_ground(TS.context(self.logs["down"]), TS.STREAM)))
         for where in (m["where"], None):                         # the stream's planet with the log's town; the log alone
             self.draw("now", dict(m, where=where))
-            self.assertEqual(self.page.js(TEXT % json.dumps(".place__name")), "Rocky Hold")
-            self.assertEqual(self.page.js(TEXT % json.dumps(".place__sub")), "Eastern Expanse, Nyx I")
+            self.assertEqual(self.page.js(TEXT % json.dumps(".place__name")), "Near Baltz's Main Site")
+            self.assertEqual(self.page.js(TEXT % json.dumps(".place__sub")), "Rocky Hold, Eastern Expanse, Nyx I")
+        self.assertEqual(self.page.js("Array.from(document.querySelector('.now__site .hblk__h').children).slice(0, 2).map((n) => n.textContent)"),
+                         ["Near Baltz's Main Site", "Rocky Hold"])          # T1081: the map's name, the town's own after it
         self.assertEqual(self.page.js("Array.from(document.querySelectorAll('.site .ofact')).map((n) => [n.children[0].textContent, n.children[1].textContent])"),
                          [[r["k"], r["text"]] for r in m["site"]["rows"]])
         self.bad(".now__site *")

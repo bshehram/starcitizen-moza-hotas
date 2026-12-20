@@ -58,13 +58,13 @@ def rank_title(r):
 
 def place_rows(ctx, halls):
     cell = lambda v: link_cell(v, ctx.name) if v in ctx.name else fmt(v)
-    return [[cell(h.get('town')), cell(h.get('site')), cell(h.get('region'))] for h in halls or []]
+    return [[cell(h.get('site')), cell(h.get('town')), cell(h.get('region'))] for h in halls or []]
 
 
 # ------------------------------------------------------------------------------------------ a board
 @C.custom('board_halls', ['halls[].town', 'halls[].site', 'halls[].region'])
 def board_halls(table, node, ctx):
-    return C.table_block('Where it stands', ['Town', 'The hall is at', 'Region'], place_rows(ctx, node.data.get('halls')))
+    return C.table_block('Where it stands', ['The hall is at', 'Town', 'Region'], place_rows(ctx, node.data.get('halls')))
 
 
 @C.custom('board_jobs', ['jobs[].' + k for k in JOB_KEYS])
@@ -135,7 +135,7 @@ def guild_work(table, node, ctx):
     out.append(C.table_block('Companies whose contracts count for it', ['Company', 'Contracts', 'At a board'],
                              [[link_cell(c.get('company'), ctx.name) if c.get('company') in ctx.name else fmt(c.get('company')),
                                fmt(c.get('contracts')), fmt(c.get('at_boards'))] for c in w.get('companies') or []], ['l', 'r', 'r']))
-    out.append(C.table_block('Guild halls with its board', ['Town', 'The hall is at', 'Region'], place_rows(ctx, w.get('halls'))))
+    out.append(C.table_block('Guild halls with its board', ['The hall is at', 'Town', 'Region'], place_rows(ctx, w.get('halls'))))
     return [b for b in out if b] or None
 
 

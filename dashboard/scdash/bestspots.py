@@ -46,7 +46,7 @@ import math
 import weakref
 
 from . import catalog
-from .names import norm
+from .names import norm, town_text
 from .words import signed_percent
 
 ANY_FLOOR = 800             # the floor of a pick left on Any (the user's rule A, Dec 9)
@@ -237,9 +237,10 @@ def _body(info, name):
 
 
 def ground_text(ref, spot, ore, most=3):
-    """Where an ore stands on a spot listed by its ground (Nyx I, T1074), in words: "arid ground: Planters Claim
-    (Amity Gables, Green Ward, ...)", the region and at most `most` towns that are nearly all that ground (0: the
-    region alone); None on any other spot."""
+    """Where an ore stands on a spot listed by its ground (Nyx I, T1074), in words: "arid ground: Spooner's Operations
+    (Blackburn Range), Dohm's Complex (Crystal Rock), ...", at most `most` towns that are nearly all that ground, each
+    by the name the star map shows (T1081, `names.town_text`), those first whose name is known and not a guess; towns
+    with no name there only when the ground has no other. None on any other spot."""
     g = ref.spot_ground(spot)
     keys = (g or {"ores": {}})["ores"].get(ore) or []
     if not keys:
@@ -254,16 +255,19 @@ def ground_text(ref, spot, ore, most=3):
     towns = [t for t in named[0].get("towns") or [] if isinstance(t, dict) and t.get("name")]
     if not towns:
         return head
-    region = towns[0].get("region")
-    near = [t["name"] for t in towns if t.get("region") == region and t["name"] != region]
-    words = ", ".join(near[:most]) + (", \u2026" if len(near) > most else "")
-    return "%s: %s" % (head, region or "?") + (" (%s)" % words if most and words else "")
+    near = [town_text(t["name"], t.get("map_name"), t.get("map_guess"))
+            for t in [t for t in towns if t.get("map_name")] or towns]
+    return "%s: %s" % (head, ", ".join(near[:most]) + (", \u2026" if len(near) > most else ""))
+
+
+GOOD_GROUND = 1 / 3              # from this share of the land near a town its ore is worth the trip there (T1081: `ground_towns`, the chooser)
 
 
 def ground_towns(ref, spot, ores, least=0.02):
-    """The towns of a ground spot where every one of `ores` stands: [(the town's name, [(the ground's name, its share of
-    the land near the town), ...])], one pair per ground in the ores' order, the town whose scarcest of them is largest
-    first. An ore's ground there is the largest of its own; one with no mapped ground (loose rock, grass, water) is left
+    """The towns of a ground spot where every one of `ores` stands: [(the town's words, `names.town_text`, [(the ground's
+    name, its share of the land near the town), ...])], one pair per ground in the ores' order. First the towns a user can
+    find (T1081): with GOOD_GROUND or more of every ground, those whose star-map name is known, then those where it is a
+    guess; then the others with a name; last those with none. In each, the town whose scarcest ground is largest first. An ore's ground there is the largest of its own; one with no mapped ground (loose rock, grass, water) is left
     out, and with no mapped ore, or a ground with less than `least` near a town, nothing is said."""
     g = ref.spot_ground(spot)
     if g is None:
@@ -277,9 +281,11 @@ def ground_towns(ref, spot, ores, least=0.02):
     for name, t in g["towns"].items():
         best = [max(((t["ground"].get(k, 0.0), k) for k in keys)) for keys in need]
         if best and min(best)[0] >= least:
-            rows.append((-min(best)[0], -sum(s for s, _ in best), name, best))
-    rows.sort(key=lambda r: r[:3])
-    return [(name, [(g["grounds"][k].get("name"), s) for s, k in dict.fromkeys(best)]) for _, _, name, best in rows]
+            good, on_map, guess = min(best)[0] >= GOOD_GROUND, t.get("map_name"), t.get("map_guess")
+            rows.append((3 if not on_map else 2 if not good else 1 if guess else 0, -min(best)[0],
+                         -sum(s for s, _ in best), town_text(name, on_map, guess), best))
+    rows.sort(key=lambda r: r[:4])
+    return [(name, [(g["grounds"][k].get("name"), s) for s, k in dict.fromkeys(best)]) for *_, name, best in rows]
 
 
 def block(ref, ore, floor=None, system=None):

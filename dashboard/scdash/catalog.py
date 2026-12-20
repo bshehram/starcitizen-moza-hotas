@@ -222,7 +222,37 @@ def _group(body, belts):
     return None if body is None or body in belts else body
 
 
-def _places(ref):
+def _town_ores(ground, town):
+    """The ores on the ground near a town, the one with the most of its land first, each whose ground is
+    `bestspots.GOOD_GROUND` of it or more: 'Aluminum, Copper, Gold +2', by `RefData.spot_ground` (T1081).
+    None with none, or a town the ore table lacks."""
+    land = (ground["towns"].get(town) or {}).get("ground") or {}
+    share = {o: max((land.get(k, 0.0) for k in keys if ground["grounds"][k].get("kind") != "tag"), default=0.0)
+             for o, keys in ground["ores"].items()}
+    got = sorted((o for o, s in share.items() if s >= bestspots.GOOD_GROUND), key=lambda o: (-share[o], o))
+    return cut(", ".join(got[:5]) + (" +%d" % (len(got) - 5) if len(got) > 5 else ""), TEXT_CHARS) if got else None
+
+
+def _ground_level(ref, names, spot, name):
+    """The second level of a spot listed by its ground (Nyx I, T1081), or None: {"regions": [{"name", "towns": [{"town":
+    its place key, "name", "map": the name the star map shows or null, "guess", "hall", "ores"}]}], "sites": [[a named
+    site's name, its town's key]]}, the towns in `LocationNames.towns`' order, the sites A to Z. The page
+    searches them (`groundDraw`)."""
+    ground = ref.spot_ground(spot) if names is not None else None
+    towns = names.towns(name) if ground else []
+    if not towns:
+        return None
+    regions, sites = {}, []
+    for code, t in towns:
+        regions.setdefault(cut(t["region"], PLACE_CHARS), []).append({
+            "town": t["key"], "name": cut(t["name"], PLACE_CHARS), "map": cut(t["map"], PLACE_CHARS),
+            "guess": t["guess"], "hall": t["hall"], "ores": _town_ores(ground, t["name"])})
+        sites += [[cut(e.get("name"), PLACE_CHARS), t["key"]] for e in names.sites(code) if e.get("name")]
+    return {"regions": [{"name": r, "towns": x} for r, x in regions.items()],
+            "sites": sorted(sites, key=lambda x: (x[0].casefold(), x[1]))}
+
+
+def _places(ref, names=None):
     """The spots that count (`RefData.spot_keys`) by system (SYSTEM_ORDER, then A to Z, a spot with no
     system last), then by group.
 
@@ -245,6 +275,9 @@ def _places(ref):
         system = cut(info.get("system"), PLACE_CHARS)
         entry = {"spot": key, "name": name, "kind": cut(info.get("kind"), TEXT_CHARS),
                  "ores": _spot_ores(ref.spot_mix(key))}
+        level = _ground_level(ref, names, key, info.get("name"))
+        if level:
+            entry["ground"] = level
         if by_planet:
             body = cut(info.get("planet"), PLACE_CHARS)
             kind = info.get("kind")
@@ -293,7 +326,7 @@ def build(ref, names=None):
     if not ref.ore_table_has("ores", "spots"):
         raise TableError("ores.json: missing, not JSON, or ores or spots not an object that holds something")
     ores, sell_days, refine_days = [], [], []
-    places = _places(ref)
+    places = _places(ref, names)
     systems = [p["system"] for p in places if p["system"]]
     for name in ref.ore_names():
         row, sold, refined = _ore_row(name, ref, names)

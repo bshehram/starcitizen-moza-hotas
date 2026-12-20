@@ -71,11 +71,14 @@ def _where_text(counts, foot):
 
 
 def hall_text(ref):
-    """'a guild hall on Nyx I (25 towns)': where the boards stand; 'a guild hall' with no more known."""
+    """'a guild hall on Nyx I (25 on the map, such as Rayari Embleton Hub)': where the boards stand, a hall named as the
+    star map names it, which is its site and not its town (T1081; every hall has the same boards [game]); '(25 towns)'
+    where the table names no site, 'a guild hall' with no more known."""
     b = ref.boards() or {}
-    n = _count(b.get("halls"))
-    return "a guild hall" + (" on %s" % b["body"] if b.get("body") else "") + \
-        (" (%s town%s)" % (number(n), "" if n == 1 else "s") if n else "")
+    n, sites = _count(b.get("halls")), _texts(b.get("sites"))
+    where = "%s on the map, such as %s" % (number(n), sites[0]) if sites and n > 1 else sites[0] if sites else \
+        "%s town%s" % (number(n), "" if n == 1 else "s")
+    return "a guild hall" + (" on %s" % b["body"] if b.get("body") else "") + (" (%s)" % where if n else "")
 
 
 def at_words(fam, ref):
@@ -93,9 +96,9 @@ def at_words(fam, ref):
 def taken_cell(fam, ref, up_to=None):
     """Where a family's contracts are taken, None when none is handed out at a board (the mobiGlas):
     {"text": the short words ('Guild hall: Mercenary Guild board', 'Guild hall: notice board', 'Guild hall
-    board, some in the mobiGlas'), "hall": the card's sentence ('Take it at a guild hall on Nyx I (25
-    towns): Mercenary Guild board'; '18 of 65 at a guild hall on Nyx I (25 towns): Mercenary Guild board; 47
-    in the mobiGlas'), "job": how far the job lies, "where": open or indoors}. `fam` is the whole family's
+    board, some in the mobiGlas'), "hall": the card's sentence ('Take it at a guild hall on Nyx I (25 on the
+    map, such as Rayari Embleton Hub): Mercenary Guild board'; '18 of 65 at a guild hall on Nyx I (...):
+    Mercenary Guild board; 47 in the mobiGlas'), "job": how far the job lies, "where": open or indoors}. `fam` is the whole family's
     row or `RefData.family_span(key, up_to)`, whose `board` is then of those contracts alone."""
     b = fam.get("board") if isinstance(fam, dict) and isinstance(fam.get("board"), dict) else None
     at, of = _count((b or {}).get("board")), _count((b or {}).get("of"))

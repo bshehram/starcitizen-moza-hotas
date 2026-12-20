@@ -266,6 +266,12 @@ def blueprints(table, doc, tables):
         yield n
 
 
+def town_name(v):
+    """A town of a planet's ground by the name the star map shows, its main site's, and its own after it (task T1081):
+    "Burchard's Main Site (Liar's Ford)", with a "?" where that name is a guess; its own name alone with none."""
+    return '%s%s (%s)' % (v['map_name'], '?' if v.get('map_guess') else '', v.get('name')) if v.get('map_name') else v.get('name')
+
+
 def ore_grounds(v, spots):
     """[{place, ground, per_km2, towns, regions}]: where on a ground planet (Nyx I, T1067) the ore's rocks stand, from its
     `found` entries' `grounds` and the spot's own list of them (names, the towns wholly on it, the regions by towns)."""
@@ -275,7 +281,7 @@ def ore_grounds(v, spots):
         for g in (f or {}).get('grounds') or []:
             d = known.get(g) or {}
             out.append({'place': f.get('name'), 'ground': d.get('name') or g, 'per_km2': f.get('per_km2'),
-                        'towns': ['%s (%s)' % (t.get('name'), t.get('region')) for t in d.get('towns') or []],
+                        'towns': ['%s, %s' % (town_name(t), t.get('region')) for t in d.get('towns') or []],
                         'regions': ['%s, %s of %s towns' % (r.get('name'), r.get('towns'), r.get('of')) for r in d.get('regions') or []]})
     return out
 
@@ -346,7 +352,7 @@ def surface_sites(table, doc, tables):
              if isinstance(v, dict)}
     planets = {p.get('name'): k for k, p in (doc.get('planets') or {}).items()}
     for key, v in sorted((doc.get('places') or {}).items()):
-        n = Node('place', key, v.get('name'), table, dict(v or {}), words=[v.get('code'), v.get('body')])
+        n = Node('place', key, town_name(v), table, dict(v or {}), words=[v.get('code'), v.get('body')])
         parent = v.get('town') or v.get('region') or planets.get(v.get('body'))
         if parent and parent != key:
             n.link('parent', 'place', parent)
@@ -367,7 +373,7 @@ def locations(table, doc, tables):
         first = next((v for c, v in codes if c == v.get('name')), codes[0][1])
         data = {k: first.get(k) for k in ('kind', 'body', 'system', 'src') if first.get(k) is not None}
         data['codes'] = [c for c, _v in codes]
-        n = Node('place', place, first.get('name'), table, data, words=[first.get('short'), first.get('body')])
+        n = Node('place', place, town_name(first), table, data, words=[first.get('short'), first.get('body')])
         own = norm_name(first.get('name') or '').casefold()
         for rel, field in (('parent', 'body'), ('system', 'system')):
             v = first.get(field)

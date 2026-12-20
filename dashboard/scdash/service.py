@@ -2377,14 +2377,18 @@ class Service:
         return self._locked_change(do)
 
     def _api_picks_place(self, req):
-        """The place picked by hand: {"spot": "<ores.json spot key>"} or {"spot": null} to clear it.
+        """The place picked by hand: {"spot": "<ores.json spot key>"} or {"spot": null} to clear it. On a spot
+        listed by its ground (Nyx I) an optional `town`, the place key of one of its towns (T1081).
         Stored with the service's clock, the log's last event time and the anchor
         (`picks.place_record`). 503 while catching up on a large log, as `/api/view`: a pick anchored
         to a half-read state would be dropped at once."""
         try:
-            spot = body_fields(req.json, ("spot",))["spot"]
+            body = body_fields(req.json, ("spot",), ("town",))
+            spot, town = body["spot"], body.get("town")
             if spot is not None and not isinstance(spot, str):
                 raise BadRequest("no such place: %s" % pickslib.error_name(spot))
+            if town is not None and (spot is None or not isinstance(town, str)):
+                raise BadRequest("no such town: %s" % pickslib.error_name(town))
         except BadRequest as e:
             return 400, {"error": SURROGATES.sub("", str(e))}
 
@@ -2401,7 +2405,10 @@ class Service:
             info = ref.spot_info(spot) if pickslib.valid_name(spot) else None
             if info is None:
                 return 400, {"error": SURROGATES.sub("", "no such place: %s" % pickslib.error_name(spot))}
-            self._change_user(("picks_place", pickslib.place_record(self.reader.state, info["spot"], now)))
+            state = self.reader.state
+            if town is not None and not (ref.spot_ground(info["spot"]) and state.names.town_code(town, info["name"])):
+                return 400, {"error": SURROGATES.sub("", "no such town: %s" % pickslib.error_name(town))}
+            self._change_user(("picks_place", pickslib.place_record(state, info["spot"], now, town)))
             return 200, {"ok": True}
         return self._locked_change(do)
 

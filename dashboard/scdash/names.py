@@ -51,6 +51,19 @@ def is_marker(code):
     return isinstance(code, str) and code.startswith(MARKER_PREFIX)
 
 
+NO_MAP_NAME = "no name on the map"
+
+
+def town_text(town, on_map=None, guess=False):
+    """A town of a planet's ground in one line, by the name a user finds on the star map first (T1081: the map shows
+    the names of the sites, not the towns' [told, Dec 19, 2026]): "Burchard's Main Site (Liar's Ford)"; a name that is
+    a guess, its largest site's, has a "?": "Liberated Fort Quebec? (Amity Junction)"; a town with no named site says
+    so: "Amity Gables (no name on the map)"."""
+    if not on_map:
+        return "%s (%s)" % (town, NO_MAP_NAME)
+    return "%s%s (%s)" % (on_map, "?" if guess else "", town)
+
+
 _NORM_RE = re.compile(r"[^a-z0-9]+")
 MAX_FIND = 200            # find_place() reads no longer text (stage 3 review: 500 cached 60 KB texts)
 MAX_FOUND = 500           # its cache
@@ -188,6 +201,33 @@ class LocationNames:
         self._index_ground()
         return sorted((self.table[c] for c, (_, t) in self._ground.items()
                        if t == town and c != town and c in self.table), key=lambda e: str(e.get("name")))
+
+    # T1081: what the star map shows of a town, and a planet's towns as the place chooser lists them
+    def town(self, code):
+        """{"key": its place key, "name", "map": the name the star map shows it under or None, "guess": is that name a
+        guess, "region", "hall": has it a guild hall, "text": `town_text`} of a town's code, or None for another code."""
+        e = self.entry(code)
+        if e.get("kind") != "settlement" or "local" not in e or not e.get("name"):
+            return None
+        on_map, guess = e.get("map_name"), e.get("map_guess") is True
+        on_map = on_map if isinstance(on_map, str) and on_map else None
+        return {"key": self.place(code), "name": e["name"], "map": on_map, "guess": guess and on_map is not None,
+                "region": e.get("region"), "hall": e.get("guild_hall") is True, "text": town_text(e["name"], on_map, guess)}
+
+    def towns(self, body):
+        """[(code, `town`)] of the towns on the planet named `body`: by region A to Z, in it the towns whose map name is
+        known, then the guesses, then those with none, each by the name shown."""
+        out = [(c, self.town(c)) for c, e in self.table.items() if e.get("body") == body and e.get("kind") == "settlement"]
+        return sorted(((c, t) for c, t in out if t), key=lambda x: (
+            str(x[1]["region"]), 0 if x[1]["map"] and not x[1]["guess"] else 1 if x[1]["map"] else 2,
+            (x[1]["map"] or x[1]["name"]).casefold(), x[0]))
+
+    def town_code(self, key, body):
+        """The code of the town with the place key `key` on the planet named `body`, or None."""
+        if not isinstance(key, str):
+            return None
+        return next((c for c, e in self.table.items() if e.get("place") == key and e.get("body") == body
+                     and self.town(c)), None)
 
     # -- stage 3: places named in words (the plan, objectives, refinery notices) -------------
 

@@ -2348,7 +2348,7 @@
     // name, then its system and its source's words) or "Place not known"; the block's data holds what it
     // reads from `picks.place`, so a new pick redraws it
     const pick = pl && pkStr(pl.spot) && pkStr(pl.name)
-      ? { name: pl.name, sub: [pkStr(pl.system), PICK_SOURCE[pl.from] || null].filter(Boolean).join(" · ") } : null;
+      ? { name: pkPlaceWords(pl).name, sub: [pkPlaceWords(pl).sub, pkStr(pl.system), PICK_SOURCE[pl.from] || null].filter(Boolean).join(" · ") } : null;
     // stage B7: the stream's place (5.0), the block's data so that a change redraws it; null without a name
     const game = pkObj(m.where) && pkStr(m.where.name) ? m.where : null;
     out.push(B("top", "now__top", { next: m.next, steps: m.steps || [], loc: m.location, where: b.strip && b.strip.where,
@@ -2466,13 +2466,14 @@
     if (!rows.length) return null;
     // T1079: at a place with services, `shops` names it for the Shops table, its way in the head's right
     const way = cbStr(s.shops) && sh.on ? { place: s.shops, name: cbStr(s.at) || "this place" } : null;
-    return B("site", "now__site", { at: cbStr(s.at), src: cbStr(s.src), rows: rows, way: way }, (d) => {
+    return B("site", "now__site", { at: cbStr(s.at), town: cbStr(s.town), src: cbStr(s.src), rows: rows, way: way }, (d) => {
       const n = hBlock(d.at || "Here", d.src || "from the game's records",
         h("dl", "site", d.rows.map((r) => {
           const row = h("div", "ofact", h("dt", "", r.k), h("dd", "", t("span", "", r.text, d.src ? 3 : 2)));
           if (d.src && r.shop === true) { row.__late = true; row.dataset.group = "site-shops"; cut(row, SITE_LATE.shops); }
           return row;
         })));
+      if (d.town) n.firstChild.firstChild.after(h("span", "site__town", d.town));     // T1081: the map's name, then the town's
       if (d.way) n.firstChild.appendChild(pkButton("pbtn--sm pbtn--quiet", "find", "Shops here", (e) => { if (e.detail < 2) shOpenTable(d.way); }));
       n.__late = !!d.src;              // left out of handsBeforeFit's look: the hands block need not go above it
       return fresh(n, d.src ? SITE_LATE.block : 5.9);
@@ -2694,14 +2695,15 @@
   }
 
   /* What stands around here (T1075): on a planet whose ores are listed by their ground (Nyx I), each ground near the town
-     the log has the user at (the model's `ground`, STATE.md), its share of the land and the ores that stand on it, the
+     the log has the user at, by the name the star map shows with its own after it, small (T1081; the model's `ground`,
+     STATE.md), its share of the land and the ores that stand on it, the
      picked ones with the readings list's diamond. It stands right under the head, unframed, and gives way at 4.5: after
      the readings list's foot (5), before the refine pane (4) and every line of the cards. */
   function groundBlock(g) {
     const rows = cbList(cbObj(g) && g.rows).filter((r) => cbStr(r.ground)).slice(0, 8);
     if (!rows.length) return null;
-    return B("ground", "grnd", { title: cbStr(g.title), rows: rows }, (d) => cut(h("dl", "",
-      d.title ? h("div", "grnd__t cap", h("dt", "", d.title)) : null,
+    return B("ground", "grnd", { title: cbStr(g.title), town: cbStr(g.town), rows: rows }, (d) => cut(h("dl", "",
+      d.title ? h("div", "grnd__t", h("dt", "", h("span", "cap", d.title), d.town ? h("span", "site__town", d.town) : null)) : null,
       d.rows.map((r) => h("div", "grnd__i", h("dt", "cap", r.ground, cbStr(r.share) ? [" ", h("b", "num", r.share)] : null),
         h("dd", "", cbList(r.ores).filter((o) => cbStr(o.name)).map((o) => (o.picked === true
           ? h("span", "scan__k scan__k--target", h("i", "scan__m"), o.name) : h("span", "", o.name))))))), 4.5));
@@ -7233,7 +7235,8 @@
     const pl = pkPlace();
     if (!pl) return h("p", "otab__place", h("span", "otab__src", PICK_NO_PLACE));
     const src = pl.from === "pick" && pick ? (pkStr(pl.text) ? "· " + pl.text : "") : PICK_SOURCE[pl.from] || "";
-    return h("p", "otab__place", t("b", "", pkStr(pl.name) || pl.spot, 1), src ? h("span", "otab__src", src) : null);
+    const w = pkPlaceWords(pl);
+    return h("p", "otab__place", t("b", "", w.name, 1), w.sub ? h("span", "otab__src", w.sub) : null, src ? h("span", "otab__src", src) : null);
   }
   function pkClearPlace() {
     const pl = pkPlace();
@@ -7253,7 +7256,7 @@
   }
   function pkTopKey(layer) {
     const pl = pkPlace();
-    return JSON.stringify([layer, pk.cstate, pl && [pl.spot, pl.name, pl.from, pl.text], pkLastSeen(), pkMax(),
+    return JSON.stringify([layer, pk.cstate, pl && [pl.spot, pl.name, pl.from, pl.text, pkTownKey(pl)], pkLastSeen(), pkMax(),
                            pk.draft ? pk.draft.length : 0, !!pk.refused, pk.sending, pk.here, pk.mode, pkStored().length === 0]);
   }
   function pkTop(which) {
@@ -7385,9 +7388,104 @@
   // ---- the place chooser (S3): the systems, the groups in the catalog's order, a click picks at once
   function placesKey() {
     const pl = pkPlace();
-    return JSON.stringify([pk.cstate, pk.cat && pk.cat.rev, pl && [pl.spot, pl.name, pl.from, pl.text], pkLastSeen(), pk.sys]);
+    return JSON.stringify([pk.cstate, pk.cat && pk.cat.rev, pl && [pl.spot, pl.name, pl.from, pl.text, pkTownKey(pl)], pkLastSeen(), pk.sys,
+                           pk.gspot, pk.greg]);
+  }
+  const pkTownKey = (pl) => (pl && pkObj(pl.town) && pkStr(pl.town.key)) || null;        // a town picked with its planet (T1081)
+  function pkPlaceWords(pl) {          // a place's name, and for a town picked on a planet: "Burchard's Main Site", then "Liar's Ford, Nyx I"
+    const name = pkStr(pl.name) || pl.spot, town = pkTownKey(pl) ? pl.town : null;
+    return { name: town ? pkTownName(town) : name, sub: town ? (pkStr(town.map) ? town.name + ", " : "") + name : null };
+  }
+  const pkTownName = (x) => (pkStr(x.map) ? x.map + (x.guess === true ? "?" : "") : pkStr(x.name) || "");
+  const groundOf = (s) => (pkObj(s) && pkObj(s.ground) && Array.isArray(s.ground.regions) && s.ground.regions.length ? s.ground : null);
+  /* A place's second level (T1081): a planet whose ores are listed by their ground (Nyx I) opens on its towns instead of
+     being picked: a region's towns by the name the star map shows, each with its own name small and the ores on its land;
+     the whole planet first; and one search field over the towns and every named site, both names of each. A town with no
+     name on the map stands last, dim, by its own name. A click picks: the planet, or the town with it (a site: its town). */
+  const GROUND_FOUND = 24;             // results drawn of a search; the rest are counted
+  function groundDraw(root, s, pl) {
+    const g = s.ground;
+    const regions = g.regions.filter((r) => pkObj(r) && pkStr(r.name) && Array.isArray(r.towns));
+    const key = pl && pl.from === "pick" && pl.spot === s.spot ? pkTownKey(pl) : null;
+    if (!regions.some((r) => r.name === pk.greg)) {
+      const mine = key && regions.find((r) => r.towns.some((x) => x.town === key));
+      pk.greg = (mine || regions[0]).name;
+    }
+    const inp = h("input", "find__in");
+    inp.type = "search";
+    inp.autocomplete = "off";
+    inp.spellcheck = false;
+    inp.maxLength = 60;
+    inp.value = pk.gq || "";
+    inp.placeholder = "A town or a site";
+    const seg = h("div", "seg seg--wrap");
+    seg.setAttribute("role", "radiogroup");
+    for (const r of regions) {
+      const b = h("input", "");
+      b.type = "radio";
+      b.name = "region";
+      b.dataset.region = r.name;
+      b.checked = r.name === pk.greg && !(pk.gq || "").trim();
+      b.addEventListener("change", () => { if (b.checked) { pk.greg = r.name; pk.gq = ""; placesDraw(root); } });
+      seg.appendChild(h("label", "seg__b", b, r.name, h("span", "seg__n", String(r.towns.length))));
+    }
+    const whole = h("button", "spot spot--whole", h("span", "spot__n", h("b", "", "All of " + s.name), " · the whole planet"),
+                    h("span", "spot__o", pkStr(s.ores) || ""));
+    whole.type = "button";
+    whole.setAttribute("aria-pressed", String(!!pl && pl.from === "pick" && pl.spot === s.spot && !key));
+    whole.addEventListener("click", (e) => pkPickPlace(s.spot, whole, e));
+    root.appendChild(h("div", "places__bar", h("label", "find__box", icon("find"), inp), whole));
+    root.appendChild(h("div", "places__bar", seg));
+    const list = h("div", "gtowns");
+    const townBtn = (x, region, site) => {        // `site`: a site searched for, whose town the click picks
+      const named = !!(site || pkStr(x.map));
+      const b = h("button", "spot spot--town" + (named ? "" : " spot--unnamed"),
+                  h("span", "spot__n", h("b", "", site || pkTownName(x))),
+                  h("span", "spot__t", named ? x.name : "no name on the map", region ? ", " + region : ""),
+                  h("span", "spot__o", pkStr(x.ores) || ""));
+      b.type = "button";
+      b.title = (site || pkTownName(x)) + (named ? ", " + x.name : "");
+      b.setAttribute("aria-pressed", String(!site && key === x.town));
+      b.addEventListener("click", (e) => pkPickPlace(s.spot, b, e, x.town));
+      return b;
+    };
+    const fill = () => {
+      const q = inp.value.trim().toLowerCase();
+      list.textContent = "";
+      if (!q) {
+        for (const x of (regions.find((r) => r.name === pk.greg) || regions[0]).towns) list.appendChild(townBtn(x, null, null));
+        return;
+      }
+      const by = new Map(), found = [];
+      for (const r of regions) for (const x of r.towns) {
+        by.set(x.town, [x, r.name]);
+        if ((x.name + "\n" + (pkStr(x.map) || "")).toLowerCase().includes(q)) found.push([x, r.name, null]);
+      }
+      for (const v of Array.isArray(g.sites) ? g.sites : []) {
+        const at = Array.isArray(v) && pkStr(v[0]) ? by.get(v[1]) : null;
+        if (at && v[0] !== at[0].map && v[0].toLowerCase().includes(q)) found.push([at[0], at[1], v[0]]);
+      }
+      found.slice(0, GROUND_FOUND).forEach((f) => list.appendChild(townBtn(f[0], f[1], f[2])));
+      if (found.length !== 0 && found.length <= GROUND_FOUND) return;
+      list.appendChild(h("p", "otab__first", found.length ? "+" + (found.length - GROUND_FOUND) + " more: type more of the name"
+                                                          : "No town or site on " + s.name + " has that in its name."));
+    };
+    inp.addEventListener("input", () => {
+      pk.gq = inp.value;
+      for (const r of seg.querySelectorAll("input")) r.checked = r.dataset.region === pk.greg && !pk.gq.trim();
+      fill();
+    });
+    inp.addEventListener("keydown", (e) => { if (e.key === "Escape" && inp.value) { e.stopPropagation(); inp.value = pk.gq = ""; inp.dispatchEvent(new Event("input")); } });
+    fill();
+    root.appendChild(h("div", "pgroups", h("div", "pgroups__in pgroups__in--ground", list)));
+    root.appendChild(h("p", "places__foot", "Large: the name the star map shows. \"?\": the town has no guild hall, so its largest site is named, a guess. Small: the town."));
+    pk.placesAt = Date.now();
+    pk.placesKey = placesKey();        // the region is settled here: a message that changes nothing redraws nothing
+    return inp;
   }
   function placesDraw(root) {
+    const typing = document.activeElement && root.contains(document.activeElement) && document.activeElement.classList.contains("find__in")
+      ? document.activeElement.selectionStart : null;    // a redraw under the search field keeps the cursor in it
     root.textContent = "";
     pk.placesKey = placesKey();
     pk.placesGen = pk.gen;
@@ -7398,9 +7496,22 @@
       const clear = pkClearPlace();
       if (clear) title.appendChild(clear);
     }
-    title.appendChild(pkButton("pbtn--sm pbtn--quiet", "x", "Back", (e) => { if (e.detail < 2) pkBackPlaces(); }));
+    const level = pk.cstate === "held" && pk.gspot ? pk.cat.places.flatMap((s) => s.groups.flatMap((g) => (pkObj(g) && Array.isArray(g.spots) ? g.spots : [])))
+      .find((s) => pkObj(s) && s.spot === pk.gspot && groundOf(s)) : null;
+    title.appendChild(pkButton("pbtn--sm pbtn--quiet", "x", "Back", (e) => {
+      if (e.detail > 1) return;
+      if (!level) { pkBackPlaces(); return; }
+      pk.gspot = null;                 // Back from a planet's towns: the systems and their places
+      pk.gq = "";
+      placesDraw(root);
+    }));
     root.appendChild(title);
     if (pk.cstate !== "held") { root.appendChild(pkStateNode()); return; }
+    if (level) {
+      const inp = groundDraw(root, level, pl);
+      if (typing !== null) { inp.focus(); inp.setSelectionRange(typing, typing); }
+      return;
+    }
     const systems = pk.cat.places;
     if (!systems.some((s) => s.system === pk.sys)) {
       const mine = pl && pkStr(pl.system) && systems.find((s) => s.system === pl.system);
@@ -7428,29 +7539,37 @@
         const picked = !!pl && pl.from === "pick" && pl.spot === s.spot;
         const b = h("button", "spot" + (pl && pl.from === "log" && pl.spot === s.spot ? " spot--log" : ""),
                     h("span", "spot__n", h("b", "", pkStr(s.name) || s.spot), pkStr(s.kind) ? " · " + s.kind : null),
-                    h("span", "spot__o", pkStr(s.ores) || ""));
+                    h("span", "spot__o", pkStr(s.ores) || ""), groundOf(s) ? h("span", "spot__in", "Its towns ›") : null);
         b.type = "button";
         b.title = pkStr(s.name) || s.spot;
         b.setAttribute("aria-pressed", String(picked));
-        b.addEventListener("click", (e) => pkPickPlace(s.spot, b, e));
+        b.addEventListener("click", (e) => {
+          if (!groundOf(s)) { pkPickPlace(s.spot, b, e); return; }
+          if (notTaken(e, pk.placesAt) || e.detail > 1) return;
+          pk.gspot = s.spot;           // T1081: its towns, one level down
+          pk.greg = null;
+          pk.gq = "";
+          placesDraw(root);
+        });
         return b;
       })));
     }
     root.appendChild(h("div", "pgroups", inner));
     pk.placesAt = Date.now();
   }
-  async function pkPickPlace(spot, btn, e) {
+  async function pkPickPlace(spot, btn, e, town) {
     if (notTaken(e, pk.placesAt) || btn.getAttribute("aria-pressed") === "true") return;
     if (busy || (e && e.detail > 1)) return;
     let took = false;
     pk.sentPlace = spot;
-    await change("/api/picks/place", { spot: spot }, btn, "The place", () => { took = true; }, e);
+    pk.sentTown = town || null;
+    await change("/api/picks/place", town ? { spot: spot, town: town } : { spot: spot }, btn, "The place", () => { took = true; }, e);
     if (!took && pk.sentPlace === spot) pk.sentPlace = undefined;
     else if (took) pkPlaceArrived();   // the message may have come before the answer
   }
   function pkPlaceArrived() {
     const pl = pkPlace();
-    if (pk.sentPlace !== undefined && pl && pl.from === "pick" && pl.spot === pk.sentPlace) {
+    if (pk.sentPlace !== undefined && pl && pl.from === "pick" && pl.spot === pk.sentPlace && pkTownKey(pl) === pk.sentTown) {
       pk.sentPlace = undefined;
       if (pk.layer === "places") pkBackPlaces();
     }
@@ -7466,6 +7585,8 @@
   function pkOpenPlaces(back) {
     if (!pk.p) return;
     pk.back = back;
+    pk.gspot = pk.greg = null;         // T1081: on the first level, no planet's towns, nothing searched for
+    pk.gq = "";
     pk.sys = null;                     // opens on the place's system (else the catalog's first), not the last one chosen
     pk.layer = "places";
     pkDraw();
@@ -7973,7 +8094,7 @@
     const ores = pkStored(), pl = pkPlace();
     const some = ores.length > 0 || !!(pl && pl.from === "pick");
     const pin = pkObj(pk.p.pin);
-    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing, ct.g && [ct.g.items, ct.g.text, ct.g.left_out],
+    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text, pkTownKey(pl)], pk.clearing, ct.g && [ct.g.items, ct.g.text, ct.g.left_out],
                                 gt.g && [gt.g.items, gt.g.text, gt.g.left_out, gt.g.can_switch, gt.g.showing],
                                 bt.g && [bt.g.items, bt.g.text, bt.g.left_out],
                                 pin && [pin.mission, pin.title, pin.text, pin.waiting === true], sh.on]);
@@ -7987,9 +8108,10 @@
     };
     const words = ores.map((x) => x.id + (x.q !== null ? " " + x.q + "+" : "")).join(", ");
     const src = pl ? (pl.from === "pick" ? pkStr(pl.text) : PICK_SOURCE[pl.from] || null) : null;
+    const at = pl ? pkPlaceWords(pl) : null;             // T1081: a town by the name the star map shows, its own after it
     const list = h("dl", "ppick__list",
       grp("ores", "Ores", h("dd", "clamp2", ores.length ? h("span", "ppick__ores", words) : h("span", "ppick__none", "Nothing picked"))),
-      grp("place", "Place", h("dd", "clamp1", pl ? [h("b", "", pkStr(pl.name) || pl.spot), src ? " · " + src : null]
+      grp("place", "Place", h("dd", "clamp1", pl ? [h("b", "", at.name), at.sub ? " · " + at.sub : null, src ? " · " + src : null]
                                                  : "None picked; the log names none")),
       ct.g ? contractsGroup() : null,
       gt.g ? goodsGroup() : null,

@@ -886,7 +886,7 @@ def build_ground(game, locs, ents, rocks):
                 on = [(t, r, near.get(k, 0.0), wide.get(k, 0.0)) for t, r, near, wide in towns]
                 g['towns'] = [{'name': t, 'region': r, 'near': round(a, 2), 'wide': round(b, 2)}
                               for t, r, a, b in sorted(on, key=lambda x: (-round(x[3], 2), -round(x[2], 2), x[0]))
-                              if a >= 0.9][:GROUND_TOWNS]
+                              if a >= 0.9]                  # ranked by map name and cut in `put_map_names`
                 count = defaultdict(lambda: [0, 0])
                 for _t, r, a, _b in on:
                     if r:
@@ -962,17 +962,38 @@ def put_log_numbers(entries, numbers):
 def surface_entries(planet, rows):
     """{entity name as Game.log prints it: entry of locations.json} of one planet's records (`surface.read_planet`).
     `local` is meters from the planet's center, the figures the log's grid lines print; the planet turns, so there
-    is no fixed `pos`."""
+    is no fixed `pos`.
+    `map_name`: the name a town stands under on the star map, its main site's (`map_guess`: its largest site's, for a
+    town with no guild hall; `surface.map_site`)."""
     out = {}
     for pid, v in rows.items():
         e = {'name': v['name'], 'short': v['name'], 'kind': SURFACE_KINDS[v['kind']], 'body': planet['name'],
              'system': planet['system'], 'place': pid, 'src': 'game', 'local': v['pos'],
              'region': rows[v['region']]['name'] if v.get('region') else None,
              'town': rows[v['town']]['name'] if v.get('town') else None,
-             'guild_hall': bool(v.get('guild_halls')) or None}
+             'guild_hall': bool(v.get('guild_halls')) or None, 'map_name': v.get('map_name'), 'map_guess': v.get('map_guess')}
         e.update((k, v.get(k)) for k in SURFACE_FIELDS)
         out[v['code']] = {k: x for k, x in e.items() if x is not None}
     return out
+
+
+def put_map_names(grounds, entries):
+    """Puts each town's `map_name` and `map_guess` (task T1081) on the ground spots' towns, `grounds` = {spot: its
+    `ground` of `build_ground`}, and cuts each ground's own towns to GROUND_TOWNS: the towns a user can find first (a
+    guild hall's site), then those whose map name is a guess, then those with none, each in the order it had."""
+    by = {(e['name'], e.get('region')): e for e in entries.values() if e['kind'] == 'settlement'}
+
+    def put(name, t):
+        e = by.get((name, t['region'])) or {}
+        t.update((k, e[k]) for k in ('map_name', 'map_guess') if e.get(k))
+    for g in grounds.values():
+        for name, t in g['ground']['towns'].items():
+            put(name, t)
+        for x in g['ground']['grounds'].values():
+            if x.get('towns'):
+                for t in x['towns']:
+                    put(t['name'], t)
+                x['towns'] = sorted(x['towns'], key=lambda t: 2 if not t.get('map_name') else 1 if t.get('map_guess') else 0)[:GROUND_TOWNS]
 
 
 def surface_ground(root, entries):
@@ -6392,6 +6413,7 @@ def main(argv=None):
 
     # ---- locations
     on_ground, ground_patterns, unnamed = build_surface(game)
+    put_map_names(ore_extra.get('ground') or {}, on_ground)
     for k, v in on_ground.items():
         if k in loc_entries:
             sys.exit('a place of a planet\'s own file has the entity name of another place: %s' % k)
@@ -6476,7 +6498,8 @@ def main(argv=None):
                   '`cluster` has the one size 1), and its signature is its own class\'s, not the other places\' '
                   '(half of it for a ship rock on Nyx I). `grounds.<name>` gives the ground\'s `kind`, its name in '
                   'words, its share of the dry `land`, the `towns` that stand on it (`near` and `wide`: its share '
-                  'of the dry ground within %d and %d km; the widest first) and the `regions` with the number of '
+                  'of the dry ground within %d and %d km; the towns with a `map_name`, the name the star map shows '
+                  'them under, first, then those whose name is a `map_guess`, then the widest) and the `regions` with the number of '
                   'their towns on it; `sea` is the share of the planet under the sea. '
                   '`spots` (below) gives the full rock mix of each place. Each clusters[] entry '
                   'also has `clustering`, the cluster preset\'s probabilityOfClustering as the record gives it '

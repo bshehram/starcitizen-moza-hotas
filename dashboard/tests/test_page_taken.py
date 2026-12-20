@@ -159,7 +159,7 @@ class TakenInTheBrowser(unittest.TestCase):
             with self.subTest(key):
                 w = by[key]["taken"]
                 self.assertEqual(g["lines"][0], " · ".join(x for x in (w["hall"], w["job"], w["where"]) if x))
-                self.assertIn("a guild hall on Nyx I (25 towns): Mercenary Guild board", g["lines"][0])
+                self.assertIn("a guild hall on Nyx I (25 on the map, such as Rayari Embleton Hub): Mercenary Guild board", g["lines"][0])
                 self.assertEqual(g["facts"].get("Guild"), by[key]["guild"]["rank"])
                 self.assertEqual(g["facts"]["Rep"], "%s, %s" % (by[key]["rep"], by[key]["guild"]["rep"]), "the guild's beside the giver's")
         plain = json.loads(json.dumps(self.cards))

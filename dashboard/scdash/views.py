@@ -1363,7 +1363,8 @@ def now_view(ctx):
     _with(made, site=_guard(lambda: _site_here(ctx) or _services_here(ctx)))
     now = ctx.state.ground_now()
     if made["location"] and now and now["in_town"] and now["region"]:
-        made["location"]["region"] = ctx.names.name(now["region"])
+        names = _ground_names(ctx, now)                      # T1081: by the name the star map shows, the town after it
+        made["location"].update(name=names[0], region=", ".join(names[1:-1]))
     fx = _fx(ctx)
     if fx is not None:                    # stage BM (plan T1009 K5, K6): the SDK path alone
         made["tracked"] = _guard(lambda: tracked_block(ctx, fx))
@@ -1565,6 +1566,7 @@ def effective_place(ctx, pick=_PICK_FROM_BLOCK):
     the one the context's picks block shows. The log's place is `Facts.here` (a location not left).
     Returns {"spot", "name", "system", "from"} or None. A suggestion (`picks.last_seen`) is never a
     place: only a pick made from it is."""
+    p = None
     if pick is _PICK_FROM_BLOCK:
         p = ctx.picks.get("place") if isinstance(ctx.picks, dict) else None
         pick = p["spot"] if isinstance(p, dict) and p.get("from") == "pick" else None
@@ -1585,7 +1587,8 @@ def effective_place(ctx, pick=_PICK_FROM_BLOCK):
     if pick:
         out = found(pick, "pick")
         if out:
-            return out
+            town = p.get("town") if isinstance(p, dict) and p.get("spot") == out["spot"] else None
+            return dict(out, town=town) if town else out          # T1081: a town of the place, picked with it
     here = ctx.f.here
     if not here:
         return None
@@ -1812,6 +1815,8 @@ def _place_where(place):
     if not place or not place.get("name"):
         return None
     name = _cut(place["name"], MAX_NAME_TEXT)
+    if place.get("town"):
+        name = "%s, %s" % (_near_town(place["town"]), name)
     if place.get("from") == "pick":
         return "%s · place picked by hand" % name
     if place.get("from") == "body":
@@ -1917,31 +1922,44 @@ GROUND_LEAST = 0.02                    # a ground with less of the land near a t
 
 def _ground_here(ctx, spot):
     """The ground around the user at `spot`, or None (no ground list, or no town known): {"town", "in_town", "ground":
-    {key: share}, "of": `RefData.spot_ground`}. The town is the one the log has the user in; outside one, the town
-    whose sites the game loads around them (State.ground_now), said as such ("toward")."""
+    {key: share}, "of": `RefData.spot_ground`}, `town` as `names.LocationNames.town` gives it. The town is the one picked
+    by hand while that pick stands (T1081), else the one the log has the user in; outside one, the town whose sites the
+    game loads around them (State.ground_now), said as such ("toward")."""
     g = ctx.ref.spot_ground(spot) if spot else None
-    now = ctx.state.ground_now() if g else None
-    if not now or not now["town"] or ctx.names.place(now["planet"]) != spot:
+    if g is None:
         return None
-    name = ctx.names.name(now["town"])
-    t = g["towns"].get(name)
-    return {"town": name, "in_town": now["in_town"], "ground": t["ground"], "of": g} if t else None
+    p = ctx.picks.get("place") if isinstance(ctx.picks, dict) else None
+    if isinstance(p, dict) and p.get("from") == "pick" and p.get("spot") == spot and p.get("town"):
+        town, in_town = p["town"], False
+    else:
+        now = ctx.state.ground_now()
+        if not now or not now["town"] or ctx.names.place(now["planet"]) != spot:
+            return None
+        town, in_town = ctx.names.town(now["town"]), now["in_town"]
+    t = g["towns"].get(town["name"]) if town else None
+    return {"town": town, "in_town": in_town, "ground": t["ground"], "of": g} if t else None
 
 
 def _ore_ground(ctx, spot, ore, here):
     """Where an ore stands, for its card at a ground spot: near the town known, the largest of its grounds and its share
-    there ("arid ground, 87% near Rocky Hold", "no arid ground near Happy Crest"), else `bestspots.ground_text`."""
+    there ("arid ground, 87% near Baltz's Main Site (Rocky Hold)", "no arid ground near ..."), else `bestspots.ground_text`."""
     if not here:
-        return bestspots.ground_text(ctx.ref, spot, ore)
+        return bestspots.ground_text(ctx.ref, spot, ore, 2)
     grounds = here["of"]["grounds"]
     keys = [k for k in here["of"]["ores"].get(ore) or [] if grounds[k].get("kind") != "tag"]
     if not keys:
-        return bestspots.ground_text(ctx.ref, spot, ore)
+        return bestspots.ground_text(ctx.ref, spot, ore, 2)
     best = max(keys, key=lambda k: (here["ground"].get(k, 0.0), k))
     share = here["ground"].get(best, 0.0)
     if share < GROUND_LEAST:
-        return "no %s ground near %s" % (" or ".join(str(grounds[k].get("name")) for k in keys), here["town"])
-    return "%s ground, %d%% near %s" % (grounds[best].get("name"), round(share * 100), here["town"])
+        return "no %s ground near %s" % (" or ".join(str(grounds[k].get("name")) for k in keys), _near_town(here["town"]))
+    return "%s ground, %d%% near %s" % (grounds[best].get("name"), round(share * 100), _near_town(here["town"]))
+
+
+def _near_town(town):
+    """A town the user is near, in a line: "Baltz's Main Site (Rocky Hold)". Its site stands there whether the star map
+    shows it or not, so a guess has no "?" here, and a town with no named site is its own name."""
+    return "%s (%s)" % (town["map"], town["name"]) if town["map"] else town["name"]
 
 
 def _stands_here(here, ore):
@@ -1952,7 +1970,7 @@ def _stands_here(here, ore):
 
 
 def _ground_block(ctx, spot, marked):
-    """Mining's `ground`: {"title", "rows": [{"ground", "share", "ores": [{"name", "picked"}]}]}, each ground an ore
+    """Mining's `ground`: {"title", "town": the town's own name where the title has its star-map name (T1081), "rows": [{"ground", "share", "ores": [{"name", "picked"}]}]}, each ground an ore
     stands on near the town known, the most of it first; None with no such town. A soil and the rock under it are two
     layers of the same land, so the shares of one town may add up to 200%."""
     here = _ground_here(ctx, spot)
@@ -1964,7 +1982,11 @@ def _ground_block(ctx, spot, marked):
         if share >= GROUND_LEAST and names and k in here["of"]["grounds"]:
             rows.append({"ground": str(here["of"]["grounds"][k].get("name")), "share": "%d%%" % round(share * 100),
                          "ores": [{"name": o, "picked": norm(o) in want} for o in names]})
-    return {"title": "Ground within 15 km of %s" % here["town"], "rows": rows} if rows else None
+    if not rows:
+        return None
+    town = here["town"]
+    made = {"title": "Ground within 15 km of %s" % (town["map"] or town["name"]), "rows": rows}
+    return dict(made, town=town["name"]) if town["map"] else made
 
 
 # T1075: what no site of a planet has [game: T1068 read every site's tiles on Nyx I], so where to go for it
@@ -1977,9 +1999,10 @@ GROUND_LINE = 108                      # what one line of Travel's list holds in
 
 def _ground_lines(ctx, spot, ores):
     """Where the ores `ores` stand at a ground spot, a line each; None at any other spot. Near a town known, how much of
-    its land is their ground ("Copper: arid ground, 87% near Rocky Hold"). From farther off, where to go: the towns good
-    for all of them ("For Copper and Torite: Amity Gables (arid 100%, granite 1 93%), ..."), then each ground's region
-    and towns ("Copper on arid ground: Planters Claim (Amity Gables, ...)"), ores of one ground on one line."""
+    its land is their ground ("Copper: arid ground, 87% near Baltz's Main Site (Rocky Hold)"). From farther off, where to
+    go, by the names the star map shows (T1081): the towns good for all of them ("For Copper and Torite: Spooner's
+    Operations (Blackburn Range), arid 100%, granite 1 93%; ..."), then each ground's towns ("Copper on arid ground:
+    Spooner's Operations (Blackburn Range), ..."), ores of one ground on one line."""
     g = ctx.ref.spot_ground(spot)
     if g is None:
         return None
@@ -1997,15 +2020,15 @@ def _ground_lines(ctx, spot, ores):
     if len({tuple(g["ores"][o]) for o in mapped}) > 1:
         line = None
         for name, on in bestspots.ground_towns(ctx.ref, spot, mapped, GROUND_LEAST)[:MAX_GROUND_TOWNS]:
-            town = "%s (%s)" % (name, ", ".join("%s %d%%" % (n, round(s * 100)) for n, s in on))
+            town = "%s, %s" % (name, ", ".join("%s %d%%" % (n, round(s * 100)) for n, s in on))
             if line is None:
                 line = "For %s: %s" % (_and(mapped) if len(mapped) < 4 else "all of them", town)
             elif len(line) + len(town) + 2 <= GROUND_LINE:
-                line += ", " + town
+                line += "; " + town
         if line:
             lines.append(line)
     for names in by.values():
-        text = bestspots.ground_text(ctx.ref, spot, names[0])
+        text = bestspots.ground_text(ctx.ref, spot, names[0], 2)
         lines.append("%s %s%s" % (_and(names), "" if text.startswith("among ") else "on ", text))
     if gone:
         lines.append("%s: not on %s" % (_and(gone), (ctx.ref.spot_info(spot) or {}).get("name") or "this planet"))
@@ -2031,15 +2054,24 @@ def _ground_go(ctx):
     return None
 
 
+def _ground_names(ctx, now):
+    """Where the user is on a planet's ground (`State.ground_now`), by the names the star map shows first (T1081): the
+    site they jumped to ("Burchard's Main Site"), else in a town "Near <its main site>" (the log does not say which of
+    its sites), then the town, the region and the planet, each once."""
+    town = ctx.names.town(now["town"]) if now["in_town"] else None
+    lead = ctx.names.name(now["at"]) if now["at"] else "Near %s" % town["map"] if town and town["map"] else None
+    rest = [town["name"] if town else None] + [ctx.names.name(c) if c else None for c in (now["region"], now["planet"])]
+    return [x for x in dict.fromkeys([lead] + rest) if x]
+
+
 def _where_on_ground(ctx, where):
     """Now's `where` on a planet whose places the log tells better than the stream, which stops at the planet's name
-    [seen, T1044]: the site they jumped to by the star map's name of it (T1080), the town, or the region, as the name,
-    and what holds it under it. Any other place the stream names stands."""
+    [seen, T1044]: the first of `_ground_names` as the name, the others under it. Any other place the stream names
+    stands."""
     now = ctx.state.ground_now()
     if where is None or now is None or norm(where["name"]) != norm(ctx.names.name(now["planet"])):
         return where
-    codes = [c for c in (now["at"], (now["town"] if now["in_town"] else None), now["region"], now["planet"]) if c]
-    names = list(dict.fromkeys(ctx.names.name(c) for c in codes))
+    names = _ground_names(ctx, now)
     return dict(where, name=names[0], system=", ".join(names[1:]) or where["system"])
 
 
@@ -2053,8 +2085,10 @@ def _names_line(names, most=MAX_SITE_NAMES):
 
 
 def _site_here(ctx):
-    """Now's `site` on a planet's ground (T1075): {"at", "rows": [{"k", "text"}]}, what the game's records hold about
-    the town the log has the user in (the log does not say which of its sites): who runs its sites and their standing
+    """Now's `site` on a planet's ground (T1075): {"at", "town", "rows": [{"k", "text"}]}, what the game's records hold
+    about the town the log has the user in: `at` "At <the site they jumped to>", else "Near <its main site>" (the log does
+    not say which of its sites), by the name the star map shows, and `town` the town's own name (T1081); a town with no
+    named site is its own `at`. Who runs its sites and their standing
     reaction, where weapons are off, its pads and freight elevators; then the services the planet lacks. In no town the
     services alone; None off such a planet. "Hostile" is the records' word for a group's guards; how they act was not
     seen in play, and the line says so."""
@@ -2090,8 +2124,12 @@ def _site_here(ctx):
     planet = ctx.names.place(now["planet"])
     if planet in GROUND_SERVICES:
         rows.append({"k": "Services", "text": GROUND_SERVICES[planet]})
-    return {"at": _cut(name or ctx.names.name(now["region"] or now["planet"]), MAX_NAME_TEXT),
-            "rows": [dict(r, text=_cut(r["text"][:1].upper() + r["text"][1:], MAX_LINE)) for r in rows]} if rows else None
+    if not rows:
+        return None
+    lead = _ground_names(ctx, now)[0]
+    made = {"at": _cut("At %s" % lead if now["at"] and name else lead, MAX_NAME_TEXT),
+            "rows": [dict(r, text=_cut(r["text"][:1].upper() + r["text"][1:], MAX_LINE)) for r in rows]}
+    return dict(made, town=_cut(name, MAX_NAME_TEXT)) if name and lead != name else made
 
 
 def _services_here(ctx):
@@ -2411,8 +2449,7 @@ def mining_view(ctx):
     here = _here_name(ctx)
     if on_ground and here and place and place["from"] == "body" and spot == place["spot"]:
         now = ctx.state.ground_now()                         # T1074: the town and its region, not "Near Nyx I"
-        region = ctx.names.name(now["region"]) if now and now["region"] else None
-        where = ", ".join(dict.fromkeys(x for x in (here, region, spot_name) if x))
+        where = ", ".join(_ground_names(ctx, now) if now else [here, spot_name] if here != spot_name else [here])
     if ctx.run:
         where = (where + " · " if where else "") + "plan: %s" % ctx.run["name"]
     made = {"view": "mining",

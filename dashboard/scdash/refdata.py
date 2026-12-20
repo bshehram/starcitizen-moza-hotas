@@ -2270,7 +2270,8 @@ class RefData:
         return tuple(self._brief_table().families)
 
     def boards(self):
-        """Where the contract boards stand (briefs.json `boards`, 5.0): {"system", "body", "halls": how many}, each
+        """Where the contract boards stand (briefs.json `boards`, 5.0): {"system", "body", "halls": how many, "sites":
+        the halls' sites by the names the star map shows (T1081), in the table's order ([] with none)}, each other
         None when the table's is of another type; None with a table that knows no boards (an older build's)."""
         b = self._brief_table().boards
         if b is None:
@@ -2278,7 +2279,9 @@ class RefData:
         halls = b.get("halls")
         return {"system": b["system"] if isinstance(b.get("system"), str) else None,
                 "body": b["body"] if isinstance(b.get("body"), str) else None,
-                "halls": len(halls) if isinstance(halls, list) else None}
+                "halls": len(halls) if isinstance(halls, list) else None,
+                "sites": [x["site"] for x in halls if isinstance(x, dict) and isinstance(x.get("site"), str) and x["site"]]
+                if isinstance(halls, list) else []}
 
     def guild(self, key):
         """{"name", "ranks", "from"} of a guild of the table (`from`: the standing each rank starts at), a new

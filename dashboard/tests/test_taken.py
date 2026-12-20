@@ -178,7 +178,7 @@ class RealTable(unittest.TestCase):
         for k in at:
             with self.subTest(k):
                 r = self.rows[k]
-                self.assertIn("a guild hall on Nyx I (25 towns): ", r["taken"]["hall"])
+                self.assertIn("a guild hall on Nyx I (25 on the map, such as Rayari Embleton Hub): ", r["taken"]["hall"])
                 self.assertTrue(r["taken"]["job"], "how far the job lies")
                 self.assertNotIn("…", json.dumps([r["taken"], r["guild"]], ensure_ascii=False), "no text cut")
         for k, r in self.rows.items():
@@ -187,7 +187,7 @@ class RealTable(unittest.TestCase):
     def test_the_rows_the_brief_names(self):
         r = self.rows["hockrow-agency/sabotage/foot/lawful"]
         self.assertEqual(r["taken"], {"text": "Guild hall: Mercenary Guild board",
-                                      "hall": "Take it at a guild hall on Nyx I (25 towns): Mercenary Guild board",
+                                      "hall": "Take it at a guild hall on Nyx I (25 on the map, such as Rayari Embleton Hub): Mercenary Guild board",
                                       "job": "job: same town, same region, Nyx I", "where": "indoors"})
         self.assertEqual(r["guild"]["rank"], "none to Veteran Contractor (3,750)")
         self.assertEqual(r["guild"]["rep"], "+100 to +200 Mercenary Guild")

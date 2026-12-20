@@ -1450,6 +1450,9 @@ body.is-offline .band { display: none; }
 .bsl__n { color: var(--c-text-3); }
 .bsl__grade { margin-left: auto; display: flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; min-width: 0; }
 .bsl__grade b { color: var(--c-text); font-weight: 500; }
+/* T1081: the spots with a range of their own take a second line inside the card; until then a long one ran past its edge */
+.bsl__head > .cap, .bsl__n, .bsl__grade > :not(.bq) { flex: none; white-space: nowrap; }
+.bsl__grade > .bq { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .bsl__note { margin: 0; color: var(--c-text-3); }
 /* one row per spot, its cells on the list's columns (subgrid): the spot (it may wrap to a second line, never
    cut), the system, the share, the odds at the floor, the nearest refinery (truncates, whole in its title),
@@ -2617,6 +2620,9 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 /* what stands around here (T1075): the grounds near a town of Nyx I, in a line that wraps between them */
 .grnd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-5); padding: 0 var(--s-5); min-width: 0; }
 .grnd__t { color: var(--c-accent); }
+/* T1081: a town of a planet's ground stands under its main site's name, the one the star map shows; its own name small after it */
+.site__town { margin-left: var(--s-3); color: var(--c-text-3); font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi);
+              letter-spacing: 0; text-transform: none; }
 .grnd__i { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }
 .grnd__i > dt { flex: none; }
 .grnd__i > dt .num { color: var(--c-text); font-weight: 600; }
@@ -3198,6 +3204,21 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
    breaks only between its grid rows, so no spot is cut (seen in all eight frames of the picker test).
    T1075: so does a group of twelve spots or more beside others (Nyx since Nyx I's ores: 1 and 12) */
 .pgroup:only-child, .pgroup:has(> .spot:nth-of-type(12)) { break-inside: auto; }
+/* T1081: a planet's towns, one level down: the search field and the whole planet, the regions, the region's towns by the
+   name the star map shows (large), the town's own name under it (small), the ores on its land */
+.places__bar .seg--wrap { flex-wrap: wrap; row-gap: 1px; }
+.places__bar .seg--wrap .seg__b { height: 44px; padding: 0 12px; letter-spacing: .04em; }
+.places__bar .find__box { flex: 1 1 320px; max-width: 440px; }
+.spot--whole { flex: 1 1 280px; padding: 4px 10px 5px; }
+.pgroups__in--ground { columns: auto; }
+.gtowns { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s-2); align-content: start; }
+.gtowns > p { grid-column: 1 / -1; margin: 0; }
+.spot--town { padding: 5px 10px 6px; }
+.spot--town .spot__n b { font-size: var(--t-m); }
+.spot__t { color: var(--c-text-2); }
+.spot--unnamed .spot__n b { color: var(--c-text-3); font-weight: 400; }
+.spot__in { color: var(--c-accent); }
+.places__foot { margin: 0; color: var(--c-text-3); font-size: var(--t-s); }
 
 /* ------------------------------------------------------------- the small blocks (plan T277 stage P5)
    From the design's stylesheet, "the small blocks", the rules this markup uses, and the two

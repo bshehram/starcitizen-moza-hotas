@@ -16,9 +16,9 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 import scdash_testlib as lib  # noqa: E402,F401  (the browser tripwire)
-from scdash import bestspots, picks, rules, views  # noqa: E402
+from scdash import bestspots, catalog, picks, rules, views  # noqa: E402
 from scdash.events import EventParser  # noqa: E402
-from scdash.names import LocationNames  # noqa: E402
+from scdash.names import NO_MAP_NAME, LocationNames, town_text  # noqa: E402
 from scdash.refdata import RefData  # noqa: E402
 from scdash.state import State  # noqa: E402
 
@@ -94,7 +94,7 @@ class WhereOnThePlanet(unittest.TestCase):
         log = Log()
         log.down()
         self.assertEqual(log.code(), (ROCKY, True))
-        self.assertEqual(log.out[-2:], ["In Eastern Expanse, Nyx I", "Near Rocky Hold, Eastern Expanse"])
+        self.assertEqual(log.out[-2:], ["In Eastern Expanse, Nyx I", "Near Baltz's Main Site (Rocky Hold), Eastern Expanse"])
         log.move(310, SITE)
         self.assertTrue(log.state.ground_now()["site"])
         self.assertEqual(log.code(), (ROCKY, True))
@@ -162,13 +162,13 @@ class MiningThere(unittest.TestCase):
         log = Log()
         log.down()
         m = self.model(log)
-        self.assertEqual(m["where"], "Rocky Hold, Eastern Expanse, Nyx I")
+        self.assertEqual(m["where"], "Near Baltz's Main Site, Rocky Hold, Eastern Expanse, Nyx I")       # T1081: the map's name first
         rows = {r["ground"]: r for r in m["ground"]["rows"]}
         self.assertEqual(rows["arid"]["share"], "87%")
         self.assertEqual([o["name"] for o in rows["arid"]["ores"]], ["Aluminum", "Copper"])
         text = {o["name"]: o["tier_text"] for o in m["ores"]}
-        self.assertTrue(text["Copper"].endswith("arid ground, 87% near Rocky Hold"), text["Copper"])
-        self.assertTrue(text["Torite"].endswith("no granite 1 ground near Rocky Hold"), text["Torite"])
+        self.assertTrue(text["Copper"].endswith("arid ground, 87% near Baltz's Main Site (Rocky Hold)"), text["Copper"])
+        self.assertTrue(text["Torite"].endswith("no granite 1 ground near Baltz's Main Site (Rocky Hold)"), text["Torite"])
         names = [o["name"] for o in m["ores"]]
         self.assertLess(names.index("Copper"), names.index("Torite"))         # what stands here comes first
 
@@ -178,13 +178,13 @@ class MiningThere(unittest.TestCase):
         m = self.model(log)
         self.assertNotIn("ground", m)
         text = next(o["tier_text"] for o in m["ores"] if o["name"] == "Copper")
-        self.assertIn("arid ground: Planters Claim (Amity Gables, Green Ward, Happy Crossings, \u2026)", text)
+        self.assertIn("arid ground: Burchard's Main Site (Liar's Ford), Spooner's Operations (Blackburn Range), \u2026", text)
 
     def test_the_picked_ores_are_marked_in_their_ground(self):
         log = Log()
         log.down()
         g = self.model(log, "Copper", "Torite")["ground"]
-        self.assertEqual(g["title"], "Ground within 15 km of Rocky Hold")
+        self.assertEqual((g["title"], g["town"]), ("Ground within 15 km of Baltz's Main Site", "Rocky Hold"))
         self.assertEqual([(r["ground"], r["share"]) for r in g["rows"]], [("granite 2", "100%"), ("arid", "87%"), ("balanced", "13%")])
         self.assertEqual([o["name"] for r in g["rows"] for o in r["ores"] if o["picked"]], ["Copper"])
 
@@ -215,7 +215,7 @@ class NowThere(unittest.TestCase):
         log = Log()
         log.down()
         site = views.now_view(context(log))["site"]
-        self.assertEqual(site["at"], "Rocky Hold")
+        self.assertEqual((site["at"], site["town"]), ("Near Baltz's Main Site", "Rocky Hold"))
         rows = {r["k"]: r["text"] for r in site["rows"]}
         self.assertEqual(rows["People"], "13 sites friendly, 7 hostile by default, not seen in play: "
                                          "Shattered Blade, First Legion, Moraine")
@@ -227,7 +227,7 @@ class NowThere(unittest.TestCase):
         towns = [c for c, e in NAMES.table.items() if e.get("kind") == "settlement" and "local" in e]
         self.assertEqual(len(towns), 99)
         for code in towns:
-            now = {"planet": "nyx1", "region": None, "town": code, "in_town": True, "site": False, "t": 0}
+            now = {"planet": "nyx1", "region": None, "town": code, "in_town": True, "site": False, "at": None, "t": 0}
             ctx = types.SimpleNamespace(names=NAMES, state=types.SimpleNamespace(ground_now=lambda now=now: now))
             for r in views._site_here(ctx)["rows"]:
                 self.assertTrue(r["text"] and "?" not in r["text"] and "None " not in r["text"].replace("None in the open", ""), (code, r))
@@ -245,8 +245,9 @@ class NowThere(unittest.TestCase):
         log = Log()
         log.down()
         got = views._where_on_ground(context(log), STREAM)
-        self.assertEqual((got["name"], got["system"], got["law"]), ("Rocky Hold", "Eastern Expanse, Nyx I", STREAM["law"]))
-        self.assertEqual(views.now_view(context(log))["location"]["region"], "Eastern Expanse")
+        self.assertEqual((got["name"], got["system"], got["law"]), ("Near Baltz's Main Site", "Rocky Hold, Eastern Expanse, Nyx I", STREAM["law"]))
+        loc = views.now_view(context(log))["location"]
+        self.assertEqual((loc["name"], loc["region"]), ("Near Baltz's Main Site", "Rocky Hold, Eastern Expanse"))
         other = dict(STREAM, name="Levski")
         self.assertIs(views._where_on_ground(context(log), other), other)        # any other place of the stream's stands
         self.assertIsNone(views._where_on_ground(context(log), None))
@@ -262,9 +263,9 @@ class TravelThere(unittest.TestCase):
         log = Log()
         log.line(10, self.TARGET)
         m = views.travel_view(context(log, ("Copper", "Torite")))
-        self.assertEqual(m["arrive"][0], "For Copper and Torite: Rocky Crest (arid 95%, granite 1 100%), "
-                                         "Amity Gables (arid 100%, granite 1 93%)")
-        self.assertEqual(m["arrive"][1], "Copper on arid ground: Planters Claim (Amity Gables, Green Ward, Happy Crossings, \u2026)")
+        self.assertEqual(m["arrive"][0], "For Copper and Torite: Devera's Square (Shadow Territory), arid 42%, granite 1 97%")
+        self.assertEqual(m["arrive"][1], "Copper on arid ground: Burchard's Main Site (Liar's Ford), "
+                                         "Spooner's Operations (Blackburn Range), \u2026")
         self.assertTrue(m["arrive"][2].startswith("Torite on granite 1 ground: "))
         self.assertEqual(m["arrive"][-1], "No ship services on the surface: refuel and claim at Levski")
         self.assertEqual(len(m["arrive"]), len(m["arrive_parts"]))
@@ -285,10 +286,116 @@ class TravelThere(unittest.TestCase):
 
     def test_the_best_town_is_the_one_whose_scarcest_ground_is_largest(self):
         towns = bestspots.ground_towns(REF, "nyx-i", ["Copper", "Torite"])
-        least = [min(s for _, s in on) for _, on in towns]
-        self.assertEqual(least, sorted(least, reverse=True))
+        ranks = {}
+        for text, on in towns:                # T1081: by how well a user can find it, then by its scarcest ground
+            least = min(s for _, s in on)
+            rank = 3 if NO_MAP_NAME in text else 2 if least < bestspots.GOOD_GROUND else 1 if "? (" in text else 0
+            ranks.setdefault(rank, []).append(least)
+            self.assertEqual(rank, max(ranks), text)
+        for least in ranks.values():
+            self.assertEqual(least, sorted(least, reverse=True))
+        self.assertEqual(bestspots.ground_towns(REF, "nyx-i", ["Copper"])[0][0], "Burchard's Main Site (Liar's Ford)")
         self.assertEqual(bestspots.ground_towns(REF, "nyx-i", ["Beryl"]), [])     # loose rock has no map
         self.assertEqual(bestspots.ground_towns(REF, "lyria", ["Copper"]), [])
+
+
+class MapNames(unittest.TestCase):
+    """The star map shows the names of a town's sites, not the town's (T1081; told by the user, Dec 19, 2026)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.towns = NAMES.towns("Nyx I")
+        cls.level = next(s["ground"] for p in catalog.build(REF, NAMES)["places"] for g in p["groups"]
+                         for s in g["spots"] if s["spot"] == "nyx-i")
+
+    def pick(self, log, town, *ores):
+        ctx = context(log, ores)
+        stored = dict(picks.empty(), place=picks.place_record(log.state, "nyx-i", log.state.session["last_t"], town),
+                      ores=[{"ore": o, "min_quality": None} for o in ores])
+        ctx.picks = picks.block(ctx, picks.clean(stored)[0])
+        return ctx
+
+    def test_every_town_by_its_hub_a_guess_or_none(self):
+        hub = [t for _, t in self.towns if t["map"] and not t["guess"]]
+        guess = [t for _, t in self.towns if t["guess"]]
+        self.assertEqual((len(self.towns), len(hub), len(guess)), (99, 25, 47))
+        self.assertTrue(all(t["hall"] for t in hub) and not any(t["hall"] for t in guess))
+        halls = json.loads((HERE.parent / "reference" / "briefs.json").read_text(encoding="utf-8"))["boards"]["halls"]
+        self.assertEqual({(h["town"], h["site"]) for h in halls}, {(t["name"], t["map"]) for t in hub})   # the two tables agree
+        for code, t in self.towns:
+            sites = NAMES.sites(code)
+            self.assertEqual(t["map"] is None, not sites, t)
+            if t["guess"]:
+                self.assertEqual(next(s for s in sites if s["name"] == t["map"])["radius"], max(s.get("radius", 0) for s in sites))
+        self.assertIsNone(NAMES.town("nyx1"))
+        self.assertIsNone(NAMES.town("sector_ht_a_desert_001 (Planters Claim)"))
+
+    def test_the_words(self):
+        self.assertEqual(town_text("Liar's Ford", "Burchard's Main Site"), "Burchard's Main Site (Liar's Ford)")
+        self.assertEqual(town_text("Amity Junction", "Liberated Fort Quebec", True), "Liberated Fort Quebec? (Amity Junction)")
+        self.assertEqual(town_text("Amity Gables"), "Amity Gables (no name on the map)")
+
+    def test_a_town_nobody_can_find_is_named_last(self):
+        for ore in ("Copper", "Gold", "Agricium", "Tin", "Quartz", "Aslarite", "Torite"):
+            text = bestspots.ground_text(REF, "nyx-i", ore, 2)
+            self.assertNotIn(NO_MAP_NAME, text)
+            self.assertLessEqual(len(text), bestspots.GROUND_CHARS)
+        grounds = REF.spot_ground("nyx-i")["grounds"]
+        for k, g in grounds.items():
+            rank = [2 if not t.get("map_name") else 1 if t.get("map_guess") else 0 for t in g.get("towns") or []]
+            self.assertEqual(rank, sorted(rank), k)
+
+    def test_at_the_site_they_jumped_to(self):
+        hub = "location_ht_a_surveyance_m_hubremote_002 (Burchard's Main Site)"
+        region, town = NAMES.ground(hub)
+        now = {"planet": "nyx1", "region": region, "town": town, "in_town": True, "site": True, "at": hub, "t": 0}
+        ctx = types.SimpleNamespace(names=NAMES, state=types.SimpleNamespace(ground_now=lambda: now))
+        site = views._site_here(ctx)
+        self.assertEqual((site["at"], site["town"]), ("At Burchard's Main Site", "Liar's Ford"))
+        self.assertEqual(views._ground_names(ctx, now), ["Burchard's Main Site", "Liar's Ford", "Planters Claim", "Nyx I"])
+
+    def test_the_choosers_second_level(self):
+        regions = {r["name"]: r["towns"] for r in self.level["regions"]}
+        self.assertEqual((len(regions), sum(len(t) for t in regions.values())), (8, 99))
+        self.assertEqual(list(regions), sorted(regions))
+        first = regions["Planters Claim"][0]
+        self.assertEqual(first, {"town": "liar-s-ford", "name": "Liar's Ford", "map": "Burchard's Main Site", "guess": False,
+                                 "hall": True, "ores": "Aluminum, Copper, Bexalite, Gold, Hephaestanite +2"})
+        for towns in regions.values():
+            rank = [2 if not t["map"] else 1 if t["guess"] else 0 for t in towns]
+            self.assertEqual(rank, sorted(rank))
+        keys = {t["town"] for towns in regions.values() for t in towns}
+        self.assertEqual(len(self.level["sites"]), 634)                       # 635 but the memorial, which is in no town
+        self.assertTrue(all(k in keys for _, k in self.level["sites"]))
+        self.assertIn(["Burchard's Main Site", "liar-s-ford"], self.level["sites"])
+        plain = [s for p in catalog.build(REF, None)["places"] for g in p["groups"] for s in g["spots"]]
+        self.assertFalse(any("ground" in s for s in plain))                   # no names table: the planet alone
+
+    def test_a_town_picked_by_hand(self):
+        log = Log()
+        log.line(6, TravelThere.LEVSKI)
+        ctx = self.pick(log, "liar-s-ford", "Copper", "Torite")
+        place = ctx.picks["place"]
+        self.assertEqual((place["spot"], place["name"], place["from"]), ("nyx-i", "Nyx I", "pick"))
+        self.assertEqual((place["town"]["map"], place["town"]["name"]), ("Burchard's Main Site", "Liar's Ford"))
+        m = views.mining_view(ctx)
+        self.assertEqual((m["ground"]["title"], m["ground"]["town"]), ("Ground within 15 km of Burchard's Main Site", "Liar's Ford"))
+        self.assertEqual(m["where"], "Burchard's Main Site (Liar's Ford), Nyx I \u00b7 place picked by hand")
+        self.assertTrue(next(o["tier_text"] for o in m["ores"] if o["name"] == "Copper").endswith(
+            "arid ground, 100% near Burchard's Main Site (Liar's Ford)"))
+        log = Log()                                   # in another town: what they picked stands, not where the log has them
+        log.down()
+        self.assertEqual(views.mining_view(self.pick(log, "liar-s-ford"))["ground"]["town"], "Liar's Ford")
+        self.assertEqual(views.mining_view(self.pick(log, None))["ground"]["town"], "Rocky Hold")
+
+    def test_a_town_the_table_lacks_leaves_the_planet(self):
+        log = Log()
+        place = self.pick(log, "no-such-town").picks["place"]
+        self.assertEqual((place["spot"], "town" in place), ("nyx-i", False))
+        for bad in (7, "", "a\u202eb", "x" * 500):
+            got, left = picks.clean(dict(picks.empty(), place=dict(picks.place_record(log.state, "nyx-i", log.state.session["last_t"]), town=bad)))
+            self.assertNotIn("town", got["place"])
+            self.assertIn("a place pick's town that is no name", left)
 
 
 if __name__ == "__main__":

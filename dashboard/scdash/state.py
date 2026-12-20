@@ -1516,7 +1516,9 @@ class State:
             return None
         region = self._place(g["region"]) if g["region"] else None
         if g["in_town"]:
-            return MAJOR, "Near %s%s" % (self._place(code), ", %s" % region if region else "")
+            t = self.names.town(code)           # T1081: the name the star map shows, the town's own in brackets
+            return MAJOR, "Near %s%s" % ("%s (%s)" % (t["map"], t["name"]) if t and t["map"] else self._place(code),
+                                         ", %s" % region if region else "")
         return MAJOR, "In %s, %s" % (region, self._place(g["planet"])) if region \
             else "Over %s" % self._place(g["planet"])
 
