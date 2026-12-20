@@ -1991,6 +1991,8 @@ each game launch and keep the newest 100 vehicles. Combat's `tally.recent` words
 
 The ground of a planet laid out in one file (Nyx I, T1074 and T1075): `surface`: null away from such a planet, else {"planet", "region", "town": place keys or null, "in_town", "site", "t"}. `quantum.target`: the planet's code when the log gave its number. Mining view: `ground` {"title", "rows": [{"ground": "arid", "share": "87%", "ores": [{"name", "picked"}]}]}, only near a town of a ground planet. Now: `site` {"at", "rows": [{"k": "People" | "Weapons" | "Pads" | "Services", "text"}]}, only on such a planet (in no town, Services alone); `location.region` beside `body` in a town. Travel: `go` {"at", "lines"}, only with no destination, in the system of such a planet, with an ore picked that stands there.
 
+The names the star map shows (T1081). Mining `ground.town`, Now `site.town`: the town's own name where the title has the map's; absent otherwise. `picks.place.town` {"key", "name", "map", "guess", "region", "hall", "text"}, only on a picked town. Stored `picks.place.town`: its place key, absent without one. `RefData.boards()` has `sites`.
+
 Places by their number (T1080): `surface` gets `"at"`: the place key of the site the quantum drive brought the user to, or null; its town and region are then `town` and `region`, `in_town` true. `location.docked`: in the place's landing zone, from the number line on. `location.how` "inventory" with `docked` false: inside a place with no landing. Now's `where`: the site's name first, then "town, region, planet".
 
 `ships_lost[]` (state and summary) since T1083: `credited_other`, true when the log names another player as the killer of the

@@ -978,6 +978,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `orphans: node`): a site becomes a place of its own until `locations.json` names it, then the two merge. A site's
     parent is its town, else its region, else the planet, and `locations`' own body link gives way. A new group
     preset or pad size stops the run by name. `tools/test_guide_kb_surface.py` (8 tests, an invented planet).
+    Since T1081 each town has `map_name`, `map_site` and `map_guess`: its name on the star map
+    (`../dashboard/CLAUDE.md`, "A town's name on the star map"). `ids.town_name`: a town's page, its links and
+    the ground table lead with the map's name, "Burchard's Main Site (Liar's Ford)", so the search finds both.
+    The halls' tables have the hall's site first.
   - `mission_extras.py` and `places_extra.py` (K9, T868): what `contracts.json` and `locations.json` lack.
     Givers (kind `giver`), events (kind `event`, named by the scenario record's own `name` field, the
     designers' text), the older mission system's entries (kind `contract`, system `broker`; 2,584 = 1,526 kept
