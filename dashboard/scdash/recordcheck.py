@@ -84,10 +84,12 @@ BINDINGS = (
        extra=("powered",), nochange=("vtol_class",)),
     _b("js2_button49", "VTOL off (switch at rest)", "set", [("vtol", ("DEPLOYED", "DEPLOYING"), ("RETRACTING", "RETRACTED"))],
        extra=("powered", "vtol_out_seen")),
+    # Toggle A by the doors alone: the stream's lock state stood still through a throw each way on 2026-12-19 (4:58:55 and
+    # 4:59:02 PM, the M80), and in every other recording on 5.0 [seen]; the page does not show it either (views._sx_doors).
     _b("js2_button25", "doors open (toggle A up)", "set",
-       [("doors_locked", ("LOCKED",), ("UNLOCKED",)), ("doors_open", ("CLOSED",), ("OPENED",))], items=("32",)),
+       [("doors_open", ("CLOSED",), ("OPENED",))], items=("32",)),
     _b("js2_button26", "doors shut (toggle A down)", "set",
-       [("doors_open", ("OPENED",), ("CLOSED",)), ("doors_locked", ("UNLOCKED",), ("LOCKED",))], items=("32",)),
+       [("doors_open", ("OPENED",), ("CLOSED",))], items=("32",)),
     _b("js2_button23", "power off (rocker left)", "set", [("power_powerplants", (True,), (False,))]),
     _b("js2_button24", "Flight Ready (rocker right)", "toggle", [("power_engines", TOGGLE, TOGGLE)], confirmed=False),
     # T1083: the limiter's and G-safe's switches are their `.enabled` readings (`_available`): each of three presses of

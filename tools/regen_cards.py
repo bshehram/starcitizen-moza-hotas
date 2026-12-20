@@ -909,7 +909,7 @@ STATUS = [
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."},
         {'In': 'reference/ISSUES.md item 40', 'Text': "The other eight press modes are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
     {'Control': 'js2 4', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': 'reference/ISSUES.md item 42', 'Text': "LAMP's stock tap is loaded and accepted by the game (2026-12-19), the deck's key not tried since."}]},
+        {'In': 'reference/ISSUES.md item 42', 'Text': "A4 on the MTQ is on the same stock tap, loaded and not yet pressed since."}]},
     {'Control': 'js2 5', 'Part': None, 'Status': 'flown', 'When': '2026-12-08', 'Quote': [
         {'In': '§4 Flight & movement',
          'Text': "The NAV key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by the dashboard's recording of that evening."},
@@ -961,18 +961,14 @@ STATUS = [
         {'In': 'reference/ISSUES.md item 36', 'Text': "Set Power Off is confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
     {'Control': 'js2 27', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
         {'In': 'reference/ISSUES.md item 36', 'Text': "Headlights on is confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
-    # js2 25 / 26: flown on 2026-12-02 with their six actions in spaceship_general (item 32), and left without a
-    # When on purpose then (dashboard/DECISIONS.md RG-3). Since 2026-12-18 the six sit in seat_general for 5.0
-    # (item 41), loaded there the same day: the flown mark is set aside until toggle A is flown in its new map, as
-    # item 40 did with LAMP's.
-    {'Control': 'js2 25', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Ship systems', 'Text': "Toggle A's move to seat_general for 5.0 is loaded and accepted by the game (2026-12-18), not yet flown."},
-        {'In': 'reference/ISSUES.md item 41', 'Text': ("Toggle A's six actions in seat_general are loaded and accepted by the game since 5.0's LIVE day, "
-                                     '2026-12-18, and not yet flown.')}]},
-    {'Control': 'js2 26', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Ship systems', 'Text': "Toggle A's move to seat_general for 5.0 is loaded and accepted by the game (2026-12-18), not yet flown."},
-        {'In': 'reference/ISSUES.md item 41', 'Text': ("Toggle A's six actions in seat_general are loaded and accepted by the game since 5.0's LIVE day, "
-                                     '2026-12-18, and not yet flown.')}]},
+    # js2 25 / 26: flown on 2026-12-02 in spaceship_general (item 32, left without a When then: dashboard/DECISIONS.md
+    # RG-3) and on 2026-12-19 in seat_general, 5.0's map for the six (item 41).
+    {'Control': 'js2 25', 'Part': None, 'Status': 'flown', 'When': '2026-12-19', 'Quote': [
+        {'In': 'reference/ISSUES.md item 41', 'Text': ("Toggle A's six actions in seat_general are confirmed in a ship both ways by the recording of 2026-12-19, "
+                                     'the doors seen and the locks told.')}]},
+    {'Control': 'js2 26', 'Part': None, 'Status': 'flown', 'When': '2026-12-19', 'Quote': [
+        {'In': 'reference/ISSUES.md item 41', 'Text': ("Toggle A's six actions in seat_general are confirmed in a ship both ways by the recording of 2026-12-19, "
+                                     'the doors seen and the locks told.')}]},
     {'Control': 'js2 29', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
         {'In': 'reference/ISSUES.md item 36', 'Text': "Both gear actions are confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
     {'Control': 'js2 30', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [

@@ -2642,6 +2642,10 @@ band already had, flight instruments included. **A fuel of 0 is an empty tank on
 frame [seen], so that 0 is "not known" and raises no red and no alert. A weapon is named from the game's own records (`ship_weapons.json`), since the stream sends its class. *Who:* the
 user's word (VW-70); the plan's choices (Architect, T1049), open to change. *Turned down:* a faster road for the instruments. *Source:* `CLAUDE.md`, "The whole frame in the model".
 
+**TM-32. The locks are not shown (Dec 19).** The stream's lock state says one thing per ship and never changes, whatever the locks do, so the page warned of "Unlocked" in amber with every door and
+port locked. Doors open or closed stays, which follows the switch within a second. *Who:* the user ("its not true", 7:40 PM); the lead took the line off the same minute. *Turned down:* showing it without
+the amber: a reading known to be wrong is worse than none. *Source:* `CLAUDE.md`, *Known limits*, "The stream's lock state".
+
 ## 11. The Claude terminal
 
 **TL-1. A real terminal in the page, running Claude Code and nothing else**, started by the dashboard

@@ -80,13 +80,13 @@ def digests():
 PINNED = {
     "pilot": {
         "now": "355ec07bfab250a0600a", "travel": "7cf346f4006981c69437", "combat": "5f5e1b2f615ab8b9dac3",
-        "mining": "146503d29bc6ec24b701", "salvage": "e5dc6dca19d56c6971fb", "cargo": "dbd5ab47b80a69d73828",
+        "mining": "146503d29bc6ec24b701", "salvage": "e5dc6dca19d56c6971fb", "cargo": "616cda41855bf04277bd",
         "mission": "020ecc094856239cc58d", "contracts": "106c5e2be7f2872901c8", "refinery": "8263c6c2bdbf5d31f539",
         "crafting": "da4ef777eb113e0633ce", "selling": "5f5b44549da30c86e1d6", "trade": "5834309b3d61dac406ac",
         "preflight": "70f192c7ec9df7c7d943", "idle": "4bad30c3eec5aecf6878", "reference": "761b9c616dd09957d13d"},
     "seat": {
         "now": "7f625859d4272e198b22", "travel": "e8f6b598bcd44469de15", "combat": "2cd1162361760c433705",
-        "mining": "0b305e306b77c9d43a92", "salvage": "6dedfc013494bac8adae", "cargo": "00939e2275baa97e7ee4",
+        "mining": "0b305e306b77c9d43a92", "salvage": "6dedfc013494bac8adae", "cargo": "b76b3905416c76f9030f",
         "mission": "d13b0ce9b3ffe515b926", "contracts": "b670577f58c1bf8abe3b", "refinery": "e39bdb8b01ab24b6c4e8",
         "crafting": "1bc589a7683cc14e1813", "selling": "9cde0af5842e343a937b", "trade": "f9b645de9aef07c6775c",
         "preflight": "f8139146cd50b28e83cb", "idle": "59e5979e319c54ac864b", "reference": "7bc7d3038c8b4a9fc608"},
@@ -98,13 +98,13 @@ PINNED = {
         "preflight": "4a2ac29992c2809085d0", "idle": "936b07623044a4bcc4fa", "reference": "843ee231c7e1aeb15e13"},
     "stale": {
         "now": "1a40057c586156b9b8f4", "travel": "76e860672c7c3572f20c", "combat": "4c1f301c08dc7a3d2160",
-        "mining": "bbdd68b066aaf1f6b618", "salvage": "df7069cfa049ef128fb0", "cargo": "b956d7485d19de27289d",
+        "mining": "bbdd68b066aaf1f6b618", "salvage": "df7069cfa049ef128fb0", "cargo": "7a378db502f67ad92554",
         "mission": "0f6464e2b4ce7d2fa03e", "contracts": "00a8a846a6dca6274b41", "refinery": "64d1b142061814dbb164",
         "crafting": "a9deef2ca2455b6cc621", "selling": "feb11ee1efbb5f61778d", "trade": "c0c0e22f400345668b70",
         "preflight": "d68c969157dfb4e5b612", "idle": "71e0b805a5a9f2f9358d", "reference": "85df9242f44f278e0657"},
     "none": {
         "now": "b961d7a12db302c9a613", "travel": "0efce446239043176d6d", "combat": "2287b164b90f3c4499ec",
-        "mining": "30ec72401b6026a476fa", "salvage": "f2c25c98f36c82af8382", "cargo": "10a8b44a20af974835a3",
+        "mining": "30ec72401b6026a476fa", "salvage": "f2c25c98f36c82af8382", "cargo": "1e94676150829b0dc899",
         "mission": "3e94563bd1d6d94d5d60", "contracts": "5c13dc3abd7a14d19f85", "refinery": "bfdaa8606e0cecbffa6c",
         "crafting": "5dd5e983533c29c39fae", "selling": "75218c36cb6b7c9b8e6a", "trade": "bbdb460d8895ec7341b1",
         "preflight": "ee6c14451ae0e8f9f54b", "idle": "900c68b17454c94d298b", "reference": "65d8e03f17c960610069"},

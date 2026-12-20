@@ -266,8 +266,8 @@ byte for byte, `tests/test_views_fields.py`, `OwnIsTodays`). Drawn since stage B
 - `law`: null when nothing is lit. `armistice` is true only for the stream's true; `crime` null for 0 and not sent,
   "warn" for 1 and 2, "bad" for 3 to 5. No text of the game is here: whose law it is is Now's `where.law.name` alone.
 - `doors` and `ifcs` (plan T1049 5.3, stage EV) are there only from a model with stage EM's keys. `doors`:
-  `{"text": "OPEN", "tone": "warn"}`, or null with no doors message and while closed and locked; `text` is `OPEN` while
-  a door is open, else `UNLOCKED`, null (the page's `?`) when the word cannot be made; `tone` is `warn` only while the
+  `{"text": "OPEN", "tone": "warn"}`, or null with no doors message and while closed; `text` is `OPEN` while
+  a door is open, null (the page's `?`) when the state is not known (the lock state is never read here: DECISIONS TM-32); `tone` is `warn` only while the
   ship is not landed. `ifcs`: `[{"k": "g_safe", "label": "G-SAFE", "state": "on"}, {"k": "limit", "label": "LIMIT", "state": "off"}]`, the
   lamps of `views.IFCS_BAND`: each is the pilot's switch (the assist's `can`), `on` or `off` (T1083); a lamp whose switch
   the stream does not send is left out; null with none.

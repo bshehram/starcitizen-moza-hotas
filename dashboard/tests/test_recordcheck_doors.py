@@ -1,9 +1,10 @@
 """Stage EM of plan T1049 (its section 8): the binding check of MTQ toggle A, in 5.0's own words.
 
 `recordcheck.BINDINGS` has had the two rules since 4.10, whose stream never sent a door state; 5.0 sends
-both in every frame with a ship [seen 2026-12-19, the first LIVE recording, which holds no press of the
-switch]. Every recording here is invented: the doors CLOSED and LOCKED, js2 button 25 (toggle A up: unlock
-and open) or 26 (down: close and lock) pressed, and what the two readings do after it."""
+both in every frame with a ship [seen 2026-12-19]. The verdict rests on the doors alone: the lock state
+stands still whatever the locks do [seen the same day, a throw each way in the M80]. Every recording here
+is invented: js2 button 25 (toggle A up: unlock and open) or 26 (down: close and lock) pressed, and what
+the two readings do after it."""
 import sys
 import unittest
 from pathlib import Path
@@ -59,9 +60,10 @@ class ToggleA(Case):
         got = self.verdict(OPENED, DOWN, [(900, {"doors_open": "CLOSED"}), (1400, {"doors_locked": "LOCKED"})])
         self.assertEqual((got["verdict"], got["why"]), ("agreed", None))
 
-    def test_down_that_only_locks_agreed(self):
+    def test_the_lock_state_decides_nothing(self):
         got = self.verdict({"doors_open": "CLOSED", "doors_locked": "UNLOCKED"}, DOWN, [(800, {"doors_locked": "LOCKED"})])
-        self.assertEqual((got["verdict"], got["why"]), ("agreed", None))
+        self.assertEqual(got["verdict"], "seen")                       # shut already: nothing to see
+        self.assertEqual({a[0] for b in (UP, DOWN) for a in rule(b)["alts"]}, {"doors_open"})
 
     def test_nothing_moves_differed(self):
         quiet = [(2000, {"speed_mps": 0.0}), (4000, {"decoys": 10}), (6000, {"noise": 5}), (8000, {"noise": 5})]
@@ -70,7 +72,7 @@ class ToggleA(Case):
             self.assertEqual((got["verdict"], got["why"]), ("differed", None), button)
 
     def test_a_change_after_the_window_is_not_agreed(self):
-        got = self.verdict(SHUT, UP, [(recordcheck.WINDOW_MS + 200, {"doors_locked": "UNLOCKED"})])
+        got = self.verdict(SHUT, UP, [(recordcheck.WINDOW_MS + 200, {"doors_open": "OPENED"})])
         self.assertEqual((got["verdict"], got["why"] is None), ("seen", False))
 
     def test_a_throw_to_the_state_they_are_in_is_seen(self):

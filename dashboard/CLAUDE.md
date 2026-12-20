@@ -716,7 +716,11 @@ None of these blocked a commit. Grouped by the part they are in.
   `alerts` (`Vitals:warn`, `Fuel:bad`, `Missile:bad`) beside the reading. The hunger and thirst limits (25 and
   10 percent) and hydrogen's red (10 percent) are ours [verify: the game's own HUD levels are not read].
 - **The band's DOORS and G-SAFE rows are built, not seen** (stage EP2, Dec 19). What the one door state stands
-  for on a ship with ramps (any door, or all) is not known [verify]. Toggle A has not been thrown on 5.0 either: `../reference/ISSUES.md` item 41.
+  for on a ship with ramps (any door, or all) is not known [verify]. It follows toggle A both ways within a second
+  [seen, Dec 19, 4:58 PM, the M80].
+- **The stream's lock state is not shown, nor judged** (the user, Dec 19, 7:40 PM: the page said UNLOCKED in amber with everything locked). `vehicle.state.doors.lock_state` stood still in
+  every recording on 5.0, UNLOCKED on the M80, M60 and Pisces and LOCKED on the Golem, through toggle A's lock too [seen]. The model and the recorder keep it; show it again only once a recording has it
+  change (`views._sx_doors`, DECISIONS TM-32).
 - **The IFCS row shows the pilot's switches since T1083** (`views.IFCS_BAND` = G-SAFE and LIMIT): both lamps read the stream's `.enabled` (`g_safe_available`, `speed_limiter_available`), which followed three presses each of js2 16 and js2 13 within a second, off, on and off [seen, Dec 19, the recording of 2:07 PM]. CIG's comment on `.enabled`, "installed and can be toggled", does not say that; for the other ten assists it is not known whether theirs is a switch too. `.active` is whether the assist acts now: G-safe's goes off in a jump, a boost and with the engines off; the limiter's is on through a jump with the switch off [seen]. DOORS and the two lamps are still not seen on the user's own screen.
 - **What the page showed before:** G-SAFE dark with the switch on in every quantum jump, in each boost and on the ground with the engines off; with the switch off the whole IFCS row went away (Dec 19, 2:14 PM to the end of the flight). LIMIT never. The Ship tab's Assists had `N/I` ("not installed") for both once switched off; they read ON or OFF by the switch now.
 - **Cruise control's `N/I` on the Ship tab is most likely the same mistake** [inferred]: `cruise_available` read False in both Golem flights of Dec 19, and the game binds a cruise toggle on every ship. Left as it is: no recording shows it toggled.
@@ -3077,7 +3081,7 @@ together 2 (counted without the FFB row but in `busy`; with it drawn, every coun
 
 **The band's DOORS and IFCS rows** (plan T1049 stage EP2, Dec 19; DECISIONS VW-69; keys: `STATE.md`, "5.0's fields in
 the band", `doors` and `ifcs`). Two states the rig has no light for, each a second row in a cell that exists: DOORS under
-Lights' word (`bandDoors`: `OPEN` or `UNLOCKED`, amber with the triangle at `warn`, `?` dimmed with a null text, no row while
+Lights' word (`bandDoors`: `OPEN`, and until Dec 19 `UNLOCKED` (TM-32), amber with the triangle at `warn`, `?` dimmed with a null text, no row while
 `doors` is null), IFCS under Pwr's lamps (`bandIfcs`: the list's first two entries as lamps, lit, unlit, or the label with `?`
 and no square, `.lamp--q`; never a tone; no row with none). The page is built for one lamp and for two; how many come is the
 service's (`views.IFCS_BAND`, G-SAFE and LIMIT since T1083). `makeBand` makes both rows once, and each goes into its cell with the first
