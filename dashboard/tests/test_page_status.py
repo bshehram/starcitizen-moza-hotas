@@ -579,8 +579,7 @@ def walk(name, i):
                 for k, x in enumerate(c["lamps"]):
                     x["state"] = ("on", "off", "unknown")[(j + k) % 3]
             elif c["kind"] == "lamp":
-                c["state"] = ("on", "off", "unknown")[j % 3]
-                c["text"] = {"on": "MAJOR FLASHING", "off": "NOMINAL"}.get(c["state"])
+                c["state"], c["text"] = (("on", "MAJOR FLASHING"), ("off", "NOMINAL"), ("on", "MINOR"), ("unknown", None))[j % 4]
                 c["tone"] = (None, "warn", "bad")[j % 3] if c["state"] == "on" else None
             else:
                 c["tone"] = (None, "warn", "bad")[j % 3]

@@ -16,7 +16,7 @@ LEFT_TEXT = (('illegal', '{} illegal'), ('unknown_legality', '{} of unknown lega
              ('not_station', '{} at outposts (--stations-only)'), ('misreads', '{} misreads'))
 FEE_HEAD = 'loading fee, est.'
 FEE_NOTE = ("Loading fee, est.: what the kiosks ask for both ends, from the game's own figures (150 a load, then 30 to 680 "
-            "a box\nof 1 to 32 SCU [game]; that they add up is inferred: a rough figure), in the largest boxes that fit. Not taken off the "
+            "a box\nof 1 to 32 SCU [game]; that they add up is inferred), in the largest boxes that fit. Not taken off the "
             "profit,\nand no fuel is counted (CargoDeck's net counts its own fees and fuel).")   # R-A5, T1079
 
 
