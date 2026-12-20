@@ -3402,7 +3402,7 @@ class PicksRoutes(WiringCase):
 
     def test_guarded_refused_unchanged_then_accepted_over_http(self):
         self.inst.write_log(MINING_CUT)
-        svc = self.make(running=True)
+        svc = self.make(running=True, names=LocationNames.load(config.LOCATIONS_FILE))      # Nyx I's towns (T1081)
         t, out = run_in_thread(svc)
         try:
             run = h.wait_until(lambda: service.read_json(svc.paths.run), 10)

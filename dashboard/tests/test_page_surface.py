@@ -78,7 +78,14 @@ class Mining(_Ground):
                 self.draw("mining", m)
                 self.assertEqual(self.page.js(STANDS), before, "no block of the view's pays, none of its lines")
                 self.assertEqual(self.page.js("Array.from(document.getElementById('view-host').children).slice(0, 3).map((n) => n.dataset.key)")[1], "ground")
-                self.assertIn("Ground within 15 km of Baltz's Main SiteRocky Hold", self.page.js(TEXT % json.dumps(".grnd:not(.is-cut)")))
+                # two picks keep their best spots, which stand since a long range wraps in the card (T1081): the strip, before
+                # every line of the cards in the order of giving way, pays for them
+                two = ores == ("Copper", "Torite")
+                self.assertEqual(self.page.js("document.querySelectorAll('.bsl:not(.is-cut)').length") > 0, two or ores == ("Gold",))
+                self.assertEqual(self.page.js("!!document.querySelector('.grnd:not(.is-cut)')"), not two)
+                if two:
+                    continue
+                self.assertIn("Ground near Baltz's Main SiteRocky Hold", self.page.js(TEXT % json.dumps(".grnd:not(.is-cut)")))
                 marked = self.page.js("Array.from(document.querySelectorAll('.grnd .scan__k--target')).map((n) => n.textContent)")
                 self.assertEqual(sorted(marked), sorted(o for o in ores if o not in ("Torite", "Iron")))
                 self.bad(".grnd, .grnd *")
@@ -112,6 +119,7 @@ class NowAndTravel(_Ground):
         for where in (m["where"], None):                         # the stream's planet with the log's town; the log alone
             self.draw("now", dict(m, where=where))
             self.assertEqual(self.page.js(TEXT % json.dumps(".place__name")), "Near Baltz's Main Site")
+            self.assertEqual(self.page.js(TEXT % json.dumps(".now__place .cap")), "You are")       # not "You are at" "Near ..."
             self.assertEqual(self.page.js(TEXT % json.dumps(".place__sub")), "Rocky Hold, Eastern Expanse, Nyx I")
         self.assertEqual(self.page.js("Array.from(document.querySelector('.now__site .hblk__h').children).slice(0, 2).map((n) => n.textContent)"),
                          ["Near Baltz's Main Site", "Rocky Hold"])          # T1081: the map's name, the town's own after it

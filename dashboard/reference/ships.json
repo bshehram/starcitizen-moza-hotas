@@ -3,7 +3,7 @@
     "build": "5.0.205.33738",
     "change": "13468618",
     "generated": "2026-12-19",
-    "generator": "cb1661a7a3b5",
+    "generator": "5ef66f64a0bf",
     "inputs": "148fd66b6afb",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in ships.hand.json)",
     "sources": {

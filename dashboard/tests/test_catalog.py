@@ -43,7 +43,9 @@ MINING_CUT = h.RUN_A.read_bytes()[:10756]
 # lists of three spots (none, Stanton, Pyro, Nyx first): 163,826 bytes, 161,613 with no price table, of
 # which the lists are 117,779. T544 stage M (Dec 9) added each pickable ore's `modules`: 167,108 bytes with
 # stage R's first mining.json (this PC's prices), of which the 33 blocks are 5,042; the bound is unchanged.
-MEASURED_BYTES = 163826
+# T1081 (Dec 19) added Nyx I's second level, its 99 towns and the 634 sites the search finds: 227,992 bytes, of
+# which the level is 41,582 (the sites 26,975); the bound is that and a quarter more again.
+MEASURED_BYTES = 227992
 SIZE_BOUND = MEASURED_BYTES * 5 // 4
 
 
@@ -1250,8 +1252,9 @@ class RealTable(unittest.TestCase):
                     self.assertLessEqual(len(s["ores"]), 60)
 
     def test_the_size(self):
-        """T7: measured 45,295 bytes on 2026-12-05 after stage PG, and 163,826 on 2026-12-09 with T534's best
-        spots (with this PC's prices.json); the bound is that and a quarter more."""
+        """T7: measured 45,295 bytes on 2026-12-05 after stage PG, 163,826 on 2026-12-09 with T534's best
+        spots, and 227,992 on 2026-12-19 with Nyx I's towns and sites (T1081; with this PC's prices.json); the bound
+        is that and a quarter more."""
         self.assertLess(len(self.data), SIZE_BOUND)
         self.assertGreater(len(self.data), 20000, "nothing missing")
 

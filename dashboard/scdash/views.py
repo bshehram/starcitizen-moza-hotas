@@ -1942,18 +1942,20 @@ def _ground_here(ctx, spot):
 
 def _ore_ground(ctx, spot, ore, here):
     """Where an ore stands, for its card at a ground spot: near the town known, the largest of its grounds and its share
-    there ("arid ground, 87% near Baltz's Main Site (Rocky Hold)", "no arid ground near ..."), else `bestspots.ground_text`."""
+    there ("arid ground, 87% near Baltz's Main Site", "no arid ground near ..."), else `bestspots.ground_text`. The town
+    by the name the star map shows alone (T1081): its own stands at the view's head, and the card has no room for both."""
     if not here:
         return bestspots.ground_text(ctx.ref, spot, ore, 2)
     grounds = here["of"]["grounds"]
     keys = [k for k in here["of"]["ores"].get(ore) or [] if grounds[k].get("kind") != "tag"]
     if not keys:
         return bestspots.ground_text(ctx.ref, spot, ore, 2)
+    near = here["town"]["map"] or here["town"]["name"]
     best = max(keys, key=lambda k: (here["ground"].get(k, 0.0), k))
     share = here["ground"].get(best, 0.0)
     if share < GROUND_LEAST:
-        return "no %s ground near %s" % (" or ".join(str(grounds[k].get("name")) for k in keys), _near_town(here["town"]))
-    return "%s ground, %d%% near %s" % (grounds[best].get("name"), round(share * 100), _near_town(here["town"]))
+        return "no %s ground near %s" % (" or ".join(str(grounds[k].get("name")) for k in keys), near)
+    return "%s ground, %d%% near %s" % (grounds[best].get("name"), round(share * 100), near)
 
 
 def _near_town(town):
@@ -1985,7 +1987,7 @@ def _ground_block(ctx, spot, marked):
     if not rows:
         return None
     town = here["town"]
-    made = {"title": "Ground within 15 km of %s" % (town["map"] or town["name"]), "rows": rows}
+    made = {"title": "Ground near %s" % (town["map"] or town["name"]), "rows": rows}
     return dict(made, town=town["name"]) if town["map"] else made
 
 
@@ -1999,7 +2001,7 @@ GROUND_LINE = 108                      # what one line of Travel's list holds in
 
 def _ground_lines(ctx, spot, ores):
     """Where the ores `ores` stand at a ground spot, a line each; None at any other spot. Near a town known, how much of
-    its land is their ground ("Copper: arid ground, 87% near Baltz's Main Site (Rocky Hold)"). From farther off, where to
+    its land is their ground ("Copper: arid ground, 87% near Baltz's Main Site"). From farther off, where to
     go, by the names the star map shows (T1081): the towns good for all of them ("For Copper and Torite: Spooner's
     Operations (Blackburn Range), arid 100%, granite 1 93%; ..."), then each ground's towns ("Copper on arid ground:
     Spooner's Operations (Blackburn Range), ..."), ores of one ground on one line."""

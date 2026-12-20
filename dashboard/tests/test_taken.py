@@ -66,7 +66,7 @@ class Words(TC.TablesCase):
         r = self.row(TC.FAM)
         self.assertEqual(r["taken"], {
             "text": "Guild hall board, some in the mobiGlas",
-            "hall": "2 of 7 at a guild hall on Zulu I (3 towns): Example Mercenaries board; 5 in the mobiGlas",
+            "hall": "2 of 7 at a guild hall on Zulu I (3 on the map, such as Site 0): Example Mercenaries board; 5 in the mobiGlas",
             "job": "job: same town, Zulu I", "where": "indoors on 1, in the open on 1"})
         self.assertEqual(r["taken_at"], ["mobiGlas", "Guild board"])
         self.assertEqual(r["guild"], {"name": "Example Mercenaries", "rank": "none to Contractor (1,550)", "rank_min": 0,
@@ -76,7 +76,7 @@ class Words(TC.TablesCase):
         r = self.row(TC.FAM_FOOT)
         self.assertEqual(r["taken"], {
             "text": "Guild hall: Example Mercenaries board",
-            "hall": "Take it at a guild hall on Zulu I (3 towns): Example Mercenaries board",
+            "hall": "Take it at a guild hall on Zulu I (3 on the map, such as Site 0): Example Mercenaries board",
             "job": "job: same town, Zulu", "where": "indoors on 1, partly indoors on 1, ? on 1"})
         self.assertEqual(r["taken_at"], ["Guild board"])
         self.assertEqual((r["guild"]["rank"], r["guild"]["rank_min"], r["guild"]["rep"]),
@@ -85,7 +85,7 @@ class Words(TC.TablesCase):
     def test_a_notice_board_and_the_mobiglas(self):
         n, m = self.row(TC.FAM_NONE), self.row(TC.FAM_GROUP)
         self.assertEqual((n["taken"]["text"], n["taken"]["hall"], n["taken"]["job"], n["taken"]["where"], n["taken_at"], n["guild"]),
-                         ("Guild hall: notice board", "Take it at a guild hall on Zulu I (3 towns): notice board",
+                         ("Guild hall: notice board", "Take it at a guild hall on Zulu I (3 on the map, such as Site 0): notice board",
                           "job: same region", None, ["Notice board"], None))
         self.assertEqual((m["taken"], m["taken_at"], m["guild"]), (None, ["mobiGlas"], None))
 
@@ -115,7 +115,7 @@ class Words(TC.TablesCase):
         self.assertEqual((card("Easy")["taken"], card("Easy")["guild"]), (None, None))
         mid = card("Medium")
         self.assertEqual((mid["taken"]["hall"], mid["taken"]["job"], mid["taken"]["where"]),
-                         ("1 of 3 at a guild hall on Zulu I (3 towns): Example Mercenaries board; 2 in the mobiGlas",
+                         ("1 of 3 at a guild hall on Zulu I (3 on the map, such as Site 0): Example Mercenaries board; 2 in the mobiGlas",
                           "job: same town", "indoors"))
         self.assertEqual((mid["guild"]["rank"], mid["guild"]["rep"]), (None, "+50 Example Mercenaries"))
         self.assertEqual(card("Hard")["guild"]["rank"], "none to Contractor (1,550)")

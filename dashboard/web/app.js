@@ -2309,8 +2309,9 @@
      place cell as it was. `name`, `system` and `law.name` are texts the game sent, already cleaned and cut by the
      service: they are drawn as text nodes, whole in their titles. On foot this line is the only place the two marks
      show: the band is not drawn there. */
+  const youAre = (name) => (/^Near /.test(name) ? "You are" : "You are at");      // T1081: "You are", "Near Baltz's Main Site"
   function whereBlock(w) {
-    return h("div", "now__place", cap("You are at"), lead("p", "place__name", w.name, "name", 2),
+    return h("div", "now__place", cap(youAre(w.name)), lead("p", "place__name", w.name, "name", 2),
              pkStr(w.system) ? h("p", "place__sub", t("span", "place__sys", w.system, 1)) : null, lawLine(pkObj(w.law)));
   }
   /* The law line: the key and the jurisdiction (neither without a name), the armistice lamp (only when lit), then the
@@ -2376,7 +2377,7 @@
         row.appendChild(whereBlock(d.game));             // the stream's place wins over the log's while it is fresh
       } else {
         const where = d.loc ? (d.loc.name || d.loc.short) : (d.where && d.where.text);
-        row.appendChild(h("div", "now__place", cap(d.loc ? "You are at" : "Where"),
+        row.appendChild(h("div", "now__place", cap(d.loc ? youAre(where) : "Where"),
                           lead("p", "place__name", where || "Not known yet", "name", 2),
                           d.loc && d.loc.body ? t("p", "place__sub", pkStr(d.loc.region) ? d.loc.region + ", " + d.loc.body : "Near " + d.loc.body) : null));
       }

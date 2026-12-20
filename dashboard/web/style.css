@@ -2619,7 +2619,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 
 /* what stands around here (T1075): the grounds near a town of Nyx I, in a line that wraps between them */
 .grnd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-5); padding: 0 var(--s-5); min-width: 0; }
-.grnd__t { color: var(--c-accent); }
+.grnd__t .cap { color: var(--c-accent); }
 /* T1081: a town of a planet's ground stands under its main site's name, the one the star map shows; its own name small after it */
 .site__town { margin-left: var(--s-3); color: var(--c-text-3); font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi);
               letter-spacing: 0; text-transform: none; }

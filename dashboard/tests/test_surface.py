@@ -167,8 +167,8 @@ class MiningThere(unittest.TestCase):
         self.assertEqual(rows["arid"]["share"], "87%")
         self.assertEqual([o["name"] for o in rows["arid"]["ores"]], ["Aluminum", "Copper"])
         text = {o["name"]: o["tier_text"] for o in m["ores"]}
-        self.assertTrue(text["Copper"].endswith("arid ground, 87% near Baltz's Main Site (Rocky Hold)"), text["Copper"])
-        self.assertTrue(text["Torite"].endswith("no granite 1 ground near Baltz's Main Site (Rocky Hold)"), text["Torite"])
+        self.assertTrue(text["Copper"].endswith("arid ground, 87% near Baltz's Main Site"), text["Copper"])
+        self.assertTrue(text["Torite"].endswith("no granite 1 ground near Baltz's Main Site"), text["Torite"])
         names = [o["name"] for o in m["ores"]]
         self.assertLess(names.index("Copper"), names.index("Torite"))         # what stands here comes first
 
@@ -184,7 +184,7 @@ class MiningThere(unittest.TestCase):
         log = Log()
         log.down()
         g = self.model(log, "Copper", "Torite")["ground"]
-        self.assertEqual((g["title"], g["town"]), ("Ground within 15 km of Baltz's Main Site", "Rocky Hold"))
+        self.assertEqual((g["title"], g["town"]), ("Ground near Baltz's Main Site", "Rocky Hold"))
         self.assertEqual([(r["ground"], r["share"]) for r in g["rows"]], [("granite 2", "100%"), ("arid", "87%"), ("balanced", "13%")])
         self.assertEqual([o["name"] for r in g["rows"] for o in r["ores"] if o["picked"]], ["Copper"])
 
@@ -379,10 +379,10 @@ class MapNames(unittest.TestCase):
         self.assertEqual((place["spot"], place["name"], place["from"]), ("nyx-i", "Nyx I", "pick"))
         self.assertEqual((place["town"]["map"], place["town"]["name"]), ("Burchard's Main Site", "Liar's Ford"))
         m = views.mining_view(ctx)
-        self.assertEqual((m["ground"]["title"], m["ground"]["town"]), ("Ground within 15 km of Burchard's Main Site", "Liar's Ford"))
+        self.assertEqual((m["ground"]["title"], m["ground"]["town"]), ("Ground near Burchard's Main Site", "Liar's Ford"))
         self.assertEqual(m["where"], "Burchard's Main Site (Liar's Ford), Nyx I \u00b7 place picked by hand")
         self.assertTrue(next(o["tier_text"] for o in m["ores"] if o["name"] == "Copper").endswith(
-            "arid ground, 100% near Burchard's Main Site (Liar's Ford)"))
+            "arid ground, 100% near Burchard's Main Site"))
         log = Log()                                   # in another town: what they picked stands, not where the log has them
         log.down()
         self.assertEqual(views.mining_view(self.pick(log, "liar-s-ford"))["ground"]["town"], "Liar's Ford")

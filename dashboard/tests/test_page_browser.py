@@ -7691,7 +7691,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         self.until("!!document.querySelector('#layer .places .seg')", "the chooser")
         self.js("Array.from(document.querySelectorAll('#layer .seg__b')).find((b) => b.textContent.startsWith('Nyx')).click()")
         time.sleep(SETTLE)
-        self.click_words("#layer .pgroups", ".spot", "Nyx I")
+        self.click_words("#layer .pgroups", ".spot b", "Nyx I")
         self.until("!!document.querySelector('#layer .gtowns')", "its towns")
         self.assertEqual(self.posts(), [], "opening it picks nothing")
         self.assertEqual(self.js("document.querySelectorAll('#layer .seg--wrap .seg__b').length"), 8)
