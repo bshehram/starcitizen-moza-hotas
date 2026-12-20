@@ -301,7 +301,7 @@ class PayloadTest(unittest.TestCase):
             for name in pickgroups.GROUP_NAMES:
                 self.assertEqual(b[name], pickgroups.empty_group(name), "a block without them: nothing picked")
             self.assertIsNone(b["pin"])
-            self.assertEqual(b["catalog_revs"], {"contracts": None, "goods": None, "blueprints": None})
+            self.assertEqual(b["catalog_revs"], {"contracts": None, "goods": None, "blueprints": None, "shops": None})
         with mock.patch.object(board, "_build", side_effect=RuntimeError("x")):
             failed = board.build(log.st, None, None, log.t)["picks"]
         self.assertEqual(failed, picks.empty_block())
@@ -332,7 +332,7 @@ class PayloadTest(unittest.TestCase):
     def test_catalog_revs_come_from_the_hint_bounded(self):
         log = Log()
         b = build(log, None, None, {"catalog_revs": {"contracts": "a41c07", "goods": "x" * 65, "blueprints": 5}})
-        self.assertEqual(b["catalog_revs"], {"contracts": "a41c07", "goods": None, "blueprints": None})
+        self.assertEqual(b["catalog_revs"], {"contracts": "a41c07", "goods": None, "blueprints": None, "shops": None})
         self.assertEqual(build(log, None, None, {"catalog_revs": "x"})["catalog_revs"]["contracts"], None)
 
     def test_a_key_the_table_lacks_is_left_out_and_counted_the_stored_list_untouched(self):
