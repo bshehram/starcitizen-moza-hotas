@@ -36,9 +36,8 @@ is not known, which closes the gate; the loop never ends by an exception.
 **Files** (all in the data folder, `ffb/data/` unless `--data` says otherwise): `lock` (held open
 for the process's life: a second `run` exits with 3, R10), `stop` (the `stop` command's request),
 `status.json` (section 5.7, R29, written whole through a temporary file at each state change and
-every 2 s, removed when the service ends), `settings.json` (section 5.6, R31), `learned.json`
-(touchdown's rest heights), `log/scffb-YYYYMMDD.log`
-and `log/effects-YYYYMMDD.jsonl` (R30, trimmed to 14 days and 20 MB), `trace/` (`--trace`, R33).
+every 2 s, removed when the service ends), `settings.json` (section 5.6, R31),
+`log/scffb-YYYYMMDD.log` and `log/effects-YYYYMMDD.jsonl` (R30, trimmed to 14 days and 20 MB), `trace/` (`--trace`, R33).
 
 **Why there is no stream** (plan T981 stage A5): while the state is `waiting` / `stream`, the
 stream's `why()` is asked at most every WHY_S, and its word (`refused` or `off in game`, the reader's
@@ -78,6 +77,9 @@ newest change among the six or null}`, or null when the effects keep none; since
 13.16.6 the eleven new Inputs fields (in `inputs`, as every field of `model.FIELDS`) and, beside
 `load` and `q`, `tunnel` (true while the effects hold a tunnel open, `effects.State.tunnel` not
 null), `tunnel_g` (the tunnel bed's filtered G, `.tunnel_g`, or null) and `rush` (`.rush_on`);
+since T1082 (Dec 19, 2026) `op_mode` in `inputs` (the ship's own operator mode) and, beside `knob`,
+`mode` (the seat's mode the effects used: `guns`, `missiles`, `scan`, `mining`, `salvage`, `none` for
+a mode with no detent, or null) and `mode_from` (`stream`, the ship's word, or `knob`);
 and, on every tick while the state is `active`, a line `{"t", "stick", "torque"}`: the AB6's X and
 Y (0 to 1, null for one not readable) and the newest motor torque reading per axis, which the
 service asks of the base (`Governor.torque()`) only with `--trace`, at most every TORQUE_S, while
@@ -142,15 +144,13 @@ TRACE_RE = re.compile(r"trace-(\d{8})-(\d{6})\.jsonl")   # the trace's name; not
 # effects used, 0.0002 % of torque at a size of 30; the reader judges a line within half a unit of
 # the last place of a floor as at it (`flight.py`).
 LOAD_PLACES = 5
-LEARN_STEP_M = 0.05             # learned.json saved when a rest height moves more than this
-MAX_LEARNED_BYTES = 64 * 1024
 STOP_WAIT_S = 15.0              # `stop` waits this long for the lock (an open can take 5 s)
 TORQUE_S = 0.2                  # with --trace, the base's torque read at most this often (R60)
 LOCK_TRIES, LOCK_WAIT_S = 3, 0.2
 REPLAY_TAIL_S = 1.0
 DRY_KEEP_CALLS = 1000           # the dry FakeBase's record is cut to this many calls
 
-LOCK, STOP, STATUS, SETTINGS, LEARNED = "lock", "stop", "status.json", "settings.json", "learned.json"
+LOCK, STOP, STATUS, SETTINGS = "lock", "stop", "status.json", "settings.json"
 # A fixed word, or a schema enum name; the one suffix " (dropped)" is allowed for the effect log's
 # line of a cue the chooser dropped (plan section 13.16.5), and nothing else with a parenthesis.
 DROPPED = " (dropped)"
@@ -159,6 +159,7 @@ INVALID_LINE = ("scffb: the settings file is not valid; nothing was changed "
                 "(deleting it gives the defaults)")
 # The trace's `tools` (plan section 13.10.6): the six firing beliefs of section 13.10.5, the mining
 # laser's first and the salvage five in that section's order, and the words of their changes.
+TRACE_MODES = {effects.NO_TOOL: "none", 1: "guns", 2: "missiles", 3: "scan", 4: "mining", 5: "salvage"}
 TOOL_BELIEFS = ("laser", "focused", "left", "right", "disintegrate", "fracture")
 BELIEF_WHYS = ("press", "release", "type", "mode", "seat", "lost", "speed")
 
@@ -322,33 +323,6 @@ def _import_moza():
 def live_base():
     """MOZA's base: the only place this service imports `moza` (R33)."""
     return _import_moza().MozaBase()
-
-
-# --- learned.json -------------------------------------------------------------------------------
-
-def load_learned(path):
-    """{class: height} from learned.json, or {} for a missing or broken file; `effects.State`
-    drops every entry that is not a class name and a height (plan section 5.6)."""
-    try:
-        p = Path(path)
-        if p.is_symlink() or not p.is_file():
-            return {}
-        with open(p, "rb") as fh:
-            data = fh.read(MAX_LEARNED_BYTES + 1)
-        if len(data) > MAX_LEARNED_BYTES:
-            return {}
-        obj = json.loads(data.decode("utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return {}
-    if not isinstance(obj, dict) or obj.get("schema") != 1 or not isinstance(obj.get("rest_alt"), dict):
-        return {}
-    return effects.State(rest_alt=obj["rest_alt"]).learned()
-
-
-def _learned_moved(before, now):
-    if set(before) != set(now):
-        return True
-    return any(abs(now[k] - before[k]) > LEARN_STEP_M for k in now)
 
 
 # --- the logs (R30) -------------------------------------------------------------------------------
@@ -544,11 +518,13 @@ def trace_line(inputs, state, why, flags, rig=None, effects_state=None, knob=Non
     tools' beliefs (`trace_tools`); since section 13.16.6 `tunnel` (whether the effects hold a
     tunnel open: `effects.State.tunnel` is not None), `tunnel_g` (the tunnel bed's filtered G,
     `.tunnel_g`, or None) and `rush` (`.rush_on` is True), read from the effects' state the way
-    `load` is."""
+    `load` is; since T1082 `mode`, the seat's mode the effects used (TRACE_MODES' word), and
+    `mode_from`, what gave it ("stream", the ship's own word, or "knob")."""
     held = flags.knob
     fire = getattr(effects_state, "fire_mode", None)
     load = getattr(effects_state, "load", None)
     tunnel_g = getattr(effects_state, "tunnel_g", None)
+    source = getattr(effects_state, "mode_from", None)
     obj = {"t": inputs.t, "inputs": {f: getattr(inputs, f) for f in model.FIELDS},
            "state": state, "why": why,
            "flags": {"switch": flags.switch,
@@ -563,6 +539,8 @@ def trace_line(inputs, state, why, flags, rig=None, effects_state=None, knob=Non
            "tunnel_g": round(float(tunnel_g), 3) if _number(tunnel_g) else None,
            "rush": getattr(effects_state, "rush_on", False) is True,
            "knob": knob if _is_int(knob) and 1 <= knob <= len(limits.KNOB_DETENTS) else None,
+           "mode": TRACE_MODES.get(getattr(effects_state, "mode", None)),
+           "mode_from": source if source in (effects.FROM_SHIP, effects.FROM_KNOB) else None,
            "tools": trace_tools(effects_state)}
     return json.dumps(obj, separators=(",", ":")) + "\n"
 
@@ -622,13 +600,12 @@ class Service:
             lambda port, running: sources.Stream(port, running, say=lambda text: self.logs.line("stream: %s" % text)))
         if make_base is None:
             make_base = (lambda: FakeBase(clock, info=DRY_INFO)) if self.dry else live_base
-        self.paths = {name: self.data / name for name in (LOCK, STOP, STATUS, SETTINGS, LEARNED)}
+        self.paths = {name: self.data / name for name in (LOCK, STOP, STATUS, SETTINGS)}
         self.logs = Logs(self.data / "log", wall)
         self.settings, self.settings_word = settings_mod.DEFAULTS, "default"
         self._stamp = None
         self.model = model.Model()
-        self._learned = load_learned(self.paths[LEARNED])
-        self.effects_state = effects.State(rest_alt=self._learned)
+        self.effects_state = effects.State()
         self.device = make_base()
         self.governor = governor.Governor(self.device, clock, state=self.effects_state)
         self.rig = self.stream = None
@@ -685,7 +662,6 @@ class Service:
 
     def shutdown(self):
         self._to_idle()
-        self._save_learned(force=False)
         self.logs.line("end cpu=%.3f mono=%.3f" % (self.cpu(), self.clock()))
         self._close_trace()
         _unlink(self.paths[STATUS])
@@ -979,7 +955,6 @@ class Service:
         if result.state == "fault" and self.base_open:
             self._close_base()
         self._log_effects(result, now)
-        self._save_learned()
         rig = (looks or {}).get("rig_now")
         fh = self._trace_fh                      # open while the game runs, with --trace
         if self.trace and fh is not None:
@@ -1095,16 +1070,6 @@ class Service:
                 why = item.get("why")
                 out.append((effect, why if isinstance(why, str) else ""))
         return out
-
-    def _save_learned(self, force=False):
-        now = self.effects_state.learned()
-        if not (force or _learned_moved(self._learned, now)):
-            return
-        try:
-            write_whole(self.paths[LEARNED], json.dumps({"schema": 1, "rest_alt": now}) + "\n")
-            self._learned = now
-        except OSError as exc:
-            self.logs.line("learned write failed %s" % type(exc).__name__)
 
     def _close_stream(self):
         """The stream closed. Never raises."""
@@ -1231,7 +1196,7 @@ def _replay_items(path):
 
 def replay(path, cfg=None):
     """Run a trace through the effects and the governor onto a FakeBase at the file's own times, a
-    tick every TICK_S, with every flag that allows play; the base's calls, as lines. A fresh effects state: nothing learned is used."""
+    tick every TICK_S, with every flag that allows play; the base's calls, as lines."""
     items = _replay_items(path)
     if not items:
         return []

@@ -199,11 +199,19 @@ class PlanetSeen(Event):            # `<Planet CPU Maps Loaded> Planet '<name>' 
 @_event("site_loaded")
 class SiteLoaded(Event):            # `<InitializeSlotMetadata_..> Harvestable Slot Host [location_... (<name>)][<id>]`:
     site: str                       # the game loads a site of a planet's ground around the player (T1074)
+    entity: Optional[str] = None    # its entity's number, which a quantum target to it is logged as (T1080)
 
 
 @_event("town_zone")
 class TownZone(Event):              # `... in zone cluster_... (<name>)`: somebody or something in a town of the
     town: str                       # planet's ground, near enough to be simulated here; who it is is not kept (T1074)
+    entity: Optional[str] = None    # the town's entity number, where the line gives it (T1080)
+
+
+@_event("entity_named")
+class EntityNamed(Event):           # `... Harvestable Slot Host [<name>][<id>]`, `... into zone host id = <id> name = <name>`:
+    name: str                       # a container's entity name beside its number, any name; the state keeps those that
+    entity: str                     # are places (T1080). It never says the user is there.
 
 
 @_event("ship_retrieved")
@@ -652,7 +660,7 @@ EVENT_TYPES = {cls.kind: cls for cls in [
     SessionStart, GameVersion, Joystick, Login, Character, ProfileLoaded, FrontEnd, Connecting,
     StreamAnnounced, StreamStopped, JoinServer, Spawned, Disconnected, Quit, QuantumTarget, RouteStart, RouteFuel,
     QuantumArrived,
-    InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, PlanetSeen, SiteLoaded, TownZone, ShipRetrieved, SeatLeft,
+    InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, PlanetSeen, SiteLoaded, TownZone, EntityNamed, ShipRetrieved, SeatLeft,
     VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, BodyReceived, ItemDrawn, ItemHead,
     ItemStowed, MissionEnded,
     ObjectiveUpserted, MissionEndedPush, CargoDeck, HostileTerritory, MissionMarker,
@@ -807,8 +815,11 @@ CELLS_RE = re.compile(r"^\s*(\d+) .{0,300}?name: (\S{1,200})")
 TERRAIN_RE = re.compile(r"Planet (\S{1,200}) invalidated")
 # T1074: a planet laid out in one file (Nyx I). Its sites' names hold spaces and end in a name in brackets.
 PLANET_RE = re.compile(r"Planet '([A-Za-z0-9_]{1,100})' \(entity (\d{1,20})\)")
-SITE_RE = re.compile(r"Harvestable Slot Host \[((?:location|cluster|sector)_[^\[\]]{1,200})\]\[")
-ZONE_RE = re.compile(r"\bzone (?:host id = \d{1,20} name = )?(cluster_[a-z0-9_ ]{1,120}\([^()\[\]]{1,100}\))")
+SITE_RE = re.compile(r"Harvestable Slot Host \[((?:location|cluster|sector)_[^\[\]]{1,200})\]\[(\d{1,20})?")
+ZONE_RE = re.compile(r"\bzone (?:host id = (\d{1,20}) name = )?(cluster_[a-z0-9_ ]{1,120}\([^()\[\]]{1,100}\))")
+HOST_RE = re.compile(r"Harvestable Slot Host \[([A-Za-z0-9_.\-]{1,200})\]\[(\d{1,20})\]")
+ZONE_HOST_RE = re.compile(r"\bzone host id = (\d{1,20}) name = "
+                          r"([A-Za-z0-9_.\-]{1,200}(?: \([^()\[\]]{1,100}\)(?:-\d{1,6})?)?)")
 OWNER_RE = re.compile(r"^.*?'s\s+(\S.*)$", re.S)     # "<owner>'s XL Hangar": the owner is dropped
 TEAM_GROUPS_RE = re.compile(r"(?:\[[^\[\]]*\])+")
 MAX_TEXT = 2048           # a record's text, before any pattern (the longest real line: 1,181 bytes)
@@ -1041,13 +1052,19 @@ def _h_planet(rec, base):
 def _h_site(rec, base):
     m = SITE_RE.search(rec.text)
     if m:
-        return SiteLoaded(*base, m.group(1))
+        return SiteLoaded(*base, m.group(1), m.group(2))
+    m = HOST_RE.search(rec.text)
+    if m:
+        return EntityNamed(*base, m.group(1), m.group(2))
 
 
 def _h_town_zone(rec, base):
     m = ZONE_RE.search(rec.text)
     if m:
-        return TownZone(*base, m.group(1))
+        return TownZone(*base, m.group(2), m.group(1))
+    m = ZONE_HOST_RE.search(rec.text)
+    if m and not m.group(2).endswith("_" + m.group(1)):       # `<class>_<its own number>`: a ship or an item, no place
+        return EntityNamed(*base, m.group(2), m.group(1))
 
 
 def _h_spawn_info(rec, base):

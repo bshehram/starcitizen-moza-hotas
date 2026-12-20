@@ -46,7 +46,7 @@ from collections import deque
 from . import config
 from . import law
 from . import refdata
-from .names import LocationNames, marker_vehicle, norm
+from .names import UNNAMED, LocationNames, marker_vehicle, norm
 from .words import GAP, GAP_CHARS, bare, spaces
 from .words import clean_all, clean_text, duration, iso, money, scu, ship_class
 
@@ -83,7 +83,8 @@ MAX_SITES_SEEN = 60            # the newest sites the game loaded that count as 
 SITE_KEEP_S = 300.0            # on entering another region, sites loaded longer ago than this no longer count
 TOWN_LEAST = 5                 # a town needs this many of those sites, and TOWN_LEAD times the next town's
 TOWN_LEAD = 2
-MAX_PLANETS = 64               # planets whose number in this session's log is remembered
+MAX_ENTITIES = 2000            # places whose entity number in this session's log is remembered (T1080)
+MAX_UNNAMED = 20               # feed lines that say "an unnamed place", kept until its name comes
 MAX_GROUND_IDS = 400           # numbers of a planet's regions, towns and sites remembered
 
 GAME_STATES = ("not_running", "menu", "in_game", "ended")
@@ -455,12 +456,16 @@ class State:
         self.near = None
         self.zone = {"jurisdiction": None, "armistice": None, "monitored": None, "monitored_down": None,
                      "t": None}
-        # T1074: `planets`, the log's number of each planet it loaded -> its code (`planet_seen`); `surface`,
-        # where the user is on a planet laid out in one file, or None away from one: {"planet": its code, "t",
-        # "stack": the numbers of the region, town and site the user is in, outermost first}. The log gives
-        # those numbers as the user moves, never the names: `_ground_ids` (number -> code) is worked out from
-        # `_sites`, the newest sites the game loaded around the user (`_name_ground`).
-        self.planets = {}
+        # T1080: `entities`, the entity number of each place this session's log has named beside its number -> its
+        # code (None: two places of one number), for a quantum target logged as the number alone (`_learn_entity`);
+        # `_unnamed`, the feed lines that call a place by such a number before its name came: [(number, line)].
+        self.entities = {}
+        self._unnamed = deque(maxlen=MAX_UNNAMED)
+        # T1074: `surface`, where the user is on a planet laid out in one file, or None away from one: {"planet":
+        # its code, "t", "stack": the numbers of the region, town and site the user is in, outermost first, "at":
+        # the code of the site they jumped to, while the numbers allow it (T1080)}. The log gives those numbers
+        # as the user moves, never the names: `_ground_ids` (number -> code) is worked out from `_sites`, the
+        # newest sites the game loaded around the user (`_name_ground`).
         self.surface = None
         self._sites = deque(maxlen=MAX_SITES_SEEN)
         self._close_by = {}
@@ -562,6 +567,8 @@ class State:
             lines.append(line)
             if ev.kind == "quantum_target" and self.quantum and self.quantum["offset"] == ev.offset:
                 self.quantum["_line"] = line          # the route and fuel fill it in later
+            elif ev.kind == "quantum_arrived" and self.location and UNNAMED in text:
+                self._unnamed.append((self.location["code"], line))      # its name may come later (T1080)
         k = 0
         for line in lines:                            # ids: the offset and the order within it
             if "id" not in line:
@@ -1186,7 +1193,7 @@ class State:
             loc and loc["docked"] and loc["left"] is None
             and self.names.place(loc["code"]) == self.names.place(code))
         self.location = {"code": code, "how": how, "t": ev.t, "docked": docked,
-                         "id": loc_id, "left": None}
+                         "id": loc_id, "left": None, "by": None}     # `by`: `_inside_changed`
         self._drop_far_body(code)
         self._stay_seen(ev.t, arrival)
         self.codes.add(code)
@@ -1207,10 +1214,21 @@ class State:
     # a city, and stays 0 in flight); `d` is a zone inside it and changes when walking from New
     # Babbage's city to a sub-location while `b` stays the same. So the landing id is the place,
     # and `RequestLocationInventory`, logged just after, names it.
+    # T1080: both numbers are worked out from the star map (`names.by_number`), so the place is named by this line
+    # alone: at sign-in up to 30 s before `RequestLocationInventory`, and where that line came minutes later or never
+    # (Levski on Dec 19, 2026, 6 min 26 s; 15 of 121 logs' landings) [seen]. A number the table does not know names
+    # nothing; a code the log itself has given for a landing id stands before the table's.
     def _on_inventory_location(self, ev):
         out = self._landing_changed(ev)
+        inside = self._inside_changed(ev)
+        if out and inside:                         # two steps in one line: out of a landing, into another place
+            self._extra_lines.append(self._line(ev, ev.kind, *out))
         ground = self._ground_moved(ev)
-        return out or ground
+        return inside or out or ground
+
+    def _landing_code(self, number):
+        """The code of the place a landing id stands for: the log's own pair, else the star map's, else None."""
+        return self._loc_ids.get(number) or self.names.place_at(number)
 
     def _landing_changed(self, ev):
         # PLAN T277 §4.9 (round 4): whether this landing was made in play, judged at this line's
@@ -1240,7 +1258,7 @@ class State:
                 self.stay = None                   # the location is left: the stay ends
                 return MAJOR, "Left %s" % self._place(loc["code"])
             return None
-        code = self._loc_ids.get(ev.landing_to)
+        code = self._landing_code(ev.landing_to)
         if code:
             self._last_inv = code
         if loc and loc["docked"] and loc["left"] is None and (
@@ -1251,6 +1269,34 @@ class State:
         if code:
             return self._arrive(ev, code, "inventory", True, ev.landing_to)
         return None
+
+    def _inside_changed(self, ev):
+        """T1080: a place with no landing of its own (an asteroid base, Security Post Kareah, an outpost's homestead):
+        `Landing [0]` with the place's number as the `Location`, which changes again on leaving it [seen: 20 stays of
+        13 s to 28 min in 121 logs]. The user is at it, not docked. These zones are small: a ship parked outside one
+        is out of it, so leaving one puts the user back where the quantum drive had brought them (a mission beacon
+        beside it), and the place a quantum drive ended at does not end with its zone."""
+        loc, out = self.location, None
+        code = self.names.place_at(ev.location_to) if ev.landing_to == "0" else None
+        here = loc is not None and not loc["docked"] and loc["left"] is None
+        if here and code and self.names.place(code) == self.names.place(loc["code"]):
+            loc["t"] = ev.t                                  # still here, or where the quantum drive said
+            self._stay_seen(ev.t)
+            return None
+        by = loc if here and loc["how"] == "quantum" else None
+        if here and loc["id"] is not None and loc["id"] != ev.location_to:
+            out = MAJOR, "Left %s" % self._place(loc["code"])
+            by = loc["by"]
+            if by:
+                self.location = dict(by, t=ev.t)
+                self._stay_seen(ev.t)
+            else:
+                loc["left"], self.stay = ev.t, None
+        if code:
+            self._last_inv = code
+            out = self._arrive(ev, code, "inventory", False, ev.location_to)
+            self.location["by"] = by
+        return out
 
     # T1074. A planet laid out in one file (Nyx I, 5.0) has no codes in the log for its places. The same line
     # gives a number per region, town and site, and the planet's own number above them [seen, three flights of
@@ -1264,13 +1310,14 @@ class State:
         s = self.surface
         if planet is not None:                                # over the planet, in no region
             if s is None or s["planet"] != planet:
-                self._leave_ground()
-                s = self.surface = {"planet": planet, "t": ev.t, "stack": []}
+                s = self._over_planet(ev, planet)
+            if s["stack"]:                                    # out of the region: away from the site jumped to
+                s["at"] = None
             s["stack"], self._close_by = [], {}
             return self._ground_place(ev)
         if s is None:
             return None
-        if not ev.landing_to or ev.landing_to == "0" or ev.landing_to in self._loc_ids:
+        if not ev.landing_to or ev.landing_to == "0" or self._landing_code(ev.landing_to):
             planet, loc = s["planet"], self.location          # off to space, or straight to a place with a code
             self._leave_ground()
             if loc and not loc["docked"] and loc["left"] is None and loc["how"] in ("surface", "quantum") \
@@ -1292,16 +1339,95 @@ class State:
             self._close_by = {}
         return self._ground_place(ev)
 
+    def _over_planet(self, ev, planet, at=None):
+        self._leave_ground()
+        self.surface = {"planet": planet, "t": ev.t, "stack": [], "at": at}
+        return self.surface
+
     def _leave_ground(self):
         self.surface = None
         self._sites.clear()
         self._close_by = {}
 
+    def _jumped_to_site(self, ev, code):
+        """T1080: the quantum drive ended at a site or town of a planet's ground (5.0 routes a jump from orbit down to
+        one): the user is at it until the log's numbers say otherwise (`_site_at`)."""
+        if self.names.ground(code) is None or self.names.entry(code).get("kind") == "region":
+            return
+        planet, s = self.names.ground_planet(self.names.entry(code).get("body")), self.surface
+        if planet is None:
+            return
+        if s is None or s["planet"] != planet:
+            self._over_planet(ev, planet, code)
+        else:
+            s["at"] = code
+
+    def _site_at(self):
+        """The code of the site jumped to (`surface["at"]`) while the numbers allow it, else None, for good: a region
+        or a town that is not the site's own ends it, as leaving its region does (`_ground_moved`)."""
+        s = self.surface
+        at = self.names.ground(s["at"]) if s and s["at"] else None
+        if at is not None and any(own is not None and self._ground_ids.get(n) not in (None, own)
+                                  for n, own in zip(s["stack"], at)):
+            s["at"] = None
+        return s["at"] if s else None
+
+    def _learn_entity(self, ev, number, name):
+        """T1080: the log names a place's entity beside its number. 5.0 gives a quantum target as the number alone
+        when the star map has no code for it [seen: Nyx I, Levski and a town's hub site, Dec 18 and 19, 2026], and the
+        name can come after it: the target, the arrival and the place then take the name, and their feed lines with
+        them. Names that are no place in the table are passed over; a number with two places' names names neither."""
+        if not number or not self.names.known(name):
+            return
+        if number in self.entities:
+            had = self.entities[number]
+            if had is not None and self.names.place(had) != self.names.place(name):
+                self.entities[number] = None
+            return
+        if len(self.entities) >= MAX_ENTITIES:
+            del self.entities[next(iter(self.entities))]
+        self.entities[number] = name
+        if number in self.codes:
+            self._named_late(ev, number, name)
+
+    def _named_late(self, ev, number, name):
+        self.codes.discard(number)
+        self.codes.add(name)
+        for j in self.jumps:
+            if j["target"] == number:
+                j["target"] = name
+        if self.quantum:
+            self._update_jump_line()
+        for p in self.places:
+            if p["code"] == number:
+                p["code"] = name
+        for v in self.vehicles.values():
+            if v.get("last") and v["last"]["at"] == number:
+                v["last"]["at"] = name
+        if self.ship_left and self.ship_left["code"] == number:
+            self.ship_left["code"] = name
+        if self.stay and self.stay["place"] == number:
+            self.stay["place"] = self.names.place(name)
+        loc = self.location
+        if loc and loc["code"] == number:
+            loc["code"] = name
+            self._drop_far_body(name)
+            if loc["left"] is None and loc["how"] == "quantum":
+                self._jumped_to_site(ev, name)
+        for n, line in self._unnamed:
+            if n == number and UNNAMED in line["text"]:
+                line["text"] = line["text"].replace(UNNAMED, self._place(name))
+                line["rev"] += 1
+                self._extra_lines.append(line)
+
     def _on_planet_seen(self, ev):
-        if len(self.planets) < MAX_PLANETS or ev.entity in self.planets:
-            self.planets[ev.entity] = ev.name
+        self._learn_entity(ev, ev.entity, ev.name)
+
+    def _on_entity_named(self, ev):
+        self._learn_entity(ev, ev.entity, ev.name)
 
     def _on_site_loaded(self, ev):
+        self._learn_entity(ev, ev.entity, ev.site)
         at = self.names.ground(ev.site)
         if at is None:
             return None
@@ -1315,6 +1441,7 @@ class State:
         return self._ground_place(ev)
 
     def _on_town_zone(self, ev):
+        self._learn_entity(ev, ev.entity, ev.town)
         at, s = self.names.ground(ev.town), self.surface
         if at is None or at[1] is None or s is None:
             return None
@@ -1328,7 +1455,8 @@ class State:
         loads names the ground the user is on; it never moves them from a place another line gave."""
         s, loc = self.surface, self.location
         return bool(s and s["stack"] and loc and (
-            loc["how"] == "surface" or self.names.place(loc["code"]) == self.names.place(s["planet"])))
+            loc["how"] == "surface" or loc["code"] == s["at"]
+            or self.names.place(loc["code"]) == self.names.place(s["planet"])))
 
     def _ground_top(self, level, taken=()):
         """The code most of the newest loaded sites name (level 0 the region, 1 the town), or None when too few do,
@@ -1362,23 +1490,28 @@ class State:
 
     def ground_now(self):
         """Where the user is on a planet's ground (T1074): {"planet", "region", "town": codes or None, "in_town": the
-        log has them inside that town, "site": inside one of its sites (which one the log does not say)}, or None
-        away from such a planet. Outside a town, `town` is the one whose sites the game loads most."""
+        log has them inside that town, "site": inside one of its sites (which one the log does not say), "at": the
+        site's code where the quantum drive brought them to it, whose region and town these then are (T1080)}, or
+        None away from such a planet. Outside a town, `town` is the one whose sites the game loads most."""
         s = self.surface
         if s is None:
             return None
-        ids, stack = self._ground_ids, s["stack"]
+        ids, stack, at = self._ground_ids, s["stack"], self._site_at()
+        if at:
+            region, town = self.names.ground(at)
+            return {"planet": s["planet"], "region": region, "town": town, "in_town": town is not None,
+                    "site": at != town, "at": at, "t": s["t"]}
         town = ids.get(stack[1]) if len(stack) > 1 else self._ground_top(1) if stack else None
         region = ids.get(stack[0]) if stack else None
         return {"planet": s["planet"], "region": region, "town": town, "in_town": len(stack) > 1 and town is not None,
-                "site": len(stack) > 2, "t": s["t"]}
+                "site": len(stack) > 2, "at": None, "t": s["t"]}
 
     def _ground_place(self, ev):
         """The location after a step on the planet's ground, or after more of it has loaded: the town the user is
         in, else the region, else the planet, as far as each is known."""
         self._name_ground()
         g = self.ground_now()
-        code = (g["town"] if g["in_town"] else None) or g["region"] or g["planet"]
+        code = g["at"] or (g["town"] if g["in_town"] else None) or g["region"] or g["planet"]
         if self._arrive(ev, code, "surface", False) is None:
             return None
         region = self._place(g["region"]) if g["region"] else None
@@ -1540,8 +1673,7 @@ class State:
         if q and q["closed"] is None and q["arrived"] is None:
             q["closed"], q["closed_by"] = ev.t, "new target"
         number = code
-        if self.names.known(self.planets.get(code)):          # T1074: 5.0 gives Nyx I as the planet's number
-            code = self.planets[code]
+        code = self.entities.get(code) or code                # T1080: 5.0 gives a planet or a site as its number
         self.codes.add(code)
         q = {"target": code, "_id": number, "vehicle_id": vid, "vehicle_class": cls, "selected": ev.t,
              "offset": ev.offset, "start": None, "fuel": None, "obstructed": None,
@@ -1603,7 +1735,14 @@ class State:
         q["arrived"] = ev.t
         if q["closed"] is None:
             q["closed"], q["closed_by"] = ev.t, "arrival"
-        return self._arrive(ev, q["target"], "quantum", False)
+        loc = self.location
+        if loc and loc["docked"] and loc["left"] is None and loc["t"] >= q["selected"] \
+                and self.names.place(loc["code"]) == self.names.place(q["target"]):
+            # Its landing zone's line came first, in this travel [seen: two gateways, in the same second] (T1080).
+            return MAJOR, "Arrived at %s" % self._place(loc["code"])
+        out = self._arrive(ev, q["target"], "quantum", False)
+        self._jumped_to_site(ev, q["target"])
+        return out
 
     # ------------------------------------------------------------------ ships
 
@@ -2761,7 +2900,7 @@ class State:
             return None
         return {"planet": self.names.place(g["planet"]), "region": self.names.place(g["region"]) if g["region"] else None,
                 "town": self.names.place(g["town"]) if g["town"] else None, "in_town": g["in_town"], "site": g["site"],
-                "t": iso(g["t"])}
+                "at": self.names.place(g["at"]) if g["at"] else None, "t": iso(g["t"])}
 
     def to_dict(self, private=False):
         """The state as JSON-ready data. With private=False (what is shown or saved), other

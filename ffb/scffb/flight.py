@@ -41,12 +41,14 @@ stretch the axis's shared factor puts under 1 % (rule 3, restated through the go
 `_plan` under the cap the effect log's start lines record: "shared"), and a thrust or stiffness
 stretch at its floor only to the trace's rounding of `load` ("at the floor").
 
-Mining and Salvage (section 13.10, stage E6, R70): the six of 13.10.4 are judged in their knob's
-mode, from the trace's own `knob` (the governor's resolved knob), `rig` presses and `tools` beliefs
-(13.10.6). `module` (js1 12, 13, 14 on knob 4), `tool mode` (js1 24 on 4; js1 24 or 11 on 5),
+Mining and Salvage (section 13.10, stage E6, R70): the six of 13.10.4 are judged in the seat's mode
+(T1082, `_mode`): the ship's own operator mode (`op_mode` in the trace's `inputs`) where it has a
+word that names one, else the trace's own `knob` (the governor's resolved knob), which is all a
+trace from before T1082 has; with the `rig` presses and the `tools` beliefs (13.10.6). In what
+follows 4 is Mining and 5 Salvage. `module` (js1 12, 13, 14 on 4), `tool mode` (js1 24 on 4; js1 24 or 11 on 5),
 `jettison` (MTQ 1 held 0.25 s on 4, timed from the line that carried the press) and `tractor` (js1
-2 on 5) are events, matched as above; `laser` (the belief on, knob 4) and `beam` (a salvage belief
-on, knob 5) are spells, and one on for HUM_MIN_S (0.3 s) or less may go unplayed. `tractor` is off
+2 on 5) are events, matched as above; `laser` (the belief on, in 4) and `beam` (a salvage belief
+on, in 5) are spells, and one on for HUM_MIN_S (0.3 s) or less may go unplayed. `tractor` is off
 by default (N5) and judged only when settings.json switches it on. For each mode the trace holds,
 13.10.7's figures follow the table: the time in the mode, the firing spells, their endings by word,
 the mode's spells that ended with the belief on, in Mining the shares of lever moves and rocker
@@ -74,6 +76,10 @@ the restated filter where a line has none: median, nine in ten by nearest rank, 
 bed's size spread from the same values, and the stick's peak to peak on x and y inside (from
 TUNNEL_ARM_S) against the 5 s before; per `ground_rush` spell its length, the lowest radar
 altitude and the largest sink rate. They are evidence and move no exit code.
+
+`touchdown` is judged by the rule it has since T1082 (Dec 19, 2026): `landed` turning true under a
+sink, the contact. A trace from before that has no `mode` beside its `knob`, and its touchdowns
+played at a learned altitude, in the air, so it is not judged on them.
 
 A trace written before section 13 (tonight's two, Dec 13) has none of the new fields. It is read
 for what it has, and every kind whose fields it lacks is listed as not judged; the boost kick needs
@@ -173,17 +179,17 @@ LIT = ("MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
 GEAR_STATES = ("DEPLOYING", "RETRACTING", "DEPLOYED", "RETRACTED")
 CM_MAX_DROP = 8
 CM_MERGE_S = 0.150
-TD_TOL, TD_ARM_M, TD_LEARN_S, TD_SINK, TD_HISTORY = 0.15, 1.0, 1.0, 0.3, 3
-REST_MAX_M = 20.0
-CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
+TD_SINK, TD_HISTORY = 0.3, 3
 QUANTUM_UNKNOWN_S = 2.0        # effects.QUANTUM_UNKNOWN_S: `jump` not known up to this long inside
                                # a spell keeps it; longer ends it silently (ruling F-B; was 0.5)
 SPOOL_S = 3.0                  # effects.QUANTUM_SPOOL_S
 EXIT_MIN_S = 5.0               # effects.QUANTUM_EXIT_AFTER_S
 QUANTUM_EDGE_S = 1.0           # effects.QUANTUM_EDGE_S: a start needs `esp` true this recently
-# Section 13.10.4's six (stage E6, R70): judged in their knob's mode, from the trace's own `knob`
-# (the governor's resolved knob), `rig` presses and `tools` beliefs (13.10.6), as effects.py names
-# them.
+# Section 13.10.4's six (stage E6, R70): judged in the seat's mode (`_mode`, T1082), from the trace's
+# `op_mode` and `knob`, `rig` presses and `tools` beliefs (13.10.6), as effects.py names them.
+# SHIP_MODE is effects.SHIP_MODE: a word it lacks (TURRET, none) leaves the mode to the knob.
+SHIP_MODE = {"COMBAT": 1, "FLIGHT": 1, "MISSILE": 2, "SCANNING": 3, "MINING": 4, "SALVAGE": 5,
+             "QUANTUM_NAVIGATION": 0, "REFUEL": 0, "INACTIVE": 0}
 MINING, SALVAGE = 4, 5                          # effects.TOOL_KNOB
 MODULES, LASER_TYPE, SALVAGE_MODIFIER, TRACTOR_THROW = (12, 13, 14), 24, 11, 2     # js1
 JETTISON, JETTISON_HOLD_S = 1, 0.25             # MTQ button 1, the binding's delayed_press
@@ -234,7 +240,7 @@ KINDS = (
     Kind("gear", "gear", "y", 0, "event", 0.3, "gear", ("gear",)),
     Kind("vtol", "vtol", "x", 0, "event", 0.3, "vtol", ("vtol",)),
     Kind("touchdown", "touchdown", "y", 0, "event", 1.0, "touchdown",
-         ("vehicle_class", "landed", "radar_altitude_m", "vertical_speed_mps", "gear")),
+         ("vehicle_class", "landed", "vertical_speed_mps", "gear", "mode")),     # `mode`: T1082's rule
     Kind("buffet", "buffet", "x", 2, "spell", None, None, ("q",)),
     Kind("quantum spool", "quantum", "x", 2, "spell", None, None,
          ("jump", "gear", "landed", "esp", "g_safe")),
@@ -286,7 +292,7 @@ EFFECTS = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launc
 CONTINUOUS = {"thrust": "thrust", "boost": "boost", "gunfire": "gunfire", "buffet": "buffet",
               "quantum": "quantum spool", "stiffness": "stiffness", "laser": "laser", "beam": "beam",
               "tunnel": "tunnel bed", "ground_rush": "ground rush"}
-LINE_KEYS = ("rig", "fire_mode", "load", "q", "knob", "tools", "tunnel", "tunnel_g", "rush")
+LINE_KEYS = ("rig", "fire_mode", "load", "q", "knob", "tools", "tunnel", "tunnel_g", "rush", "mode")
 
 Snap = namedtuple("Snap", "t state get")
 Play = namedtuple("Play", "kind t0 t1")
@@ -333,8 +339,8 @@ def _json_lines(path):
 
 def read_trace(path):
     """(snapshots, stick lines, keys present, cut). A snapshot's `get(name)` reads `inputs`, then
-    the line beside it (`rig`, `fire_mode`, `load`, `q`, and since section 13.10.6 `knob` and
-    `tools`); a stick line is (t, stick, torque)."""
+    the line beside it (`rig`, `fire_mode`, `load`, `q`, since section 13.10.6 `knob` and `tools`,
+    and since T1082 `mode`); a stick line is (t, stick, torque)."""
     objs, cut = _json_lines(path)
     snaps, sticks, keys = [], [], set()
     for obj in objs:
@@ -647,10 +653,18 @@ def _tools(s):
     return tools if isinstance(tools, dict) else {}
 
 
+def _mode(s):
+    """The seat's mode on this line (T1082, effects.seat_mode restated): the ship's own word where
+    SHIP_MODE has it, else the resolved knob. The trace's own `mode`, which is what the effects
+    used, is not read: a wrong one shows as false and missing plays."""
+    word = s.get("op_mode")
+    return SHIP_MODE[word] if isinstance(word, str) and word in SHIP_MODE else s.get("knob")
+
+
 def _belief(s, mode):
     """The trace's firing belief of `mode` on this line (section 13.10.6): Mining's laser, or any
-    of Salvage's five beams; only with the knob on the mode."""
-    if s.get("knob") != mode:
+    of Salvage's five beams; only with the seat in the mode."""
+    if _mode(s) != mode:
         return False
     tools = _tools(s)
     return tools.get("laser") is True if mode == MINING else \
@@ -849,44 +863,23 @@ def _clip(spans, a, b):
     return out
 
 
-def _touchdowns(snaps, rest_seed):
-    """The times of section 13.4's touchdown, restated: the radar altitude reaching the class's
-    rest height (within TD_TOL) after being over it by TD_ARM_M, sinking at TD_SINK or more over
-    the last TD_HISTORY snapshots, gear DEPLOYED. A class's rest height is the lowest read after
-    TD_LEARN_S landed, up to REST_MAX_M, starting from what the service has learned by now."""
-    rest = {c: h for c, h in rest_seed.items()
-            if isinstance(c, str) and CLASS_RE.fullmatch(c) and _num(h) is not None
-            and 0 <= h <= REST_MAX_M}
-    out, cls_seen, armed, since = [], object(), False, None
+def _touchdowns(snaps):
+    """The lines of the touchdown's signal, restated (13.4 #10 by T1082's rule): `landed` from false
+    to true with the gear DEPLOYED, one of the last TD_HISTORY lines of the same ship class sinking
+    at TD_SINK or more. The contact is `landed` itself; no altitude and no learned height is read."""
+    out, cls_seen, before = [], object(), None
     sinks = deque(maxlen=TD_HISTORY)
     for s in snaps:
-        cls, alt, landed = s.get("vehicle_class"), _num(s.get("radar_altitude_m")), s.get("landed")
+        cls, landed = s.get("vehicle_class"), s.get("landed")
         if cls != cls_seen:
-            cls_seen, armed, since = cls, False, None
+            cls_seen = cls
             sinks.clear()
         sinks.append(_num(s.get("vertical_speed_mps")))
-        if landed is True:
-            since = s.t if since is None else since
-            if s.t - since >= TD_LEARN_S and isinstance(cls, str) and CLASS_RE.fullmatch(cls) \
-                    and alt is not None and 0 <= alt <= REST_MAX_M \
-                    and (cls not in rest or alt < rest[cls]):
-                rest[cls] = alt
-            armed = False
-            continue
-        since = None
-        height = rest.get(cls) if isinstance(cls, str) else None
-        if landed is not False or height is None or alt is None:
-            armed = False
-            continue
-        if alt > height + TD_ARM_M:
-            armed = True
-            continue
-        if not (armed and abs(alt - height) <= TD_TOL):
-            continue
-        armed = False
         worst = max((-v for v in sinks if v is not None), default=None)
-        if s.get("gear") == "DEPLOYED" and worst is not None and worst >= TD_SINK:
+        if before is False and landed is True and s.get("gear") == "DEPLOYED" \
+                and worst is not None and worst >= TD_SINK:
             out.append(s)
+        before = landed
     return out
 
 
@@ -1163,7 +1156,7 @@ def wider(snaps, keys, share=None):
     return out
 
 
-def signals(snaps, rest_seed=None, wide=None, off=(), share=None):
+def signals(snaps, wide=None, off=(), share=None):
     """{kind: [(t, detail)]} for events and {kind: [(a, b)]} for spells, inside the gate (`buffet`'s
     as (a, b, onset), `_onsets`). Events of
     the stream are not counted inside the settle window. With `wide` (a Wider) the thirteen of
@@ -1227,9 +1220,9 @@ def signals(snaps, rest_seed=None, wide=None, off=(), share=None):
         _tool_presses(s, rig, lambda kind, detail: fire(kind, detail, press=True))
         hold = _jettison(s, rig, hold, active, fire)
         prev = s
-    for s in _touchdowns(snaps, rest_seed or {}):
+    for s in _touchdowns(snaps):
         if id(s) in settled:
-            events["touchdown"].append((s.t, "radar altitude at the rest height"))
+            events["touchdown"].append((s.t, "landed false -> true, sinking"))
     rules = dict(SPELL_RULES)
     share = share or {}
     band = load_band(snaps)                        # the load's rounding (T852)
@@ -1271,24 +1264,24 @@ def _tool_presses(s, rig, fire):
     in Mining; js1 24 or 11 in Salvage), `tractor` (js1 2 in Salvage). One signal a line, whatever
     the presses in it (the governor plays one a tick, then waits out its gap)."""
     pressed = _buttons(rig, "ab6_pressed") or set()
-    knob = s.get("knob")
-    if knob == MINING and pressed & set(MODULES):
+    mode = _mode(s)
+    if mode == MINING and pressed & set(MODULES):
         fire("module", "js1 button %d pressed" % min(pressed & set(MODULES)))
-    tools = {LASER_TYPE} if knob == MINING else ({LASER_TYPE, SALVAGE_MODIFIER}
-                                                  if knob == SALVAGE else set())
+    tools = {LASER_TYPE} if mode == MINING else ({LASER_TYPE, SALVAGE_MODIFIER}
+                                                  if mode == SALVAGE else set())
     if pressed & tools:
         fire("tool mode", "js1 button %d pressed" % min(pressed & tools))
-    if knob == SALVAGE and TRACTOR_THROW in pressed:
+    if mode == SALVAGE and TRACTOR_THROW in pressed:
         fire("tractor", "js1 button %d pressed" % TRACTOR_THROW)
 
 
 def _jettison(s, rig, hold, active, fire):
     """Section 13.10.4's `jettison` (R67): MTQ button 1 pressed in Mining and held, live, for
     JETTISON_HOLD_S: one signal on the first line the hold reaches it, timed from the line that
-    carried the press. A release, the knob off Mining, the MTQ not readable or the gate closed ends
+    carried the press. A release, the seat out of Mining, the MTQ not readable or the gate closed ends
     the hold (13.10.5 rule 4: a running hold is forgotten). Returns the hold, or None."""
     held, pressed = _buttons(rig, "mtq_held"), _buttons(rig, "mtq_pressed") or set()
-    if not active or s.get("knob") != MINING or held is None or JETTISON not in held:
+    if not active or _mode(s) != MINING or held is None or JETTISON not in held:
         return None
     if JETTISON in pressed:
         hold = [s.t, False]                     # a new press (one inside the line too) starts it
@@ -1544,7 +1537,7 @@ def _share(lines, on):
 
 def tool_figures(snaps, sticks, plays, mode):
     """Section 13.10.7's figures of `mode` (MINING or SALVAGE), evidence only (no exit code moves),
-    or None when the trace never has the knob on it. Over the lines whose `knob` is the mode, in
+    or None when the trace never has the seat in it. Over the lines whose `_mode` is the mode, in
     any state: `time_s` in the mode; the firing spells (the belief on, `_belief`): `spells`, their
     `median_s` and `longest_s`; `endings`, the spells by the `why` word of `tools` on the line that
     ended each ("end" for one the trace's end cut); `mode_spells` and `ended_on`, the mode's own
@@ -1554,10 +1547,10 @@ def tool_figures(snaps, sticks, plays, mode):
     belief), and `rocker`, the same of the presses of js1 22 and 23. And `stick`, the median peak
     to peak on x and on y during the hum's plays (`laser` or `beam`) and in the second before each,
     in percent of travel."""
-    in_mode = [s for s in snaps if s.get("knob") == mode]
+    in_mode = [s for s in snaps if _mode(s) == mode]
     if not in_mode:
         return None
-    modes = _runs(snaps, lambda s: s.get("knob") == mode)
+    modes = _runs(snaps, lambda s: _mode(s) == mode)
     spells = _runs(snaps, lambda s: _belief(s, mode))
     lengths = [b - a for a, b, _ in spells]
     endings = {}
@@ -1574,7 +1567,7 @@ def tool_figures(snaps, sticks, plays, mode):
         moves = []
         for before, s in zip(snaps, snaps[1:]):
             f0, f1 = _flaps(before), _flaps(s)
-            if s.get("knob") == MINING and f0 is not None and f1 is not None \
+            if _mode(s) == MINING and f0 is not None and f1 is not None \
                     and abs(f1 - f0) >= LEVER_MOVE - 1e-9:
                 moves.append(s)
         presses = [s for s in in_mode for b in (_buttons(_rig(s), "ab6_pressed") or ())
@@ -1719,16 +1712,6 @@ def _settings_now(data_dir):
     return off, scales
 
 
-def _learned(data_dir):
-    try:
-        with open(Path(data_dir) / "learned.json", "r", encoding="utf-8") as fh:
-            obj = json.loads(fh.read(64 * 1024))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return {}
-    rest = obj.get("rest_alt") if isinstance(obj, dict) else None
-    return dict(rest) if isinstance(rest, dict) else {}
-
-
 def newest_trace(data_dir):
     traces = sorted((Path(data_dir) / "trace").glob("trace-*.jsonl"))
     return traces[-1] if traces else None
@@ -1758,7 +1741,7 @@ def read_flight(trace, data_dir, logs=None, out=print):
     share = {name: scales["master"] / 100.0 * scales[name] / 100.0 * size / SIZE_PCT
              for name in FLOOR_EFFECTS}
     wide = wider(snaps, keys, share)
-    events, spells = signals(snaps, _learned(data_dir), wide, off, share)
+    events, spells = signals(snaps, wide, off, share)
     active = sum(b - a for a, b in _active_spans(snaps))
     caps, caps_word = flight_caps(lines, size)
     spring_share = scales["master"] / 100.0 * scales.get("stiffness", 100) / 100.0 \

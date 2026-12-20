@@ -304,6 +304,33 @@ DEC = ("tractor_beam", "tractor_beam_decrease_distance")
 EMPTIED = "CLEARS HELD AS AN EMPTY SLOT"
 
 
+class KeyboardSlot(Case):
+    """2026-12-19 (reference/ISSUES.md item 42): the keyboard's slot is compared on an action the profile has a
+    keyboard line for, and on no other."""
+
+    KEY = rb("kb1_ralt+l", "delayed_press")
+
+    def test_the_keyboard_line_held(self):
+        code, out, parsed = self.run_validator({NAV: [rb("js2_button5", "press"), self.KEY]},
+                                               {NAV: [self.KEY, rb("js2_button5", "press")]})
+        self.assertEqual((code, parsed["counts"]), (0, counts(OK=1)), out)
+
+    def test_the_keyboard_line_not_loaded(self):
+        code, out, parsed = self.run_validator({NAV: [rb("js2_button5", "press"), self.KEY]}, {NAV: [rb("js2_button5", "press")]})
+        self.assertEqual((code, parsed["counts"]), (1, counts(INPUT_DIFF=1)), out)
+        self.assertIn("kb1_ralt+l delayed_press", self.section(out, "INPUT-DIFF")[0])
+
+    def test_the_keyboard_line_held_with_another_mode(self):
+        code, out, parsed = self.run_validator({NAV: [rb("js2_button5", "press"), self.KEY]},
+                                               {NAV: [rb("js2_button5", "press"), rb("kb1_ralt+l")]})
+        self.assertEqual((code, parsed["counts"]), (1, counts(INPUT_DIFF=1)), out)
+
+    def test_a_key_the_user_changed_is_no_difference_and_no_leftover(self):
+        code, out, parsed = self.run_validator({NAV: [rb("js2_button5", "press")]},
+                                               {NAV: [rb("js2_button5", "press"), rb("kb1_b")], TB: [rb("kb1_p")]})
+        self.assertEqual((code, parsed["counts"]), (0, counts(OK=1)), out)
+
+
 class ClearHeldAsAnEmptySlot(Case):
     """T851 (fact 5 of the script): the load of 2026-12-15 put a gamepad clear on
     tractor_beam_reset_rotation, and the game's saved profile then listed the action with its

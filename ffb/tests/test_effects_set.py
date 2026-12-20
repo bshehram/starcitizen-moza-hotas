@@ -485,24 +485,6 @@ class Engines(unittest.TestCase):
         self.assertLess(whys(out, "engines off")[0], whys(out, "engines on")[0])
 
 
-class Touchdown(unittest.TestCase):
-    def rest(self, heights):
-        """Landed at each height in turn for 2 s: what the class keeps."""
-        def at(t):
-            k = int(t // 2.0)
-            if k >= len(heights):
-                return {"landed": False, "radar_altitude_m": 50.0}
-            return {"landed": True, "radar_altitude_m": heights[k], "gear": "DEPLOYED"}
-        return wants(at, seconds=2.0 * len(heights) + 0.5)[1].learned()
-
-    def test_R57_the_lowest_is_kept_and_over_20_m_nothing(self):
-        self.assertEqual(self.rest([15.0, 3.0]), {fx.CLASS_A: 3.0})
-        self.assertEqual(self.rest([3.0, 15.0]), {fx.CLASS_A: 3.0})
-        self.assertEqual(self.rest([30.0]), {})
-        self.assertEqual(self.rest([126.0, 26.0]), {})          # riding in a carrier (H10)
-        self.assertEqual(effects.REST_MAX_M, 20.0)
-
-
 class FireMode(unittest.TestCase):
     """R58: the fire mode (P4) and gunfire and the missile launch."""
 
@@ -563,6 +545,35 @@ class FireMode(unittest.TestCase):
             self.assertEqual([c for c in got if c.effect in ("gunfire", "missile_launch")], [], k)
         self.tick(s, None)
         self.assertEqual(s.fire_mode, None)                         # not seen changes nothing
+
+    def test_T1082_the_ships_word_is_the_fire_mode_whatever_moved_it(self):
+        """COMBAT and FLIGHT are guns, MISSILE missiles, every other word but TURRET neither; button 4
+        flips nothing by itself then, and the knob's place does not matter."""
+        for knob in (1, 2, 3, 4, 5, None):
+            for word, want in (("COMBAT", "guns"), ("FLIGHT", "guns"), ("MISSILE", "missiles"),
+                               ("SCANNING", None), ("MINING", None), ("SALVAGE", None),
+                               ("QUANTUM_NAVIGATION", None), ("REFUEL", None), ("INACTIVE", None)):
+                s = self.fresh()
+                self.tick(s, knob, pressed=(4,), op_mode=word)
+                self.assertEqual(s.fire_mode, want, (knob, word))
+                got = [c.effect for c in self.tick(s, knob, held={1}, pressed=(2,), op_mode=word)]
+                self.assertEqual("gunfire" in got, want == "guns", (knob, word))
+                self.assertEqual("missile_launch" in got, want == "missiles", (knob, word))
+
+    def test_T1082_when_the_word_goes_the_last_mode_stays_until_the_knob_turns(self):
+        s = self.fresh()                                            # the knob on 1
+        self.tick(s, 1, op_mode="MISSILE")                          # the stick's button did it
+        self.tick(s, 1)
+        self.assertEqual(s.fire_mode, "missiles")
+        self.tick(s, 1, pressed=(4,))
+        self.assertEqual(s.fire_mode, "guns")                       # as before T1082
+        self.tick(s, 2, op_mode="MINING")                           # turned while the word is there
+        self.tick(s, 2)
+        self.assertEqual(s.fire_mode, None)
+        self.tick(s, 1)
+        self.assertEqual(s.fire_mode, "guns")
+        self.tick(s, 1, pressed=(4,), op_mode="TURRET")             # no word for a mode: the knob's
+        self.assertEqual(s.fire_mode, "missiles")
 
     def test_R58_the_settle_start_and_a_knob_turn_in_one_tick(self):
         s = self.fresh()

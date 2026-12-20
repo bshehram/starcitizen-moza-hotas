@@ -939,6 +939,26 @@ def location_id(guid):
     return crc32c(b[7::-1] + b[:7:-1])
 
 
+def log_numbers(guids):
+    """{star-map code: the number Game.log prints for it} of `guids`, {code: its record's guid} for every star-map
+    record of the build (T1080). Two records on one number would name each other's place, so neither gets one."""
+    by = defaultdict(list)
+    for code, guid in guids.items():
+        by[location_id(guid)].append(code)
+    return {codes[0]: n for n, codes in by.items() if len(codes) == 1}
+
+
+def put_log_numbers(entries, numbers):
+    """Sets `log_id` on each entry of locations.json whose key is a star-map record's code, in the record's case or
+    in the one a terrain line prints ('Nyx1', 'nyx1'). A quantum target's entity name (`LOC_RR_S3_L1`) gets none: it
+    is the same place by its `place`."""
+    low = {code.lower(): n for code, n in numbers.items()}
+    for key, e in entries.items():
+        n = low.get(key.lower())
+        if n is not None and 'local' not in e:
+            e['log_id'] = n
+
+
 def surface_entries(planet, rows):
     """{entity name as Game.log prints it: entry of locations.json} of one planet's records (`surface.read_planet`).
     `local` is meters from the planet's center, the figures the log's grid lines print; the planet turns, so there
@@ -969,9 +989,9 @@ def surface_ground(root, entries):
     return dict(sorted(out.items()))
 
 
-def build_surface(game, locs):
-    """(entries, patterns, ground, ids) for locations.json from every planet of `surface.PLANETS`: its named places,
-    the patterns of the unnamed ground, the unnamed ground by town, and {star-map code: the log's number of it}."""
+def build_surface(game):
+    """(entries, patterns, ground) for locations.json from every planet of `surface.PLANETS`: its named places, the
+    patterns of the unnamed ground, and the unnamed ground by town."""
     declared = {r['guid'].lower(): short_record(r['name']) for r in game.dc.records
                 if r['struct'] == 'LocationEntityDeclaration' and r['guid']}
 
@@ -983,7 +1003,7 @@ def build_surface(game, locs):
     def parse(blob):
         return gamedata.cryxml_to_tree(blob) if blob[:7] == b'CryXmlB' else ET.fromstring(blob)
 
-    entries, patterns, ground, ids = {}, [], {}, {}
+    entries, patterns, ground = {}, [], {}
     tiles = surface.Tiles(read, parse, declared)
     for planet in surface.PLANETS:
         files = read(planet['pak'])
@@ -994,9 +1014,7 @@ def build_surface(game, locs):
         ground.update(surface_ground(parse(surface.own_file(planet, files)), here))
         patterns += [{'prefix': a, 'name': b, 'kind': k, 'body': planet['name'], 'system': planet['system'], 'src': 'game'}
                      for a, b, k in SURFACE_PATTERNS]
-        stem = planet['pak'].rsplit('\\', 1)[-1][:-len('.socpak')]
-        ids.update((a['code'], location_id(g)) for g, a in locs.by_guid.items() if a['code'].lower() == stem)
-    return entries, patterns, ground, ids
+    return entries, patterns, ground
 
 
 def slot_inside(pak):
@@ -6373,15 +6391,12 @@ def main(argv=None):
     hand_keys = {}
 
     # ---- locations
-    on_ground, ground_patterns, unnamed, loc_ids = build_surface(game, locs)
+    on_ground, ground_patterns, unnamed = build_surface(game)
     for k, v in on_ground.items():
         if k in loc_entries:
             sys.exit('a place of a planet\'s own file has the entity name of another place: %s' % k)
         loc_entries[k] = v
-    for k, v in loc_entries.items():
-        for code, n in loc_ids.items():
-            if k.lower() == code.lower():
-                v['log_id'] = n
+    put_log_numbers(loc_entries, log_numbers({c: s['guid'] for c, s in locs.smo.items()}))
     patterns += ground_patterns
     hl = hand['locations']
     for k, v in (hl.get('locations') or {}).items():
@@ -6399,7 +6414,8 @@ def main(argv=None):
                       'inventory locations ("Location[<CODE>]"), route start names ("Projected Start Location is '
                       '<name>"), refinery-notice station names, and planet names from terrain lines. `place` is '
                       'shared by every code that means the same place; it is null when a code cannot be pinned to '
-                      'one place, and then `candidates` lists the possibilities when they are known. Codes built at '
+                      'one place, and then `candidates` lists the possibilities when they are known. `log_id` is the '
+                      'number an "Update Inventory Location" line prints for the place. Codes built at '
                       'runtime ("<record>_<entity id>") are not keys: match them against `patterns`, longest '
                       'prefix first.',
             'counts': {}})}
