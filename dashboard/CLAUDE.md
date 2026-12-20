@@ -1,8 +1,9 @@
 # `dashboard/` — working notes for Claude
 
-**Where it stands (2026-12-19).** Every stage of the dashboard's plans is built and on `main`, but
+**Where it stands (2026-12-20).** Every stage of the dashboard's plans is built and on `main`, but
 the base color's stage B, which the settings pop-up overtook (*The build's stage names* below). The whole suite (`python dashboard/tests/run_parallel.py`,
-*Running*) passed on 2026-12-19, 6,248 tests, on the merge of plan T1009's stage S7. Built and tested, not
+*Running*) ran on 2026-12-20 over everything of Dec 19 (ce98784): 6,628 tests, three stale ones failed and were set right (f262131, b0cb0f3);
+on b0cb0f3 every test that is no page test, and the pages it touched, pass (5,683). Built and tested, not
 yet seen in a session: the first wave of plan T1049 (next list), the Crafting view, the blueprint table,
 Now's two lines, Idle's fleet block, and four page parts of Dec 9 (*Only the user can check*). Open
 tasks, each with its brief and notes: `python tools/scbot.py queue list`. Keep this block true by
