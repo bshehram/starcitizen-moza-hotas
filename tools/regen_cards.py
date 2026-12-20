@@ -908,8 +908,9 @@ STATUS = [
                                      'on MTQ A2 / A3.')},
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."},
         {'In': 'reference/ISSUES.md item 40', 'Text': "The other eight press modes are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
-    {'Control': 'js2 4', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': 'reference/ISSUES.md item 42', 'Text': "A4 on the MTQ is on the same stock tap, loaded and not yet pressed since."}]},
+    {'Control': 'js2 4', 'Part': None, 'Status': 'flown', 'When': '2026-12-20', 'Quote': [
+        {'In': '§4 Mode switching & LAMP', 'Text': ("LAMP on A4 is confirmed in a ship both ways on its stock tap by the dashboard's recording of 2026-12-20 "
+                                                "(seven presses `agreed`, on and off, in the M80, none `differed`), and the Stream Deck's key works with it.")}]},
     {'Control': 'js2 5', 'Part': None, 'Status': 'flown', 'When': '2026-12-08', 'Quote': [
         {'In': '§4 Flight & movement',
          'Text': "The NAV key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by the dashboard's recording of that evening."},

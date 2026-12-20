@@ -1,6 +1,6 @@
 {
  "_meta": {
-  "commit": "9389701cd29eaddcff888c60c099131b649b9f41",
+  "commit": "293ab9100982fef37a9333b06afa6ccfa3ebfb7e",
   "events": {
    "body_nearby.log": 25,
    "built_bounty.log": 27,
@@ -46,7 +46,7 @@
    "ship_death.log": 0
   },
   "made_by": "tests/views_baseline.py --write",
-  "scdash_clean": false
+  "scdash_clean": true
  },
  "digests": {
   "body_nearby.log": {
