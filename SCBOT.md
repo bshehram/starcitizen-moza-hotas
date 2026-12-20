@@ -150,6 +150,8 @@ at `LIVE\user\client\0\controls\mappings`.
 - **One-shot rig buttons fire on the press** (my word of 2026-12-18): a toggle or a cycle step on the rig gets
   `activationMode="press"`, not a stock `tap` (which fires only on a release within 0.25 s) or `smart_toggle`. Holds
   I chose stay holds, such as the jettison on MTQ A1, and so do actions that need the hold (boost, the zoom dial).
+  LAMP on MTQ A4 is the exception since 2026-12-19: it is on the game's own tap, so that the Stream Deck's LAMP key
+  works too. StarDeck's own settings stay as installed; a clash with the deck is fixed on the rig's side.
 - **The dashboard runs in portrait.** I use it on the 15.6" side monitor turned upright, a
   1080x1920 page, so every dashboard design, measurement and capture is made for portrait first,
   and landscape is kept working (`dashboard/DECISIONS.md` PG-9).
