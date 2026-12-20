@@ -177,6 +177,10 @@ at `LIVE\user\client\0\controls\mappings`.
   every line of a load, keep the lots at the target quality, and plan the low-quality refined
   lots for sale at a TDD (New Babbage, Area 18), which pays the same price at any quality. Don't
   plan raw ore sold to the refinery.
+- **Missions: blueprints first, then reputation, credits dead last** (my word of 2026-12-20). A job that
+  gives no blueprint is pointless to me however easy it is or well it pays, so don't offer one, not
+  even to fill a wait, unless its standing opens a blueprint job. One that pays nothing but gives a
+  blueprint and reputation is fine.
 - **I play alone.** Rank content that needs a group low, and say so when a contract's own text
   says to bring backup. On my crewed ships only the pilot seat counts day to day.
 - **Community tools: source, not binaries.** I don't like precompiled programs from community
