@@ -7708,7 +7708,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
             self.assertEqual(self.js(towns), [want], q)
         self.js(find % json.dumps("a"))
         self.assertEqual(len(self.js(towns)), 24)
-        self.assertRegex(self.js("document.querySelector('#layer .gtowns > p').textContent"), r"^\+[0-9]+ more: type more of the name$")
+        self.assertRegex(self.js("document.querySelector('#layer .gtowns').firstChild.textContent"), r"^\+[0-9]+ more: type more of the name$")
         self.msg()                                         # a message that changes nothing leaves the field and its cursor
         time.sleep(0.4)
         self.assertEqual(self.js("[document.activeElement.className, document.activeElement.value]"), ["find__in", "a"])
@@ -7723,6 +7723,29 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         self.until("!document.querySelector('#layer .places')", "closed by the message that carries it")
         self.assertIn("Burchard's Main Site", self.read()["place"])
         self.assertIn("Liar's Ford, Nyx I", self.read()["place"])
+
+    def test_nyx_i_s_towns_stand_whole_in_every_frame(self):
+        """T1081: the planet's regions wrap inside the view (they ran past its edge and the page went sideways), every town's
+        three lines stand whole in its button, and the region with the most towns needs no scrolling."""
+        cut = """Array.from(document.querySelectorAll('#layer .gtowns .spot > *, #layer .spot--whole > *, #layer .places__foot'))
+                 .filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent)"""
+        self.open_table()
+        self.click_words("#layer", "button", "Pick a place")
+        self.until("!!document.querySelector('#layer .places .seg')", "the chooser")
+        self.js("Array.from(document.querySelectorAll('#layer .seg__b')).find((b) => b.textContent.startsWith('Nyx')).click()")
+        time.sleep(SETTLE)
+        self.click_words("#layer .pgroups", ".spot b", "Nyx I")
+        self.until("!!document.querySelector('#layer .gtowns')", "its towns")
+        for w, h, term in FOUR_SHAPES:
+            self.shape(w, h, term)
+            for i in range(8):
+                self.js("document.querySelectorAll('#layer .seg--wrap .seg__b')[%d].click()" % i)
+                with self.subTest(shape=(w, h, term), region=i):
+                    fit = self.js(PICKER_FIT)
+                    self.assertEqual((fit["problems"], fit["rootScrolls"], fit["bodyScrolls"], fit["bodySide"], fit["pastView"]), ([], False, False, False, False))
+                    self.assertEqual(self.js(cut), [])
+                    self.assertEqual(self.js("new Set(Array.from(document.querySelectorAll('#layer .seg--wrap .seg__b')).map((n) => n.offsetLeft).filter((x, i, a) => i === 0 || x < a[i - 1])).size"), 1, "the rows of regions start at one edge")
+                    self.assertEqual(self.js("[document.documentElement.scrollLeft, document.documentElement.scrollWidth - innerWidth]"), [0, 0])
 
     def test_a_sort_on_here_goes_with_the_place(self):
         self.open_table()

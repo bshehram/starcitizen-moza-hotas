@@ -265,10 +265,10 @@ class FixRoundT899(unittest.TestCase):
         v = {'found': [{'spot': 's', 'name': 'P', 'per_km2': 0.145, 'grounds': ['arid_01', 'other']}, {'spot': 'q', 'name': 'Q'}]}
         spots = {'s': {'grounds': {'arid_01': {'name': 'arid', 'towns': [{'name': 'A', 'region': 'R'}], 'regions': [{'name': 'R', 'towns': 13, 'of': 14}]}}}}
         got = ids.ore_grounds(v, spots)
-        self.assertEqual(got, [{'place': 'P', 'ground': 'arid', 'per_km2': 0.145, 'towns': ['A (R)'], 'regions': ['R, 13 of 14 towns']},
+        self.assertEqual(got, [{'place': 'P', 'ground': 'arid', 'per_km2': 0.145, 'towns': ['A, R'], 'regions': ['R, 13 of 14 towns']},
                                {'place': 'P', 'ground': 'other', 'per_km2': 0.145, 'towns': [], 'regions': []}])
         t = next(b for b in D.page('ores', node('ores', 'ore', 'o', dict(v, ground=got)), ctx({})) if b.get('cap') == 'The ground it stands on')
-        self.assertEqual(t['rows'][0], ['P', 'arid', '0.145', 'A (R)', 'R, 13 of 14 towns'])
+        self.assertEqual(t['rows'][0], ['P', 'arid', '0.145', 'A, R', 'R, 13 of 14 towns'])
 
     def test_f3_a_missing_figure_is_a_question_mark(self):
         w = K.effect_words({'label': 'X', 'ranges': [{'kind': 'linear', 'm0': 0.9}]})

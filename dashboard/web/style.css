@@ -3206,14 +3206,15 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .pgroup:only-child, .pgroup:has(> .spot:nth-of-type(12)) { break-inside: auto; }
 /* T1081: a planet's towns, one level down: the search field and the whole planet, the regions, the region's towns by the
    name the star map shows (large), the town's own name under it (small), the ores on its land */
-.places__bar .seg--wrap { flex-wrap: wrap; row-gap: 1px; }
-.places__bar .seg--wrap .seg__b { height: 44px; padding: 0 12px; letter-spacing: .04em; }
+/* the regions on a line of their own, wrapping: at the segment's own width (`flex: none`) they ran past the page's edge */
+.places__bar .seg--wrap { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; row-gap: 1px; }
+.places__bar .seg--wrap .seg__b { flex: none; height: 44px; margin: 0 -1px 0 0; padding: 0 12px; letter-spacing: .04em; }
 .places__bar .find__box { flex: 1 1 320px; max-width: 440px; }
 .spot--whole { flex: 1 1 280px; padding: 4px 10px 5px; }
 .pgroups__in--ground { columns: auto; }
-.gtowns { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s-2); align-content: start; }
+.gtowns { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--s-2); align-content: start; }
 .gtowns > p { grid-column: 1 / -1; margin: 0; }
-.spot--town { padding: 5px 10px 6px; }
+.spot--town { padding: 5px 10px 6px; align-content: start; }
 .spot--town .spot__n b { font-size: var(--t-m); }
 .spot__t { color: var(--c-text-2); }
 .spot--unnamed .spot__n b { color: var(--c-text-3); font-weight: 400; }

@@ -7466,10 +7466,11 @@
         const at = Array.isArray(v) && pkStr(v[0]) ? by.get(v[1]) : null;
         if (at && v[0] !== at[0].map && v[0].toLowerCase().includes(q)) found.push([at[0], at[1], v[0]]);
       }
+      if (!found.length) list.appendChild(h("p", "otab__first", "No town or site on " + s.name + " has that in its name."));
+      else if (found.length > GROUND_FOUND) {          // above the results: under them it stood below the list's edge
+        list.appendChild(h("p", "otab__first", "+" + (found.length - GROUND_FOUND) + " more: type more of the name"));
+      }
       found.slice(0, GROUND_FOUND).forEach((f) => list.appendChild(townBtn(f[0], f[1], f[2])));
-      if (found.length !== 0 && found.length <= GROUND_FOUND) return;
-      list.appendChild(h("p", "otab__first", found.length ? "+" + (found.length - GROUND_FOUND) + " more: type more of the name"
-                                                          : "No town or site on " + s.name + " has that in its name."));
     };
     inp.addEventListener("input", () => {
       pk.gq = inp.value;

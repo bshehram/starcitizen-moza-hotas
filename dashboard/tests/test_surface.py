@@ -360,7 +360,7 @@ class MapNames(unittest.TestCase):
         self.assertEqual(list(regions), sorted(regions))
         first = regions["Planters Claim"][0]
         self.assertEqual(first, {"town": "liar-s-ford", "name": "Liar's Ford", "map": "Burchard's Main Site", "guess": False,
-                                 "hall": True, "ores": "Aluminum, Copper, Bexalite, Gold, Hephaestanite +2"})
+                                 "hall": True, "ores": "Aluminum, Copper, Bexalite, Gold +3"})
         for towns in regions.values():
             rank = [2 if not t["map"] else 1 if t["guess"] else 0 for t in towns]
             self.assertEqual(rank, sorted(rank))

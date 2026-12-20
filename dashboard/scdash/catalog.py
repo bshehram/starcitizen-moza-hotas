@@ -222,15 +222,18 @@ def _group(body, belts):
     return None if body is None or body in belts else body
 
 
+TOWN_ORES = 4
+
+
 def _town_ores(ground, town):
     """The ores on the ground near a town, the one with the most of its land first, each whose ground is
-    `bestspots.GOOD_GROUND` of it or more: 'Aluminum, Copper, Gold +2', by `RefData.spot_ground` (T1081).
-    None with none, or a town the ore table lacks."""
+    `bestspots.GOOD_GROUND` of it or more: 'Aluminum, Copper, Bexalite, Gold +3', by `RefData.spot_ground` (T1081):
+    TOWN_ORES names, what a town's button holds in one line. None with none, or a town the ore table lacks."""
     land = (ground["towns"].get(town) or {}).get("ground") or {}
     share = {o: max((land.get(k, 0.0) for k in keys if ground["grounds"][k].get("kind") != "tag"), default=0.0)
              for o, keys in ground["ores"].items()}
     got = sorted((o for o, s in share.items() if s >= bestspots.GOOD_GROUND), key=lambda o: (-share[o], o))
-    return cut(", ".join(got[:5]) + (" +%d" % (len(got) - 5) if len(got) > 5 else ""), TEXT_CHARS) if got else None
+    return cut(", ".join(got[:TOWN_ORES]) + (" +%d" % (len(got) - TOWN_ORES) if len(got) > TOWN_ORES else ""), TEXT_CHARS) if got else None
 
 
 def _ground_level(ref, names, spot, name):
