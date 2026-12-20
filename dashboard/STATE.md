@@ -2826,6 +2826,11 @@ bool, a text, 7.0, a 0 and an 8, the scales' eighth word "No content like this y
 - A contract block's `brief.taken` ('Guild hall: ...' or null); `brief.needs` adds ' and Mercenary Guild Contractor (1,550)'; `payout.rep` adds ', +100 with Mercenary Guild'. `brief.site` of a board contract: `where` from the template's hand word, `own` whose site the job picks ('An outlaws' site', 'Not an outlaws' site', 'A neutral site', else "?"), `candidates` null. On foot an unknown `where` reads "?" (toned on Combat as any "?" there); off foot a contract with no word has no `site`.
 - The giver of a notice board's contract: 'Notice board' (`state._generator_words`).
 
+### The shop catalog (`GET /api/catalog/shops`)
+
+**The shop catalog** (`GET /api/catalog/shops`; `picks.catalog_revs.shops`): {"schema", "rev", "shops_text", "prices_from", "old_text": "before 5.0", "days": [["Dec 19", false]] (true: before the patch), "shops": [{"key", "name", "at", "place": our id or null, "system", "deck", "sells", "n": goods reported, "day": index or null}], "things": [{"key", "name", "kind", "value", "rows": [[shop index, "1,400", day index]] cheapest first}]}. Built once a run; with no `stock.json` `things` is [] and the shops are those whose range `shops.json` knows.
+Now's `site` at a place with services: {"at", "src", "rows": [{"k", "text", "shop": true on a shop row}], "shops": the place's key, only when shops are known there}. Desk rows and `run`: `fee`, only when known. Trade view: `fee_own`, only with a row.
+
 ### The goods catalog (`GET /api/catalog/goods`)
 
 Stage FW3 (`catalogs.build_goods`). Built with the contract catalog.

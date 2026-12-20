@@ -434,8 +434,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     UEX + scan, 11h, empty 12h"), nothing when null; the reader's own table does not print it. The
     reader's own sell figures follow (its `rows`, the same filters plus `--unconfirmed`, counted in the hold's
     `left_out`). `demand` null for 0; `takes` the smaller of the SCU and a known demand; `fetch` = `takes` x price,
-    before the kiosk's loading and unloading fees (charged on the buy and the sale, [told] Dec 17; no source states
-    them, none is assumed); `minutes` the reader's estimate to the terminal plus its unloading (`routes.handle_min`),
+    before the kiosk's loading and unloading fees (charged on the buy and the sale, [told] Dec 17; the game's files state it (GlobalShopCommodityParams [game]), and `sctrade/fees.py` (T1079, Dec 19) makes the
+    estimate: the fewest boxes the commodity, the ship and both terminals take, the base once an end, nothing for an
+    end loaded by hand; that the figures add up is inferred. `routes` shows it beside the profit, never inside it;
+    `sell` and `fetch` still count none); `minutes` the reader's estimate to the terminal plus its unloading (`routes.handle_min`),
     null with `--no-start` or no `--ship`; `jumps` null with no start. Exit 2 for a bad `--hold` (NAME=SCU, SCU above
     0, at most 100,000, two decimals), a fourth one, a commodity given twice or not known, `--no-start` with `--from`,
     `--top` below 1, no start known; 4 when CargoDeck did not answer for a hold (the first line `WARNING: CargoDeck did

@@ -92,6 +92,10 @@
     block: 9.1,                        // the block: its head, its name and the first CTL_KEEP rows
   });
   const CHIP_AT = 6;                   // a head timer chip otherwise (as before stage P2)
+  const SITE_LATE = Object.freeze({    // a place's services on Now (T1079): the view was whole without them, so they go
+    shops: 19.9,                       // before everything it had, the hands block too: first the shop rows, all at once,
+    block: 19.8,                       // then the block ("Shops here" with it)
+  });
   const HANDS_MAX = Object.freeze({ groups: 2, rows: 16 });   // drawn at most, over both groups (KEYS_MAX inside a row)
   const HANDS_GRID = 64;               // the held height's grid: Chromium lays out in 1/64 px (LayoutUnit)
   const HIDE_ALERT_THE_VIEW_SHOWS = true;   // the Preflight view's failure is not repeated as an alert above it
@@ -2111,7 +2115,7 @@
     if (band) {
       let top = -Infinity;
       for (const n of ui.host.querySelectorAll("[data-cut]")) {
-        if (!n.__chip && !node.contains(n)) top = Math.max(top, +n.dataset.cut || 0);
+        if (!n.__chip && !n.__late && !node.contains(n)) top = Math.max(top, +n.dataset.cut || 0);
       }
       if (top >= HANDS_BAND.block) lift = (Math.floor(Math.round((top - HANDS_BAND.block) * 100) / 10) + 1) / 10;   // the next tenth above it
       const at = (x) => String(Math.round((x + lift) * 100) / 100);
@@ -2455,7 +2459,8 @@
 
   /* What the game's records hold about the place on a planet's ground (T1075, the model's `site`, STATE.md): its people,
      where weapons are off, its pads, the services it lacks, each a labeled line of the cards' look (`.ofact`). A gain
-     from the tables: it gives way at 5.9, after Here (6.5) and Picked (6) and before anything the view drew before. */
+     from the tables: a planet's town gives way at 5.9, after Here (6.5) and Picked (6) and before anything the view
+     drew before; a place's services (T1079, with `src`) before all of them (SITE_LATE). */
   function siteBlock(s) {
     const rows = cbList(cbObj(s) && s.rows).filter((r) => cbStr(r.k) && cbStr(r.text)).slice(0, SITE_ROWS);
     if (!rows.length) return null;
@@ -2463,9 +2468,14 @@
     const way = cbStr(s.shops) && sh.on ? { place: s.shops, name: cbStr(s.at) || "this place" } : null;
     return B("site", "now__site", { at: cbStr(s.at), src: cbStr(s.src), rows: rows, way: way }, (d) => {
       const n = hBlock(d.at || "Here", d.src || "from the game's records",
-        h("dl", "site", d.rows.map((r) => h("div", "ofact", h("dt", "", r.k), h("dd", "", t("span", "", r.text, d.src ? 3 : 2))))));
+        h("dl", "site", d.rows.map((r) => {
+          const row = h("div", "ofact", h("dt", "", r.k), h("dd", "", t("span", "", r.text, d.src ? 3 : 2)));
+          if (d.src && r.shop === true) { row.__late = true; row.dataset.group = "site-shops"; cut(row, SITE_LATE.shops); }
+          return row;
+        })));
       if (d.way) n.firstChild.appendChild(pkButton("pbtn--sm pbtn--quiet", "find", "Shops here", (e) => { if (e.detail < 2) shOpenTable(d.way); }));
-      return fresh(n, 5.9);
+      n.__late = !!d.src;              // left out of handsBeforeFit's look: the hands block need not go above it
+      return fresh(n, d.src ? SITE_LATE.block : 5.9);
     });
   }
 

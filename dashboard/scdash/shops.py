@@ -261,7 +261,7 @@ def _shop_rows(ref, place):
 
 def place_rows(ref, place):
     """Now's rows about the place the user is at, [{"k", "text"}]: Services, Beds, Trade, then its shops, a row a deck
-    where the decks are known. None for a place with nothing known (a moon, an outpost with no amenity and no shop)."""
+    where the decks are known (`shop` true). None for a place with nothing known (a moon, an outpost with no amenity and no shop)."""
     def make():
         e, has = _facts(ref, place)
         if e is None:
@@ -270,8 +270,8 @@ def place_rows(ref, place):
         for k, text in (("Beds", _beds(e, has)), ("Trade", _trade(e, has))):
             if text:
                 rows.append({"k": k, "text": text})
-        rows += _shop_rows(ref, place)
-        return [{"k": r["k"], "text": cut(r["text"][:1].upper() + r["text"][1:], ROW_CHARS)} for r in rows]
+        rows += [dict(r, shop=True) for r in _shop_rows(ref, place)]         # the page drops these first
+        return [dict(r, text=cut(r["text"][:1].upper() + r["text"][1:], ROW_CHARS)) for r in rows]
     return _memo(ref, ("rows", place), make)
 
 

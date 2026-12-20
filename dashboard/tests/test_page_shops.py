@@ -121,6 +121,33 @@ class ShopsPage(PF._Page):
             self.assertEqual(self.page.js(PS.BAD % json.dumps(".now__site *")), [], frame)
             self.assertFalse(self.page.js("document.querySelector('.now__site').classList.contains('is-cut')"), frame)
 
+    def test_the_shop_rows_go_first_then_the_block_and_nothing_else_pays(self):
+        # the region made shorter step by step: no unit of the view's own is cut while a part of the block stands
+        own = """(() => { const v = document.getElementById('view-host'), s = v.querySelector('.now__site');
+            const cut = (n) => !!n.closest('.is-cut');
+            const rest = Array.from(v.querySelectorAll('[data-cut]')).filter((n) => !s.contains(n) && !n.closest('[data-free]'));
+            const shops = Array.from(s.querySelectorAll('[data-group="site-shops"]'));
+            return { block: cut(s), shops: shops.map(cut), rest: rest.filter(cut).length }; })()"""
+        seen = set()
+        self.frame("P-off")
+        self.now()
+        try:
+            for tall in range(1500, 120, -60):
+                self.page.js("document.getElementById('view').style.maxHeight = '%dpx'; window.dispatchEvent(new Event('resize'))" % tall)
+                self.page.js("new Promise((r) => setTimeout(r, 120))")
+                got = self.page.js(own)
+                with self.subTest(tall=tall):
+                    self.assertTrue(got["shops"])
+                    self.assertIn(len(set(got["shops"])), (1,), "the shop rows go together")
+                    if got["block"]:
+                        self.assertTrue(all(got["shops"]))
+                    elif got["rest"]:
+                        self.fail("something of the view's own went before the block: %s" % got)
+                seen.add("gone" if got["block"] else "short" if got["shops"][0] else "whole")
+        finally:
+            self.page.js("document.getElementById('view').style.maxHeight = ''; window.dispatchEvent(new Event('resize'))")
+        self.assertEqual(seen, {"whole", "short", "gone"})
+
     def test_the_way_in_from_now_opens_the_shops_of_the_place(self):
         got = self.here()
         self.assertEqual([r[0][0] for r in got["rows"]], ["Refinery Shop", "Cargo office trade terminal", "Café Example"])

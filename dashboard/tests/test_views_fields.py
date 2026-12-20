@@ -91,16 +91,19 @@ def scene_model(name):
     return dict(m, stale=True) if name == "stale" else m
 
 
-def before_t1076(p):
-    """Without `brief.taken`, where a board contract is taken (T1076, 2026-12-19): the pins are older."""
+NEWER = {"brief": ("taken",), "catalog_revs": ("shops",), "model": ("site",)}
+
+
+def older(p):
+    """The payload without what came after the pins: `brief.taken`, where a board contract is taken (T1076), the shop
+    catalog's revision and Now's `site`, the place's services (T1079), all of 2026-12-19."""
     if isinstance(p, dict):
-        return {k: before_t1076({x: y for x, y in v.items() if x != "taken"} if k == "brief" and isinstance(v, dict) else v)
-                for k, v in p.items()}
-    return [before_t1076(x) for x in p] if isinstance(p, list) else p
+        return {k: older({x: y for x, y in v.items() if x not in NEWER.get(k, ())} if isinstance(v, dict) else v) for k, v in p.items()}
+    return [older(x) for x in p] if isinstance(p, list) else p
 
 
 def digest(p):
-    return hashlib.sha256(json.dumps(before_t1076(p), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(json.dumps(older(p), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
                           .encode("utf-8")).hexdigest()
 
 
@@ -115,34 +118,34 @@ def digests():
 
 PINNED = {
     "pilot": {
-        "now": "e64bc30afb5d5c3d615a6ba8610b67943553fd6f6ce5a7b8b83d17b99a9faac3",
-        "travel": "eb1c948e58bf0f05e7e9866c6984171fc4fe4430aed2e97d0cbe7ad8eaae2a1a",
-        "combat": "a3e4277f2a54b76c4170b82157801454ec61d3db9021bf7637e434cb79bc7c1a",
-        "cargo": "6dac6ce122db7018aeab2002c7c4de8f0950afded1c51a6065a030e78e642b36",
+        "now": "b8f26a42220df090d2db155e2ea226e54042d820b2ac2cb9aa4cb1e41adfb494",
+        "travel": "c1decd688046fc93966b8fdc70173862f2ed7699394a4b73da5541a89307d2a0",
+        "combat": "e3040f6ec6338c8f852125d359beb2838e73e4dc7bfae5fd3bd57eed2700427a",
+        "cargo": "20f2132be0759f774d08dad9a9fd2b2abf37123d281ffa3d878590a3186c4903",
     },
     "seat": {
-        "now": "a979de0cce3db6e451b841804c21f46d684560f2121958d39f12841acbca6954",
-        "travel": "2851bf37a2ce6ad14038582363e6e9eb12115d39a01e707ff64d6d1bac47e96b",
-        "combat": "18130481a5157a9a43bb8e9504625d753d38ded8989adbcb73a5e866a1d0078d",
-        "cargo": "d7293d97d2b2efdb55a8eec39dba90268254b26098a20591b8cd601f93e28198",
+        "now": "ec3616bf82841aa6b6ea4e087a32158e975ddc4016b77d86dc609034b869cbe8",
+        "travel": "e5d053587978fd5a41d50e2f13e5a5012cd9ccc08cceefed1890fc79ed27d602",
+        "combat": "f2d9b1cf5111679d4bc8ad8b098ba54c9a434847701323fb36bc416f9c568511",
+        "cargo": "2bd8ff8e85b1a6bb66d00e20117c5ede48130327935ab918ec376bbb1c018bcd",
     },
     "foot": {
-        "now": "3bda76f22e1a6bfb1c525a257a0082cb3fb022d3e201b887ba6cad08d8b31f92",
-        "travel": "06f839a99bee77a117fe3ea44a60855a9f88eafa04593be3b3f573e92dbf091d",
-        "combat": "6f3cfc28451c883418a0c765e48007c2b58363c78d2eb6a5b38b1ce2a552d383",
-        "cargo": "da9c829c558913b86f820053a8d2268a0690b889113a19442c74fbe206fe9df2",
+        "now": "bece3d35dbd0ecf8534575a992dfc4f6dce865da0dfed9c85d2ef188bd22dcbc",
+        "travel": "ec59a445f9db7397fc5e645e981887676bddc648e902834e4e9b17bfeba7f8ec",
+        "combat": "59f6c77950795d4c54ee9bd521da630b46f769f020f91442b468a225c162a472",
+        "cargo": "65042f1d7f86444c0650368ba68f1db7de5d25eaf94cfd00c338bef16e514a41",
     },
     "stale": {
-        "now": "bf37d86ede6a92ac98f4351bfb647559c2fe222a79fe73cdf215f88709f2bb80",
-        "travel": "5a4a1d909b347e98c9b7812cf52118cfe30356718dd80e632019cc3aab2114ad",
-        "combat": "1d760e0d68724aaca8b469081583ac2235546385f3e24d1e2e032016c42ffb96",
-        "cargo": "c27e40f39f5d53916aea69c7159d520c1ca418cf9f5bfd91555c02eb927846ec",
+        "now": "80a30dbfd9d9673801f5ff821061140fabb5130dffe2d565b251697530a36f4a",
+        "travel": "36374488676f1a874ae34040b9ae1dae9b2c5637040674b9cd55bd22e5850798",
+        "combat": "fe236cf4424e4b81f84b609038e2a33c23b25d6caed23b3c4f04f20669081ef9",
+        "cargo": "8f2119926b23192ab7e0cbcc5164d8eecceb1b72117b17bca2801dcca0643f01",
     },
     "none": {
-        "now": "bbce2f8670af1012ce2059fd97f8e3ea3d95e1b7e41e7c4dcad6b5b50785e7be",
-        "travel": "37cd07c967c986c22de361bf696cb244778c48fe5248135cce8a697619e41490",
-        "combat": "449c58cdcf2d9c468b87648ba65ebe58c0a21f83be46dad1ab6ee9457be3cd69",
-        "cargo": "e4b9a996afdbb865631fa28b6ce0530bee4c43b57b690f92931daf35ae1dc7a7",
+        "now": "b961d7a12db302c9a613463b401f304a164072275595efbf0e3d6757230ce0f8",
+        "travel": "0efce446239043176d6dddbfa9b67a79efccf6550f96293d1620cf344a68f218",
+        "combat": "2287b164b90f3c4499ecfd56f09dc65620033fb8c7ad100b747a0cd1516320b1",
+        "cargo": "10a8b44a20af974835a3203c9a67c871bf32a92eecaf0f2c5f8b18cb6775bf6e",
     },
 }
 
