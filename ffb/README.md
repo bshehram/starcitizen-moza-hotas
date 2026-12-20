@@ -14,8 +14,8 @@ service only adds short effects on top.
 **Where it stands (December 19, 2026):** built, tested on the real base, and flown with all 33
 effects. On December 19 you changed the sizes three times by feel: a third of the old ones was too
 weak, the old ones came back for an hour, and today's, two thirds of those (*How strong it can get*),
-are live on the service and not flown yet. The effects were not tuned one by one, so expect them to
-change.
+are live on the service and flown twice that day. The effects were not tuned one by one, so expect them
+to change.
 
 ## What it needs
 
