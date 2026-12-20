@@ -909,7 +909,7 @@ STATUS = [
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."},
         {'In': 'reference/ISSUES.md item 40', 'Text': "The other eight press modes are loaded and accepted by the game (2026-12-18, on 5.0), not yet confirmed in a ship."}]},
     {'Control': 'js2 4', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': 'reference/ISSUES.md item 42', 'Text': "LAMP's return to its stock tap is written and checked, not yet loaded."}]},
+        {'In': 'reference/ISSUES.md item 42', 'Text': "LAMP's stock tap is loaded and accepted by the game (2026-12-19), the deck's key not tried since."}]},
     {'Control': 'js2 5', 'Part': None, 'Status': 'flown', 'When': '2026-12-08', 'Quote': [
         {'In': '§4 Flight & movement',
          'Text': "The NAV key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by the dashboard's recording of that evening."},

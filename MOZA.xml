@@ -3,13 +3,11 @@
     <devices>
       <joystick instance="1"/>
       <joystick instance="2"/>
-      <keyboard instance="1"/>  <!-- named for the two keyboard lines of 2026-12-19 (LAMP and request landing, reference/ISSUES.md item 42); every other key stays stock -->
       <gamepad instance="1"/>  <!-- the Xbox controller, named for the hand-held tractor beam's controller block in the tractor_beam map (a trial, 2026-12-14, reference/ISSUES.md item 39); CIG's layout_all_blank.xml names a gamepad the same way -->
     </devices>
     <categories />
   </CustomisationUIHeader>
 
-  <options type="keyboard" instance="1" Product="Keyboard  {6F1D2B61-D5A0-11CF-BFC7-444553540000}"/>  <!-- as the game's own saved profile names it; no options set -->
   <options type="joystick" instance="1" Product="MOZA AB6 FFB Base  {1002346E-0000-0000-0000-504944564944}">  <!-- js1 pitch left at default (non-inverted = pull-back/nose-up). To flip pitch later, add a child element here: <flight_move_pitch invert="1"/> -->
   </options>
   <options type="joystick" instance="2" Product="MOZA MTQ Throttle Panel  {1101346E-0000-0000-0000-504944564944}">
@@ -156,7 +154,6 @@
     <!-- Landing & ATC -->
     <action name="v_atc_request">
       <rebind input="js2_button8" activationMode="press"/>  <!-- MTQ keypad "ALT" (right-col middle) - request landing (hails ATC, opens hangar/pad/forcefields in range; at a station it also reserves a docking tube for the Liberator's collar). Swapped with v_autoland (now on "AP"/10). Moved off js1_button53 (now part of the AB6 power panel). activationMode is the user's choice (2026-12-08): the stock mode is "tap", which fires only on a release within 0.25 s; "press" fires at once on the press, however long it is held. Alone on this key in every actionmap since 2026-12-08 (the hold beside it, request cargo loading, is cleared below). Written 2026-12-08; loaded and accepted by the game the same day, and confirmed in a ship that evening, on presses short enough that the old tap may also have fired (reference/ISSUES.md item 35). -->
-      <rebind input="kb1_lalt+n" activationMode="tap"/>  <!-- the stock key with its stock mode, named to undo the short hold of the afternoon of 2026-12-19 (item 42). Once this is loaded the line can go: it equals stock -->
     </action>
     <!-- CLEARED, NOT BOUND (2026-12-08): Request Cargo Loading is off the rig. It was a HOLD on the MTQ "ALT" key (js2_button8, delayed_press) beside the request-landing tap; the user wanted the key to do one thing on the press. In the game files it serves only ships whose records take cargo on an external cargo deck (the Hull series, cargo spindles extended); the Liberator's and the Golem OX's records do not. The keyboard keeps the stock key (Right Alt+N). This action has NO stock joystick default, so the clear below binds nothing new: it only empties the joystick slot, which the game still holds as js2_button8 from earlier loads (loading a profile is an overlay). Kept in the file so any load empties it. reference/ISSUES.md item 35. -->
     <action name="v_atc_loading_area_request">
@@ -233,8 +230,7 @@
       <rebind input="js2_button21"/>  <!-- MTQ mode knob detent 5 - Enter Remote Turret 1 (written 2026-12-14, loaded and accepted by the game that afternoon, and it took the user into the Golem OX's tractor view, their report; reference/ISSUES.md item 38). Shares the detent on purpose with Set Salvage Operator Mode (same map). It enters the Golem OX's tractor turret view: that turret answers only in its remote camera and puts the seat in Salvage mode on entering [game]. No stock input on any device, stock mode press (fires once as the knob lands on 5; nothing more while the detent stays held), so no activationMode. Of the fleet's pilot seats only the OX's dashboard has a remote camera [game]; in the others this should do nothing [inferred: how the action finds a turret is in code]. -->
     </action>
     <action name="v_light_amplification_toggle">
-      <rebind input="js2_button4" activationMode="tap"/>  <!-- MTQ keypad "A4" - LAMP canopy night-vision toggle (LAMP-equipped ships), on its own. The game's own mode again since the evening of 2026-12-19 (the user's choice, reference/ISSUES.md item 42): it fires on a release within 0.25 s. With mode press, as from 2026-12-18 to then, one press of the Stream Deck's LAMP key left the lamp as it was. The mode is named because a load keeps the mode the game holds when a line has none. Written, not yet loaded -->
-      <rebind input="kb1_ralt+l" activationMode="tap"/>  <!-- the stock key with its stock mode, named to undo the short hold of the afternoon of 2026-12-19, which did not help the Stream Deck (item 42). Once this is loaded the line can go: it equals stock -->
+      <rebind input="js2_button4"/>  <!-- MTQ keypad "A4" - LAMP canopy night-vision toggle (LAMP-equipped ships), on its own. No mode on purpose: the game's own, a tap let go within 0.25 s, since the evening of 2026-12-19 (the user's choice, reference/ISSUES.md item 42). It was on "press" from 2026-12-18, and one press of the Stream Deck's LAMP key then left the lamp as it was. Loaded 2026-12-19, 6:50 PM: the game holds this key with no mode. Do not put it back on press without the user's word -->
     </action>
     <action name="v_view_look_behind">
       <rebind input="js1_button3"/>  <!-- MHG lower side button (pinky) - HOLD for rear-view camera. MUST live in seat_general, NOT spaceship_view: despite the v_view_ prefix, CIG files look-behind under "seats & operator modes" (catalog confirms), and the first attempt in spaceship_view silently did nothing. REPLACED v_view_freelook_mode (which genuinely IS a spaceship_view action - hence the map swap): freelook detached the view from ship facing, and an unconscious pinky-hold felt like losing control. Look-behind keeps FULL stick/flight control (camera swings rear, snaps back on release). Bare binding - hold is the action's native behavior; add activationMode="hold" only if it doesn't behave as hold. The stock tractor-beam distance-increase default on this button is cleared (tractor_beam map, 2026-12-05, reference/ISSUES.md item 33). -->
