@@ -4190,7 +4190,8 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(b["bal"], {"text": "918,273,645,546", "stale": False, "none": False})
         self.assertEqual(b["ship"], "Origin M80")
         band = b["band"]
-        self.assertEqual(band["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "Lights", "LAMP", "Pwr", "Decoy", "Noise"],
+        # IFCS: LIMIT alone, the played ship's limiter switched on and no word of G-safe (T1083)
+        self.assertEqual(band["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "Lights", "LAMP", "Pwr", "IFCS", "Decoy", "Noise"],
                          "Flight a row under MODE in the first cell (M3's rework); no VTOL row before it moved; QT is never"
                          " a cell of its own (a row of H2's, none sent here); the hull alone in 5.0's fight cell (no shields sent)")
         c = band["cells"]
@@ -4253,7 +4254,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         b = self.seat_until(12, entity=e, cls=c, vtol="DEPLOYED", gear="DEPLOYED")
         self.assertNotIn("VTOL", b["band"]["order"])
         b = self.seat_until(13, entity=e, cls=c, vtol="RETRACTING", gear="DEPLOYED")
-        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
+        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "IFCS", "Decoy", "Noise"])
         v = b["band"]["cells"]["VTOL"]
         self.assertEqual((v["v"], v["cls"], v["row_of"]), ("Moving", "rd__row rd--vtol rd--warn", "Gear"), "a row under Gear (design AB)")
         self.assertEqual(b["band"]["cells"]["Gear"]["cls"], "rd rd--gear", "VTOL's amber is its row's, not Gear's")
@@ -4464,7 +4465,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(b["ship"], "Drake Ironclad Assault")
         self.assertEqual((b["band"]["cells"]["Speed"]["v"], b["band"]["cells"]["Decoy"]["v"], b["band"]["cells"]["Noise"]["v"]),
                          ("1,888", "188", "188"), "LONGEST's digits (review T136, F2)")
-        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
+        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "Hull", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "IFCS", "Decoy", "Noise"])
         self.assertEqual((b["band"]["cells"]["H2"]["qt"]["v"], b["band"]["cells"]["Lights"]["v"], b["band"]["cells"]["LAMP"]["v"]),
                          ("100%", "Off", "Off"), "the longest words of the three cells")
         for w, h, term in FOUR_SHAPES:

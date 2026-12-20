@@ -106,7 +106,7 @@ class Sanitizer:
 
     def learn(self, text):
         """Learn the personal values from a whole log (or several)."""
-        m = re.search(r"User Login Success - Handle\[([^\]]+)\]", text)
+        m = re.search(r"(?:User Login Success - Handle|Fully authenticated : handle)\[([^\]]+)\]", text)
         if m:
             self.handle = m.group(1)
             self.names.setdefault(m.group(1), "Pilot_Example")

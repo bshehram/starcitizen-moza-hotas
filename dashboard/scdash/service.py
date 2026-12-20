@@ -89,7 +89,7 @@ from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES
 from .records import parse_ts
 from .server import (CHANGE, PROGRAM, READ, SURROGATES, TOKEN_HEADER, Hub, Server, error_key, json_depth_over,
                      json_text, remember, scrub)
-from .state import clock_facts
+from .state import HANDLE_MISSING, clock_facts
 from .words import clean_all, clean_text, clock, day_clock, iso, parse_time
 from . import window as windowlib
 from . import terminal as terminallib
@@ -1804,6 +1804,7 @@ class Service:
         self._unmapped_contracts = {}
         self._unmapped_loaded = False     # data/unmapped.json read (once, when something new is first seen)
         self._finalized = None           # the session id whose end was handled
+        self._no_handle = None                         # the session whose missing handle was said (`_handle_look`)
         self._user_loaded = False        # state.json's user block read (or there is none)
         self._user_warned = False
         self._user_ops = []              # changes made on the page before the user block could be read
@@ -5972,11 +5973,20 @@ class Service:
             self._finalized = None
         for sm in self.reader.take_finished():
             self._queue_summary(sm, "a new session began in the same file")
+        self._handle_look()
         if self.reader.take_lines() or status == "read":
             self._dirty = True
         self._quit_look()                              # stage LW: a game quit just read, live
         read_now = f.offset - (before_offset if f.sessions == before_sessions else 0)
         return status == "read" and read_now >= budget
+
+    def _handle_look(self):
+        """One warning a session when the user is in a world and the login line was not read (T1083): 5.0 changed that
+        line, and for a day nothing said that no player's name could be told from the user's."""
+        st = self.reader.state
+        if st.handle_missing() and self._no_handle != st.session["id"]:
+            self._no_handle = st.session["id"]
+            self.log.warning("the log: %s", HANDLE_MISSING)
 
     def _read_to_end(self):
         while not self._stop.is_set():

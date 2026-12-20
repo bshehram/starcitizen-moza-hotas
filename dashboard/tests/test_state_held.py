@@ -254,9 +254,9 @@ class HeldTest(unittest.TestCase):
         st, _ = run([draw(0), draw(10, "grin_tractor_01", "900000000025", player="Other_Pilot"),
                      head(20, player="Other_Pilot"), stow(30, player="Other_Pilot")])
         self.assertEqual((st.held["class"], st.held["head"]), ("grin_multitool_01", None))
-        # before the login line (a log fragment), any name counts, as for the body (State._mine)
+        # with no login line read no name is the user's (State._mine, T1083; until then any was)
         st, _ = run([draw(0, player="Someone")], login=False)
-        self.assertEqual(st.held["class"], "grin_multitool_01")
+        self.assertIsNone(st.held)
 
     def test_the_users_stow_after_other_players_draws_ends_it(self):
         # T799 (review T795 finding 1, its check A5): more players than the parser remembers draw after

@@ -137,6 +137,9 @@ CARGO_NOTES = {"transfer_complete": ("cargo_transfer_complete", "Cargo Transfer 
 # word the law notices put where the user is ("... against you").
 NOT_A_NAME = {"", "unknown", "none", "null", "invalid", "you", "another", "player"}   # never "another another player"
 OTHER_PLAYER = "another player"
+SELF_DESTRUCTED_OTHER = "self-destructed, credited to " + OTHER_PLAYER    # `_credited_other` (T1083)
+HANDLE_MISSING = "the user's handle was not found: the game's login line was not read in this session, so no name in the log " \
+                 "is taken as the user's"          # `State.handle_missing` (T1083)
 YOU = "you"                                         # the user's own handle, in public output
 MAX_OTHERS = 1000          # other players' names remembered at once (a real session meets dozens)
 MAX_NAME = 100             # a capture longer than this is not a handle
@@ -635,13 +638,19 @@ class State:
         return self.names.short(code) if short else self.names.name(code)
 
     def _mine(self, name):
-        """Is this name the user's? Before the login line (a log fragment) any name counts."""
+        """Is this name the user's? With no handle read no name is (T1083): until then every name counted, and 5.0's
+        changed login line made every player's name the user's from Dec 18 to 19, 2026 (`handle_missing` tells it)."""
         h = self.me["handle"]
         n = norm_name(name)
-        mine = h is None or n.lower() == h.lower()
+        mine = h is not None and n.lower() == h.lower()
         if not mine:
-            self._other(n)
+            self._other(n)                         # the user's own comes out again at the login line (`_on_login`)
         return mine
+
+    def handle_missing(self):
+        """Is the user in a world with no handle read in this session (T1083)? Then the login line has changed again: no
+        name is taken as the user's, and the service's log and `scdash.py timeline` say so, once a session."""
+        return self.me["handle"] is None and self.session["spawns"] > 0
 
     def _other(self, name):
         """Remember another player's name, privately, so no text of ours ever shows it.
@@ -1651,7 +1660,8 @@ class State:
         if not self._mine(ev.owner):
             self.ship = {"name": ev.name, "vehicle_id": None, "class": None, "aboard": True,
                          "seated": None, "t": ev.t, "own": False}
-            return MINOR, "Aboard another player's %s" % ev.name
+            return MINOR, ("Aboard another player's %s" if self.me["handle"] is not None else
+                           "Aboard a ship (whose is not known): %s") % ev.name
         self.ship = {"name": ev.name, "vehicle_id": None, "class": None, "aboard": True,
                      "seated": None, "t": ev.t, "own": True}
         # A ship already known by this name, and neither stowed nor destroyed since, is the one
@@ -1733,8 +1743,9 @@ class State:
             return MINOR, "Destroyed nearby: %s" % self._class_word(ev.vehicle_class)
         v = self._vehicle(ev.vehicle_id, ev.vehicle_class)
         v["status"], v["t"] = "destroyed", ev.t
+        credited = self._credited_other(ev)
         self.ships_lost.append({"t": ev.t, "vehicle_id": ev.vehicle_id, "class": ev.vehicle_class,
-                                "reason": ev.reason})
+                                "reason": ev.reason, "credited_other": credited})
         self._cap(self.ships_lost)
         if ev.level_to >= DESTROYED:
             # Plan T964 H-S3: a ship of the user's logged destroyed (not a crippling, which keeps the
@@ -1743,9 +1754,20 @@ class State:
             self._cap(self.lost, MAX_LOST)
         if ev.reason != "GameRules" and ev.level_to >= DESTROYED and self._tally_level(ev, "lost"):
             self.tally["lost"] += 1
-        how = {"SelfDestruct": "self-destructed", "Ejection": "abandoned (ejection)",
+        how = {"SelfDestruct": SELF_DESTRUCTED_OTHER if credited else "self-destructed", "Ejection": "abandoned (ejection)",
                "Collision": "destroyed in a collision"}.get(ev.reason, "destroyed (%s)" % ev.reason)
         return MAJOR, "Your %s was %s" % (self._ship_word(ev.vehicle_id, ev.vehicle_class), how)
+
+    def _credited_other(self, ev):
+        """Does the log name another player as the killer of the user's own self-destructed ship (T1083)? Only that is
+        said, and never the name: the log does not show whether that player did it by hand. On 2026-12-19 a ship left in
+        another player's hangar went 33 s after the user left its seat, with a player as the killer; an empty ship on
+        2026-12-12 went after the same 33 s with the ship itself as the killer [seen]. The killer of the 19 the user's logs
+        hold is the user (15), another player (1), the ship itself (2, its own id) or another entity (1, a name ending in
+        its id) [seen, Dec 19]. Told by the ids first: False while the user's player id is not known."""
+        kid, name, pid = ev.killer_id, norm_name(ev.killer), self.me["player_id"]
+        return ev.reason == "SelfDestruct" and pid is not None and kid not in ("0", ev.vehicle_id, pid) and \
+            not self._mine(ev.killer) and name.lower() not in NOT_A_NAME and not name.endswith("_" + str(kid))
 
     def _class_word(self, cls):
         """A ship's name made from its class: the reference's name for it (the fleet's, else the game's

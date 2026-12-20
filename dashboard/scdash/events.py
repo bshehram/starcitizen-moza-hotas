@@ -78,7 +78,7 @@ class Joystick(Event):              # `- Connected joystick0: <name>  {GUID}`, o
 
 
 @_event("login")
-class Login(Event):                 # `<Legacy login response> ... Handle[<handle>]`, once per launch
+class Login(Event):                 # 5.0 `<CLoginSession> ... handle[<handle>]`, 4.10 `<Legacy login response> ... Handle[<handle>]`
     handle: str
 
 
@@ -743,8 +743,11 @@ QT_SELECT_RE = re.compile(r"selected point (\S{1,200}) as their destination")
 ROUTE_START_RE = re.compile(r"Projected Start Location is (.{1,200}?) for route to destination (\S{1,200})")
 # From CSR sc_livelog.py line 52 (QT_ROUTE_RE). Changed: bounded.
 ROUTE_FUEL_RE = re.compile(r"Successfully calculated route to (\S{1,200}) fuel estimate ([\d.]+)")
-# From CSR sc_livelog.py line 33 (LOGIN_RE). Changed: the login words in front.
-LOGIN_RE = re.compile(r"User Login Success - Handle\[([^\]]{1,100})\]")
+# From CSR sc_livelog.py line 33 (LOGIN_RE). Changed: the login words in front. The second is 5.0's line (T1083): every
+# 5.0 log has it and none the first [seen, Dec 18 and 19, 2026, five logs]. With neither read, no other player's name
+# is known to be another's, and the state hides none.
+LOGIN_RE = re.compile(r"(?:User Login Success - Handle|\[CompleteAuthentication\] \{success\} Fully authenticated : handle)"
+                      r"\[([^\]]{1,100})\]")
 CHARACTER_RE = re.compile(r"\bgeid (\d{1,20})\b.{0,300}?\bstate (\w{1,40})")
 FRONT_RE = re.compile(r'^Started - RequestFrontEndReason="([^"]*)"')
 SHARD_RE = re.compile(r"\bshard\[([^\]]{0,200})\]")
@@ -1818,6 +1821,7 @@ TAG_HANDLERS = {
     "SHUDEvent_OnNotification": _h_notice,
     "CEntityComponentShipListProvider::SetVehicleSpawningInformations": _h_spawn_info,
     "Legacy login response": _h_login,
+    "CLoginSession": _h_login,
     "AccountLoginCharacterStatus_Character": _h_character,
     "Join PU": _h_join,
     "Channel Disconnected": _disconnect(False),

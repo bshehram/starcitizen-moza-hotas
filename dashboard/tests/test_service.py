@@ -227,6 +227,24 @@ class Summaries(Case):
         svc2.start_reading()
         self.assertEqual(len(self.summaries()), 1)
 
+    def test_a_session_with_no_login_line_is_warned_of_once(self):
+        """T1083: 5.0 changed the line, and for a day nothing said so."""
+        whole = lib.sample_bytes("courier.log")
+        no_login = b"".join(x for x in whole.splitlines(keepends=True) if b"User Login Success" not in x)
+        self.assertLess(len(no_login), len(whole))
+        for data, want in ((whole, 0), (no_login, 1)):
+            self.inst.write_log(data)
+            svc = self.make(running=True)
+            with mock.patch.object(svc.log, "warning") as warn:
+                svc.start_reading()
+                self.drain(svc)
+                for _ in range(5):
+                    svc.tick()
+                    svc._read(1 << 20)
+            said = [c for c in warn.call_args_list if service.HANDLE_MISSING in c.args]
+            self.assertEqual(len(said), want)
+            svc.close()
+
     def test_a_new_session_in_the_same_file_ends_the_old_one(self):
         self.inst.write_log(h.log_bytes(0.5))
         svc = self.make(running=True)

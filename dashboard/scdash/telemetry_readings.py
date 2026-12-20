@@ -89,6 +89,9 @@ ASSISTS = (
     ("command_behaviour", "ifcs_command_behaviour", "Command behaviour. active: aerodynamic control surfaces "
      "automatically adjust to keep the current attitude stable"),
 )
+# The two whose `enabled` is seen to be the pilot's switch (T1083); of the other ten it is not known.
+_SWITCH = {name: "; the pilot's switch: it followed each press of " + control + " both ways [seen 2026-12-19, recording]"
+           for name, control in (("g_safe", "js2 16"), ("speed_limiter", "js2 13"))}
 # The four whose `active` the table read before stage EM, with notes of their own.
 _ASSISTS_READ = ("coupled", "esp", "g_safe", "speed_limiter")
 
@@ -214,9 +217,9 @@ TABLE = [
     _e("g_safe", "vehicle.state.flight.settings.ifcs_g_safe.active", "bool", (),
        _ACTIVE + ", and also off during each boost; not shown on the page"),
     _e("speed_limiter", "vehicle.state.flight.settings.ifcs_speed_limiter.active", "bool", (),
-       "on for exactly the quantum jump and never otherwise, with esp off then: that pair is "
-       "readouts.py's jump rule (one jump, one ship) " + _REC + "; not the user's limiter, "
-       "not shown on the page"),
+       "whether the limiter acts now: on all the while the pilot's switch is (speed_limiter_available), "
+       "and through a quantum jump with the switch off [seen 2026-12-19, recording]; on with esp off is "
+       "part of readouts.py's jump rule; not shown on the page"),
     _e("light_amplification", "vehicle.state.flight.settings.flight_light_amplification",
        "bool", (), "the cockpit LAMP (the MTQ keypad A4), first a reading of the name; the ship "
        "band's LAMP cell, compared with the cockpit by the user in the Golem OX, 2026-12-02"),
@@ -349,7 +352,7 @@ TABLE = [
        "changes)' " + _CIG_4),
 ] + [
     _e(name + "_available", "vehicle.state.flight.settings." + field + ".enabled", "bool", (),
-       "'" + note + "'; `enabled`: 'True if the system is installed and can be toggled' " + _CIG_4)
+       "'" + note + "'; `enabled`: 'True if the system is installed and can be toggled' " + _CIG_4 + _SWITCH.get(name, ""))
     for name, field, note in ASSISTS
 ] + [
     _e(name, "vehicle.state.flight.settings." + field + ".active", "bool", (),

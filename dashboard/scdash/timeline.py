@@ -13,6 +13,7 @@ from .events import session_id
 from .names import LocationNames
 from .pipeline import read_whole
 from .records import parse_ts
+from .state import HANDLE_MISSING
 from .winutil import open_shared
 from .words import clean_all, clean_text, clock, day, duration, local, money, ship_class
 
@@ -179,6 +180,8 @@ def render_summary(sm, st, tz=None):
             for d in sm["deaths"]))
     else:
         out.append("  Deaths      none")
+    if st.handle_missing():
+        out.append("  Handle      %s" % HANDLE_MISSING)
     if sm["unreadable"]:
         out.append("  Unreadable  %d line%s skipped" % (sm["unreadable"], "s" if sm["unreadable"] != 1 else ""))
     if sm["recoveries"]:
@@ -188,7 +191,8 @@ def render_summary(sm, st, tz=None):
             for r in sm["recoveries"]))
     if sm["ships_lost"]:
         out.append("  Ships lost  " + "; ".join(
-            "%s %s (%s)" % (clock(parse_iso(x["t"]), tz), x["class"], x["reason"]) for x in sm["ships_lost"]))
+            "%s %s (%s%s)" % (clock(parse_iso(x["t"]), tz), x["class"], x["reason"],
+                              ", credited to another player" if x.get("credited_other") else "") for x in sm["ships_lost"]))
     if sm["screenshots"]:
         out.append("  Screenshots %d" % sm["screenshots"])
     if sm["unmapped"]:

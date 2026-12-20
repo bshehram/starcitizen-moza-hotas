@@ -52,7 +52,7 @@ from scdash import config, law
 MIN_LOGS = 15                      # always learn from at least the newest 15 logs, however slow
 BUDGET_S = 4.0                     # then go on, newest first, until this long has passed
 NAMES = [re.compile(p.encode("utf-8")) for p in sanitize.NAME_CONTEXTS]
-OWN_HANDLE = re.compile(rb"User Login Success - Handle\[([^\]]+)\]")
+OWN_HANDLE = re.compile(rb"(?:User Login Success - Handle|Fully authenticated : handle)\[([^\]]+)\]")     # 4.10's line, 5.0's
 GAME_WORDS = law.fixed_words() | law.NOTICE_WORDS   # the stoplist, crimes, jurisdictions, notice words
 IDS = {
     "windows user": [rb"username (\S+) signedIn"],

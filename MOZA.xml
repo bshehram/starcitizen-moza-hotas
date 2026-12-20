@@ -130,7 +130,7 @@
       <rebind input="js2_button11"/>  <!-- MTQ upper encoder CCW - lower the speed cap (fly slow/precise, tighter turns) -->
     </action>
     <action name="v_ifcs_speed_limiter_toggle">
-      <rebind input="js2_button13" activationMode="press"/>  <!-- MTQ upper encoder CENTER PRESS - enable/disable the speed cap (instant full-speed sprint or back to capped). activationMode is the user's choice (2026-12-18): the stock mode is "tap", which fires only on a release within 0.25 s; "press" fires at once on the press, however long it is held. Loaded and accepted by the game 2026-12-18, not yet flown (reference/ISSUES.md item 40). -->
+      <rebind input="js2_button13" activationMode="press"/>  <!-- MTQ upper encoder CENTER PRESS - enable/disable the speed cap (instant full-speed sprint or back to capped). activationMode is the user's choice (2026-12-18): the stock mode is "tap", which fires only on a release within 0.25 s; "press" fires at once on the press, however long it is held. Loaded and accepted by the game 2026-12-18, flown both ways 2026-12-19 (reference/ISSUES.md item 40). -->
     </action>
 
     <!-- Acceleration/G-force limiter on the MTQ LOWER encoder - self-contained dial: turn 14/15 to set the cap, push 16 to toggle the G-safety that governs it. -->
@@ -147,7 +147,7 @@
       <rebind input="js1_ "/>  <!-- clears the old js2_button57 tap the game still holds (no stock joystick default comes back) -->
     </action>
     <action name="v_ifcs_toggle_gforce_safety">
-      <rebind input="js2_button16" activationMode="press"/>  <!-- MTQ lower encoder CENTER PRESS - toggle G-Safe (caps maneuvers to prevent blackout; off = full performance, blackout risk). Moved here from js1_button51 (now part of the AB6 power panel). activationMode is the user's choice (2026-12-18): the stock mode is "tap", which fires only on a release within 0.25 s; "press" fires at once on the press, however long it is held. Loaded and accepted by the game 2026-12-18, not yet flown (reference/ISSUES.md item 40). -->
+      <rebind input="js2_button16" activationMode="press"/>  <!-- MTQ lower encoder CENTER PRESS - toggle G-Safe (caps maneuvers to prevent blackout; off = full performance, blackout risk). Moved here from js1_button51 (now part of the AB6 power panel). activationMode is the user's choice (2026-12-18): the stock mode is "tap", which fires only on a release within 0.25 s; "press" fires at once on the press, however long it is held. Loaded and accepted by the game 2026-12-18, flown both ways 2026-12-19 (reference/ISSUES.md item 40). -->
     </action>
     <!-- ESP and proximity-assist toggles are intentionally LEFT UNBOUND: the user keeps both ENABLED by default in SC settings and never toggles them. v_ifcs_toggle_esp previously sat on keypad A4 (now LAMP); v_ifcs_proximity_assist_toggle is also a confirmed no-op in 4.x. -->
 
@@ -209,7 +209,7 @@
   <!-- MTQ rotary mode-selector knob: 5 detents = buttons 17-21, physically engraved 1-5 (17 = pos1/full CCW ... 21 = pos5/full CW). Each detent directly SETS one operator mode. Maintained selector - the knob position may not match the actual operator mode after seat entry or another mode change; turn off-and-back onto a detent to re-assert it. Operator modes are separate from Master Mode (SCM/NAV, on js2_button5). -->
   <actionmap name="seat_general">
     <action name="v_toggle_missile_mode">
-      <rebind input="js1_button4" activationMode="press"/>  <!-- MHG upper thumb button - quick gun<->missile mode flip (knob detents 17/18 SET them explicitly). activationMode is the user's choice (2026-12-18): the stock mode was "press" in 4.10 and is "tap" in 5.0, which fires only on a release within 0.25 s; named, it keeps firing at once on the press. Loaded and accepted by the game 2026-12-18, not yet flown (reference/ISSUES.md item 40). seat_general is live in EVERY operator mode, so keep this button single-purpose - the mining fracture/extract switch was moved off it to js1_button24 (2026-11-21), and the stock tractor-beam distance-decrease default on it is cleared (tractor_beam map, 2026-12-05, reference/ISSUES.md item 33). -->
+      <rebind input="js1_button4" activationMode="press"/>  <!-- MHG upper thumb button - quick gun<->missile mode flip (knob detents 17/18 SET them explicitly). activationMode is the user's choice (2026-12-18): the stock mode was "press" in 4.10 and is "tap" in 5.0, which fires only on a release within 0.25 s; named, it keeps firing at once on the press. Loaded and accepted by the game 2026-12-18, flown both ways 2026-12-19 (reference/ISSUES.md item 40). seat_general is live in EVERY operator mode, so keep this button single-purpose - the mining fracture/extract switch was moved off it to js1_button24 (2026-11-21), and the stock tractor-beam distance-decrease default on it is cleared (tractor_beam map, 2026-12-05, reference/ISSUES.md item 33). -->
     </action>
     <action name="v_set_guns_mode">
       <rebind input="js2_button17"/>  <!-- MTQ mode knob detent 1 (full CCW) - Guns operator mode. Default park/rest position (combat-ready). -->

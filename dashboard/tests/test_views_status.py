@@ -246,6 +246,18 @@ class Pages(unittest.TestCase):
             lamp("fading_pips", "Fading pips", "off"), lamp("magnified_ui", "Magnified weapon view", "off"),
             lamp("fallback_convergence", "Fallback convergence", "off")])
 
+    def test_the_two_switched_assists_read_their_switch(self):
+        """T1083: G-safe and the speed limiter as the band's lamps, never "not installed"; the rest as before."""
+        def cells(**over):
+            return {c[0]: c[3:5] for c in short(sections(status("ship", full(**over)))["assists"])}
+        base = cells()
+        for k in ("g_safe", "speed_limiter"):
+            self.assertEqual(cells(**{k + "_available": False}), dict(base, **{k: ("off", "OFF")}), k)
+            self.assertEqual(cells(**{k: False}), dict(base, **{k: ("on", "ON")}), k)
+            self.assertEqual(cells(**{k + "_available": DROP})[k], ("unknown", None), k)
+        self.assertEqual(cells(esp_available=False)["esp"], ("na", "N/I"))
+        self.assertEqual(cells(esp=True)["esp"], ("on", "ON"))
+
     def test_me(self):
         st = status("me", rich())
         self.assertEqual((st["title"], st["sub"], st["note"], st["stale"]), ("Seated · Pilot", None, None, False))
@@ -325,9 +337,9 @@ class AbsentAndNotSent(unittest.TestCase):
             self.assertIs(status(name, dict(rich(), stale=True))["stale"], True)
 
     def test_a_value_not_sent(self):
-        st = status("ship", rich(boost_reserves_frac=DROP, landed=DROP, warn_radr=DROP, g_safe=DROP, doors_open=DROP, power_sensors=DROP))
+        st = status("ship", rich(boost_reserves_frac=DROP, landed=DROP, warn_radr=DROP, esp=DROP, doors_open=DROP, power_sensors=DROP))
         self.assertEqual((cell(st, "flight", "boost")["text"], cell(st, "flight", "boost")["fill"]), (None, None))
-        for sec, k in (("flight", "landed"), ("lamps", "radr"), ("assists", "g_safe"), ("power", "sensors")):
+        for sec, k in (("flight", "landed"), ("lamps", "radr"), ("assists", "esp"), ("power", "sensors")):
             self.assertEqual((cell(st, sec, k)["state"], cell(st, sec, k)["text"]), ("unknown", None), k)
         self.assertIsNone(cell(st, "doors", "open")["text"])
         self.assertEqual(st["sub"], "Invented Maker · Spaceship")
@@ -442,18 +454,18 @@ class Band(unittest.TestCase):
             self.assertEqual(self.ship(doors_open=opened, doors_locked=lock, landed=landed)["doors"], want, (opened, lock, landed))
 
     def test_ifcs(self):
-        row = {"k": "g_safe", "label": "G-SAFE"}
-        for over, want in (({}, [dict(row, state="on")]), ({"g_safe": False}, [dict(row, state="off")]),
-                           ({"g_safe": DROP}, [dict(row, state="unknown")]), ({"g_safe_available": False}, None),
-                           ({"g_safe_available": DROP}, None), ({n: DROP for n in ro.ASSISTS_READ}, None)):
-            self.assertEqual(self.ship(**over)["ifcs"], want, over)
-
-    def test_the_limit_lamp_only_once_the_constant_names_it(self):
-        self.assertEqual(views.IFCS_BAND, ("g_safe",))
-        with mock.patch.object(views, "IFCS_BAND", ("g_safe", "limit")):
-            self.assertEqual(self.ship(speed_limiter=False)["ifcs"], [{"k": "g_safe", "label": "G-SAFE", "state": "on"},
-                                                                     {"k": "limit", "label": "LIMIT", "state": "off"}])
-            self.assertEqual([x["k"] for x in self.ship(g_safe_available=False)["ifcs"]], ["limit"])
+        """T1083: both lamps show the pilot's switch (the stream's `.enabled`), not whether the assist acts now (`.active`)."""
+        def row(safe, limit):
+            return [{"k": k, "label": label, "state": s} for k, label, s in (("g_safe", "G-SAFE", safe), ("limit", "LIMIT", limit)) if s]
+        for over, want in (({}, ("on", "on")), ({"g_safe_available": False}, ("off", "on")),
+                           ({"speed_limiter_available": False}, ("on", "off")),
+                           # in a jump, in a boost, with the engines off: G-safe not acting, its switch on
+                           ({"g_safe": False}, ("on", "on")), ({"g_safe": DROP}, ("on", "on")),
+                           # in a jump the limiter acts with its switch off [seen, Dec 19]
+                           ({"speed_limiter": True, "speed_limiter_available": False}, ("on", "off")),
+                           ({"g_safe_available": DROP}, (None, "on")), ({"speed_limiter_available": DROP}, ("on", None))):
+            self.assertEqual(self.ship(**over)["ifcs"], row(*want), over)
+        self.assertIsNone(self.ship(**{n: DROP for n in ro.ASSISTS_READ})["ifcs"])
 
 
 class Free(unittest.TestCase):

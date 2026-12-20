@@ -878,6 +878,12 @@ ASSIST_CELLS = (("coupled", "Coupled"), ("esp", "ESP"), ("gravity_compensation",
                 ("cruise", "Cruise control"), ("speed_limiter", "Speed limiter"), ("proximity_assist", "Proximity assist"),
                 ("proximity_assist_landing", "Proximity (landing)"), ("stability", "Stability assist"),
                 ("ifcs_core", "IFCS core"), ("wind_compensation", "Wind compensation"), ("command_behaviour", "Control surfaces"))
+# The two assists the rig switches (js2 16 and js2 13) show the pilot's switch, here and on the band: `can`, the stream's
+# `.enabled`, went off, on and off again within a second of each of three presses of each [seen, Dec 19, 2026, the recording
+# of 2:07 PM; T1083], though the SDK's comment on it says "installed and can be toggled". `on`, `.active`, is whether the
+# assist is acting now: G-safe's goes off in a quantum jump, in a boost and with the engines off, and the limiter's is on
+# through a jump with the switch off [seen, the same day].
+SWITCHED_ASSISTS = ("g_safe", "speed_limiter")
 FLIGHT_SETTING_CELLS = (("spacebrake_boost", "Spacebrake uses boost"), ("g_safe_off_by_boost", "G-safe off in boost"),
                         ("hud_scm", "Advanced HUD in SCM"), ("hud_nav", "Advanced HUD in NAV"), ("hud_labels", "HUD labels"),
                         ("course_prediction", "Course prediction"))
@@ -1040,12 +1046,14 @@ def _sx_lamps(ex):
 
 
 def _sx_assists(ex):
-    """Never toned: an assist that is off is a state (fact 7). Lit: in effect now; `na`: the ship has none."""
+    """Never toned: an assist that is off is a state (fact 7). Lit: in effect now; `na`: the ship has none. The two of
+    SWITCHED_ASSISTS read their switch, as the band's lamps do, so never `na`."""
     a = ex.get("assists")
     if not isinstance(a, dict):
         return None
-    return _sx("assists", "Assists", 2, [_c_lamp(k, label, _of(a, k).get("on"), can=_of(a, k).get("can"))
-                                         for k, label in ASSIST_CELLS])
+    return _sx("assists", "Assists", 2, [
+        _c_lamp(k, label, _of(a, k).get("can")) if k in SWITCHED_ASSISTS
+        else _c_lamp(k, label, _of(a, k).get("on"), can=_of(a, k).get("can")) for k, label in ASSIST_CELLS])
 
 
 def _weapon_label(ref, cls):
@@ -1281,10 +1289,8 @@ def _with_free(ctx, made):
     return made
 
 
-# The band's two rows (plan T1049 5.3). IFCS_BAND: the lamps the IFCS row may draw, in order. `limit` is held back
-# (Q2): no recording shows `speed_limiter` follow a press of js2 13, and it has changed with no press; the lead adds
-# it, ("g_safe", "limit"), once a recording shows it, or when the user says so.
-IFCS_BAND = ("g_safe",)
+# The band's two rows (plan T1049 5.3). IFCS_BAND: the lamps the IFCS row may draw, in order (`limit` since T1083).
+IFCS_BAND = ("g_safe", "limit")
 IFCS_LAMPS = {"g_safe": ("G-SAFE", "g_safe"), "limit": ("LIMIT", "speed_limiter")}     # the label, the assist
 
 
@@ -1300,13 +1306,13 @@ def _band_doors(ex):
 
 
 def _band_ifcs(ex):
-    """The IFCS row's lamps: each assist of IFCS_BAND the ship has, lit while it is in effect now; None with none."""
+    """The IFCS row's lamps: each assist of IFCS_BAND whose switch the stream sends, lit while it is on; None with none."""
     out = []
     for k in IFCS_BAND:
         label, name = IFCS_LAMPS[k]
         a = _of(_of(ex, "assists"), name)
-        if a.get("can") is True:
-            out.append({"k": k, "label": label, "state": _lit(a.get("on"))})
+        if a.get("can") is not None:
+            out.append({"k": k, "label": label, "state": _lit(a.get("can"))})           # SWITCHED_ASSISTS
     return out or None
 
 

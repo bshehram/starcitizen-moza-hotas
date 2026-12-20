@@ -168,7 +168,7 @@ def build_summary(state, complete=False, last_line_t=None):
                         "items_lost": r["items_lost"], "treated": iso(r.get("treated"))}
                        for r in state.recoveries],
         "ships_lost": [{"t": iso(x["t"]), "vehicle_id": x["vehicle_id"], "class": x["class"],
-                        "reason": x["reason"]} for x in state.ships_lost],
+                        "reason": x["reason"], "credited_other": x["credited_other"]} for x in state.ships_lost],
         "health_at_end": state.health["status"],
         "screenshots": len(state.screenshots),
         "unreadable": s["unreadable"],

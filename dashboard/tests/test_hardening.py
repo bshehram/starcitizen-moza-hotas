@@ -30,6 +30,8 @@ def read(data):
 
 
 LOGIN = "[Notice] <Legacy login response> [CIG-net] User Login Success - Handle[Zed_Handle] - Time[1] [Team_GameServices][Login]"
+LOGIN_50 = "[Notice] <CLoginSession> [CompleteAuthentication] {success} Fully authenticated : handle[Zed_Handle] hub[3] in 1.2s " \
+           "[Team_GameServices][Login]"
 JOIN = "[Notice] <Join PU> address[192.0.2.1] port[1] shard[pub_example_1] locationId[1] [Team_GameServices][GIM][Matchmaking]"
 SPAWN = "[CSessionManager::OnClientSpawned] Spawned!"
 CONNECT = "[CSessionManager::ConnectCmd] Connect started!"
@@ -49,9 +51,14 @@ class HandleTest(unittest.TestCase):
         self.assertIn("Zed_Handle", json.dumps(r.state.to_dict(private=True)))   # memory only
 
     def test_ship_retrieval_on_one_line(self):
-        data = FIRST + line(11, 39, LOGIN) + line(12, 58, JOIN) + line(12, 58, CONNECT) + line(13, 32, SPAWN) \
-            + line(14, 48, RETRIEVE + " XL Hangar [Team_GameServices][ASOP]") + line(15, 0, CONTRACT)
-        self.check(read(data))
+        for login in (LOGIN, LOGIN_50):                        # 4.10's line, and 5.0's (T1083)
+            data = FIRST + line(11, 39, login) + line(12, 58, JOIN) + line(12, 58, CONNECT) + line(13, 32, SPAWN) \
+                + line(14, 48, RETRIEVE + " XL Hangar [Team_GameServices][ASOP]") + line(15, 0, CONTRACT)
+            r = read(data)
+            self.check(r)
+            self.assertEqual((r.state.me["handle"], r.state.handle_missing()), ("Zed_Handle", False))
+        failed = LOGIN_50.replace("{success} Fully authenticated", "{failure} Not authenticated")
+        self.assertIsNone(read(FIRST + line(11, 39, failed)).state.me["handle"])
 
     def test_ship_retrieval_on_two_lines(self):
         data = FIRST + line(11, 39, LOGIN) + line(12, 58, JOIN) + line(12, 58, CONNECT) + line(13, 32, SPAWN) \
