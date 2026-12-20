@@ -17,7 +17,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 
 - **The ceiling is 30 % and every effect 20 % since Dec 19, about 11:35 AM: live on the service, flown
   twice that day** (2:07 to 3:04 PM, 684 plays, none missing; 4:44 to 6:09 PM, 463 plays, none missing,
-  none false `[seen, flight]`); no word of the user's on the feel yet. Their words `[told, through the lead]`, three changes in one day:
+  none false `[seen, flight]`), and settled: "i think 30/ 20 is good lets leave it at that" (6:20 PM `[told]`). Their words `[told, through the lead]`, three changes in one day:
   - 6:39 AM: "cut that hard cap into 20% and trhe soft cap to 10%" (T1046). Flown 10:32 to 10:36 AM.
   - About 10:35 AM, in flight: "the ffb is too weak now. lets revert the max cap percent to be 40% and
     the soft cap to now be 30%" (the numbers of Dec 14, T828). Flown 10:36 to 11:28 AM.
@@ -507,10 +507,10 @@ personal is written in any of them.
 
 ## What is open (2026-12-14, about 12:20 AM; the ceiling's item, Dec 19)
 
-**Next: the user's word on 30 % / 20 %, flown twice on Dec 19** (2:07 to 3:04 PM and 4:44 to 6:09 PM `[seen]`),
-and a mining flight with the tools by the ship's own word (T1082).
+**The two caps are settled at 30 % / 20 % (the user, Dec 19, 6:20 PM `[told]`): don't propose another change. Next:**
+a mining flight with the tools by the ship's own word (T1082).
 
-1. **Flown twice at today's sizes (20 %, since Dec 19, about 11:35 AM), no word on the feel yet;** flown at 30 % from Dec 14 to 19,
+1. **Flown twice at today's sizes (20 %, since Dec 19, about 11:35 AM) and kept by the user's word;** flown at 30 % from Dec 14 to 19,
    at 10 % for four minutes on Dec 19, and no
    effect tuned one by one. Rounds 2 and 3 of plan §13.9 are
    the user's flights (F1 to F4 of §13.8), read with `python ffb/scffb.py flight` on the service's
