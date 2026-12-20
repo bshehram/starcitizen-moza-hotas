@@ -533,6 +533,11 @@ class _OwnFleet:
 OWN_FLEET = _OwnFleet()
 
 
+def _word_key(name):
+    """A place's name with spaces, marks, case and the word "Station" aside: "Checkmate Station" -> "checkmate"."""
+    return re.sub(r"station$", "", re.sub(r"[^a-z0-9]", "", name.lower())) if isinstance(name, str) else ""
+
+
 class RefData:
     """The reference tables, each read on first use. `folder` is dashboard/reference by default;
     `prices` is the git-ignored dashboard/data/reference/prices.json (absent: no prices); with no
@@ -569,6 +574,7 @@ class RefData:
         self._shops = None
         self._services = {}                        # shops.json `services`: place -> what is there (T1072)
         self._stock = None                         # stock.json: (terminals, goods)
+        self._place_words = None                   # our places by their names, spaces and case aside (`_placed`)
         self._resources = None
         self._controls = None
         self._refineries = None
@@ -874,9 +880,40 @@ class RefData:
             data = _load(self.prices_path.with_name("stock.json"), lambda d: d)
             terms = data.get("terminals") if isinstance(data, dict) else None
             goods = data.get("goods") if isinstance(data, dict) else None
-            self._stock = (terms if isinstance(terms, dict) else {}, goods if isinstance(goods, dict) else {})
+            terms = {k: self._placed(t) for k, t in terms.items()} if isinstance(terms, dict) else {}
+            self._stock = (terms, goods if isinstance(goods, dict) else {})
             self._note("stock", isinstance(data, dict))
         return self._stock
+
+    def _placed(self, t):
+        """A terminal with our place id. The builder matches UEX's names word for word and leaves three places out: Area
+        18 ("Area18" here), Checkmate ("Checkmate Station") and one shop of Grim HEX (its building's name) [seen, T1079]:
+        the terminal's `where`, then the end of its own name, is matched here with spaces, case and "Station" aside."""
+        if not isinstance(t, dict) or t.get("place"):
+            return t
+        if self._place_words is None:
+            self._shop_table()
+            self._place_words = {_word_key(e.get("name")): k for k, e in self._services.items()}
+        names = (t.get("where"), str(t.get("terminal") or "").split(" - ")[-1])
+        place = next((self._place_words[k] for k in map(_word_key, names) if k and k in self._place_words), None)
+        return dict(t, place=place) if place else t
+
+    def service_places(self):
+        """The ids of every place `place_services` knows."""
+        self._shop_table()
+        return list(self._services)
+
+    def stock_rows(self):
+        """Every price a shop charges [ref: UEX], as (good's id, good, terminal's id, terminal, price, 'YYYY-MM-DD')."""
+        terms, goods = self._stock_table()
+        for gid, g in goods.items():
+            if not isinstance(g, dict) or not isinstance(g.get("name"), str):
+                continue
+            for r in g.get("rows") or []:
+                t = terms.get(str(r[0])) if isinstance(r, list) and len(r) == 4 else None
+                buy = _num(r[1]) if isinstance(t, dict) else None
+                if buy is not None and buy > 0:
+                    yield gid, g, str(r[0]), t, buy, _s(r[3])
 
     def _stock_rows(self):
         terms, goods = self._stock_table()

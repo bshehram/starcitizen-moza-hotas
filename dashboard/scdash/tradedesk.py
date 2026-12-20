@@ -364,12 +364,13 @@ _END_OWN = {"terminal": text, "system": text, "price": number, "qty": number, "t
             "age_mark": text, "src": text, "flags": ("list", text, MAX_FLAGS)}
 _LEG_OWN = {"commodity": text, "load": number, "profit": number, "jumps": number, "minutes": number,
             "flags": ("list", text, MAX_FLAGS), "auto_load": ("list", scalar, 2), "buy": _END_OWN, "sell": _END_OWN}
-_ROW_OWN = {"kind": text, "profit": number, "minutes": number, "profit_per_hour": number,
+_ROW_OWN = {"kind": text, "profit": number, "loading_fee": number, "minutes": number, "profit_per_hour": number,
             "start_minutes": number, "flags": ("list", text, MAX_FLAGS), "legs": ("list", _LEG_OWN, MAX_LEGS)}
 _OURS = {"price": number, "src": text, "age_h": number, "flags": ("list", text, MAX_FLAGS)}
 _END_CD = {"name": text, "system": text, "price": number, "source": text, "stock": number, "demand": number,
            "auto_load": flag, "terminal": text, "ours": _OURS, "match": {"src": text, "age_h": number}}
 _ROW_CD = {"rank": number, "commodity": text, "load": number, "net_profit": number, "fees": number, "fuel": number,
+           "loading_fee": number,                          # T1079: ours, an estimate from the game's figures
            "minutes": number, "profit_per_hour": number, "jump": flag, "start_minutes": number,
            "buy": _END_CD, "sell": _END_CD,
            "check": {"verdict": text, "detail": text, "notes": ("list", text, MAX_NOTES)},

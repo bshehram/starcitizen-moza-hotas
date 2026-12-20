@@ -49,7 +49,7 @@ GROUPS = {
 }
 GROUP_NAMES = tuple(GROUPS)
 KEYS = GROUP_NAMES + ("pin",)      # what picks.clean reads through this module (picks.KNOWN_KEYS)
-REVS = ("contracts", "goods", "blueprints")
+REVS = ("contracts", "goods", "blueprints", "shops")
 
 
 class TableMissing(ValueError):
