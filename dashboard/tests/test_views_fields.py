@@ -7,7 +7,9 @@ stage, byte for byte (requirement PG-1; the reader that gave such models left at
 still hold what the views make of the older readings).
 
 - `WithoutStageB`: the digests of `board.build`'s payload for five scenes and four views (`PINNED`).
-  **Pinned on commit bc14aea**, the tree before the stage's first edit, and unchanged since. The
+  **Pinned on commit bc14aea**, the tree before the stage's first edit, and unchanged since but Cargo's
+  four with a ship, made again at ce98784 (toggle A's two rows read `flown`: with the rig data of the
+  commit before it the old pins hold). The
   scenes read tracked samples and the tracked `reference/` folder only (a RefData with `prices` in an
   empty folder, as views_baseline.py builds it), so a stage that changes one of those tables, or a view
   for such a model on purpose, pins again: `python tests/test_views_fields.py --digests` prints them, run in a
@@ -121,13 +123,13 @@ PINNED = {
         "now": "b8f26a42220df090d2db155e2ea226e54042d820b2ac2cb9aa4cb1e41adfb494",
         "travel": "c1decd688046fc93966b8fdc70173862f2ed7699394a4b73da5541a89307d2a0",
         "combat": "e3040f6ec6338c8f852125d359beb2838e73e4dc7bfae5fd3bd57eed2700427a",
-        "cargo": "20f2132be0759f774d08dad9a9fd2b2abf37123d281ffa3d878590a3186c4903",
+        "cargo": "00b15db3446a828e2cbce4be727dc61654828b3e8798960163c94583fc04d6ed",
     },
     "seat": {
         "now": "ec3616bf82841aa6b6ea4e087a32158e975ddc4016b77d86dc609034b869cbe8",
         "travel": "e5d053587978fd5a41d50e2f13e5a5012cd9ccc08cceefed1890fc79ed27d602",
         "combat": "f2d9b1cf5111679d4bc8ad8b098ba54c9a434847701323fb36bc416f9c568511",
-        "cargo": "2bd8ff8e85b1a6bb66d00e20117c5ede48130327935ab918ec376bbb1c018bcd",
+        "cargo": "fbb540f0932cec64aafb27a9e25a4e208cab7938280beff4d27ac928c0e90b28",
     },
     "foot": {
         "now": "bece3d35dbd0ecf8534575a992dfc4f6dce865da0dfed9c85d2ef188bd22dcbc",
@@ -139,13 +141,13 @@ PINNED = {
         "now": "80a30dbfd9d9673801f5ff821061140fabb5130dffe2d565b251697530a36f4a",
         "travel": "36374488676f1a874ae34040b9ae1dae9b2c5637040674b9cd55bd22e5850798",
         "combat": "fe236cf4424e4b81f84b609038e2a33c23b25d6caed23b3c4f04f20669081ef9",
-        "cargo": "8f2119926b23192ab7e0cbcc5164d8eecceb1b72117b17bca2801dcca0643f01",
+        "cargo": "f00e475b4a3efc9fcda327cdf6f19c7d352b81bae5a4d3e59c6b383170271b4b",
     },
     "none": {
         "now": "b961d7a12db302c9a613463b401f304a164072275595efbf0e3d6757230ce0f8",
         "travel": "0efce446239043176d6dddbfa9b67a79efccf6550f96293d1620cf344a68f218",
         "combat": "2287b164b90f3c4499ecfd56f09dc65620033fb8c7ad100b747a0cd1516320b1",
-        "cargo": "10a8b44a20af974835a3203c9a67c871bf32a92eecaf0f2c5f8b18cb6775bf6e",
+        "cargo": "1e94676150829b0dc8999917822f6813a5f0069644f33846632632e023d7e43d",
     },
 }
 
