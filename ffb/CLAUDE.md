@@ -15,8 +15,9 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 
 ## Where it stands (the ceiling and sizes: 2026-12-19, T1063; the rest 2026-12-14 to 12-19, as dated)
 
-- **The ceiling is 30 % and every effect 20 % since Dec 19, about 11:35 AM: live on the service, not
-  flown.** The user's words `[told, through the lead]`, three changes in one day:
+- **The ceiling is 30 % and every effect 20 % since Dec 19, about 11:35 AM: live on the service, flown
+  twice that day** (2:07 to 3:04 PM, 684 plays, none missing; 4:44 to 6:09 PM, 463 plays, none missing,
+  none false `[seen, flight]`), and settled: "i think 30/ 20 is good lets leave it at that" (6:20 PM `[told]`). Their words `[told, through the lead]`, three changes in one day:
   - 6:39 AM: "cut that hard cap into 20% and trhe soft cap to 10%" (T1046). Flown 10:32 to 10:36 AM.
   - About 10:35 AM, in flight: "the ffb is too weak now. lets revert the max cap percent to be 40% and
     the soft cap to now be 30%" (the numbers of Dec 14, T828). Flown 10:36 to 11:28 AM.
@@ -34,7 +35,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   - **The bench's own sizes follow the caps by formula** (T1063) and send at 30 / 20 what they sent
     before that day (BENCH.md's top note).
 - **The ship's own operator mode decides which tool the effects follow, not the knob (T1082, Dec 19,
-  2026; built and tested, not flown).** Until then the MTQ's mode knob alone decided. On Dec 19 at
+  2026; flown that evening, 4:44 to 6:09 PM, no mining or salvage in it).** Until then the MTQ's mode knob alone decided. On Dec 19 at
   2:39 PM the knob passed 4 and stopped on 5 in the Golem Teach's Special, which has no Salvage mode:
   the ship stayed in MINING (the stream's `operator_mode` in the dashboard's recording) and the salvage
   `beam` played 13 times over 265 s in place of `laser` `[seen]`. Now `model.Inputs.op_mode` carries
@@ -64,7 +65,8 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   The trace has `op_mode` in `inputs`, and beside `knob` `mode` (`guns`, `missiles`, `scan`, `mining`,
   `salvage`, `none`, or null) and `mode_from` (`stream` or `knob`). `flight` judges by the word and the
   knob, restated, never by the trace's `mode`; a trace from before has no word and is judged by its knob.
-- **`touchdown` plays at the contact since T1082; before, it played in the air at every landing.** The
+- **`touchdown` plays at the contact since T1082 (flown Dec 19, 4:44 to 6:09 PM: right at 4 landings of
+  4 `[seen, flight]`); before, it played in the air at every landing.** The
   rule waited for the radar altitude to reach the height learned while `landed`. In the traces of Dec 17
   to 19 (21 landings: the Golem OX, the Golem Teach's Special, the Origin M60) the altitude reads 1.4 to
   2.7 m on the ground and goes on down to 0.0 to 0.5 m in the air before the gear touches, so the 17
@@ -505,10 +507,10 @@ personal is written in any of them.
 
 ## What is open (2026-12-14, about 12:20 AM; the ceiling's item, Dec 19)
 
-**Next: the user's word on 30 % / 20 %, first flown on Dec 19, 2:07 to 3:04 PM** (684 plays, none missing `[seen]`),
-and the first flight with `touchdown` at the contact and the tools by the ship's own word (T1082).
+**The two caps are settled at 30 % / 20 % (the user, Dec 19, 6:20 PM `[told]`): don't propose another change. Next:**
+a mining flight with the tools by the ship's own word (T1082).
 
-1. **Flown once at today's sizes (20 %, since Dec 19, about 11:35 AM), no word on the feel yet;** flown at 30 % from Dec 14 to 19,
+1. **Flown twice at today's sizes (20 %, since Dec 19, about 11:35 AM) and kept by the user's word;** flown at 30 % from Dec 14 to 19,
    at 10 % for four minutes on Dec 19, and no
    effect tuned one by one. Rounds 2 and 3 of plan §13.9 are
    the user's flights (F1 to F4 of §13.8), read with `python ffb/scffb.py flight` on the service's

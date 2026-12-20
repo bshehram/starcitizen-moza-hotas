@@ -35,7 +35,7 @@ MOON, SPACE, NYX, NYX_I = "2239851768", "1902223495", "2627827560", "2452734346"
 KAREAH, RAB_ECHO = "4028075238", "439683525"
 REGION, OTHER_REGION, TOWN = "111111111", "444444444", "222222222"
 HUB = "location_ht_a_surveyance_m_hubremote_002 (Burchard's Main Site)"
-CALL = "[ItemNavigation][CL][100] | NOT AUTH | DRAK_Golem_Teach_200000000001[200000000001]|CSCItemNavigation::"
+CALL = "[ItemNavigation][CL][100] | NOT AUTH | DRAK_Golem_200000000001[200000000001]|CSCItemNavigation::"
 
 
 class Log:
@@ -93,7 +93,7 @@ class Log:
 
     def seat_left(self, t):
         return self.line(t, "[Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node "
-                            "[900000000013] releasing control token for 'DRAK_Golem_Teach_200000000001' [200000000001] [Team_X]")
+                            "[900000000013] releasing control token for 'DRAK_Golem_200000000001' [200000000001] [Team_X]")
 
     @property
     def at(self):

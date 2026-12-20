@@ -101,7 +101,9 @@ BINDINGS = (
     # T262 R4: true while held; whether the game engages boost with no thrust asked is not known (M3)
     _b("js2_button65", "boost (Left Module button)", "hold", [("boost_engaged", (False,), (True,))],
        extra=("held_2s", "reserves", "engines_on"), differed_ok=False),
-    _b("js2_button4", "LAMP (keypad A4)", "toggle", [("light_amplification", TOGGLE, TOGGLE)]),
+    # LAMP on A4 is the game's own `tap` again since 2026-12-19 (root reference/ISSUES.md item 42): a press held past 0.25 s
+    # does nothing by design, so such a press is never a `differed`.
+    _b("js2_button4", "LAMP (keypad A4)", "toggle", [("light_amplification", TOGGLE, TOGGLE)], nochange=("short_tap",)),
     _b("js1_button53", "weapons power (right wing 1)", "toggle", [("power_weapons", TOGGLE, TOGGLE)], extra=("scm",),
        items=("29",)),
     _b("js1_button54", "thrusters power (right wing 2)", "toggle", [("power_engines", TOGGLE, TOGGLE)], items=("29",)),
@@ -267,6 +269,10 @@ def _extra(ctx, rule, p, name):
     m = p["m"]
     if name == "not_landed":
         return None if ctx.reading("landed", m - 1) is not True else "the game refuses it: gear up while landed"
+    if name == "short_tap":                   # ISSUES item 42: the stock tap fires on a release inside 0.25 s
+        if p["hold"] is not None and p["hold"] < ALT_TAP_MS:
+            return None
+        return "the press was held too long for a tap (0.25 s), or its release was not recorded"
     if name == "vtol_class":                  # NC4 of VTOL on: the class has gone out before (T262 R1)
         cls = ctx.reading("vehicle_class", m - 1)
         if cls in ctx.vtol_before or cls in vtol_went_out(ctx.rec, m - QUIET_MS):

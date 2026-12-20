@@ -445,6 +445,16 @@ class Rules(Case):
                     self.assertEqual([g["verdict"] for g in got], ["seen"] * (2 if case == "again" else 1), got)
                     self.assertTrue(got[0]["why"])
 
+    def test_lamp_held_past_a_tap_is_no_fault(self):
+        """LAMP on A4 is the stock tap again (ISSUES item 42): only a press let go inside 0.25 s can `differ`."""
+        rule = [r for r in recordcheck.BINDINGS if r["control"] == "js2_button4"][0]
+        for hold, want in ((249, "differed"), (250, "seen"), (900, "seen"), (None, "seen")):
+            with self.subTest(hold=hold):
+                b = Build().tel(1000, light_amplification=False).press("MTQ", 4, PRESS, hold=hold)
+                self.assertEqual([g["verdict"] for g in self.verdicts(b, rule)], [want])
+        b = Build().tel(1000, light_amplification=False).press("MTQ", 4, PRESS, hold=900).tel(PRESS + 300, light_amplification=True)
+        self.assertEqual([g["verdict"] for g in self.verdicts(b, rule)], ["agreed"])     # a change is a change
+
     def test_a_parked_ship_with_an_old_tel_line(self):
         b = Build()
         b.tel(1000, lights_on=False)

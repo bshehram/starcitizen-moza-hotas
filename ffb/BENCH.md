@@ -5,7 +5,7 @@ What the hands-off bench measures on the AB6, and the units it sends in. Device 
 **State on 2026-12-19, about 11:35 AM (task T1063): the ceiling is 30 % of the base's full torque (raw
 9,830) and every effect 20 % (`limits.SIZE_PCT`, raw 6,553), the user's word ("lets adjust the force feel
 to 30 / 20 instead of 40 / 30 percents"); our spring's cap is five ninths of the size, 11.11 % (raw 3,641).
-Live on the service, not flown; nothing of the bench has run on the base at these figures.** That morning
+Live on the service and flown; nothing of the bench has run on the base at these figures.** That morning
 20 / 10 was flown from 10:32 to 10:36 AM ("too weak") and 40 / 30 from 10:36 to 11:28 AM. The base's own
 settings did not change. What a change of the two caps does here:
 

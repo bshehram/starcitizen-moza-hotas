@@ -311,7 +311,7 @@ class GoodsWaysInTheBrowser(unittest.TestCase):
 
     def test_every_way_calls_the_one_opening_function(self):
         src = APP.read_text(encoding="utf-8")
-        self.assertEqual(len(re.findall(r"(?<!function )gtOpenTable\(\);", src)), 2, "the panel's and the views' (gtFromPanel, gtFromView)")
+        self.assertEqual(len(re.findall(r"(?<!function )gtOpenTable\(\);", src)), 3, "the panel's, the views' and the shops table's (gtFromPanel, gtFromView, its own button)")
         self.assertEqual(len(re.findall(r'"Goods table", gtFromView\)', src)), 2, "Cargo's head and buy-here's head")
         self.assertEqual(len(re.findall(r'"Goods table", gtFromPanel\)', src)), 1, "the desk panel's")
         self.assertEqual(src.count('"Not in the price table"'), 1, "the fixed caption, once")
