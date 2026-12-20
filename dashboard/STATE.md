@@ -268,9 +268,9 @@ byte for byte, `tests/test_views_fields.py`, `OwnIsTodays`). Drawn since stage B
 - `doors` and `ifcs` (plan T1049 5.3, stage EV) are there only from a model with stage EM's keys. `doors`:
   `{"text": "OPEN", "tone": "warn"}`, or null with no doors message and while closed and locked; `text` is `OPEN` while
   a door is open, else `UNLOCKED`, null (the page's `?`) when the word cannot be made; `tone` is `warn` only while the
-  ship is not landed. `ifcs`: `[{"k": "g_safe", "label": "G-SAFE", "state": "on"}]`, the lamps of `views.IFCS_BAND` whose
-  assist is installed, `state` `on`, `off` or `unknown`; null with none. `limit` (`LIMIT`, the speed limiter) is held
-  back from `IFCS_BAND` until a recording shows it follow js2 13.
+  ship is not landed. `ifcs`: `[{"k": "g_safe", "label": "G-SAFE", "state": "on"}, {"k": "limit", "label": "LIMIT", "state": "off"}]`, the
+  lamps of `views.IFCS_BAND`: each is the pilot's switch (the assist's `can`), `on` or `off` (T1083); a lamp whose switch
+  the stream does not send is left out; null with none.
 - The shield faces (`fight.shields.faces`, and `low`) are toned only while the shields' power is on and outside NAV, as
   the level's red is (T1054).
 - `mode.spooling`: true while the game says the drawn master mode is still spooling; false with no master part drawn
@@ -382,7 +382,7 @@ outside its set or a value not sent. A range marked `#` is of a float rounded to
 | Key | Value |
 | --- | --- |
 | `flight` | None while the ship part is not drawn or with no flight message. `landed`; `altitude_m`, `radar_altitude_m` (# -100,000 to 10,000,000; None with no body near); `vertical_speed` (# m/s, 100,000 either way); `heading` (# 0 to 360); `g` and `g_peak`, the highest G endured, not a limit (# 1,000 either way); `density` (kg/m³, 0 to 1,000, 3 decimals); `boost` `{"engaged", "output", "reserves", "critical"}` (flags, and fractions 0 to 1 to 4 decimals); `transformation` `"in"`, `"out"`, `"moving"` |
-| `assists` | None as `flight`. `coupled`, `esp`, `gravity_compensation`, `g_safe`, `cruise`, `speed_limiter`, `proximity_assist`, `proximity_assist_landing`, `stability`, `ifcs_core`, `wind_compensation`, `command_behaviour`, each `{"can": installed, "on": active now}`; and the flags `spacebrake_boost`, `g_safe_off_by_boost`, `hud_scm`, `hud_nav`, `hud_labels`, `course_prediction` |
+| `assists` | None as `flight`. `coupled`, `esp`, `gravity_compensation`, `g_safe`, `cruise`, `speed_limiter`, `proximity_assist`, `proximity_assist_landing`, `stability`, `ifcs_core`, `wind_compensation`, `command_behaviour`, each `{"can": the stream's enabled (for `g_safe` and `speed_limiter` the pilot's switch, T1083), "on": active now}`; and the flags `spacebrake_boost`, `g_safe_off_by_boost`, `hud_scm`, `hud_nav`, `hud_labels`, `course_prediction` |
 | `systems` | None while the ship part is not drawn. `power`: nine flags (`powerplants`, `engines`, `weapons`, `coolers`, `life_support`, `gravity_generators`, `sensors`, `shield_generators`, `shield_emitters`). `lamps`: `pwr`, `wpn`, `thr`, `shld`, `cool`, `qdrv`, `radr`, `prox`, `hit`, `misl`, each `nominal`, `off`, `minor_flashing`, `minor`, `major_flashing` or `major`. `doors`: `{"open": "open" or "closed", "lock": "locked" or "unlocked"}`. Each of the three is None when its message is absent |
 | `weapons` | None while the ship part is not drawn or with no `weapons` left in the snapshot's `other` (an unarmed ship's message, whose list is empty, leaves none). `preset` (the index plus 1, 1 to 64); `ready` and `total`, over every weapon; `list`, the first 16, `{"class", "powered", "ready", "in_preset"}`; `more`, how many past them; `settings`: the flags `fallback_convergence`, `magnified_ui`, `precision_lines`, `staggered_fire`, `lag_pips`, `single_pips`, `fading_pips`, `gimbals_locked`. `class` is the weapon's name with its entity id cut (one trailing `_<digits>`), in the shape of a class name, else None, also when it still holds six digits in a row |
 | `vitals` | None with no player's part. `health`, `oxygen`, `hunger`, `thirst`: `{"now", "max"}` (# 0 to 100,000; the oxygen, a fraction, to 4 decimals); low is hungry and thirsty; `body_temp_c` (# -273.15 to 10,000); `heart_rate` (# 0 to 1,000); `intoxication` (0 sober to 3 overdosed) |
@@ -1992,6 +1992,10 @@ each game launch and keep the newest 100 vehicles. Combat's `tally.recent` words
 The ground of a planet laid out in one file (Nyx I, T1074 and T1075): `surface`: null away from such a planet, else {"planet", "region", "town": place keys or null, "in_town", "site", "t"}. `quantum.target`: the planet's code when the log gave its number. Mining view: `ground` {"title", "rows": [{"ground": "arid", "share": "87%", "ores": [{"name", "picked"}]}]}, only near a town of a ground planet. Now: `site` {"at", "rows": [{"k": "People" | "Weapons" | "Pads" | "Services", "text"}]}, only on such a planet (in no town, Services alone); `location.region` beside `body` in a town. Travel: `go` {"at", "lines"}, only with no destination, in the system of such a planet, with an ore picked that stands there.
 
 Places by their number (T1080): `surface` gets `"at"`: the place key of the site the quantum drive brought the user to, or null; its town and region are then `town` and `region`, `in_town` true. `location.docked`: in the place's landing zone, from the number line on. `location.how` "inventory" with `docked` false: inside a place with no landing. Now's `where`: the site's name first, then "town, region, planet".
+
+`ships_lost[]` (state and summary) since T1083: `credited_other`, true when the log names another player as the killer of the
+user's own self-destructed ship. The feed, the alert "Ship lost" and the timeline then say "self-destructed, credited to another
+player", never the name; not said when the killer is the user, the ship itself, an entity whose name ends in its id, or nobody.
 
 New keys, all scrubbed like the rest: `tally` (`destroyed`, `crippled`, `lost`, `downed`), `law`
 (`{"t", "kind", "text", ...}`: `crime`, `crimestat`, `attacked`, `fined`, `impounded`), `rewards`
