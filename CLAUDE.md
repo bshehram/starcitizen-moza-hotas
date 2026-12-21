@@ -1483,9 +1483,10 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 
 ## 11. Fleet - what each ship uses
 
-The profile is tuned for this fleet. Current lineup **2026-12-20** (seven ships): the six of 2026-12-13
-and the **Crusader C1 Spirit**, pledged with store credit on 2026-12-20 for the CFP supply runs in Pyro that
-draw the P8-SC blueprints (the user's word). The lineup of **2026-12-13** (six ships): the five of 2026-12-10
+The profile is tuned for this fleet. Current lineup **2026-12-21** (six ships): the six of 2026-12-13
+again. The **Crusader C1 Spirit**, pledged with store credit on 2026-12-20 for the CFP supply runs in Pyro that
+draw the P8-SC blueprints, was tried that evening and melted on 2026-12-21 (the user's word); it is in the list
+of ships that left, at the end of §11.1. The lineup of **2026-12-13** (six ships): the five of 2026-12-10
 and the **RSI Salvation**, back in the fleet: bought in game on 2026-12-13 at Teach's Ship Shop,
 Levski, for 1,185,030 aUEC (`Game.log`) **[seen]**, and the same day fitted with two Abrade scraper
 modules, bought at Platinum Bay, Port Tressler (`Game.log`) **[seen]**, and insured (the user's word).
@@ -1526,7 +1527,6 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **Drake Golem OX** | Light cargo runs. | Golem airframe with a cargo grid, a deployable turret and a *salvage* controller instead of the mining arm **[game]**; the turret carries a tractor beam **[ref]**. **VTOL**. |
 | **Anvil C8R Pisces Rescue** | Medical and courier - the fleet's flying med bed. | Single seat. **T3** med bed, 2x S1 gimballed guns, 2x S1 missile racks, 1x S1 shield (*Bubble*), no VTOL thrusters, no cargo grid (~0.8 SCU internal storage), quantum drive **[ref]**. |
 | **RSI Salvation** | Salvage. Back in the fleet since 2026-12-13 (bought in game). | Single seat. Two salvage arms plus a disintegration field, 2x S1 guns, 2x S1 shields, no missile racks, no VTOL **[game]**. Two Abrade scraper modules since 2026-12-13 (bought **[seen]**, fitted by the user's word). |
-| **Crusader C1 Spirit** | CFP supply runs in Pyro (the P8-SC blueprints): fights the waves and carries the boxes, loaded by hand. Pledged 2026-12-20. | Pilot and co-pilot seats. 4x S3 guns, 2 racks of 2x S3 missiles, 1x S2 shield (*Bubble*), 64 SCU on two cargo grids, a rear remote turret with a tractor beam (not needed), VTOL thrusters **[game, build 5.0.205.33738]**. Which seat fires the guns is not checked **[verify]**. |
 
 ### 11.1 How the controls line up
 
@@ -1546,7 +1546,6 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
 | Salvation | - | yes | - | - | yes | - | 6 SCU | - |
-| C1 Spirit | thrusters **[verify]** | yes | yes | - | - | - | 64 SCU | - |
 
 **On every ship:** the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
 Cargo figures are the Wiki API's `cargo_capacity` **[ref]**.
@@ -1596,10 +1595,10 @@ Per-ship notes:
   Tressler, on 2026-12-13 for 21,250 aUEC each (`Game.log`) **[seen]** and fitted the same day (the
   user's word), in place of the stock ones (said to be Hart **[verify]**).
 
-**The ships that left the fleet,** on 2026-12-07 and (the MOLE and the Prospector) on 2026-12-10, kept for
-the evidence flown in them and for when one comes back. Their rows of both tables above, with every
+**The ships that left the fleet,** on 2026-12-07, (the MOLE and the Prospector) on 2026-12-10 and (the C1
+Spirit) on 2026-12-21, kept for the evidence flown in them and for when one comes back. Their rows of both tables above, with every
 **[game]** and **[ref]** fact read for them, are in this file's git history (commit `95989ba`; the MOLE's,
-commit `451396d`; the Prospector's, commit `7ea496a`).
+commit `451396d`; the Prospector's, commit `7ea496a`; the C1 Spirit's, commit `03df92f`).
 
 - **Argo MOLE (mining, crew of 4; in the fleet 2026-12-09 to 12-10, melted on 2026-12-11).** Its pilot
   cannot fire any of its three lasers: each sits in a turret cab with its own seat **[game]**, and the
@@ -1615,6 +1614,10 @@ commit `451396d`; the Prospector's, commit `7ea496a`).
   that day at Shubin Interstellar in New Babbage, the Helix I and the Hofstede-S1 (`Game.log`) **[seen]**,
   fit no ship left in the fleet: the Golem's Pitman cannot be swapped (the user, 2026-11-22). The user kept
   every part and component they bought (their word, 2026-12-10).
+- **Crusader C1 Spirit (combat and boxes; pledged 2026-12-20, melted on 2026-12-21).** Tried on one
+  Intercepted Supply Run in Pyro, on the evening of 2026-12-20: three ships came at once, and it was lost
+  before the cargo; the user found it too slow and wants the Liberator, the C8R Pisces and the M80 for these
+  runs (their report). Whether it answers the VTOL switch, and which seat fires its guns, was not checked.
 
 - **Corsair (crew of 4, 6 pilot guns, S3 *Quadrant* shield).** Where the shield faces were confirmed
   (§4). Its guns were split as on the M80: the S5 pair group 1, the four S4s group 2.
