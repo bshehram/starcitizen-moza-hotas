@@ -1,14 +1,14 @@
 ---
 name: scbot-worker
 description: >-
-  SCBOT crew, the Worker (Opus 5.5 at xhigh, and only that). The workhorse. It builds from an
+  SCBOT crew, the Worker (Opus 5.6 at xhigh, and only that). The workhorse. It builds from an
   Architect's plan and a Designer's design, or carries out any task its lead gives it -
   building, fixing, testing, checking, mechanical edits, reading logs and data, keeping notes
   and docs current. What it builds is then checked by a Reviewer. Start it with a written
   brief (goal, read-first list, files it owns and files it must not touch, the rules that are
   easy to break, a "done when" that can fail, the shape of the report). Leave `model` and
   `effort` out of the call.
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 disallowedTools: Agent
 color: orange

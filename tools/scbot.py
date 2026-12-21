@@ -45,7 +45,9 @@ USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_t
 # 2026-12-04 the crew was two types, the Architect and the Worker, both on Opus 5.5. Since
 # 2026-12-04 it is four: the Architect on Fable 5.2 again, the Worker, and two new types on Opus
 # 5.5, the Designer (the look of a page) and the Reviewer (reviews what was built against its
-# plan). All four at xhigh effort. The user may ask for another model by name, but an Agent call
+# plan). Since 2026-12-21 all four run on Opus 5.6, the Architect included (the user's word:
+# "only use latest opus-5-6"). All four at xhigh effort. The user may ask for another model by
+# name, but an Agent call
 # cannot show whose request it carries, so role_mismatch refuses any other model for a crew role
 # either way: that member then runs as the general-purpose type with the model named in the call
 # (prompts/CLAUDE.md, *The crew model*). The aliases are the Agent tool's own model choices
@@ -54,10 +56,10 @@ USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_t
 # since 2026-11-29: before, a definition could name one model and this table another, as one did
 # that day, and nothing said so.
 CREW_ROLES = {
-    "scbot-architect": ("claude-fable-5-2", "fable"),
-    "scbot-designer": ("claude-opus-5-5", "opus"),
-    "scbot-worker": ("claude-opus-5-5", "opus"),
-    "scbot-reviewer": ("claude-opus-5-5", "opus"),
+    "scbot-architect": ("claude-opus-5-6", "opus"),
+    "scbot-designer": ("claude-opus-5-6", "opus"),
+    "scbot-worker": ("claude-opus-5-6", "opus"),
+    "scbot-reviewer": ("claude-opus-5-6", "opus"),
 }
 # The documented way to start a lead is to type one of these first (prompts/SCBOT-README.md).
 # It only names the prompt in `status` and lets the guard mention a model mismatch; nothing is

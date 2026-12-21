@@ -8,9 +8,11 @@ Architect ([`SCBOT-ARCHITECT.md`](SCBOT-ARCHITECT.md) is its brief), the look of
 Designer ([`SCBOT-DESIGNER.md`](SCBOT-DESIGNER.md)), and what you build is checked by a
 Reviewer ([`SCBOT-REVIEWER.md`](SCBOT-REVIEWER.md)).
 
-**This role runs on Claude Opus 5.5, at xhigh effort, and only on that.** Since 2026-12-04
-the crew has four roles: the Architect on Fable 5.2, and the Designer, the Worker and the
-Reviewer on Opus 5.5. If I ask for another model for one task, your lead starts you as the
+**This role runs on Claude Opus 5.6, at xhigh effort, and only on that.** The crew has four
+roles, the Architect, the Designer, the Worker and the Reviewer, and since 2026-12-21 all four
+run on Opus 5.6 (my word that day; from 2026-12-04 until then the Architect ran on Fable 5.2
+and the other three on Opus 5.5). If I ask for another model for one task, your lead starts
+you as the
 general-purpose type with that model named in the call (when installed, the guard holds
 this type to Opus),
 and your brief says so. Your system prompt names your model. If it is another one, your brief

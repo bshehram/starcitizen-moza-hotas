@@ -109,12 +109,14 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   2026-11-28 Workers ran every review here; from then until 2026-12-04 the Architect did by
   default, and a Worker took the passes that were mostly running things (a mutation run, the
   confirming run after a fix round).
-- **The crew model:** four types, the user's rule since 2026-12-04: the Architect on Fable 5.2
-  (`claude-fable-5-2`), and the Designer, the Worker and the Reviewer on Opus 5.5
-  (`claude-opus-5-5`), all four at xhigh. SCBOT orchestrator sessions stay on Opus 5.5 at
-  xhigh. Before: on 2026-11-28 two types, the Architect on Fable 5.2 and the Worker on Opus
-  5.5; from 2026-11-29 both on Opus 5.5, with Fable 5.2 only when the user asked for it by
-  name. Another model for a role runs only on the user's word, for one task, as the
+- **The crew model:** four types, all on Opus 5.6 (`claude-opus-5-6`) at xhigh, the
+  Architect included: the user's rule since 2026-12-21 ("only use latest opus-5-6", task
+  T1093). SCBOT orchestrator sessions run on Opus 5.6 at xhigh too. Before: on 2026-11-28 two
+  types, the Architect on Fable 5.2 and the Worker on Opus 5.5; from 2026-11-29 both on Opus
+  5.5, with Fable 5.2 only when the user asked for it by name; from 2026-12-04 four types, the
+  Architect on Fable 5.2 (`claude-fable-5-2`) and the Designer, the Worker and the Reviewer on
+  Opus 5.5 (`claude-opus-5-5`). Another model for a role runs only on the user's word, for
+  one task, as the
   general-purpose type with the model named in the call, because the guard holds the four crew
   types to their model; the lead then puts the type-based rules (the Architect's and the
   Designer's fence against the implementation, the Reviewer's fence against any edit in the
@@ -124,7 +126,9 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   (*Crew prompts*) and `CREW_ROLES` in `../tools/scbot.py`: change them together. `python
   tools/scbot.py check` fails when a definition's `model:` line, source or installed copy,
   differs from `CREW_ROLES` (since 2026-11-29), and when a type of `CREW_ROLES` has no
-  definition in `prompts/agents/` (since 2026-12-04, review T245).
+  definition in `prompts/agents/` (since 2026-12-04, review T245). `python tools/test_scbot.py`
+  fails when a definition in `prompts/agents/` names another model than `CREW_ROLES`
+  (`CrewModels.test_the_repos_own_definitions_name_the_models_crew_roles_gives`, since T1093).
 - **A crew member never commits, pushes or stages; a stand-alone lead commits and pushes.**
   For a crew member the role prompt wins over the lead-only habits in `../SCBOT.md`.
 - **Dated state lives in two places:** the guide's *What is tested, and what is only

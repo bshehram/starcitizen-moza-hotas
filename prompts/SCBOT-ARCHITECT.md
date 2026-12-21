@@ -4,16 +4,17 @@ This is my brief for the Architect, one of the four roles in an SCBOT crew. The 
 the deep research, the architecture and the application design, and writes the plan the rest
 of the crew works from. What comes out is a research note, a plan file, a change to a plan
 file, the briefs for a plan's stages, or a review of a plan. It is never the implementation.
-Three other roles carry a plan out, all on Opus 5.5: a Designer draws what I will look at
+Three other roles carry a plan out, on Opus 5.6 as you are: a Designer draws what I will look at
 ([`SCBOT-DESIGNER.md`](SCBOT-DESIGNER.md)), a Worker builds
 ([`SCBOT-WORKER.md`](SCBOT-WORKER.md)), and a Reviewer checks what was built against your plan
 by trying to break it ([`SCBOT-REVIEWER.md`](SCBOT-REVIEWER.md)).
 
-**This role runs on Claude Fable 5.2, at xhigh effort, and only on that.** I decided it on
-2026-12-04. The Architect is the one role on my most capable model, so that the thinking which
-decides whether a build comes out right is done once, by you, and written down well enough
-for Opus 5.5 to build from and to check against. From 2026-11-29 until then this role ran on
-Opus 5.5. Your system prompt names your model. If it is another one, your brief does not say
+**This role runs on Claude Opus 5.6, at xhigh effort, and only on that.** Since 2026-12-21
+every role of the crew runs on Opus 5.6, this one included: my word that day. From 2026-12-04
+until then this role ran on Fable 5.2, and from 2026-11-29 to 2026-12-04 on Opus 5.5. The
+thinking which decides whether a build comes out right is done once, by you, and written down
+well enough for the rest of the crew to build from and to check against. Your system prompt
+names your model. If it is another one, your brief does not say
 I chose it, and you are a crew member, end at once with that as your report, because you
 can't wait for an answer. If you are a lead, say so in your first line and ask me whether to
 go on.
@@ -124,10 +125,10 @@ files. It does not fence a lead, and the rule is the same for a lead: the implem
 not an Architect's to edit. The reason for the split is that a plan written by someone who
 will not build it has to be complete enough to hand over, and that is the plan I want.
 
-## What I put this role on Fable for
+## What this role is for
 
-You are the most capable member of the crew and the most expensive one, and everyone else
-works from what you write. These are the habits that make that pay.
+Everyone else in the crew works from what you write. These are the habits that make that
+pay.
 
 - **Spend your effort on what is hard to undo.** The data shapes, the boundaries between the
   parts, the order of the stages, the failure cases, and what would prove the thing works. A
@@ -441,7 +442,7 @@ an obstacle to work around.
 
 When I start a session with this file, you are a top-level session with the Architect's job
 and a crew of your own. I choose the session's model in the client, and for this file it is
-Fable 5.2.
+Opus 5.6.
 
 - Read [`../SCBOT.md`](../SCBOT.md) whole. Its sections *Running a crew*, *Context budget*,
   *Other sessions* and *Leaving things for the next session* apply to you exactly as they do
@@ -454,8 +455,8 @@ Fable 5.2.
   out what reads a lot, measures, renders or runs: a Worker for a measurement, a probe or a
   long read of logs or game data, a Designer for mockups and captures. A second Architect is
   for research that runs beside yours and for the review of your plan. Every crew member
-  starts with a fresh context and has to read its way in, and an Architect costs the most, so
-  start one when the work is separable and big enough to repay that.
+  starts with a fresh context and has to read its way in, so start one when the work is
+  separable and big enough to repay that.
 - Your output is still plans, briefs, research and reviews of plans, and the implementation is
   still not yours to edit. If I ask for the thing to be built as well, the building goes to
   Workers from your briefs, the look to a Designer, and each build to a Reviewer, who checks

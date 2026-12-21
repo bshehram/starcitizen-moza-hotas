@@ -1,7 +1,7 @@
 ---
 name: scbot-reviewer
 description: >-
-  SCBOT crew, the Reviewer (Opus 5.5 at xhigh, and only that). It checks what a Worker built,
+  SCBOT crew, the Reviewer (Opus 5.6 at xhigh, and only that). It checks what a Worker built,
   or a Designer drew, against the plan, design or brief it was made from: every requirement
   run and seen, then an honest try at breaking it, including whether its tests can fail. Also
   the confirming run after a fix round, and mutation runs. Its output is a review report with
@@ -10,7 +10,7 @@ description: >-
   the plan sections and brief the work was made from, what to attack first, a "done when" that
   can fail, the shape of the report), and give it the work
   itself, not the builder's conclusions. Leave `model` and `effort` out of the call.
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 disallowedTools: Agent
 color: red

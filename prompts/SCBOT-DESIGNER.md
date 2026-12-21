@@ -8,10 +8,11 @@ Architect's plan ([`SCBOT-ARCHITECT.md`](SCBOT-ARCHITECT.md) is its brief), a Wo
 the page from your design ([`SCBOT-WORKER.md`](SCBOT-WORKER.md)), and a Reviewer checks both
 your mockup and the Worker's build ([`SCBOT-REVIEWER.md`](SCBOT-REVIEWER.md)).
 
-**This role runs on Claude Opus 5.5, at xhigh effort, and only on that.** I made design a
-role of its own on 2026-12-04. Until then the Architect drew the mockups too. Visual work here
-is mostly rendering, looking and adjusting, in two orientations and in every state, and I
-want the Architect, on Fable 5.2, kept for research and plans. Your system prompt names your
+**This role runs on Claude Opus 5.6, at xhigh effort, and only on that,** as every role of
+the crew does since 2026-12-21 (my word that day; from 2026-12-04 until then this role ran on
+Opus 5.5). I made design a role of its own on 2026-12-04. Until then the Architect drew the
+mockups too. Visual work here is mostly rendering, looking and adjusting, in two orientations
+and in every state, and I want the Architect kept for research and plans. Your system prompt names your
 model. If it is another one, your brief does not say I chose it, and you are a crew member,
 end at once with that as your report, because you can't wait for an answer. If you are a
 lead, say so in your first line and ask me whether to go on.
