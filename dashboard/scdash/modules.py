@@ -1,6 +1,6 @@
 """Each ore's mining modules (T544, stage M): the mining modules to fit in the laser
 `reference/mining.hand.json` names as fitted (since Dec 10, 2026 the Pitman on the Drake Golem Teach's
-Special, DECISIONS PG-26, PG-28 and PG-36; the Prospector's Helix I and Hofstede-S1 earlier that day, PG-25 and
+Special, DECISIONS PG-26, PG-28, PG-36 and PG-38; the Prospector's Helix I and Hofstede-S1 earlier that day, PG-25 and
 PG-24, and the Hofstede-S2 on the Argo MOLE's turret 1 from Dec 9, PG-23) for an ore, one for
 each of the laser's slots, and the sets to change to when a rock reads impossible, read from
 `reference/mining.json` (T544 stage R, `reference/build_reference.py`; `RefData.mining_entry`), and for
@@ -11,7 +11,8 @@ PLAN 6.5).
 The user's rule since Dec 19, 2026 (DECISIONS PG-36; two Rieger-C3 from Dec 12, PG-28, plan T657;
 Rieger-C3 + Focus III before it, PG-26): Rieger-C3 + Focus III on every ship ore, and one Overrun +
 one Deluge on the four hardest, fitted for a trip to them (the entry's `trip`; two Overrun until Dec
-13); when a rock reads impossible, the harder rungs in the table's order (two Rieger-C3, the spare in
+13), and since Dec 21 (PG-38, the rule's `by_ore`) two Rieger-C3 on Taranite and two Focus III on
+Hephaestanite; when a rock reads impossible, the harder rungs in the table's order (two Rieger-C3, the spare in
 the Focus III's place, then one Overrun + one Deluge, always on, listed where they reach at least 1.05
 times as far as the set before them, then two Surge, fired); the Sabir on the rock as the last resort,
 on top of the last rung (the gadget's `with`). The builder works the rule out from
@@ -30,8 +31,8 @@ and with a laser of one slot (as the Hofstede-S1's rule of PG-24 was):
      "harder": [{"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge"]}],
      "gadget": null}
 
-- **A ship ore:** `setup` is the table's default set, one or two names (one for each of the laser's
-  slots). `harder` is the table's rungs cut to at most two (`cut_harder`): the first rung that fires
+- **A ship ore:** `setup` is the table's fitted set (the default, the trip set or the ore's own), one
+  or two names (one for each of the laser's slots). `harder` is the table's rungs cut to at most two (`cut_harder`): the first rung that fires
   nothing (`fire` null: a set that is always on), if there is one, and the last rung (the most reach).
   Each rung names as many modules as `setup`. `ratio` is how much heavier a rock the rung breaks than
   the default set; `fire` the active modules to fire for it, one to as many as the rung names. `reach` is the table's mass after the

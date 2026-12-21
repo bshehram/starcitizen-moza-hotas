@@ -42,7 +42,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-37
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-38
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-23 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
@@ -1674,7 +1674,7 @@ position and a green window 1.41 times as wide [worked out from the records]. So
 place; Overrun + Deluge; two Surge, fired]; `trip` and the gadget are PG-28's, and the four hardest ores read as before. On the 22
 others two Rieger-C3 break a rock 1.32 times as heavy as the default, two Surge 1.89 to 3.24 times, and on eight of them Overrun +
 Deluge 1.45 to 1.88 times; with the default the Pitman reaches the target mass, 12,000, on 14 of the 26 ship ores [worked out, the
-reach not proven in play: PLAN T544 4.1].
+reach not proven in play: PLAN T544 4.1]. **Taranite and Hephaestanite have sets of their own since Dec 21 (PG-38).**
 - **PG-28's floor on a rung, amended (the lead's yes, Dec 19):** a rung must reach `MINING_RUNG_MIN` (1.05) times as far as the set
   before it on the ladder, the rung listed before it as well as the fitted set. With two Rieger-C3 the first rung, Laranite's
   Overrun + Deluge would stand after them at the same x1.32 (0.25 % further): the noise the floor was made to leave out. It
@@ -1694,6 +1694,30 @@ of them not in the mobiGlas. A family's row, a picked family's card and a held c
 guild's rank stands beside the company's, its standing beside the job's; a filter "Taken at" (mobiGlas, guild board, notice board). A contract only in the
 mobiGlas says nothing. *Who:* the user, Dec 19, about 12:41 PM (contracts and guild missions, on the dashboard before SC Guide); the wording and
 the places Claude's, open to change. *Source:* `CLAUDE.md`, "Where a contract is taken".
+
+**PG-38. Two Rieger-C3 on Taranite, two Focus III on Hephaestanite (Dec 21).** On Dec 21, at about 8:05 AM, after mining both in
+the Golem Teach's Special with PG-36's Rieger-C3 + Focus III, the user: "the golem with reiger+focus is useless for both
+hephastinaite (overpowered) and for taranite (underpowered) - note that taranite needs 2 x reiger-3's and hephastinite needs 2 x
+focus 3s" [told]. So the Pitman's rule in `reference/mining.hand.json` (T1089) names a set of its own for those two ores,
+`by_ore`, and every other ship ore keeps PG-36's default and PG-28's trip set. On an ore it names, the set takes the default's
+place and the rungs are measured against it by PG-28's rule (a rung only where it reaches 1.05 times as far as the set before it).
+[Worked out from the records, the reach not proven in play: PLAN T544 4.1; the same figures from T1073's second calculation with
+`by_ore` added, `.claude/scbot/notes/T1089/indep.py`.]
+- **Taranite:** two Rieger-C3 have 1.32 times the power of the default at every lever position, a reach of 13,267 against 10,083
+  (now over the target mass, 12,000) and a window of 8.1 % against 11.5 %. If a rock reads impossible: Overrun + Deluge, always on,
+  1.11 times as heavy; two Surge, fired, 1.97 times. The two Rieger-C3 rung of PG-36 is the fitted set, so it is gone.
+- **Hephaestanite:** two Focus III have 0.76 of the default's power (17,599 against 23,156; Hephaestanite has no resistance, so
+  the laser alone reaches 19,500) and a window of 16.9 % against 12.0 %. If a rock reads impossible: two Rieger-C3, 1.73 times
+  as heavy; two Surge, fired, 2.49 times.
+- **An ore's own set wins over the trip rule:** the user's word for one ore is the most particular rule, so on an ore `by_ore`
+  names the trip set is never fitted and `trip` is false (neither ore is one of the four hardest today). The build refuses a
+  `by_ore` ore that ores.json does not have or that no ship mines, and a set that is not one module for each of the laser's slots
+  or names no module.
+- **What the page shows:** the MODULES line and the open row print each ore's `setup` as before; nothing on the page changed.
+  Taranite's line names the Overrun + Deluge and the two Surge; Hephaestanite's the two Rieger-C3 and the two Surge.
+
+*Who:* the two sets, the user; the key, its rule against the trip set and the wording, Claude's. *Source:*
+`reference/mining.hand.json`; [`STATE.md`][state], "Mining modules"; `.claude/scbot/notes/T1089/` (git-ignored).
 
 ## 6. Settings: color, light look, layout
 

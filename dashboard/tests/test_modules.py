@@ -520,6 +520,7 @@ class Payloads(Case):
 
 
 # ---------------------------------------------------------------------------- the committed table
+OWN_SETS = {"Hephaestanite": ["Focus III", "Focus III"], "Taranite": ["Rieger-C3", "Rieger-C3"]}   # PG-38, Dec 21
 
 class RealTable(unittest.TestCase):
     """`reference/mining.json` as stage R writes it (T544 PLAN 6.3, 5): read through `RefData` as the
@@ -550,18 +551,35 @@ class RealTable(unittest.TestCase):
                     self.assertEqual(b, {"mode": e["mode"], "setup": None, "modes": modes, "tool": tool})
                     continue
                 ship += 1
-                self.assertEqual(b["setup"], ["Overrun", "Deluge"] if e.get("trip") else ["Rieger-C3", "Focus III"],
-                                 "the user's default (DECISIONS PG-36, Dec 19), or the trip pair on the hardest ores"
-                                 " (PG-28, Overrun + Deluge since its amendment of Dec 13)")
-                self.assertEqual([r["modules"] for r in b["harder"]],
-                                 ([] if e.get("trip") else [["Rieger-C3", "Rieger-C3"]]) + [["Surge", "Surge"]],
-                                 "the spare Rieger-C3 in the Focus III's place, then the Surges")
+                if ore in OWN_SETS:                                    # PG-38: test_the_two_ores_with_sets_of_their_own
+                    self.assertEqual(b["setup"], OWN_SETS[ore])
+                else:
+                    self.assertEqual(b["setup"], ["Overrun", "Deluge"] if e.get("trip") else ["Rieger-C3", "Focus III"],
+                                     "the user's default (DECISIONS PG-36, Dec 19), or the trip pair on the hardest ores"
+                                     " (PG-28, Overrun + Deluge since its amendment of Dec 13)")
+                    self.assertEqual([r["modules"] for r in b["harder"]],
+                                     ([] if e.get("trip") else [["Rieger-C3", "Rieger-C3"]]) + [["Surge", "Surge"]],
+                                     "the spare Rieger-C3 in the Focus III's place, then the Surges")
                 self.assertLessEqual(len(b["harder"]), 2)
                 self.assertEqual(b["harder"], modules.cut_harder([modules._rung(r, 2) for r in e["harder"]]))
                 self.assertEqual(b["harder"][-1]["modules"], ["Surge", "Surge"], "the last rung everywhere")
                 if self.doc.get("mass_proven") is not True:
                     self.assertIsNone(b["reach"])
         self.assertGreater(ship, 0)
+
+    def test_the_two_ores_with_sets_of_their_own(self):
+        """DECISIONS PG-38 (the user, Dec 21, 2026): the table's `by_ore` gives Taranite two Rieger-C3 and Hephaestanite
+        two Focus III, and their blocks say so, with the rungs measured against those sets: on Taranite the crafted
+        pair (always on, x1.1) and the Surges; on Hephaestanite the two Rieger-C3 (x1.7) and the Surges."""
+        self.assertEqual(self.doc["rule"]["by_ore"], OWN_SETS)
+        for ore, rungs in (("Taranite", [["Overrun", "Deluge"], ["Surge", "Surge"]]),
+                           ("Hephaestanite", [["Rieger-C3", "Rieger-C3"], ["Surge", "Surge"]])):
+            with self.subTest(ore=ore):
+                b = modules.block(self.ref, ore)
+                self.assertEqual(b["setup"], OWN_SETS[ore])
+                self.assertEqual([r["modules"] for r in b["harder"]], rungs)
+                self.assertEqual([r["fire"] for r in b["harder"]], [None, ["Surge", "Surge"]])
+                self.assertIsNone(b["gadget"])
 
     def test_beryl_as_the_rule_has_it(self):
         if "Beryl" not in self.doc["ores"]:
