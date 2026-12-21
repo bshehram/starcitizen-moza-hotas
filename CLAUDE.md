@@ -1483,7 +1483,9 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 
 ## 11. Fleet - what each ship uses
 
-The profile is tuned for this fleet. Current lineup **2026-12-13** (six ships): the five of 2026-12-10
+The profile is tuned for this fleet. Current lineup **2026-12-20** (seven ships): the six of 2026-12-13
+and the **Crusader C1 Spirit**, pledged with store credit on 2026-12-20 for the CFP supply runs in Pyro that
+draw the P8-SC blueprints (the user's word). The lineup of **2026-12-13** (six ships): the five of 2026-12-10
 and the **RSI Salvation**, back in the fleet: bought in game on 2026-12-13 at Teach's Ship Shop,
 Levski, for 1,185,030 aUEC (`Game.log`) **[seen]**, and the same day fitted with two Abrade scraper
 modules, bought at Platinum Bay, Port Tressler (`Game.log`) **[seen]**, and insured (the user's word).
@@ -1524,6 +1526,7 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **Drake Golem OX** | Light cargo runs. | Golem airframe with a cargo grid, a deployable turret and a *salvage* controller instead of the mining arm **[game]**; the turret carries a tractor beam **[ref]**. **VTOL**. |
 | **Anvil C8R Pisces Rescue** | Medical and courier - the fleet's flying med bed. | Single seat. **T3** med bed, 2x S1 gimballed guns, 2x S1 missile racks, 1x S1 shield (*Bubble*), no VTOL thrusters, no cargo grid (~0.8 SCU internal storage), quantum drive **[ref]**. |
 | **RSI Salvation** | Salvage. Back in the fleet since 2026-12-13 (bought in game). | Single seat. Two salvage arms plus a disintegration field, 2x S1 guns, 2x S1 shields, no missile racks, no VTOL **[game]**. Two Abrade scraper modules since 2026-12-13 (bought **[seen]**, fitted by the user's word). |
+| **Crusader C1 Spirit** | CFP supply runs in Pyro (the P8-SC blueprints): fights the waves and carries the boxes, loaded by hand. Pledged 2026-12-20. | Pilot and co-pilot seats. 4x S3 guns, 2 racks of 2x S3 missiles, 1x S2 shield (*Bubble*), 64 SCU on two cargo grids, a rear remote turret with a tractor beam (not needed), VTOL thrusters **[game, build 5.0.205.33738]**. Which seat fires the guns is not checked **[verify]**. |
 
 ### 11.1 How the controls line up
 
@@ -1543,6 +1546,7 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
 | Salvation | - | yes | - | - | yes | - | 6 SCU | - |
+| C1 Spirit | thrusters **[verify]** | yes | yes | - | - | - | 64 SCU | - |
 
 **On every ship:** the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
 Cargo figures are the Wiki API's `cargo_capacity` **[ref]**.

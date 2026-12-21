@@ -6,7 +6,8 @@
   "DRAK_Golem_Teach": {"job": "mining", "note": "Mining, flown alone from its one seat; the Golem with Teach's Ship Shop's own power plant, quantum drive and shield, and the Golem's Pitman laser (two module slots)."},
   "DRAK_Golem_OX": {"job": "cargo", "note": "Light cargo runs."},
   "ANVL_C8R_Pisces": {"job": null, "note": "Medical and courier."},
-  "RSI_Salvation": {"job": "salvage", "note": "Salvage, flown alone from its one seat; back in the fleet since 2026-12-13 (bought in game)."}
+  "RSI_Salvation": {"job": "salvage", "note": "Salvage, flown alone from its one seat; back in the fleet since 2026-12-13 (bought in game)."},
+  "CRUS_Spirit_C1": {"job": null, "note": "CFP supply runs in Pyro for the P8-SC blueprints: fights and carries the boxes; pledged 2026-12-20."}
  },
  "ships": {}
 }
