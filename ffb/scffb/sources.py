@@ -111,8 +111,13 @@ RigState = namedtuple("RigState", "knob switch ready now", defaults=(None,))
 # in the order the device reported them (within one report or one mask step, the lowest button
 # first); the same source, the same None and the same () at the first read as the presses, whose
 # order it keeps: its presses are exactly `*_pressed`.
+# Added on Dec 22, 2026, the same way: ab6_ages, mtq_ages: for each change of `*_changes`, in its
+# order, how long before this read it was reported, in s (from its report's place in the queue, so
+# good to a report or two, about 2 ms, where a read is 50 ms apart); None when the changes came from
+# the masks or a place was not given.
 RigNow = namedtuple("RigNow", "ab6_held ab6_pressed mtq_held mtq_pressed stick flaps speedbrake "
-                    "ab6_changes mtq_changes", defaults=(None, None))
+                    "ab6_changes mtq_changes ab6_ages mtq_ages", defaults=(None,) * 4)
+REPORT_S = {MTQ: 0.001, AB6: 0.001036}  # a report's period, riginput.REPORT_NS (a test compares them)
 CHANGES, MASKS = "changes", "masks"     # Rig.read_from's words: where a read's presses came from
 
 
@@ -208,6 +213,23 @@ def _found(answer):
     return tuple(out)
 
 
+def _ages(answer, period, since):
+    """The age in s of each change of a `changes(key)` answer that `_found` took, in its order: a
+    `pos` of 0 or more is that many reports before the newest, a `pos` below 0 the report -pos of a
+    read left pending at the last call, counted on from it. `since` is the time since the last read,
+    which no age passes; None when it is not known, or any change has no whole `pos`."""
+    if since is None:
+        return None
+    out = []
+    for change in answer[0]:
+        pos = change[2] if len(change) > 2 else None
+        if not _whole(pos):
+            return None
+        age = pos * period if pos >= 0 else since + pos * period
+        out.append(min(since, max(0.0, age)))
+    return tuple(out)
+
+
 class Game:
     """The process-list look. `look()` reads the list once and keeps the answer: `running` (the
     game), `cockpit` (MOZA's device service), `pids` (the game's process ids, for the foreground
@@ -252,6 +274,8 @@ class Rig:
         self._keys = {}                 # device name -> the backend's key
         self._next_find = {}            # device name -> the earliest next look-up
         self._last = {}                 # device name -> its newest mask at the last read
+        self._read_t = {}               # device name -> when its changes were last asked for ...
+        self._ages = {}                 # ... and the ages of the changes found then, or None
         self._fg = None                 # (pid or None, when asked)
         self._not_yet = None
         self.errors = 0                 # raises seen, of any backend call
@@ -337,26 +361,33 @@ class Rig:
         self._lost(name, key, now)
         return None
 
-    def _changes(self, name, masks):
+    def _changes(self, name, masks, now):
         """This read's presses and releases of one device from the backend's `changes(key)`, asked
         right after its `buttons(key)` (T730): a tuple of (button, 1 or 0) in report order. None when
         the device is not readable (`masks` None: nothing is asked), and None, the masks then
         speaking for this read, when the backend gives none: no `changes`, an answer that is not a
         tuple of four (None: not held or recording off), `found` None (no button run for the
         device), any change that is not (button 1 to MAX_BUTTON, 1 or 0, ...), or a raise
-        (counted). Sets `read_from`."""
+        (counted). Sets `read_from`, and `_ages` to the changes' ages by the clock `now` (`_ages`,
+        Dec 22, 2026)."""
+        self._ages[name] = None
+        last = self._read_t.pop(name, None)
         if masks is None:
             self.read_from.pop(name, None)
             return None
+        self._read_t[name] = now
         got = None
         key = self._keys.get(name)
         ask = getattr(self._backend, "changes", None)
         if key is not None and callable(ask):
             try:
-                got = _found(ask(key))
+                answer = ask(key)
+                got = _found(answer)
+                if got is not None:
+                    self._ages[name] = _ages(answer, REPORT_S[name], None if last is None else now - last)
             except Exception:
                 self.errors += 1
-                got = None
+                got = self._ages[name] = None
         self.read_from[name] = MASKS if got is None else CHANGES
         return got
 
@@ -391,6 +422,12 @@ class Rig:
             newest ^= low
         return frozenset(held), tuple(b for b, down in order if down), tuple(order)
 
+    def _aged(self, name, changes):
+        """The ages of the changes this read hands on, or None when they are not one for one (the masks
+        gave the changes, or the device was just found and none counts)."""
+        ages = self._ages.get(name)
+        return ages if changes is not None and ages is not None and len(ages) == len(changes) else None
+
     def _axis(self, name, axis):
         """An axis's value 0 to 1 from the backend's `axis_value`, or None (not readable, no such
         axis, a backend without it, a raise, or a value that is not a number from 0 to 1)."""
@@ -414,9 +451,9 @@ class Rig:
         if not self._ensure_backend(now):
             return RigState(None, None, False, None)
         mtq = self._masks(MTQ, now)
-        mtq_changes = self._changes(MTQ, mtq)
+        mtq_changes = self._changes(MTQ, mtq, now)
         ab6 = self._masks(AB6, now)
-        ab6_changes = self._changes(AB6, ab6)
+        ab6_changes = self._changes(AB6, ab6, now)
         mtq_held, mtq_pressed, mtq_changes = self._presses(MTQ, mtq, mtq_changes)
         ab6_held, ab6_pressed, ab6_changes = self._presses(AB6, ab6, ab6_changes)
         newest = {MTQ: None if mtq is None else mtq[-1], AB6: None if ab6 is None else ab6[-1]}
@@ -431,7 +468,7 @@ class Rig:
         now_ = RigNow(ab6_held, ab6_pressed, mtq_held, mtq_pressed, stick,
                       None if mtq is None else self._axis(MTQ, FLAPS_AXIS),
                       None if mtq is None else self._axis(MTQ, SPEEDBRAKE_AXIS),
-                      ab6_changes, mtq_changes)
+                      ab6_changes, mtq_changes, self._aged(AB6, ab6_changes), self._aged(MTQ, mtq_changes))
         return RigState(knob, switch, ready, now_)
 
     def foreground(self):

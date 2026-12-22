@@ -34,6 +34,28 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
     `thrust` first plays at a load of 0.2875, `buffet` at q 53,500.
   - **The bench's own sizes follow the caps by formula** (T1063) and send at 30 / 20 what they sent
     before that day (BENCH.md's top note).
+- **The mining hum ends when the rock breaks (rule 8 of the firing beliefs, Dec 22, 2026; on the recordings
+  and the fakes, not flown).** The user: "the FFB kept going even if laser had stopped running and i had
+  to switch modes to get it to stop", and "the laser does cut out on its own when rock breaks" `[told]`.
+  Nothing the game sends says that a laser fires, in 5.0 either (`Game.log` neither; `force_feedback`
+  still empty) `[seen, Dec 21]`, so `laser` follows a belief kept from the trigger, and the belief never
+  heard of the break: on Dec 21 it hummed on for 13 s (1:13:53 PM) and 25 s (11:04:39 AM) after one, until
+  a mode change `[seen]`. **The sign:** the burst reaches the shields, a fall of 0.004 to 0.072 with nobody
+  shooting; of the 36 falls in Mining mode in the recordings of Dec 19 and 21 the laser's type switch came
+  within 2 s after 12, and about 8 were gunfire or flight `[seen]`; that the rest are rocks is `[inferred]`. So `Inputs.shield_level` (new) falling by `BREAK_FALL` (0.003) or more under its highest
+  since the belief came on, at 30 m/s or less and with the shields on, ends `laser`, why `broke`. Those
+  recordings through the code, old and new: 8 spells end at the break, 0.8 to 25 s sooner, and no other
+  spell of Dec 21 moves `[seen]`.
+  - **Still missed:** a rock that breaks too far off to touch the shields, and a laser that stops as an
+    extraction runs out (most likely Dec 21, 1:15 PM, up to 26 s `[inferred]`). The rocker center, the
+    trigger or a mode change ends those. A hit from a gun while the laser fires reads as a break, and the
+    hum is then turned over until the next ending.
+  - **A pulse is timed to a report, not to the tick:** `RigNow.ab6_ages` / `mtq_ages` give each change's
+    age from its place in the HID queue, and a hold timed at both ends is judged at the game's own 0.25 s
+    (`SMART_HOLD_EXACT_S`); by the ticks alone it stays 0.30. The user fires both ways, a tap to latch and
+    a light hold as a pulse `[told]`: a pulse of 265 ms (Dec 19, 2:42 PM) was taken for a tap and turned the
+    hum over for the next presses `[seen]`. None did on Dec 21.
+  - Look at first after the next mining flight: `python ffb/scffb.py flight`'s endings in Mining (`broke`).
 - **The ship's own operator mode decides which tool the effects follow, not the knob (T1082, Dec 19,
   2026; flown that evening, 4:44 to 6:09 PM, no mining or salvage in it).** Until then the MTQ's mode knob alone decided. On Dec 19 at
   2:39 PM the knob passed 4 and stopped on 5 in the Golem Teach's Special, which has no Salvage mode:
@@ -508,7 +530,8 @@ personal is written in any of them.
 ## What is open (2026-12-14, about 12:20 AM; the ceiling's item, Dec 19)
 
 **The two caps are settled at 30 % / 20 % (the user, Dec 19, 6:20 PM `[told]`): don't propose another change. Next:**
-a mining flight with the tools by the ship's own word (T1082).
+a mining flight with rule 8 (the hum ends as the rock breaks, above). The tools by the ship's own word (T1082)
+were flown in the mining of Dec 21 `[seen, the effect log]`.
 
 1. **Flown twice at today's sizes (20 %, since Dec 19, about 11:35 AM) and kept by the user's word;** flown at 30 % from Dec 14 to 19,
    at 10 % for four minutes on Dec 19, and no

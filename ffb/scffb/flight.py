@@ -196,7 +196,7 @@ JETTISON, JETTISON_HOLD_S = 1, 0.25             # MTQ button 1, the binding's de
 HUM_MIN_S = 0.3                                 # a belief on longer than this with no play: missing
 LEVER_MOVE = 0.02                               # a lever move: `flaps` changes this much between lines
 ROCKER = (22, 23)                               # js1: the rocker's power presses
-BELIEF_WHYS = ("press", "release", "type", "mode", "seat", "lost", "speed")   # 13.10.5's words
+BELIEF_WHYS = ("press", "release", "type", "mode", "seat", "lost", "speed", "broke")   # 13.10.5's words
 # Section 13.16.4's thirteen (stage E7c, RW8), as effects.py names them.
 EPS = 1e-6                                      # effects.HOLD_EPS_S
 TUNNEL_G, TUNNEL_ARM_S, TUNNEL_MOVED_MPS, TUNNEL_MOVED_N = 150.0, 0.5, 0.5, 3

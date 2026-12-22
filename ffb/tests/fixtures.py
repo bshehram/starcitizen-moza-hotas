@@ -311,15 +311,16 @@ def seated(seq, t, **values):
 
 
 def rig(held=(), pressed=(), mtq_held=(), ab6=True, mtq_pressed=(), mtq=True, flaps=0.0,
-        ab6_changes=None, mtq_changes=None):
+        ab6_changes=None, mtq_changes=None, ab6_ages=None, mtq_ages=None):
     """A RigNow: the AB6's buttons held and pressed (None for both when `ab6` is false), the MTQ's
     (None for both, and for its levers, when `mtq` is false), the FLAPS lever (0 to 1, None) and
     each device's ordered changes ((button, 1 pressed or 0 released), ...), None by default (the
-    masks alone, as in a replay)."""
+    masks alone, as in a replay), with their ages in s (None: not timed)."""
     return RigNow(frozenset(held) if ab6 else None, tuple(pressed) if ab6 else None,
                   frozenset(mtq_held) if mtq else None, tuple(mtq_pressed) if mtq else None,
                   (0.5, 0.5) if ab6 else None, flaps if mtq else None, 0.0 if mtq else None,
-                  ab6_changes if ab6 else None, mtq_changes if mtq else None)
+                  ab6_changes if ab6 else None, mtq_changes if mtq else None,
+                  ab6_ages if ab6 else None, mtq_ages if mtq else None)
 
 
 def presses(events, at=None):

@@ -29,7 +29,7 @@ class Tool:
 
     def tick(self, held=(), pressed=(), mtq_held=(), mtq_pressed=(), knob="same", live=True,
              now=True, ab6=True, mtq=True, flaps=1.0, settings=None, ab6_changes=None,
-             mtq_changes=None, **values):
+             mtq_changes=None, ab6_ages=None, mtq_ages=None, **values):
         self.seq += 1
         values.setdefault("speed_mps", 0.0)
         i = fx.seated(self.seq, self.t, **values)
@@ -38,7 +38,8 @@ class Tool:
         if knob != "same":
             self.knob = knob
         before = dict(self.state.tools["beliefs"])
-        r = fx.rig(held, pressed, mtq_held, ab6, mtq_pressed, mtq, flaps, ab6_changes, mtq_changes)
+        r = fx.rig(held, pressed, mtq_held, ab6, mtq_pressed, mtq, flaps, ab6_changes, mtq_changes,
+                   ab6_ages, mtq_ages)
         out = effects.rig_wanted(r,
                                  self.knob, i, self.state, settings,
                                  now=self.t if now else None, live=live)
@@ -103,6 +104,7 @@ class Shapes(unittest.TestCase):
         self.assertEqual(effects.TOOL_KNOB, {"mining": 4, "salvage": 5})
         self.assertEqual((effects.SMART_HOLD_S, effects.TOOL_SPEED_MAX, effects.TOOL_SPEED_S,
                           effects.JETTISON_HOLD_S), (0.30, 30.0, 2.0, 0.25))
+        self.assertEqual((effects.SMART_HOLD_EXACT_S, effects.BREAK_FALL), (0.25, 0.003))
         self.assertEqual((effects.LASER_PERIOD_MS, effects.LASER_PERIOD_UNKNOWN_MS,
                           effects.BEAM_PERIOD_MS), ((60, 25), 40, {"scrape": 35, "field": 90}))
         self.assertIs(effects.FLAPS_FULL_AT_ONE, False)     # raw 1.0 is the lever at rest (Dec 19)
@@ -382,6 +384,111 @@ class Beliefs(unittest.TestCase):
         s.tap(2, "mtq")
         s.ticks(int(round(2.0 / TICK)) + 1, speed_mps=200.0)
         self.assertEqual((s.on("left"), s.why("left")), (False, "speed"))
+
+    # Rule 8 (Dec 22, 2026): the game cuts the laser as the rock breaks, and the burst reaches the shields.
+    def test_rule_8_a_rock_breaking_ends_the_hum(self):
+        """The recorded case (Dec 21, 1:11 PM): one tap, 157 s of firing, the shields from 1.0 to 0.969
+        with no press; the hum ran on for 13 s, until the mode was changed."""
+        for low in (0.969, 0.996, 0.928):                             # as recorded, and the ends of the range
+            t = Tool()
+            t.tap(shield_level=1.0)
+            self.assertEqual(whys(t.ticks(40, shield_level=1.0)), ["laser"] * 40)
+            self.assertEqual(t.tick(shield_level=low), [], low)
+            self.assertEqual((t.on(), t.why()), (False, "broke"), low)
+            self.assertEqual(t.ticks(20, shield_level=low), [], low)
+            t.tap(shield_level=low)                                   # the next tap starts it: not turned over
+            self.assertTrue(t.on(), low)
+            t.ticks(20, shield_level=low)
+            self.assertTrue(t.on(), low)
+
+    def test_rule_8_never_from_a_level_that_does_not_fall_under_its_mark(self):
+        t = Tool()
+        t.tap(shield_level=0.90)                                      # hurt before the laser: that is the mark
+        for level in (0.90, 0.898, 0.95, 1.0, 0.998, 1.0):            # charging, and a fall under BREAK_FALL
+            t.ticks(3, shield_level=level)
+            self.assertTrue(t.on(), level)
+        t = Tool()
+        t.tap()                                                       # the level not known
+        t.ticks(5)
+        t.ticks(5, shield_level=0.4)                                  # known at last: the mark, not a fall
+        self.assertTrue(t.on())
+        t = Tool()
+        t.tap(shield_level=1.0, power_shields=False)                  # shields switched off run down
+        for level in (0.8, 0.4, 0.0):
+            t.ticks(3, shield_level=level, power_shields=False)
+        self.assertTrue(t.on())
+
+    def test_rule_8_a_fall_in_small_steps_counts_from_the_highest(self):
+        t = Tool()
+        t.tap(shield_level=1.0)
+        t.tick(shield_level=0.999)
+        t.tick(shield_level=0.998)
+        self.assertTrue(t.on())
+        t.tick(shield_level=0.997)
+        self.assertEqual((t.on(), t.why()), (False, "broke"))
+
+    def test_rule_8_not_in_flight_and_a_fall_in_flight_is_forgotten(self):
+        t = Tool()
+        t.tap(shield_level=1.0)
+        t.ticks(5, shield_level=0.9, speed_mps=30.1)                  # 0.25 s: rule 7 has not ended it
+        self.assertTrue(t.on())
+        t.ticks(5, shield_level=0.9)
+        self.assertTrue(t.on())
+        t.tick(shield_level=0.89, speed_mps=30.0)
+        self.assertEqual((t.on(), t.why()), (False, "broke"))
+        t = Tool()                                                    # speed not known does not stop it
+        t.tap(shield_level=1.0, speed_mps=None)
+        t.tick(shield_level=0.97, speed_mps=None)
+        self.assertEqual((t.on(), t.why()), (False, "broke"))
+
+    def test_rule_8_a_mark_never_outlives_its_spell(self):
+        t = Tool()
+        t.tap(shield_level=1.0)
+        t.tap(shield_level=1.0)                                       # off by a press at 1.0
+        t.ticks(3, shield_level=0.95)                                 # the rock breaks with the laser off
+        t.tap(shield_level=0.95)
+        t.ticks(5, shield_level=0.95)
+        self.assertEqual((t.on(), t.why()), (True, "press"))
+
+    def test_rule_8_leaves_the_salvage_beams_alone(self):
+        s = Tool(SALV)
+        s.tap(1, shield_level=1.0)
+        s.ticks(5, shield_level=0.9)
+        self.assertTrue(s.on("focused"))
+
+    # Rule 6 on the rig's own times (Dec 22, 2026): a pulse is told from a tap at the game's 0.25 s.
+    def _timed(self, hold, phase, device="ab6", button=1, knob=MINE):
+        """A press `phase` s before the read that sees it, held `hold` s, read every TICK."""
+        t, d = Tool(knob), device
+        t.tick(**{d + "_changes": ((button, 1),), d + "_ages": (phase,),
+                  ("pressed" if d == "ab6" else "mtq_pressed"): (button,),
+                  ("held" if d == "ab6" else "mtq_held"): {button}})
+        left = hold - phase                                           # from that read to the release
+        while left > TICK + 1e-9:
+            t.tick(**{d + "_changes": (), d + "_ages": (), ("held" if d == "ab6" else "mtq_held"): {button}})
+            left -= TICK
+        t.tick(**{d + "_changes": ((button, 0),), d + "_ages": (TICK - left,)})
+        t.tick(**{d + "_changes": (), d + "_ages": ()})
+        return t
+
+    def test_rule_6_a_pulse_of_250_ms_or_more_ends_at_its_release_whatever_the_ticks(self):
+        for phase in (0.0, 0.01, 0.025, 0.049):
+            for hold, on, why in ((0.150, True, "press"), (0.211, True, "press"), (0.245, True, "press"),
+                                  (0.255, False, "release"), (0.265, False, "release"),
+                                  (0.300, False, "release"), (0.349, False, "release"),
+                                  (0.713, False, "release")):
+                t = self._timed(hold, phase)
+                self.assertEqual((t.on(), t.why()), (on, why), (hold, phase))
+        s = self._timed(0.265, 0.02, "mtq", 2, SALV)
+        self.assertEqual((s.on("left"), s.why("left")), (False, "release"))
+
+    def test_rule_6_without_both_times_keeps_the_tick_clocks_limit(self):
+        for first, last in ((None, (0.0,)), ((0.0,), None), (None, None), ((0.0, 0.0), (0.0,))):
+            t = Tool()
+            t.tick(pressed=(1,), held={1}, ab6_changes=((1, 1),), ab6_ages=first)
+            t.ticks(4, held={1}, ab6_changes=())
+            t.tick(ab6_changes=((1, 0),), ab6_ages=last)              # 0.25 s by the ticks
+            self.assertEqual((t.on(), t.why()), (True, "press"), (first, last))
 
     def test_R65_the_example_of_13_10_5_press_for_press(self):
         """Tap at 100.00 (on), the rocker's power presses, a tap at 131.20 (off), the rocker

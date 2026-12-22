@@ -321,6 +321,46 @@ class EveryPress(unittest.TestCase):
         self.assertEqual((now.ab6_held, now.ab6_pressed, now.ab6_changes),
                          (frozenset({1}), (1,), ((1, 0), (1, 1))))
 
+    # The changes' ages (Dec 22, 2026): what tells a pulse of the trigger from a tap.
+    def assertAges(self, got, want):
+        self.assertEqual(len(got), len(want))
+        for a, b in zip(got, want):
+            self.assertAlmostEqual(a, b, places=9)
+
+    def test_ages_the_report_periods_are_riginputs(self):
+        self.assertEqual({k: round(v * 1e9) for k, v in sources.REPORT_S.items()},
+                         dict(sources._riginput().REPORT_NS))
+
+    def test_ages_each_change_by_its_place_and_never_past_the_last_read(self):
+        rig, backend, clock = self.rig({"ab6": 0, "mtq": bit(17)})
+        clock.step(0.05)
+        backend.next_found = {"ab6": [(1, 1, 40, 0), (1, 0, 0, 0)],
+                              "mtq": [(2, 1, -1, 0), (2, 0, -11, 0), (3, 1, 900, 1), (3, 0, -900, 0)]}
+        now = rig.read().now
+        self.assertAges(now.ab6_ages, (0.04144, 0.0))
+        self.assertAges(now.mtq_ages, (0.049, 0.039, 0.05, 0.0))      # a pending read's reports, and both ends
+        clock.step(0.05)
+        now = rig.read().now
+        self.assertEqual((now.ab6_changes, now.ab6_ages, now.mtq_ages), ((), (), ()))
+
+    def test_ages_none_where_the_changes_are_not_timed(self):
+        rig, backend, clock = self.rig({"ab6": 0, "mtq": bit(17)})
+        clock.step(0.05)
+        backend.next_found = {"ab6": [(1, 1, None, 0)]}               # no place: the change still counts
+        now = rig.read().now
+        self.assertEqual((now.ab6_changes, now.ab6_ages), (((1, 1),), None))
+        backend.next_found = {"ab6": RuntimeError}                    # the masks speak
+        backend.masks["ab6"] = bit(9)
+        now = rig.read().now
+        self.assertEqual((now.ab6_changes, now.ab6_ages), (((9, 1),), None))
+        backend.masks["ab6"] = None                                   # lost, then found: nothing counts
+        self.assertIsNone(rig.read().now.ab6_ages)
+        clock.step(limits.RETRY_S + 0.1)
+        backend.masks["ab6"] = 0
+        backend.next_found = {"ab6": tap(1)}
+        now = rig.read().now
+        self.assertEqual((now.ab6_changes, now.ab6_ages), ((), None))
+
     def test_T730_no_press_at_the_first_read_or_after_the_device_was_not_readable(self):
         riginput = sources._riginput()
         clock = tl.Clock(0.0)
@@ -398,9 +438,9 @@ class EveryPress(unittest.TestCase):
     def test_T730_the_seven_fields_keep_their_places_and_the_two_new_default_to_none(self):
         self.assertEqual(sources.RigNow._fields,
                          ("ab6_held", "ab6_pressed", "mtq_held", "mtq_pressed", "stick", "flaps",
-                          "speedbrake", "ab6_changes", "mtq_changes"))
+                          "speedbrake", "ab6_changes", "mtq_changes", "ab6_ages", "mtq_ages"))
         old = sources.RigNow(frozenset({1}), (1,), frozenset({17}), (), None, 0.2, 0.0)
-        self.assertEqual((old.ab6_changes, old.mtq_changes), (None, None))
+        self.assertEqual((old.ab6_changes, old.mtq_changes, old.ab6_ages, old.mtq_ages), (None,) * 4)
         self.assertEqual(old[:7], (frozenset({1}), (1,), frozenset({17}), (), None, 0.2, 0.0))
         self.assertEqual(old._replace(ab6_pressed=()).ab6_changes, None)
 

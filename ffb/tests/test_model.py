@@ -223,6 +223,17 @@ class OperatorMode(unittest.TestCase):
         self.assertEqual(flight.SHIP_MODE, effects.SHIP_MODE)
 
 
+class ShieldLevel(unittest.TestCase):
+    """Dec 22, 2026: `shield_level`, which the mining laser's belief reads (effects.py, rule 8)."""
+
+    def test_a_fraction_or_none(self):
+        for value, want in ((1.0, 1.0), (0.969, 0.969), (0, 0.0), (1.001, 1.0), (1.2, None), (-0.1, None),
+                            (True, None), ("1", None), (None, None), (float("nan"), None),
+                            (fx.ABSENT, None)):
+            self.assertEqual(Model().read(fx.snapshot(shield_level=value), 1.0).shield_level, want, value)
+        self.assertIsNone(Model().read(fx.snapshot(vehicle=False, shield_level=1.0), 1.0).shield_level)
+
+
 class WiderFields(unittest.TestCase):
     def read(self, **values):
         return Model().read(fx.snapshot(**values), 1.0)

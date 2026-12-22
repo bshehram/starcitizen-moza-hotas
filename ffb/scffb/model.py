@@ -46,6 +46,9 @@ T1082 (Dec 19, 2026) adds `op_mode`: the seat's operator mode in the ship's own 
 `actor.state.operator_mode`, the dashboard's reading `operator_mode`), one of OPERATOR_MODES; None
 for anything else (not sent, UNSPECIFIED, a word the list lacks) and with no vehicle part. The game
 sends it only while seated [ref: CIG's field text]. What it decides is in effects.py (`seat_mode`).
+
+Dec 22, 2026 adds `shield_level` (the reading of the same name), a fraction as `boost_reserves` is; None
+when not known. The mining laser's belief reads it (effects.py, `beliefs`, rule 8).
 """
 import hashlib
 import math
@@ -61,6 +64,8 @@ FIELDS = ("seq", "t", "locomotion", "crew_role", "in_vehicle", "vehicle_type", "
           "master_from", "jump_from",
           # T1082: the ship's own operator mode, one of OPERATOR_MODES; here for the same reason
           "op_mode",
+          # Dec 22, 2026: the shields' level, 0 to 1; here for the same reason
+          "shield_level",
           # plan section 13.6 (R55); an Inputs made without them (an old trace) has them None
           "g_limit", "boost_critical", "warn_hit", "warn_misl", "power_engines", "power_weapons",
           "weapons_ready", "master", "jump",
@@ -292,6 +297,7 @@ class Model:
                 "master_from": "stream" if master_field(readings) is not None else "rule",
                 "jump_from": "stream" if jump_field(readings) is not None else "rule",
                 "op_mode": operator_mode(readings),
+                "shield_level": _frac(readings.get("shield_level")),
                 "esp": _bool(readings.get("esp")),
                 "g_safe": _bool(readings.get("g_safe")),
                 "warn_prox": _enum(readings.get("warn_prox")),

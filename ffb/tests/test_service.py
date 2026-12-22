@@ -1177,7 +1177,9 @@ class ToolsInService(Base):
                                                  tools({}, {"right": word}, 0.0, "right")))
             self.assertEqual((line["tools"]["why"], line["tools"]["power"]), (word, 0.0))
         self.assertEqual(service.BELIEF_WHYS,
-                         ("press", "release", "type", "mode", "seat", "lost", "speed"))
+                         ("press", "release", "type", "mode", "seat", "lost", "speed", "broke"))
+        from scffb import flight
+        self.assertEqual(service.BELIEF_WHYS, flight.BELIEF_WHYS)
         if hasattr(service.effects, "BELIEFS"):                 # part A's own list
             self.assertEqual(tuple(service.effects.BELIEFS), service.TOOL_BELIEFS)
 

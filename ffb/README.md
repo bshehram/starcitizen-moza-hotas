@@ -157,7 +157,7 @@ profile.
 
 | Effect | What you feel |
 | --- | --- |
-| `laser` | A hum while the mining laser fires; its pitch follows the laser power lever. |
+| `laser` | A hum while the mining laser fires; its pitch follows the laser power lever. It ends when you stop the laser, and when the rock breaks close enough to touch your shields. |
 | `module` | A zap when a mining module fires. |
 | `tool_mode` | A click when you switch the laser between fracture and extraction, or the salvage field's mode. |
 | `jettison` | A double thump when the cargo jettison hold goes through. |

@@ -195,7 +195,10 @@ FROM_SHIP, FROM_KNOB = "stream", "knob"
 # of each fire toggle, kept from the presses by the game's own toggle rule (13.10.5, N1).
 TOOL_KNOB = {"mining": 4, "salvage": 5}           # the mode of each tool (`seat_mode`)
 SMART_HOLD_S = 0.30            # a hold this long that turned a belief on ends it at the release
-                               # (M4: the game's 0.25, plus a tick of 0.05 to spare, rule 6)
+                               # (M4: the game's 0.25, plus a tick of 0.05 to spare, rule 6) ...
+SMART_HOLD_EXACT_S = 0.25      # ... and the game's own limit where the rig times both ends to a report
+BREAK_FALL = 0.003             # rule 8: the shields fall by this or more as a rock breaks (seen: 0.004
+                               # to 0.072, the recordings of Dec 19 and 21, 2026)
 TOOL_SPEED_MAX = 30.0          # m/s: over this for TOOL_SPEED_S without a break ends a belief
 TOOL_SPEED_S = 2.0             # (rule 7, M8)
 JETTISON_HOLD_S = 0.25         # the binding's delayed_press: the thump on the tick a hold reaches it
@@ -355,7 +358,9 @@ class State:
         self.fm_settle = 0             # the settle_count it last set itself from
         self.tools = {"beliefs": dict.fromkeys(BELIEFS, False), "why": dict.fromkeys(BELIEFS),
                       "power": None, "newest": None}
-        self.tool_hold = {}            # belief -> the tick time of the press that turned it on
+        self.tool_hold = {}            # belief -> (the time of the press that turned it on, whether
+                                       # the rig timed it to a report; else it is the tick's)
+        self.tool_shield = None        # the highest shield level seen while `laser` is on (rule 8)
         self.tool_fast = {}            # belief -> since when the speed is over while it is on
         self.tool_settle = 0           # the settle_count the beliefs last saw (rule 2)
         self.jettison_since = None     # the tick time of the press of the hold under way
@@ -1014,21 +1019,38 @@ def _device(rig, device, part):
 
 def _set(state, name, on, why):
     """Set a belief. `why` and `newest` move only when its value changes; a belief turned off
-    forgets its hold and its speed spell."""
+    forgets its hold and its speed spell (`laser` its shield level too)."""
     tools = state.tools
     if tools["beliefs"][name] != on:
         tools["beliefs"][name], tools["why"][name], tools["newest"] = on, why, name
     if not on:
         state.tool_hold.pop(name, None)
         state.tool_fast.pop(name, None)
+        if name == "laser":
+            state.tool_shield = None
 
 
-def _release(state, name, now):
-    """Rule 6 at a release of the button whose press turned `name` on: off, why `release`, when
-    the hold lasted SMART_HOLD_S or more by the tick clock; else latched (the hold forgotten)."""
-    start = state.tool_hold.pop(name)
-    if now is not None and now - start >= SMART_HOLD_S - HOLD_EPS_S:
+def _release(state, name, now, exact=False):
+    """Rule 6 at a release, at `now`, of the button whose press turned `name` on: off, why `release`,
+    when the hold lasted SMART_HOLD_S or more by the tick clock, or SMART_HOLD_EXACT_S where the rig
+    timed both the press and the release (`exact`); else latched (the hold forgotten)."""
+    start, timed = state.tool_hold.pop(name)
+    limit = SMART_HOLD_EXACT_S if exact and timed else SMART_HOLD_S
+    if now is not None and now - start >= limit - HOLD_EPS_S:
         _set(state, name, False, "release")
+
+
+def _rock_broke(state, inputs):
+    """Rule 8 (Dec 22, 2026): True when the shields have fallen by BREAK_FALL or more from their highest
+    since the laser's belief came on, with the ship at TOOL_SPEED_MAX or under (or its speed not
+    known). Faster, or with the level not known or the shields off, the mark starts again."""
+    level, speed = inputs.shield_level, inputs.speed_mps
+    if level is None or inputs.power_shields is False or (speed is not None and speed > TOOL_SPEED_MAX):
+        state.tool_shield = None
+        return False
+    high = state.tool_shield
+    state.tool_shield = level if high is None else max(high, level)
+    return high is not None and high - level >= BREAK_FALL - HOLD_EPS_S
 
 
 def _belief_mode(name):
@@ -1070,7 +1092,7 @@ def _other_detent(name, detents, source=FROM_KNOB):
 
 
 def beliefs(rig, knob, inputs, state, now=None, live=True):
-    """Keep the six beliefs by section 13.10.5's seven rules, in their order, and `tools["power"]`.
+    """Keep the six beliefs by section 13.10.5's seven rules and rule 8, in their order, and `tools["power"]`.
     The mode of rules 1 and 5 is the seat's (`seat_mode`, T1082): the ship's own word, else the knob.
     Returns the presses counted on this call as [(device, button)] in the order the rig gives them
     (the AB6's, then the MTQ's); none while not `live` (rule 4). `now` None (an old caller): no
@@ -1082,7 +1104,14 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
     running speed spell are forgotten. Rule 1 also ends a belief, why `mode`, on a press in this
     read of another mode's knob detent (13.19.11 V1: a round trip of the knob inside one read leaves
     the resolved knob where it was), live or not, before rule 5's presses (`_other_detent` says
-    which detents count while the ship's word gives the mode)."""
+    which detents count while the ship's word gives the mode).
+    Rule 6 times a hold to a report where the rig gives its changes' ages (Dec 22, 2026), so a pulse of
+    250 to 350 ms, which the tick clock could take for a tap, ends at its release.
+    Rule 8 (Dec 22, 2026): the game cuts the mining laser by itself when the rock breaks (the user's
+    word), and nothing it sends says so: on Dec 21 the hum ran on for 13 to 25 s after a rock broke,
+    until the mode was changed. What does show is the burst reaching the shields: a small fall with
+    nobody shooting (`_rock_broke`). It ends `laser`, why `broke`. A rock that breaks too far away to
+    touch the shields is still missed, and so is a laser that stops as an extraction runs out."""
     mode, source = seat_mode(knob, inputs)
     tools = state.tools
     flaps = None if rig is None else rig.flaps
@@ -1107,17 +1136,20 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
     events = []
     for device in ("ab6", "mtq"):
         changes = None if rig is None else getattr(rig, device + "_changes", None)
+        ages = None if rig is None or now is None else getattr(rig, device + "_ages", None)
         if changes is not None:
-            events += [(device, b, bool(down)) for b, down in changes]
+            ages = ages if ages is not None and len(ages) == len(changes) else (None,) * len(changes)
+            events += [(device, b, bool(down), age) for (b, down), age in zip(changes, ages)]
         else:
-            events += [(device, b, True) for b in (_device(rig, device, "pressed") or ())]
-    presses = [(device, b) for device, b, down in events if down]
+            events += [(device, b, True, None) for b in (_device(rig, device, "pressed") or ())]
+    presses = [(device, b) for device, b, down, _age in events if down]
     on = tools["beliefs"]
-    for device, button, down in events:
+    for device, button, down, age in events:
+        at = now if age is None else now - age
         if not down:                                       # rule 6, at the release in its order
             for name, own in BELIEF_BUTTONS.items():
                 if own == (device, button) and name in state.tool_hold:
-                    _release(state, name, now)
+                    _release(state, name, at, age is not None)
             continue
         if (device, button) == ("ab6", LASER_TYPE) and mode == TOOL_KNOB["mining"]:  # rule 5
             _set(state, "laser", False, "type")
@@ -1126,7 +1158,7 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
                 continue
             _set(state, name, not on[name], "press")
             if on[name] and now is not None:
-                state.tool_hold[name] = now
+                state.tool_hold[name] = (at, age is not None)
     for name in list(state.tool_hold):                     # rule 6, by the newest mask
         device, button = BELIEF_BUTTONS[name]
         held = _device(rig, device, "held")
@@ -1141,6 +1173,8 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
         since = state.tool_fast.setdefault(name, clock)
         if clock - since >= TOOL_SPEED_S - HOLD_EPS_S:
             _set(state, name, False, "speed")
+    if on["laser"] and _rock_broke(state, inputs):                             # rule 8
+        _set(state, "laser", False, "broke")
     return presses
 
 

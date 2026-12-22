@@ -161,7 +161,7 @@ INVALID_LINE = ("scffb: the settings file is not valid; nothing was changed "
 # laser's first and the salvage five in that section's order, and the words of their changes.
 TRACE_MODES = {effects.NO_TOOL: "none", 1: "guns", 2: "missiles", 3: "scan", 4: "mining", 5: "salvage"}
 TOOL_BELIEFS = ("laser", "focused", "left", "right", "disintegrate", "fracture")
-BELIEF_WHYS = ("press", "release", "type", "mode", "seat", "lost", "speed")
+BELIEF_WHYS = ("press", "release", "type", "mode", "seat", "lost", "speed", "broke")
 
 # The FakeBase of a dry run reads as a base whose settings take SDK effects (moza.py's keys).
 DRY_INFO = dict(DEFAULT_INFO, mode_value=2, work_mode_value=0, ffb_on=True)
