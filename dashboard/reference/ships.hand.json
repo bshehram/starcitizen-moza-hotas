@@ -1,12 +1,15 @@
 {
- "_doc": "Hand-entered ship data, merged into ships.json by build_reference.py. `fleet`: the player's ships (CLAUDE.md section 11: the fleet of 2026-12-13, the five of 2026-12-07 and the RSI Salvation, back in the fleet since 2026-12-13; the Argo MOLE of 2026-12-09 and the MISC Prospector of 2026-12-10 were turned down and melted on 2026-12-11) by vehicle class, with the one job each stands for in the dashboard's view rules: mining, salvage, cargo or combat; null for a ship with two jobs or none (it decides no view). The Liberator and the M80 are the user's pledges; the Golem Teach's Special (its own class, DRAK_Golem_Teach, not the plain DRAK_Golem), the Golem OX and the C8R Pisces were bought in game on 2026-12-07, and the RSI Salvation (RSI_Salvation, the salvage ship) on 2026-12-13. Two ships may share a job (none do now); the Golem Teach's Special is the mining ship again since 2026-12-10. A class the installed build does not have stops the run. `ships`: field-level overrides of generated ship entries (none so far).",
+ "_doc": "Hand-entered ship data, merged into ships.json by build_reference.py. `fleet`: the player's ships (CLAUDE.md section 11: the fleet of 2026-12-22, the five of 2026-12-07, the RSI Salvation, back in the fleet since 2026-12-13, and the Origin 135c, pledged on 2026-12-22; the Argo MOLE of 2026-12-09 and the MISC Prospector of 2026-12-10 were turned down and melted on 2026-12-11) by vehicle class, with the one job each stands for in the dashboard's view rules: mining, salvage, cargo or combat; null for a ship with two jobs or none (it decides no view). The Liberator, the M80 and the 135c are the user's pledges; the Golem Teach's Special (its own class, DRAK_Golem_Teach, not the plain DRAK_Golem), the Golem OX and the C8R Pisces were bought in game on 2026-12-07, and the RSI Salvation (RSI_Salvation, the salvage ship) on 2026-12-13. Two ships may share a job (none do now); the Golem Teach's Special is the mining ship again since 2026-12-10. A class the installed build does not have stops the run. `ships`: field-level overrides of generated ship entries: the Origin 135c's cargo, 6 SCU on two grids of 4 and 2 (UEX and SC CargoDeck, read 2026-12-22), where the records name one grid for the class, of 4.",
  "fleet": {
   "ANVL_Liberator": {"job": null, "note": "Mothership and home base; carries the others."},
   "ORIG_m80": {"job": "combat"},
   "DRAK_Golem_Teach": {"job": "mining", "note": "Mining, flown alone from its one seat; the Golem with Teach's Ship Shop's own power plant, quantum drive and shield, and the Golem's Pitman laser (two module slots)."},
   "DRAK_Golem_OX": {"job": "cargo", "note": "Light cargo runs."},
   "ANVL_C8R_Pisces": {"job": null, "note": "Medical and courier."},
-  "RSI_Salvation": {"job": "salvage", "note": "Salvage, flown alone from its one seat; back in the fleet since 2026-12-13 (bought in game)."}
+  "RSI_Salvation": {"job": "salvage", "note": "Salvage, flown alone from its one seat; back in the fleet since 2026-12-13 (bought in game)."},
+  "ORIG_135c": {"job": null, "note": "Guild jobs on Nyx I: a small ship with a bed to log out in; pledged 2026-12-22."}
  },
- "ships": {}
+ "ships": {
+  "ORIG_135c": {"cargo_scu": 6}
+ }
 }

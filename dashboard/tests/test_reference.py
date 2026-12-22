@@ -806,7 +806,7 @@ class Ships(unittest.TestCase):
         text = (ROOT / 'CLAUDE.md').read_text(encoding='utf-8')
         sec = text[text.index('## 11. Fleet'):text.index('### 11.1')]
         names = {fold(n) for n in re.findall(r'^\| \*\*(.+?)\*\* \|', sec, re.M)}
-        self.assertEqual(len(names), 6)            # the fleet of 2026-12-21: the six of 2026-12-13 (the C1 Spirit of 2026-12-20 melted)
+        self.assertEqual(len(names), 7)            # the fleet of 2026-12-22: the six of 2026-12-13 and the Origin 135c (pledged 2026-12-22)
         self.assertEqual(names, {fold(f['name']) for f in self.fleet.values()})
         for cls in self.fleet:
             self.assertIn(cls, self.ships)
@@ -816,7 +816,7 @@ class Ships(unittest.TestCase):
         self.assertEqual({c: j for c, j in jobs.items() if j},
                          {'DRAK_Golem_Teach': 'mining', 'DRAK_Golem_OX': 'cargo', 'ORIG_m80': 'combat',
                           'RSI_Salvation': 'salvage'})
-        self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces'})
+        self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces', 'ORIG_135c'})
         self.assertNotIn('DRAK_Golem', jobs, "the Teach's Special is its own class, not the plain Golem")
         for f in self.fleet.values():
             self.assertEqual(f['src'], 'user')
@@ -878,6 +878,7 @@ class Ships(unittest.TestCase):
         'DRAK_Corsair': ('OperatorModeAvailability_CombatSeat', 'DRAK_Corsair_Seat_Pilot'),
         'ANVL_C8R_Pisces': ('OperatorModeAvailability_CombatSeat', 'ANVL_Pisces_C8R_Seat_Pilot'),
         'CRUS_Spirit_C1': ('OperatorModeAvailability_CombatSeat', 'CRUS_Spirit_Seat_Pilot'),  # [game, build 5.0.205.33738]
+        'ORIG_135c': ('OperatorModeAvailability_CombatSeat', 'ORIG_100i_SCItem_Seat_Pilot'),  # [game, build 5.0.205.33738]
         'ARGO_MOLE': ('OperatorModeAvailability_MiningSeat', 'ARGO_MOLE_SCItem_Seat'),
         'MISC_Prospector': ('OperatorModeAvailability_MiningSeat', 'MISC_Prospector_SCItem_Seat'),
     }

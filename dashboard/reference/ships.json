@@ -2,9 +2,9 @@
   "_meta": {
     "build": "5.0.205.33738",
     "change": "13468618",
-    "generated": "2026-12-21",
+    "generated": "2026-12-22",
     "generator": "dccca47b5ed5",
-    "inputs": "e1f4510111b8",
+    "inputs": "6705f4e0220d",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in ships.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",
@@ -22,7 +22,7 @@
     "operator_modes_means": "`operator_modes` (ships only): the name of the pilot's seat's OperatorModeAvailabilityParams record, a key of the table's top-level `operator_records`; `pilot_seat` the seat item it was read from (on the loadout's pilot port, else the item named for the pilot; null when no seat is named for the pilot and every seat not named for a turret carries that record). Each record in `operator_records`: `SCM` and `NAV` are its `masterModes` array: per master mode, the operator mode the seat starts in (`default`) and the ones it allows (`modes`), in the game's order. `by_master` is the record's second array, `operatorModeByMasterMode`, in the same shape: its NAV list differs (it adds GUN and MSL and lacks FLT on every pilot seat of the fleet). Which of the two the game uses is not in the files [verify]; the dashboard's operator rule shows '?' where they disagree. Names: GUN Combat, MSL Missile, SCN Scanning, MINE Mining, SALV Salvage, QTM QuantumNavigation, FLT Flight, TUR Turret. Missing: no seat found for the pilot in the default loadout, or a ground vehicle.",
     "counts": {
       "ships": 1111,
-      "fleet": 6,
+      "fleet": 7,
       "operator_modes": 1016,
       "operator_records": 15,
       "fit": 1010,
@@ -32,13 +32,16 @@
         "own loadout": 2
       }
     },
-    "hand_keys": []
+    "hand_keys": [
+      "ORIG_135c"
+    ]
   },
   "fleet": {
     "ANVL_C8R_Pisces": {"name": "Anvil C8R Pisces Rescue", "src": "user", "note": "Medical and courier.", "job": null},
     "ANVL_Liberator": {"name": "Anvil Liberator", "src": "user", "note": "Mothership and home base; carries the others.", "job": null},
     "DRAK_Golem_OX": {"name": "Drake Golem OX", "src": "user", "note": "Light cargo runs.", "job": "cargo"},
     "DRAK_Golem_Teach": {"name": "Drake Golem Teach's Special", "src": "user", "note": "Mining, flown alone from its one seat; the Golem with Teach's Ship Shop's own power plant, quantum drive and shield, and the Golem's Pitman laser (two module slots).", "job": "mining"},
+    "ORIG_135c": {"name": "Origin 135c", "src": "user", "note": "Guild jobs on Nyx I: a small ship with a bed to log out in; pledged 2026-12-22.", "job": null},
     "ORIG_m80": {"name": "Origin M80", "src": "user", "job": "combat"},
     "RSI_Salvation": {"name": "RSI Salvation", "src": "user", "note": "Salvage, flown alone from its one seat; back in the fleet since 2026-12-13 (bought in game).", "job": "salvage"}
   },
@@ -873,7 +876,7 @@
     "ORIG_125a": {"name": "Origin 125a", "kind": "ship", "src": "game", "career": "Combat", "cargo_how": "none", "cargo_scu": 0, "crew": 1, "fit": {"guns": [{"size": 3, "n": 2}], "racks": [{"size": 2, "n": 2}], "shields": [{"size": 1, "n": 1}], "turrets": {"guns": [], "racks": [], "unlisted": 0}}, "maker": "Origin Jumpworks", "maker_code": "ORIG", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "ORIG_100i_SCItem_Seat_Pilot", "role": "Light Fighter"},
     "ORIG_125a_PU_AI_CIV": {"name": "Origin 125a", "kind": "ship", "src": "game", "career": "Combat", "cargo_how": "none", "cargo_scu": 0, "crew": 1, "fit": {"guns": [{"size": 3, "n": 2}], "racks": [{"size": 2, "n": 2}], "shields": [{"size": 1, "n": 1}], "turrets": {"guns": [], "racks": [], "unlisted": 0}}, "maker": "Origin Jumpworks", "maker_code": "ORIG", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "ORIG_100i_SCItem_Seat_Pilot", "role": "Light Fighter", "variant": "npc or special"},
     "ORIG_125a_PU_AI_CRIM": {"name": "Origin 125a", "kind": "ship", "src": "game", "career": "Combat", "cargo_how": "none", "cargo_scu": 0, "crew": 1, "fit": {"guns": [{"size": 3, "n": 2}], "racks": [{"size": 2, "n": 2}], "shields": [{"size": 1, "n": 1}], "turrets": {"guns": [], "racks": [], "unlisted": 0}}, "maker": "Origin Jumpworks", "maker_code": "ORIG", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "ORIG_100i_SCItem_Seat_Pilot", "role": "Light Fighter", "variant": "npc or special"},
-    "ORIG_135c": {"name": "Origin 135c", "kind": "ship", "src": "game", "career": "Transporter", "cargo_grids": {"ORIG_135c_CargoGrid": 4}, "cargo_how": "named grid", "cargo_scu": 4, "crew": 1, "fit": {"guns": [{"size": 3, "n": 2}], "racks": [{"size": 2, "n": 1}], "shields": [{"size": 1, "n": 1}], "turrets": {"guns": [], "racks": [], "unlisted": 0}}, "maker": "Origin Jumpworks", "maker_code": "ORIG", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "ORIG_100i_SCItem_Seat_Pilot", "role": "Light Freight"},
+    "ORIG_135c": {"name": "Origin 135c", "kind": "ship", "src": "game", "career": "Transporter", "cargo_grids": {"ORIG_135c_CargoGrid": 4}, "cargo_how": "named grid", "cargo_scu": 6, "crew": 1, "fit": {"guns": [{"size": 3, "n": 2}], "racks": [{"size": 2, "n": 1}], "shields": [{"size": 1, "n": 1}], "turrets": {"guns": [], "racks": [], "unlisted": 0}}, "maker": "Origin Jumpworks", "maker_code": "ORIG", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "ORIG_100i_SCItem_Seat_Pilot", "role": "Light Freight"},
     "ORIG_135c_PU_AI_CIV": {"name": "Origin 135c", "kind": "ship", "src": "game", "career": "Transporter", "cargo_grids": {"ORIG_135c_CargoGrid": 4}, "cargo_how": "named grid", "cargo_scu": 4, "crew": 1, "fit": {"guns": [{"size": 3, "n": 2}], "racks": [{"size": 2, "n": 1}], "shields": [{"size": 1, "n": 1}], "turrets": {"guns": [], "racks": [], "unlisted": 0}}, "maker": "Origin Jumpworks", "maker_code": "ORIG", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "ORIG_100i_SCItem_Seat_Pilot", "role": "Light Freight", "variant": "npc or special"},
     "ORIG_135c_PU_AI_CRIM": {"name": "Origin 135c", "kind": "ship", "src": "game", "career": "Transporter", "cargo_grids": {"ORIG_135c_CargoGrid": 4}, "cargo_how": "named grid", "cargo_scu": 4, "crew": 1, "fit": {"guns": [{"size": 3, "n": 2}], "racks": [{"size": 2, "n": 1}], "shields": [{"size": 1, "n": 1}], "turrets": {"guns": [], "racks": [], "unlisted": 0}}, "maker": "Origin Jumpworks", "maker_code": "ORIG", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "ORIG_100i_SCItem_Seat_Pilot", "role": "Light Freight", "variant": "npc or special"},
     "ORIG_300i": {"name": "Origin 300i", "kind": "ship", "src": "game", "career": "Exploration", "cargo_grids": {"ORIG_300i_CargoGrid_Front": 8, "ORIG_300i_CargoGrid_Rear": 4}, "cargo_how": "several named grids", "cargo_scu": null, "crew": 1, "fit": {"guns": [{"size": 3, "n": 3}], "racks": [{"size": 2, "n": 2}], "shields": [{"size": 1, "n": 2}], "turrets": {"guns": [], "racks": [], "unlisted": 0}}, "maker": "Origin Jumpworks", "maker_code": "ORIG", "operator_modes": "OperatorModeAvailability_SalvageSeat_Missiles", "pilot_seat": "ORIG_300i_SCItem_Seat_Pilot", "role": "Luxury Touring"},
