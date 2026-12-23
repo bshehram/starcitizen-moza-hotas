@@ -55,6 +55,11 @@ Writes these files next to this script:
                     turn and the direction of the star's light from the game's files, and the angle a turn
                     starts from, which no game file gives, from daylight.hand.json (credited there). Nyx I
                     alone today: no other body's places have a longitude in locations.json
+  guild_jobs.json   the Mercenary Guild's jobs on the ground of Nyx I (plan T1127): per job what to do in a few words
+                    (take it or leave it, the names at the board, each step's rule and plan), all from
+                    guild_jobs.hand.json; and per hostile site, from the planet's own file, its size, the size of each
+                    turret, generators and guard spots, with a rating for each kind of step (`rate_site`). A hand
+                    file that names no contract or site of this build, or runs over a bound, stops the run
 
 and one into dashboard/data/reference/ (git-ignored, see PRICES_WHY):
 
@@ -100,7 +105,7 @@ parses them (`card_bytes`); a comment, other code or another field of a row move
 likewise only what controls.json reads (`rig_bytes`: each row's id, its actions' part, map and
 action, its jobs' press and actions), and in controls.json's hash alone (`table_inputs`): a moved
 action makes that table stale and no other; a status, a disc or rig.json's own _meta moves nothing.
-daylight.hand.json likewise counts in daylight.json's hash alone.
+daylight.hand.json likewise counts in daylight.json's hash alone, and guild_jobs.hand.json in guild_jobs.json's.
 tests/test_reference.py fails when a committed table's `_meta.inputs` is stale, without running this
 script.
 
@@ -142,11 +147,11 @@ SYSTEM_ROOTS = ('Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socp
                 'Data\\ObjectContainers\\PU\\system\\nyx\\nyxsystem.socpak')
 GROUND_TEXTURES = ('_geo_soil_type.dds', '_elev.dds')     # a ground planet's two maps (`find_ground_ores`)
 OUTPUTS = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops',
-           'briefs', 'law', 'prices', 'stock', 'mining', 'ship_weapons', 'daylight')
+           'briefs', 'law', 'prices', 'stock', 'mining', 'ship_weapons', 'daylight', 'guild_jobs')
 MAIN_MAP = {'locations': 'locations', 'resources': 'resources', 'ores': 'ores', 'salvage': 'pieces',
             'refineries': 'stations', 'controls': 'modes', 'ships': 'ships', 'contracts': 'contracts', 'shops': 'shops',
             'briefs': 'contracts', 'law': 'infractions', 'prices': 'commodities', 'stock': 'goods',
-            'mining': 'ores', 'ship_weapons': 'weapons', 'daylight': 'bodies'}
+            'mining': 'ores', 'ship_weapons': 'weapons', 'daylight': 'bodies', 'guild_jobs': 'sites'}
 SOURCES = {
     'game': 'Read from the installed game files for this build: Data\\Game2.dcb records, '
             'Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) '
@@ -1097,8 +1102,9 @@ def surface_ground(root, entries):
 
 
 def build_surface(game):
-    """(entries, patterns, ground) for locations.json from every planet of `surface.PLANETS`: its named places, the
-    patterns of the unnamed ground, and the unnamed ground by town."""
+    """(entries, patterns, ground, records): for locations.json from every planet of `surface.PLANETS` its named
+    places, the patterns of the unnamed ground, and the unnamed ground by town; and each named place's whole record as
+    `surface.read_planet` gives it, by its entity name, for the tables that need more of it (`build_guild_jobs`)."""
     declared = {r['guid'].lower(): short_record(r['name']) for r in game.dc.records
                 if r['struct'] == 'LocationEntityDeclaration' and r['guid']}
 
@@ -1110,18 +1116,20 @@ def build_surface(game):
     def parse(blob):
         return gamedata.cryxml_to_tree(blob) if blob[:7] == b'CryXmlB' else ET.fromstring(blob)
 
-    entries, patterns, ground = {}, [], {}
+    entries, patterns, ground, records = {}, [], {}, {}
     tiles = surface.Tiles(read, parse, declared)
     for planet in surface.PLANETS:
         files = read(planet['pak'])
         if not files:
             continue
-        here = surface_entries(planet, surface.read_planet(planet, files, parse, tiles))
+        rows = surface.read_planet(planet, files, parse, tiles)
+        records.update((v['code'], v) for v in rows.values())
+        here = surface_entries(planet, rows)
         entries.update(here)
         ground.update(surface_ground(parse(surface.own_file(planet, files)), here))
         patterns += [{'prefix': a, 'name': b, 'kind': k, 'body': planet['name'], 'system': planet['system'], 'src': 'game'}
                      for a, b, k in SURFACE_PATTERNS]
-    return entries, patterns, ground
+    return entries, patterns, ground, records
 
 
 def slot_inside(pak):
@@ -6266,6 +6274,231 @@ def mining_or_exit(game, ores, hand):
         sys.exit('mining.json cannot be built: %s. Nothing written.' % e)
 
 
+# =========================================================================== the guild jobs' strategy (plan T1127)
+GUILD_BODY = 'Nyx I'
+GUILD_CONTRACT = 'CB_MG_'                                   # how the record of every Mercenary Guild job starts
+GUILD_TAKES = ('yes', 'ok', 'leave')                        # worth taking; for standing; leave it
+GUILD_KINDS = ('terminal', 'target', 'generators', 'indoors')       # what a step is, and what a site is rated for
+GUILD_SIZES = ('XS', 'S', 'M', 'L', 'XL')
+GUILD_VERDICTS = {'go': 'green', 'harder': 'yellow'}        # a board's lists of names, by what each name is rated
+GUILD_KEYS = ('fire_s', 'late_s', 'fire_from', 'opening', 'tip', 'standing', 'jobs', 'sites')
+GUILD_JOB_KEYS = ('id', 'name', 'match', 'take', 'prize', 'what', 'runs', 'how', 'board', 'steps', 'why')
+# the most characters of each text, so that a glance is enough and the page's lines hold it
+GUILD_BOUNDS = {'title': 40, 'line': 90, 'do': 18, 'reach': 18, 'tip': 90, 'standing': 72, 'name': 40, 'prize': 40,
+                'runs': 28, 'what': 90, 'why': 90, 'how': 60, 'board': 60, 'rule': 60, 'plan': 72, 'note': 90}
+# the most opening lines, lines on how a job goes, plan lines a step, and names in one list at the board
+GUILD_LINES, GUILD_HOW, GUILD_PLAN, GUILD_NAMES = 4, 2, 2, 8
+GUILD_LOOKUP = (
+    "sites.<place> is keyed by the place id of locations.json: every hostile site of Nyx I with a name. `size`, `turrets` "
+    "(the size of each turret, the smallest first), `generators`, `open` and `indoors` (spots its people come out of) are "
+    "the game's; the game shows a turret as FOS-M<size>. `rate` is ours, by what a job's step is there: terminal (land "
+    "and go in): green XS or S with no turret or one size 1, yellow XS or S with nothing over size 3, red the rest; "
+    "target (from the ship) and generators (one pass of the ship): green nothing over size 3, yellow a size 6, red a "
+    "size 8; indoors (on foot): green nothing over size 1 and at most 3 `open`, yellow no size 8 and at "
+    "most 10, red the rest; null: the size is not known. `notes.<kind>`: a word on the site for that step. All other "
+    "words are guild_jobs.hand.json's: `jobs` in the order to look at them, `match` the contract names of contracts.json, "
+    "`take` yes, ok (for standing) or leave (`why`), `how` the whole job in two lines, `board` which first site to look for "
+    "before taking it: `go` and `harder` are a phrase or the names of sites, a name in `go` rated green for the first step "
+    "and one in `harder` yellow, `leave` a phrase; `steps` in their order, each for the `sizes` it goes to. "
+    "`standing`: the jobs that pay standing. "
+    "`fire_s`, `late_s`: seconds from \"Entering Private Property\" to the first hit, the earliest and the latest seen "
+    "(`_meta.fire_from`). `opening`: how a site with turrets is opened, `opening.turrets` per size what to `do` with it and its `reach`; `tip`: on a bad "
+    "draw at the board. `_meta.left_out`: notes left out because the site has changed.")
+
+
+class GuildHandError(ValueError):
+    """guild_jobs.hand.json names something this build does not have, or a text runs over its bound."""
+
+
+def rate_site(kind, site):
+    """How hard one step is at a site: green, yellow, red, or None where the site's size is needed and not known. The
+    rules of plan T1127 (3.2), over the turrets' sizes, the site's size and the guard spots in the open; generators are
+    rated as a target is, so a size 6 is yellow there too, as the strategy guide has it (the plan had it green)."""
+    turrets, top = site['turrets'], max(site['turrets'], default=0)
+    if kind == 'terminal':
+        if site['size'] is None:
+            return None
+        if top > 3 or site['size'] not in ('XS', 'S'):
+            return 'red'
+        return 'yellow' if top > 1 or len(turrets) > 1 else 'green'
+    if kind in ('target', 'generators'):
+        return 'red' if top > 6 else 'yellow' if top > 3 else 'green'
+    if kind == 'indoors':
+        return 'red' if top > 6 or site['open'] > 10 else 'yellow' if top > 1 or site['open'] > 3 else 'green'
+    raise ValueError('no such kind of step: %r' % (kind,))
+
+
+def guild_sites(records):
+    """{place: site} of every hostile named site of Nyx I, from the records `build_surface` hands on."""
+    out = {}
+    for v in records.values():
+        if v['kind'] != 'site' or v.get('stance') != 'hostile' or v['body'] != GUILD_BODY:
+            continue
+        spots = v.get('guard_spots') or {}
+        site = {'name': v['name'], 'size': v.get('size'), 'turrets': list(v.get('turret_sizes') or []),
+                'generators': v.get('generators') or 0, 'open': spots.get('open') or 0, 'indoors': spots.get('indoors') or 0}
+        site['rate'] = {k: rate_site(k, site) for k in GUILD_KINDS}
+        out[v['place']] = site
+    return out
+
+
+def guild_is(site):
+    """A site's size and turrets as a note's `is` writes them: "L 3+6", "XS -" for none."""
+    return '%s %s' % (site['size'] or '?', '+'.join(str(n) for n in site['turrets']) or '-')
+
+
+def check_guild_hand(hand, contracts, by_name):
+    """Raise GuildHandError naming each thing in guild_jobs.hand.json that cannot stand: `contracts` are the names of
+    contracts.json, `by_name` = {name: site} of the hostile sites (a name two sites share is not in it)."""
+    problems = []
+
+    def bad(where, words, *args):
+        problems.append('%s: %s' % (where, words % args if args else words))
+
+    def keys(where, d, known, need=()):
+        if not isinstance(d, dict):
+            bad(where, 'not a map')
+            return False
+        for k in d:
+            if k not in known and not k.startswith('_'):
+                bad(where, 'unknown key %r', k)
+        missing = [k for k in need if not d.get(k)]
+        for k in missing:
+            bad(where, 'no %r', k)
+        return not missing
+
+    def text(where, v, bound):
+        if not isinstance(v, str) or not v or v != v.strip():
+            bad(where, 'not a text: %r', v)
+        elif len(v) > GUILD_BOUNDS[bound]:
+            bad(where, '%d characters, at most %d: %r', len(v), GUILD_BOUNDS[bound], v)
+
+    def listed(where, v, most=None):
+        if not isinstance(v, list):
+            bad(where, 'not a list')
+            return []
+        if most is not None and len(v) > most:
+            bad(where, '%d entries, at most %d', len(v), most)
+        return v
+
+    def site(where, name):
+        got = by_name.get(name) if isinstance(name, str) else None
+        if got is None:
+            bad(where, '%r is not the name of one hostile site of %s', name, GUILD_BODY)
+        return got
+
+    if not keys('guild_jobs.hand.json', hand, GUILD_KEYS, GUILD_KEYS):
+        raise GuildHandError('; '.join(problems))
+    fire = [hand[k] for k in ('fire_s', 'late_s')]
+    if not all(type(n) is int for n in fire) or not 0 < fire[0] < fire[1]:
+        bad('fire_s, late_s', 'not two whole numbers of seconds, the first the smaller')
+    if keys('opening', hand['opening'], ('title', 'lines', 'turrets'), ('title', 'lines', 'turrets')):
+        text('opening.title', hand['opening']['title'], 'title')
+        for i, v in enumerate(listed('opening.lines', hand['opening']['lines'], GUILD_LINES)):
+            text('opening.lines[%d]' % i, v, 'line')
+        for k, v in hand['opening']['turrets'].items():
+            if keys('opening.turrets[%s]' % k, v, ('do', 'reach'), ('do', 'reach')):
+                for part in ('do', 'reach'):
+                    text('opening.turrets[%s].%s' % (k, part), v[part], part)
+            if not k.isdigit():
+                bad('opening.turrets', '%r is not the size of a turret', k)
+    text('tip', hand['tip'], 'tip')
+    text('standing', hand['standing'], 'standing')
+
+    ids, matched = set(), {}
+    for n, job in enumerate(listed('jobs', hand['jobs'])):
+        at = 'jobs[%s]' % (job.get('id') or n if isinstance(job, dict) else n)
+        if not keys(at, job, GUILD_JOB_KEYS, ('id', 'name', 'match', 'take')):
+            continue
+        if job['id'] in ids:
+            bad(at, 'the id is used twice')
+        ids.add(job['id'])
+        for k in ('name', 'prize', 'what', 'runs', 'why'):
+            if k in job:
+                text('%s.%s' % (at, k), job[k], k)
+        for m in listed(at + '.match', job['match']):
+            if not str(m).startswith(GUILD_CONTRACT) or m not in contracts:
+                bad(at + '.match', '%r is no guild contract of contracts.json', m)
+            elif m in matched:
+                bad(at + '.match', '%r is already the match of %s', m, matched[m])
+            else:
+                matched[m] = at
+        if job['take'] not in GUILD_TAKES:
+            bad(at + '.take', '%r is none of %s', job['take'], ', '.join(GUILD_TAKES))
+        for k in {'yes': ('prize', 'what', 'how', 'board', 'steps'), 'leave': ('why',)}.get(job['take'], ()):
+            if not job.get(k):
+                bad(at, 'take %r and no %r', job['take'], k)
+        for i, v in enumerate(listed(at + '.how', job.get('how', []), GUILD_HOW)):
+            text('%s.how[%d]' % (at, i), v, 'how')
+        first = None
+        for i, step in enumerate(listed(at + '.steps', job.get('steps', []))):
+            here = '%s.steps[%d]' % (at, i)
+            if not keys(here, step, ('kind', 'sizes', 'rule', 'plan'), ('kind', 'sizes', 'rule', 'plan')):
+                continue
+            if step['kind'] not in GUILD_KINDS:
+                bad(here + '.kind', '%r is none of %s', step['kind'], ', '.join(GUILD_KINDS))
+            elif i == 0:
+                first = step['kind']
+            for z in listed(here + '.sizes', step['sizes']):
+                if z not in GUILD_SIZES:
+                    bad(here + '.sizes', '%r is none of %s', z, ', '.join(GUILD_SIZES))
+            text(here + '.rule', step['rule'], 'rule')
+            for j, v in enumerate(listed(here + '.plan', step['plan'], GUILD_PLAN)):
+                text('%s.plan[%d]' % (here, j), v, 'plan')
+        if 'board' in job and keys(at + '.board', job['board'], ('go', 'harder', 'leave'), ('go',)):
+            for verdict, v in job['board'].items():
+                here = '%s.board.%s' % (at, verdict)
+                if verdict == 'leave' or verdict == 'go' and isinstance(v, str):
+                    text(here, v, 'board')
+                    continue
+                for name in listed(here, v, GUILD_NAMES):
+                    got = site(here, name)
+                    rate = got['rate'][first] if got and first else None
+                    if got and rate != GUILD_VERDICTS.get(verdict):
+                        bad(here, '%r is %s for the first step, not %s', name, rate or 'not rated', GUILD_VERDICTS.get(verdict))
+    if keys('sites', hand['sites'], tuple(hand['sites'])):
+        for name, v in hand['sites'].items():
+            here = 'sites[%s]' % name
+            site(here, name)
+            if keys(here, v, ('is', 'notes'), ('is', 'notes')) and keys(here + '.notes', v['notes'], GUILD_KINDS):
+                for k, words in v['notes'].items():
+                    text('%s.notes.%s' % (here, k), words, 'note')
+    if problems:
+        raise GuildHandError('; '.join(problems))
+
+
+def build_guild_jobs(records, hand, contracts):
+    """(the parts of guild_jobs.json, {site: why its notes are left out}) from the surface records of `build_surface`,
+    guild_jobs.hand.json and the names of contracts.json. A site's notes were written for the size and the turrets its
+    `is` gives; where the site has others now, a patch has moved something, and the notes are left out."""
+    sites = guild_sites(records)
+    names = Counter(v['name'] for v in sites.values())
+    by_name = {v['name']: v for v in sites.values() if names[v['name']] == 1}
+    check_guild_hand(hand, contracts, by_name)
+    left = {}
+    for name, v in hand['sites'].items():
+        now = guild_is(by_name[name])
+        if v['is'] == now:
+            by_name[name]['notes'] = v['notes']
+        else:
+            left[name] = 'written for %s, now %s' % (v['is'], now)
+    doc = {k: hand[k] for k in ('fire_s', 'late_s', 'opening', 'tip', 'standing', 'jobs')}
+    doc['sites'] = sort_map(sites)
+    return doc, left
+
+
+def guild_or_exit(game, records, hand, contracts):
+    """build_guild_jobs, or stop the run (nothing written) with what is wrong. Prints each site whose notes are left out."""
+    try:
+        doc, left = build_guild_jobs(records, hand, contracts)
+        for name, why in left.items():
+            print('  guild_jobs.hand.json: NOTES LEFT OUT, a patch has changed the site: %s, %s' % (name, why))
+        return doc, left
+    except GuildHandError as e:
+        game.close()
+        sys.exit('guild_jobs.hand.json: %s. Nothing written.' % e)
+
+
 # =========================================================================== writing
 ENTRY_ORDER = ('prefix', 'name', 'short', 'kind', 'body', 'planet', 'system', 'place', 'pos', 'candidates', 'record',
                'refined', 'src', 'source', 'date', 'note')
@@ -6358,9 +6591,11 @@ def rig_bytes(path=RIG_FILE):
 
 
 DAYLIGHT_HAND = HERE / 'daylight.hand.json'
+GUILD_HAND = HERE / 'guild_jobs.hand.json'
 # Hand files that do not count for every table: keys.hand.json is tools/gamedata.py's input (plan T781 stage K1b), not
-# this generator's; daylight.hand.json shapes daylight.json alone (table_inputs), and may change after each patch.
-APART_HANDS = ('keys.hand.json', DAYLIGHT_HAND.name)
+# this generator's; daylight.hand.json shapes daylight.json alone (table_inputs), and may change after each patch;
+# guild_jobs.hand.json likewise shapes guild_jobs.json alone, and its words change oftener than any table.
+APART_HANDS = ('keys.hand.json', DAYLIGHT_HAND.name, GUILD_HAND.name)
 
 
 def inputs_hash(extra_files=(), card_file=CARD_FILE, rig_file=None):
@@ -6387,9 +6622,11 @@ def table_inputs(name, rig_file=RIG_FILE):
     """A table's `_meta.inputs`: inputs_hash(), and for controls.json, the one table that reads
     rig.json (its parts' `actions`, plan T781 stage K2), also the rig rows' actions, so a moved action
     makes controls.json stale and no other table; for locations.json also tools/scguide/kb/surface.py, which reads
-    a planet's own places for it (task T1074); for daylight.json also daylight.hand.json, its own alone (T1108).
+    a planet's own places for it (task T1074); for daylight.json also daylight.hand.json, its own alone (T1108);
+    for guild_jobs.json both that reader and guild_jobs.hand.json, likewise its own (T1127).
     (prices.json adds its snapshot in main.)"""
-    extra = {'locations': (SURFACE_FILE,), 'daylight': (DAYLIGHT_HAND,)}.get(name, ())
+    extra = {'locations': (SURFACE_FILE,), 'daylight': (DAYLIGHT_HAND,),
+             'guild_jobs': (SURFACE_FILE, GUILD_HAND)}.get(name, ())
     return inputs_hash(extra, rig_file=rig_file if name == 'controls' else None)
 
 
@@ -6547,7 +6784,7 @@ def main(argv=None):
     hand_keys = {}
 
     # ---- locations
-    on_ground, ground_patterns, unnamed = build_surface(game)
+    on_ground, ground_patterns, unnamed, ground_records = build_surface(game)
     put_map_names(ore_extra.get('ground') or {}, on_ground)
     for k, v in on_ground.items():
         if k in loc_entries:
@@ -6881,6 +7118,16 @@ def main(argv=None):
     print('  contracts: %d (%d generators); the fallback rules agree on %d, differ on %d, no rule %d'
           % (len(contracts), len(gens), check['same_view'], check['other_view'], check['no_rule']))
 
+    # ---- the guild jobs on Nyx I (plan T1127): the words are the hand file's, the sites and their ratings the game's
+    guild, stale_notes = guild_or_exit(game, ground_records, hand['guild_jobs'], contracts)
+    hand_keys['guild_jobs'] = set()
+    guild_doc = {'_meta': meta(game, 'guild_jobs', {
+        'lookup': GUILD_LOOKUP, 'fire_from': hand['guild_jobs']['fire_from'], 'left_out': stale_notes,
+        'counts': {'jobs': len(guild['jobs']), 'sites': len(guild['sites']),
+                   'notes': sum('notes' in v for v in guild['sites'].values())}})}
+    guild_doc.update(guild)
+    print('  guild jobs: %(jobs)d jobs, %(sites)d hostile sites, notes at %(notes)d' % guild_doc['_meta']['counts'])
+
     # ---- briefs: what the records say about each contract
     hb = hand['briefs']
     hand_keys['briefs'] = set()
@@ -7032,7 +7279,8 @@ def main(argv=None):
 
     docs = {'locations': loc_doc, 'resources': res_doc, 'ores': ore_doc, 'salvage': salvage_doc, 'refineries': ref_doc,
             'controls': ctl_doc, 'ships': ship_doc, 'contracts': con_doc, 'shops': shop_doc, 'briefs': brief_doc,
-            'law': law_doc, 'mining': mining_doc, 'ship_weapons': weapon_doc, 'daylight': day_doc}
+            'law': law_doc, 'mining': mining_doc, 'ship_weapons': weapon_doc, 'daylight': day_doc,
+            'guild_jobs': guild_doc}
     if price_doc is not None:
         docs['prices'] = price_doc
     if stock_doc is not None:
