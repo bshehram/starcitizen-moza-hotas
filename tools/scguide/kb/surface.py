@@ -70,10 +70,11 @@ PAD_TILE = re.compile(r'tile_ht_a_landing_pad_(\d+)m_', re.I)
 FREIGHT = 'FreightElevatorKiosk'
 MED = 'Bed_Medical_Location'
 TURRET = re.compile(r'InvisibleItemPort_Turret_Automated_Energy_BalancingSize(\d+)')
+GENERATOR = 'Destroyable_PowerGenerator'        # the start of every power generator's declaration
 # what a mission can send the player to: the start of a LocationEntityDeclaration name -> words
 TARGETS = [
     ('Destroyable_MunitionsCache', 'Munitions caches to destroy'), ('Destroyable_Supplies', 'Supplies to destroy'),
-    ('Destroyable_PowerGenerator', 'Power generators to destroy'), ('Destroyable_GasStorage', 'Gas tanks to destroy'),
+    (GENERATOR, 'Power generators to destroy'), ('Destroyable_GasStorage', 'Gas tanks to destroy'),
     ('Destroyable_ServerRack', 'Server racks to destroy'), ('Interactable_Terminal_DataDiagnostics', 'Diagnostics terminals'),
     ('Interactable_Terminal_Data', 'Data terminals'), ('Powerable_', 'Machines to power up'),
     ('Repairable_', 'Machines to repair'), ('SurveyLocation_POI', 'Survey points'),
@@ -102,6 +103,8 @@ FIELDS = {
     'pads': 'landing pads by size, in the open', 'freight': 'freight elevators beside its pads',
     'guild_halls': 'guild halls: four career boards, two notice boards and two medical beds each',
     'med_beds': 'tier 1 medical beds (no respawn)', 'turrets': 'automated security turrets',
+    'turret_sizes': 'the size of each of those turrets, the smallest first',
+    'generators': 'power generators a mission can send the player to destroy, in the open and indoors',
     'outdoors': 'what missions can use in the open', 'indoors': 'what missions can use inside buildings',
     'guard_spots': 'where its people come out: in the open, indoors', 'sites': 'named sites in it',
     'overview': "the planet's text, made from what was counted", 'orbit': 'what hangs over the planet',
@@ -131,7 +134,7 @@ def use_of(entity, kind):
 
 
 def size_of(entity):
-    m = re.search(r'_(xs|s|m|l|xl)_', (entity or '').split('(')[0].lower())
+    m = re.search(r'_ ?(xs|s|m|l|xl)_', (entity or '').split('(')[0].lower())     # three sites are "..._remote_ xs_001"
     return SIZES[m.group(1)] if m else None
 
 
@@ -230,12 +233,14 @@ def add_content(rec, paks, tiles):
             pads[size[0] if len(size) == 1 else '%d m' % int(m.group(1))] += 1
         halls += 'guildhall' in stem
     order = {'S': 0, 'M': 1, 'L': 2, 'XL': 3}
+    sizes = sorted(int(TURRET.match(t).group(1)) for t in objects.elements() if TURRET.match(t))
     spots = {'open': out.get('SpawnCloset', 0), 'indoors': sum(v for k, v in inn.items() if k.startswith('SpawnCloset'))}
     rec.update({
         'pads': {k: pads[k] for k in sorted(pads, key=lambda k: (order.get(k, 4), k))},
         'freight': sum(n for t, n in objects.items() if FREIGHT in t), 'guild_halls': halls,
         'med_beds': sum(n for t, n in objects.items() if t.startswith(MED)),
-        'turrets': sum(n for t, n in objects.items() if TURRET.match(t)),
+        'turrets': len(sizes), 'turret_sizes': sizes,
+        'generators': sum(n for c in (out, inn) for t, n in c.items() if t.startswith(GENERATOR)),
         'outdoors': targets(out), 'indoors': targets(inn), 'guard_spots': spots if any(spots.values()) else {}})
 
 

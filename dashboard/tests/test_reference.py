@@ -36,7 +36,7 @@ SAMPLES = Path(__file__).resolve().parent / 'samples'
 PRICES = REF.parent / 'data' / 'reference' / 'prices.json'
 CARDS = ROOT / 'tools' / 'regen_cards.py'
 TABLES = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops', 'briefs',
-          'law', 'mining', 'ship_weapons', 'daylight')
+          'law', 'mining', 'ship_weapons', 'daylight', 'guild_jobs')
 BUILD = ('5.0.205.33738', '13468618')      # the build the pinned counts below were read from (4.10.201.48085 until 2026-12-18)
 VIEWS = ('combat', 'cargo', 'salvage', 'mining', 'mission')
 SETTINGS = ('foot', 'ship', 'vehicle', None)
@@ -135,7 +135,7 @@ class ReferenceTables(unittest.TestCase):
                            ('ores', 'spots'), ('refineries', 'stations'), ('refineries', 'places'),
                            ('ships', 'ships'), ('ships', 'fleet'), ('contracts', 'contracts'),
                            ('contracts', 'generators'), ('contracts', 'titles'), ('shops', 'shops'),
-                           ('ship_weapons', 'weapons'), ('daylight', 'bodies')):
+                           ('ship_weapons', 'weapons'), ('daylight', 'bodies'), ('guild_jobs', 'sites')):
             with self.subTest(table=name, map=main):
                 for k in self.t[name][main]:
                     self.assertTrue(k and k == k.strip(), 'key %r is empty or has outer spaces' % k)
@@ -3680,7 +3680,7 @@ class PlanetOrder(unittest.TestCase):
                    'meta': mock.Mock(side_effect=lambda g, n, e: dict(e)),
                    'assemble_ores': mock.Mock(return_value=({}, spots)),
                    'build_systems': mock.Mock(side_effect=br.PlanetOrderError('the numbering disagrees')),
-                   'build_surface': mock.Mock(return_value=({}, [], {})),
+                   'build_surface': mock.Mock(return_value=({}, [], {}, {})),
                    'write_outputs': mock.Mock()}
         with mock.patch.multiple(br, **patches), mock.patch('builtins.print'):
             for argv in ([], ['--check']):
@@ -4367,9 +4367,11 @@ class HandAndGenerated(unittest.TestCase):
         self.assertEqual(set(load('mining.hand.json')), {'_doc', 'laser', 'rules', 'gadget', 'gadget_under',
                                                          'target_mass', 'mass_proven', 'tools', 'flown'})
         self.assertEqual(set(load('daylight.hand.json')), {'_doc', 'starts'})
+        self.assertEqual(set(load('guild_jobs.hand.json')), {'_doc', 'fire_s', 'late_s', 'fire_from', 'opening', 'tip',
+                                                             'standing', 'jobs', 'sites'})
 
     def test_outputs_say_they_are_generated(self):
-        for name in ('ships', 'contracts', 'shops', 'refineries', 'briefs', 'mining', 'daylight'):
+        for name in ('ships', 'contracts', 'shops', 'refineries', 'briefs', 'mining', 'daylight', 'guild_jobs'):
             with self.subTest(table=name):
                 m = load('%s.json' % name)['_meta']
                 self.assertIn('%s.hand.json' % name, m['generated_by'])
@@ -4564,9 +4566,10 @@ class RigInTheHash(unittest.TestCase):
             if name != 'controls':
                 with self.subTest(table=name):
                     # T1074: a planet's own places come through tools/scguide/kb/surface.py, so only
-                    # locations.json is stale when that reader changes; T1108: daylight.hand.json is
-                    # daylight.json's alone
-                    extra = {'locations': (self.br.SURFACE_FILE,), 'daylight': (self.br.DAYLIGHT_HAND,)}.get(name, ())
+                    # locations.json and guild_jobs.json are stale when that reader changes; T1108, T1130:
+                    # daylight.hand.json is daylight.json's alone, guild_jobs.hand.json guild_jobs.json's
+                    extra = {'locations': (self.br.SURFACE_FILE,), 'daylight': (self.br.DAYLIGHT_HAND,),
+                             'guild_jobs': (self.br.SURFACE_FILE, self.br.GUILD_HAND)}.get(name, ())
                     self.assertEqual(self.br.table_inputs(name), self.br.inputs_hash(extra))
         self.assertNotEqual(self.br.table_inputs('locations'), self.br.inputs_hash())
         self.assertNotEqual(self.br.table_inputs('daylight'), self.br.inputs_hash())
@@ -6131,6 +6134,285 @@ class Daylight(unittest.TestCase):
         self.assertNotEqual(day[0], first[0])
         self.assertEqual(day[1], first[1])
         self.assertNotEqual(ships[1], first[1])
+
+
+class GuildJobs(unittest.TestCase):
+    """guild_jobs.json (plan T1127, stage D): the hostile sites of Nyx I with their turrets and our ratings, and the
+    words of guild_jobs.hand.json, which the builder refuses when they name nothing of this build or run too long."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.br = import_generator()
+        cls.doc, cls.hand = load('guild_jobs.json'), load('guild_jobs.hand.json')
+        cls.sites = cls.doc['sites']
+        cls.contracts = load('contracts.json')['contracts']
+
+    def records(self, **change):
+        """What `build_surface` hands on, made back from the committed table; `change` = {place: fields}. With it the
+        committed file must come out of the hand file again, the game not read."""
+        out = {}
+        for place, s in self.sites.items():
+            r = {'kind': 'site', 'stance': 'hostile', 'body': 'Nyx I', 'place': place, 'name': s['name'], 'size': s['size'],
+                 'turret_sizes': s['turrets'], 'generators': s['generators'],
+                 'guard_spots': {'open': s['open'], 'indoors': s['indoors']}}
+            r.update(change.get(place, {}))
+            out['code of ' + place] = {k: v for k, v in r.items() if v or v == ''}
+        return out
+
+    def rated(self, kind, sites):
+        out = defaultdict(list)
+        for s in sites:
+            out[s['rate'][kind]].append(s['name'])
+        return {k: sorted(v) for k, v in out.items()}
+
+    # ------------------------------------------------------------------ the sites
+    def test_every_hostile_site_of_nyx_i(self):
+        locs = {v['place']: v for v in load('locations.json')['locations'].values()
+                if v['kind'] == 'outpost' and v['body'] == 'Nyx I' and v.get('stance') == 'hostile'}
+        self.assertEqual(len(self.sites), 244)
+        self.assertEqual(set(self.sites), set(locs))
+        for place, s in self.sites.items():
+            with self.subTest(place=place):
+                self.assertEqual(set(s) - {'notes'}, {'name', 'size', 'turrets', 'generators', 'open', 'indoors', 'rate'})
+                self.assertEqual((s['name'], len(s['turrets'])), (locs[place]['name'], locs[place].get('turrets', 0)))
+                self.assertEqual(s['turrets'], sorted(s['turrets']))
+                self.assertIn(s['size'], self.br.GUILD_SIZES)
+                self.assertEqual(s['rate'], {k: self.br.rate_site(k, s) for k in ('terminal', 'target', 'generators', 'indoors')})
+        self.assertLess((REF / 'guild_jobs.json').stat().st_size, 100000)
+
+    def test_the_large_sites(self):
+        """The counts of T1123 (targets) and T1124 (generators), found there by another road. Generator Strike: a site
+        with a size 6 turret is harder, not green as T1124 had it, and still to be taken: all six are on the board's two lists."""
+        large = [s for s in self.sites.values() if s['size'] in ('L', 'XL')]
+        got = self.rated('target', large)
+        self.assertEqual({k: len(v) for k, v in got.items()}, {'green': 2, 'yellow': 5, 'red': 12})
+        self.assertEqual(got['green'], ['Bloodthirst Storage', 'Shortspear Depot'])
+        got = self.rated('generators', [s for s in large if s['generators']])
+        self.assertEqual({k: len(v) for k, v in got.items()}, {'green': 1, 'yellow': 5, 'red': 12})
+        self.assertEqual(got['green'], ['Bloodthirst Storage'])
+        self.assertEqual(got['yellow'], ["Diablo's Quarters", 'Killjoy Habs', 'Liberated Habs Leonard', "Razor's Edge Habs",
+                                         "Slinger's Quarters"])
+        board = next(j['board'] for j in self.doc['jobs'] if j['id'] == 'generator-strike')
+        self.assertEqual((sorted(board['go']), sorted(board['harder'])), (got['green'], got['yellow']))
+
+    def test_sites_by_name(self):
+        for place, turrets, generators in (
+                ('liberated-stronghold-livesey', [1, 1, 3, 3, 6, 6, 8, 8, 8], 6), ('biter-s-quarters', [1], 2),
+                ('bloodthirst-storage', [1, 3], 3), ('moraine-depot-of-strength-ix', [], 2),
+                ('moraine-depot-of-dedication-vi', [1, 3], 0)):
+            with self.subTest(place=place):
+                self.assertEqual((self.sites[place]['turrets'], self.sites[place]['generators']), (turrets, generators))
+        for place, kind, rate in (
+                ('moraine-depot-of-dedication-vi', 'target', 'green'), ('spinebreak-farm', 'terminal', 'green'),
+                ('ratbag-s-mine', 'terminal', 'yellow'), ('liberated-construction-site-yussef', 'terminal', 'yellow'),
+                ('moraine-farm-of-loyalty', 'terminal', 'green'), ('killjoy-habs', 'terminal', 'red'),
+                ('moraine-moisture-farm-of-power', 'indoors', 'green'), ('liberated-habs-leonard', 'indoors', 'yellow'),
+                ('bloodthirst-storage', 'indoors', 'red')):
+            with self.subTest(place=place, kind=kind):
+                self.assertEqual(self.sites[place]['rate'][kind], rate)
+
+    def test_the_four_rules_at_their_edges(self):
+        def rate(kind, turrets=(), size='S', open_=0):
+            return self.br.rate_site(kind, {'turrets': list(turrets), 'size': size, 'open': open_})
+        g, y, r = 'green', 'yellow', 'red'
+        for kind, cases in {
+            'terminal': (((), g), ((1,), g), ((1, 1), y), ((3,), y), ((1, 3), y), ((6,), r), ((8,), r)),
+            'target': (((), g), ((3, 3), g), ((3, 6), y), ((6, 6), y), ((1, 8), r)),
+            'generators': (((), g), ((3, 3), g), ((3, 6), y), ((8,), r)),
+            'indoors': (((), g), ((1, 1), g), ((3,), y), ((6,), y), ((8,), r))}.items():
+            for turrets, want in cases:
+                with self.subTest(kind=kind, turrets=turrets):
+                    self.assertEqual(rate(kind, turrets), want)
+        self.assertEqual([rate('indoors', (1,), open_=n) for n in (3, 4, 10, 11)], [g, y, y, r])
+        self.assertEqual([rate('terminal', size=z) for z in ('XS', 'S', 'M', 'L', 'XL', None)], [g, g, r, r, r, None])
+        self.assertEqual([rate('target', size=None), rate('generators', size=None), rate('indoors', size=None)], [g] * 3)
+        with self.assertRaises(ValueError):
+            rate('parking')
+
+    def test_only_the_named_hostile_sites_of_nyx_i(self):
+        base = {'kind': 'site', 'stance': 'hostile', 'body': 'Nyx I', 'name': 'A', 'place': 'a'}
+        others = ({'stance': 'friendly'}, {'stance': None}, {'kind': 'town'}, {'body': 'Pyro I'})
+        got = self.br.guild_sites({i: dict(base, place=str(i), **o) for i, o in enumerate(({},) + others)})
+        self.assertEqual(got, {'0': {'name': 'A', 'size': None, 'turrets': [], 'generators': 0, 'open': 0, 'indoors': 0, 'rate': {
+            'terminal': None, 'target': 'green', 'generators': 'green', 'indoors': 'green'}}})
+
+    # ------------------------------------------------------------------ the words
+    def test_the_committed_table_is_the_hand_files(self):
+        got, left = self.br.build_guild_jobs(self.records(), self.hand, self.contracts)
+        self.assertEqual(left, {})
+        self.assertEqual({k: v for k, v in self.doc.items() if k != '_meta'}, got)
+        self.assertEqual(self.doc['_meta']['left_out'], {})
+        self.assertEqual(self.doc['_meta']['fire_from'], self.hand['fire_from'])
+        self.assertEqual({v['name']: v['notes'] for v in self.sites.values() if 'notes' in v},
+                         {k: v['notes'] for k, v in self.hand['sites'].items()})
+        self.assertEqual(self.doc['_meta']['counts'], {'jobs': 11, 'sites': 244, 'notes': 57})
+
+    def test_the_jobs(self):
+        jobs = {j['id']: j for j in self.doc['jobs']}
+        self.assertEqual([(j['id'], j['take']) for j in self.doc['jobs']], [
+            ('crash-the-party', 'yes'), ('chase-down', 'yes'), ('generator-strike', 'yes'), ('clear-the-board', 'yes'),
+            ('generator-demolition', 'ok'), ('put-a-stop-to', 'ok'), ('cease-and-desist', 'ok'), ('recover-data', 'leave'),
+            ('return-stolen-goods', 'leave'), ('install-server-killer', 'leave'), ('ferret-out', 'leave')])
+        by_name = {s['name']: s for s in self.sites.values()}
+        for j in self.doc['jobs']:
+            with self.subTest(job=j['id']):
+                for m in j['match']:            # the job's name is how the contract's own title starts
+                    self.assertTrue(self.contracts[m]['title'].startswith(j['name']), self.contracts[m]['title'])
+                self.assertEqual('steps' in j, j['take'] != 'leave')
+                for v in j.get('board', {}).values():
+                    for name in v if isinstance(v, list) else ():
+                        self.assertIn(by_name[name]['size'], j['steps'][0]['sizes'], name)
+                self.assertEqual(len(j.get('how', [])), 2 if j['take'] == 'yes' else 0)
+                self.assertEqual(j['name'] in self.doc['standing'], j['take'] == 'ok')
+        # two contracts are titled "Crash the Party": the one here is the first, drawn at Contractor
+        self.assertEqual(jobs['crash-the-party']['match'], ['CB_MG_R_Eckhart_MultiKillHVT_M'])
+        self.assertEqual(self.contracts['CB_MG_G_Eckhart_MultiKillHVT_H']['title'], 'Crash the Party')
+        self.assertEqual([[s['kind'] for s in jobs[k]['steps']] for k in ('crash-the-party', 'chase-down', 'generator-strike')],
+                         [['target'], ['terminal', 'target'], ['generators']])
+
+    def test_what_the_words_claim_of_the_sites(self):
+        """The claims that name turrets, held against the table: a patch that breaks one breaks this."""
+        sites = list(self.sites.values())
+        jobs = {j['id']: j for j in self.doc['jobs']}
+        self.assertEqual(set(self.doc['opening']['turrets']), {str(n) for s in sites for n in s['turrets']},
+                         'a line for every size of turret there is')
+        self.assertEqual(jobs['crash-the-party']['board']['go'], 'In Keern Region any site not listed here')
+        self.assertNotIn('leave', jobs['crash-the-party']['board'])
+        keern = {v['name'] for v in load('locations.json')['locations'].values() if v.get('region') == 'Keern Region'}
+        self.assertEqual(set(jobs['crash-the-party']['board']['harder']), {s['name'] for s in sites if s['name'] in keern
+                         and s['size'] in ('S', 'M') and s['rate']['target'] != 'green'})
+        self.assertFalse([s['name'] for s in sites if s['size'] in ('S', 'M') and 8 in s['turrets']])
+        self.assertEqual(jobs['generator-demolition']['board']['go'], 'Any site: no turret, or one M1')
+        self.assertEqual({tuple(s['turrets']) for s in sites if s['size'] in ('XS', 'S') and s['generators']}, {(), (1,)})
+        self.assertIn('Liberated Fort or Stronghold', jobs['chase-down']['steps'][1]['rule'])
+        self.assertEqual({s['name'] for s in sites if s['size'] in ('L', 'XL') and 8 in s['turrets']},
+                         {s['name'] for s in sites if s['size'] in ('L', 'XL')
+                          and s['name'].startswith(('Liberated Fort', 'Liberated Stronghold'))})
+        yellow = {s['name'] for s in sites if s['size'] in ('XS', 'S') and 'terminal' in s.get('notes', {})
+                  and s['rate']['terminal'] != 'green'}
+        for j in ('chase-down', 'clear-the-board'):
+            self.assertEqual(set(jobs[j]['board']['harder']), yellow, 'every first site that is harder is named')
+
+    def test_nothing_of_the_player(self):
+        words = json.dumps({k: v for k, v in self.hand.items() if k != 'sites'}, ensure_ascii=False)
+        self.assertNotRegex(words, r'(?i)\b(M80|Liberator|Pisces|P6-LR|P8-SC|Levski|owned|you own|the one held|balance|aUEC)\b')
+
+    # ------------------------------------------------------------------ what the builder refuses
+    def refused(self, change, words, records=None):
+        """A copy of the hand file with `change` made to it is refused, and the reason holds each of `words`."""
+        hand = json.loads(json.dumps(self.hand))
+        change(hand, {j['id']: j for j in hand['jobs']})
+        with self.assertRaises(self.br.GuildHandError) as cm:
+            self.br.build_guild_jobs(records or self.records(), hand, self.contracts)
+        for w in words:
+            self.assertIn(w, str(cm.exception))
+
+    def test_names_this_build_does_not_have(self):
+        def put(job, key, value):
+            return lambda hand, jobs: jobs[job].__setitem__(key, value)
+        cases = {
+            'no contract': (put('chase-down', 'match', ['CB_MG_G_Eckhart_Locate']), ('chase-down', 'CB_MG_G_Eckhart_Locate')),
+            'no guild contract': (put('chase-down', 'match', [next(k for k in self.contracts if not k.startswith('CB_MG_'))]),
+                                  ('chase-down', 'no guild contract')),
+            'match twice': (put('ferret-out', 'match', ['CB_MG_G_Eckhart_Locate-KillHVT_H']), ('ferret-out', 'jobs[chase-down]')),
+            'take': (put('chase-down', 'take', 'maybe'), ('chase-down', "'maybe'")),
+            'kind': (lambda h, j: j['chase-down']['steps'][1].__setitem__('kind', 'tower'), ('chase-down].steps[1]', "'tower'")),
+            'size': (lambda h, j: j['chase-down']['steps'][1].__setitem__('sizes', ['L', 'XXL']), ('chase-down', "'XXL'")),
+            'board name': (lambda h, j: j['generator-strike']['board']['harder'].append('Killjoy Hab'), ('generator-strike', "'Killjoy Hab'")),
+            'a friendly site': (lambda h, j: j['chase-down']['board']['harder'].append('Covalex Center W9IG05'),
+                                ('chase-down', 'Covalex Center W9IG05')),
+            'a site': (lambda h, j: h['sites'].__setitem__('Nowhere', {'is': 'S 1', 'notes': {'terminal': 'x'}}), ('sites[Nowhere]',)),
+            'a kind of note': (lambda h, j: h['sites']['Killjoy Habs']['notes'].__setitem__('generator', 'x'), ('Killjoy Habs', "'generator'")),
+            'the rating': (lambda h, j: j['chase-down']['board']['harder'].append('Spinebreak Farm'), ('chase-down', 'Spinebreak Farm', 'green')),
+            'the rating is the first step\'s': (lambda h, j: j['chase-down']['board'].update(go=['Killjoy Habs']), ('Killjoy Habs', 'red')),
+            'go is green': (lambda h, j: j['generator-strike']['board'].update(go=['Killjoy Habs']), ('Killjoy Habs', 'not green')),
+            'a verdict': (lambda h, j: j['chase-down']['board'].update(names=[]), ('chase-down', "'names'")),
+            'harder is a list': (lambda h, j: j['chase-down']['board'].update(harder='x'), ('board.harder', 'not a list')),
+            'leave is a phrase': (lambda h, j: j['chase-down']['board'].update(leave=['x']), ('board.leave', 'not a text')),
+            'a key': (put('chase-down', 'prise', 'x'), ('chase-down', "'prise'")),
+            'an id twice': (put('chase-down', 'id', 'crash-the-party'), ('crash-the-party', 'used twice')),
+            'the seconds': (lambda h, j: h.__setitem__('late_s', 9), ('fire_s, late_s',)),
+        }
+        for what, (change, words) in cases.items():
+            with self.subTest(what):
+                self.refused(change, words)
+        two = self.records(**{'spinebreak-farm': {'name': 'Killjoy Habs'}})
+        self.refused(lambda h, j: h['sites'].pop('Spinebreak Farm'), ('Killjoy Habs', 'not the name of one hostile site'), two)
+
+    def test_a_job_without_what_its_take_needs(self):
+        for job, key in [('chase-down', k) for k in ('what', 'how', 'board', 'steps', 'prize', 'match')] + [('ferret-out', 'why')]:
+            with self.subTest(job=job, key=key):
+                self.refused(lambda h, j: j[job].pop(key), ('jobs[%s]' % job, repr(key)))
+
+    def test_every_text_has_its_bound(self):
+        long = lambda n: 'x' * (n + 1)
+        cases = [('tip', 90, lambda h, j, t: h.__setitem__('tip', t)),
+                 ('opening.title', 40, lambda h, j, t: h['opening'].__setitem__('title', t)),
+                 ('opening.lines[1]', 90, lambda h, j, t: h['opening']['lines'].__setitem__(1, t)),
+                 ('opening.turrets[8].do', 18, lambda h, j, t: h['opening']['turrets']['8'].__setitem__('do', t)),
+                 ('opening.turrets[8].reach', 18, lambda h, j, t: h['opening']['turrets']['8'].__setitem__('reach', t)),
+                 ('standing', 72, lambda h, j, t: h.__setitem__('standing', t)),
+                 ('jobs[chase-down].how[1]', 60, lambda h, j, t: j['chase-down']['how'].__setitem__(1, t)),
+                 ('jobs[chase-down].board.leave', 60, lambda h, j, t: j['chase-down']['board'].__setitem__('leave', t)),
+                 ('sites[Killjoy Habs].notes.generators', 90, lambda h, j, t: h['sites']['Killjoy Habs']['notes'].__setitem__('generators', t)),
+                 ('jobs[ferret-out].why', 90, lambda h, j, t: j['ferret-out'].__setitem__('why', t)),
+                 ('jobs[chase-down].board.go', 60, lambda h, j, t: j['chase-down']['board'].__setitem__('go', t)),
+                 ('jobs[chase-down].steps[1].rule', 60, lambda h, j, t: j['chase-down']['steps'][1].__setitem__('rule', t)),
+                 ('jobs[chase-down].steps[1].plan[0]', 72, lambda h, j, t: j['chase-down']['steps'][1]['plan'].__setitem__(0, t))]
+        cases += [('jobs[chase-down].%s' % k, n, lambda h, j, t, k=k: j['chase-down'].__setitem__(k, t))
+                  for k, n in (('name', 40), ('prize', 40), ('runs', 28), ('what', 90))]
+        for at, most, put in cases:
+            with self.subTest(at):
+                self.refused(lambda h, j: put(h, j, long(most)), (at + ':', 'at most %d' % most))
+                hand = json.loads(json.dumps(self.hand))
+                put(hand, {j['id']: j for j in hand['jobs']}, 'x' * most)
+                self.br.build_guild_jobs(self.records(), hand, self.contracts)        # at the bound it stands
+        self.refused(lambda h, j: h.__setitem__('tip', ' a'), ('tip:', 'not a text'))
+
+    def test_highlights_only(self):
+        """The whole text is SC Guide's: at most four opening lines, two plan lines a step, eight names at the board."""
+        self.refused(lambda h, j: h['opening']['lines'].append('x'), ('opening.lines:', 'at most 4'))
+        self.refused(lambda h, j: j['chase-down']['steps'][0]['plan'].append('x'), ('chase-down].steps[0].plan:', 'at most 2'))
+        names = [s['name'] for s in self.sites.values() if s['rate']['terminal'] == 'yellow'][:9]
+        self.assertEqual(len(names), 9)
+        self.refused(lambda h, j: j['chase-down']['board'].__setitem__('harder', names), ('chase-down].board.harder:', 'at most 8'))
+        self.refused(lambda h, j: j['chase-down']['how'].append('x'), ('chase-down].how:', 'at most 2'))
+
+    def test_a_refusal_ends_the_run(self):
+        game = mock.Mock()
+        with self.assertRaises(SystemExit) as cm:
+            self.br.guild_or_exit(game, self.records(), dict(self.hand, tip=''), self.contracts)
+        self.assertIn('guild_jobs.hand.json', str(cm.exception.code))
+        self.assertIn("'tip'", str(cm.exception.code))
+        self.assertIn('Nothing written', str(cm.exception.code))
+        game.close.assert_called_once_with()
+        with self.assertRaises(self.br.GuildHandError):
+            self.br.build_guild_jobs(self.records(), {}, self.contracts)
+
+    def test_a_note_of_a_site_that_has_changed_is_left_out_and_printed(self):
+        for change, now in (({'turret_sizes': [3]}, 'L 3'), ({'turret_sizes': []}, 'L -'), ({'size': 'M'}, 'M 3+6'), ({'size': None}, '? 3+6')):
+            with self.subTest(now=now), mock.patch('builtins.print') as said:
+                hand = json.loads(json.dumps(self.hand))
+                for j in hand['jobs']:                    # the board's names are held to the ratings: not the question here
+                    if 'board' in j:
+                        j['board'] = {'go': 'any'}
+                doc, left = self.br.guild_or_exit(None, self.records(**{'killjoy-habs': change}), hand, self.contracts)
+                self.assertEqual(left, {'Killjoy Habs': 'written for L 3+6, now %s' % now})
+                self.assertNotIn('notes', doc['sites']['killjoy-habs'])
+                self.assertEqual(sum('notes' in s for s in doc['sites'].values()), 56)
+                self.assertEqual(said.call_count, 1)
+                self.assertIn('Killjoy Habs', said.call_args[0][0])
+
+    def test_the_hand_file_counts_for_this_table_alone(self):
+        br = self.br
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(br, 'HERE', Path(d)), \
+                mock.patch.object(br, 'GUILD_HAND', Path(d) / 'guild_jobs.hand.json'):
+            def hashes(text):
+                br.GUILD_HAND.write_text(text, encoding='utf-8')
+                return br.table_inputs('guild_jobs'), br.table_inputs('ships')
+            first, then = hashes('{}'), hashes('{"jobs": []}')
+        self.assertNotEqual(first[0], then[0])
+        self.assertEqual(first[1], then[1])
 
 
 if __name__ == '__main__':

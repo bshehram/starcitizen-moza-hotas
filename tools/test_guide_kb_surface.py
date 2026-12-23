@@ -110,6 +110,31 @@ class Sites(unittest.TestCase):
         self.assertEqual((habs['guild_halls'], habs['med_beds'], habs['freight'], habs['pads']), (1, 1, 1, {'L': 1}))
         self.assertEqual(self.p['test-town']['guild_halls'], 1)
 
+    def test_each_turrets_size_and_the_generators(self):
+        """T1130: the sizes smallest first, one a turret, two of one size twice; generators of every kind, open and indoors."""
+        turret = '<Object type="InvisibleItemPort_Turret_Automated_Energy_BalancingSize%d_x"/>'
+        yard, house = 'data\\objectcontainers\\a\\yard_001.socpak', 'data\\objectcontainers\\a\\house_int_001.socpak'
+        paks = {yard: {LINK: counts(big=2, box=3), 'y_editor.xml': '<O>%s</O>' % ''.join(turret % n for n in (8, 1, 3)),
+                       'y/1.entxml': '<E oc="%s"/>' % house[5:].replace('\\', '/')},
+                house: {LINK: counts(small=4, spawn=1), 'h_editor.xml': '<O>%s</O>' % (turret % 1)}}
+        declared = {'big': 'Destroyable_PowerGenerator_L', 'small': 'Destroyable_PowerGenerator_S_Locked',
+                    'box': 'Destroyable_Supplies', 'spawn': 'SpawnCloset'}
+        tiles = surface.Tiles(lambda p: {k: v.encode() for k, v in paks.get(p, {}).items()}, ET.fromstring, declared)
+        rec = {}
+        surface.add_content(rec, [yard, yard], tiles)
+        self.assertEqual((rec['turrets'], rec['turret_sizes'], rec['generators']), (8, [1, 1, 1, 1, 3, 3, 8, 8], 12))
+        surface.add_content(rec, [], tiles)
+        self.assertEqual((rec['turrets'], rec['turret_sizes'], rec['generators']), (0, [], 0))
+        for f in ('turret_sizes', 'generators'):
+            self.assertIn(f, surface.FIELDS)
+
+    def test_the_size_in_the_entity_name(self):
+        for size, entity in (('XS', 'location_ht_a_agriculture_remote_ xs_001 (Moraine Farm of Loyalty)'),
+                             ('XL', 'location_ht_a_compound_xl_001 (Liberated Fort Test)'), ('S', 'x_s_001 (An _xl_ Farm)'),
+                             (None, 'location_ht_a_probe_001'), (None, None)):
+            with self.subTest(entity=entity):
+                self.assertEqual(surface.size_of(entity), size)
+
     def test_the_name_the_star_map_shows(self):
         """T1081: the guild hall's site, else the largest (a guess), else none."""
         t = self.p['test-town']
