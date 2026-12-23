@@ -9,6 +9,8 @@
     python dashboard/scdash.py replay <log> --plan dashboard/plan.example.json   # with a plan of its own
     python dashboard/scdash.py timeline [log] [--json] [--list --since 2026-11-26]
     python dashboard/scdash.py places                   # names for the places 5.0 logs as a number, from every log
+    python dashboard/scdash.py sun ["<place>"]          # is it light there, and until when: day and night on Nyx I
+    python dashboard/scdash.py sun saw sunrise [--at "<place>"] [--time "7:20 AM"]   # what was seen sets the clock
     python dashboard/scdash.py frames read <file> [--hz 60]   # a frame-rate run file or a PresentMon CSV, per place
     python dashboard/scdash.py frames last | compare [code]   # the newest readings; the gain verdicts
     python dashboard/scdash.py open [--portrait | --landscape]   # the dashboard's own window; starts the service if needed
@@ -50,7 +52,7 @@ import shutil
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import scdash
@@ -175,6 +177,15 @@ def main(argv=None):
     pl.add_argument("--live", help="the game's LIVE folder (%s)" % LIVE_DEFAULT)
     pl.add_argument("--data", help="the data folder (default dashboard/data)")
 
+    su = sub.add_parser("sun", help="is it light there: day and night on Nyx I, where the user is and at the guild halls, "
+                                    "or at one place; `saw` notes a sunrise or sunset seen (plan T1108)")
+    su.add_argument("what", nargs="*", metavar="PLACE | saw CHANGE",
+                    help="a place's name, or `saw` and one of light, sunrise, sunset, dark")
+    su.add_argument("--at", metavar="PLACE", help="saw: where (default: where the running service has the user)")
+    su.add_argument("--time", metavar='"7:20 AM"', help="saw: when, this PC's time (default: now)")
+    su.add_argument("--date", metavar="YYYY-MM-DD", help="saw: the day of --time (default: the last time it was that time)")
+    su.add_argument("--data", help="the data folder (default dashboard/data)")
+
     op = sub.add_parser("open", help="open the dashboard in its own window, starting the service if it is not running")
     _instance_args(op)
     op.add_argument("--wait", type=float, default=15.0, help="seconds to wait for a service it starts (default 15)")
@@ -204,7 +215,7 @@ def main(argv=None):
 
     args = ap.parse_args(argv)
     return {"timeline": cmd_timeline, "record": cmd_record, "last": cmd_last, "frames": cmd_frames, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
-            "status": cmd_status, "telemetry-facts": cmd_telemetry_facts, "replay": cmd_replay, "places": cmd_places, "open": cmd_open,
+            "status": cmd_status, "telemetry-facts": cmd_telemetry_facts, "replay": cmd_replay, "places": cmd_places, "sun": cmd_sun, "open": cmd_open,
             "shortcut": cmd_shortcut, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
 
 
@@ -1015,6 +1026,126 @@ def cmd_places(args):
         logs, len(targets), named, len(targets) - named))
     print("%s: %d numbers kept, %d of them new." % (path.name, len(names.kept.rows), len(names.kept.rows) - before))
     return 0
+
+
+SUN_STATES = {"day": "light", "dusk": "getting dark", "dark": "dark", "dawn": "getting light", None: "not known"}
+
+
+def _sun_line(r, now, tail=""):
+    from scdash.words import clock
+    nexts = ["%s %s (%d min)" % (name, clock(ms / 1000.0, seconds=False), (ms / 1000.0 - now) // 60)
+             for name, ms in ((r["next"], r["next_ms"]), (r["then"], r["then_ms"])) if name]
+    return "%s%s%s: %s" % (r["name"], " (%s)" % r["sub"] if r["sub"] else "", tail, ", ".join([SUN_STATES[r["state"]]] + nexts))
+
+
+def _sun_time(args, now):
+    """When a sighting was: `--time` on `--date`, this PC's time, else the last time it was that time; else now."""
+    if args.time is None:
+        if args.date:
+            raise SystemExit("--date needs --time")
+        return now
+    for form in ("%I:%M %p", "%I:%M:%S %p", "%H:%M", "%H:%M:%S"):
+        try:
+            at = datetime.strptime(args.time.strip().upper(), form)
+            break
+        except ValueError:
+            continue
+    else:
+        raise SystemExit('--time takes a time such as "7:20 AM", not %r' % args.time)
+    try:
+        day = datetime.strptime(args.date, "%Y-%m-%d") if args.date else datetime.fromtimestamp(now)
+    except ValueError:
+        raise SystemExit("--date takes a day such as 2026-12-23, not %r" % args.date) from None
+    when = day.replace(hour=at.hour, minute=at.minute, second=at.second, microsecond=0)
+    if not args.date and when.timestamp() > now:
+        when -= timedelta(days=1)
+    if when.timestamp() > now:
+        raise SystemExit("that time is still to come")
+    return when.timestamp()
+
+
+def cmd_sun(args):
+    """Plan T1108 R9: `sun` prints the running service's places and the guild halls, `sun "<place>"` one place, `sun saw`
+    adds a line to data/daylight.jsonl, which the service takes in within seconds. Reads the service's state over its
+    GET; with none running the clock is worked out here, for the installed build."""
+    from scdash import daylight, refdata, service
+    from scdash.words import clean_all, day_clock
+    paths = service.Paths(args.data if args.data else config.DATA_DIR)
+    settings, _ = config.load_settings(paths.data, {})
+    ref, names, now = refdata.shared(), timeline.load_names(), time.time()
+    sites, seen = ref.day_sites(names), daylight.Sightings(paths.daylight)
+    if not sites.bodies:
+        raise SystemExit("reference/daylight.json holds no planet: nothing to say")
+    seen.refresh(sites)
+    info, msg = service.instance_info(paths, settings["port"]), {}
+    if info["healthy"]:
+        try:
+            status, raw = service.http_call(info["port"], "GET", "/api/state")
+            msg = clean_all(json.loads(raw.decode("utf-8"))) if status == 200 else {}
+        except (service.NotListening, OSError, ValueError):
+            pass
+    board = (msg.get("board") or {}).get("daylight") or {}
+    change = ((msg.get("state") or {}).get("session") or {}).get("build") or _installed_change(settings)
+
+    def place_of(text):
+        place = sites.named(text)
+        if place is None:
+            like = sites.like(text)
+            raise SystemExit("no place called %r%s" % (text, ": did you mean %s?" % ", ".join(like) if like else ""))
+        return place
+
+    def clock_of(place):
+        return daylight.judge(seen.lines, sites, sites.by_place[place].body, change)
+    if args.what[:1] == ["saw"]:
+        if len(args.what) != 2 or args.what[1] not in daylight.CHANGES:
+            raise SystemExit("saw takes one of: %s" % ", ".join(daylight.CHANGES))
+        saw, when = args.what[1], _sun_time(args, now)
+        place = place_of(args.at) if args.at else next((r["place"] for r in board.get("rows") or () if r["why"] == "here"), None)
+        if place is None:
+            raise SystemExit("where? --at \"<place>\": %s" % ("the service does not have you at a place on the ground"
+                                                              if info["healthy"] else "the service is not running"))
+        if change is None:
+            raise SystemExit("the game's build is not known (no build_manifest.id): nothing noted")
+        bad = service.link_on_the_way(paths.data, paths.daylight, include_self=True)
+        if bad is not None:
+            raise SystemExit("sun never writes through a junction or a link: %s" % bad)
+        before, twice = clock_of(place)["shift"], seen.had(when, place, saw)
+        paths.data.mkdir(parents=True, exist_ok=True)
+        seen.add(when, place, saw, "claude", change)
+        seen.refresh(sites)
+        clock = clock_of(place)
+        print("Noted: %s at %s, %s.%s" % (saw, sites.by_place[place].name, day_clock(when),
+                                          " It was noted before too, within 20 minutes: both count." if twice else ""))
+        print("The sun runs %+.1f min against the model (it was %+.1f). %s." % (clock["shift"], before, daylight.trust(clock)["text"]))
+        return 0
+    if args.what:
+        place = place_of(" ".join(args.what))
+        clock = clock_of(place)
+        print(_sun_line(daylight.row(sites, place, now, clock["shift"])[0], now))
+        print(daylight.trust(clock)["text"] + ".")
+        return 0
+    key = next((k for k, b in sites.bodies.items() if b["name"] == board.get("body")), next(iter(sites.bodies)))
+    clock = daylight.judge(seen.lines, sites, key, change)
+    print("%s, one turn in %.1f min. %s.%s" % (sites.bodies[key]["name"], sites.bodies[key]["hours"] * 60, daylight.trust(clock)["text"],
+                                               " Lines passed over in %s: %d." % (paths.daylight.name, seen.skipped) if seen.skipped else ""))
+    if not info["healthy"]:
+        print("The service is not running: where you are is not known.")
+    for r in board.get("rows") or ():
+        tail = {"heading": ", heading there", "here": ", here"}.get(r["why"], ", job %s" % r["job"])
+        print("  " + _sun_line(daylight.row(sites, r["place"], now, clock["shift"])[0], now, tail))
+    print("The guild halls:")
+    for r in daylight.halls(sites, key, now, clock["shift"])[0]:
+        print("  " + _sun_line(r, now))
+    return 0
+
+
+def _installed_change(settings):
+    """The installed build's change number, from the game's build_manifest.id; None when it cannot be told."""
+    from scdash.service import read_json
+    live = config.live_folder(settings)
+    data = (read_json(live / "build_manifest.id") if live else None) or {}
+    change = (data.get("Data") or {}).get("RequestedP4ChangeNum") if isinstance(data, dict) else None
+    return change if isinstance(change, str) and change.isdigit() else None
 
 
 def _span_words(seconds):

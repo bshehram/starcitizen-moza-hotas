@@ -581,6 +581,8 @@ class RefData:
         self._prices = None
         self._prices_lower = None
         self._positions = None                     # locations.json: place -> (x, y, z) in meters (T534)
+        self._daylight = None                      # daylight.json: body -> its row (plan T1108)
+        self._day_sites = None                     # (a names table, the daylight.Sites made of it)
         self._price_systems = None                 # a price row's place -> its system (the terminals)
         self._ores = None
         self._salvage = None
@@ -1114,6 +1116,26 @@ class RefData:
     def place_pos(self, place):
         """A place key's position, (x, y, z) in meters, or None (no such place, none given, no table)."""
         return self._position_table().get(place) if isinstance(place, str) else None
+
+    def daylight_bodies(self):
+        """daylight.json's `bodies` (plan T1108), read once: a body's place key -> its row, one that cannot be worked
+        with left out; {} with no table."""
+        if self._daylight is None:
+            data = _load(self.folder / "daylight.json")
+            rows = data.get("bodies") if isinstance(data, dict) else None
+            self._daylight = {k: v for k, v in (rows.items() if isinstance(rows, dict) else ()) if isinstance(v, dict)
+                              and all(isinstance(v.get(x), str) and v[x] for x in ("name", "system", "checked_change"))
+                              and all(_finite(v.get(x)) for x in ("hours", "star_lon", "star_lat", "start_deg", "err_min"))
+                              and v["hours"] > 0}
+            self._note("daylight", isinstance(rows, dict))
+        return self._daylight
+
+    def day_sites(self, names):
+        """The places of the names table `names` on those bodies (`daylight.Sites`), built once per table."""
+        if self._day_sites is None or self._day_sites[0] is not names.table:
+            from . import daylight
+            self._day_sites = (names.table, daylight.Sites(names, self.daylight_bodies()))
+        return self._day_sites[1]
 
     def spot_pos(self, spot):
         """An ores.json spot's position: that of its one place (`spots.<key>.places`), or None. A spot

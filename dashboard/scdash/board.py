@@ -39,6 +39,10 @@ file except the reference tables (loaded once). The payload changes with `now` o
 the moments `next_change_ms` names (an alert expiring, a timer coming due), so the service
 rebuilds it when the state changed or when that moment has passed, and not every second.
 
+- `hints["daylight"]` (plan T1108): what was seen of day and night, as the service judged it
+  (`daylight.judge`), and whether the page may ask; the payload's `daylight` block is made with it, and
+  with None as the clock stands with nothing seen.
+
 Plan DX (§5.3): an alert whose key the user dismissed is left out of `alerts` before the cut to six,
 and listed as {"kind", "level"} in `alerts_dismissed` (the session recording keeps it); the `plan`
 block says the note's key (`notice_key`), whether the page draws it (`notice_shown`), and whether
@@ -51,6 +55,7 @@ scrubber: other players' names read "another player", the user's handle "you", a
 or bidi character survives.
 """
 from . import alerts as alertlib
+from . import daylight
 from . import dismiss
 from . import picks as pickslib
 from . import rules
@@ -93,7 +98,7 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
                    "plan": {"loaded": plan_obj is not None, "notice": notice, "updated": None,
                             "updated_text": None, "run": None, "run_kind": None},
                    "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
-                   "picks": pickslib.empty_block(), "last": None,
+                   "picks": pickslib.empty_block(), "last": None, "daylight": None,
                    "hands": keyslib.hands_none(),       # stage K4: never null
                    "problems": problems + ["build: %s" % e.__class__.__name__]}
     return _clip(state.scrub(payload))
@@ -184,10 +189,14 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     last = _guarded(problems, "last", lambda: views.last_known(ctx), None)
     strip = _guarded(problems, "strip", lambda: views.strip(ctx, view["name"]), None)
     ro = _guarded(problems, "readouts", lambda: views.readouts(ctx), None)
+    # Plan T1108: day and night on a planet's ground; a fault in it costs its block alone (R11).
+    day, day_ms = _guarded(problems, "daylight", lambda: daylight.block(
+        ctx, hints.get("daylight") if isinstance(hints, dict) else None,
+        lambda c: (views._contract_id(c), views._contract_title(c))), (None, None))
     run = current_run(plan_obj)
     # Every worded time switches from "10:24 PM" to "Nov 26, 10:24 PM" at local midnight, so the
     # payload changes then too (stage 3 review).
-    nxt = [t for t in (t_next, a_next, next_midnight(now, tz)) if t is not None]
+    nxt = [t for t in (t_next, a_next, next_midnight(now, tz), day_ms and day_ms / 1000.0) if t is not None]
     since = ctx.hands.get("since_s") if ctx.hands.get("context") == "tool" else None
     if isinstance(since, int):                     # stage K4: a held tool stops counting after HELD_MAX_S
         nxt.append(now + max(1.0, keyslib.HELD_MAX_S - since + 1))
@@ -214,6 +223,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
         "readouts": ro,
         "picks": ctx.picks,
         "last": last,
+        "daylight": day,
         "hands": ctx.hands,                          # stage K4: the service sends it at the message's top level
         "problems": problems,
     }

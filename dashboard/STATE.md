@@ -83,6 +83,7 @@ itself. `state.alerts`, `state.timers`, `state.plan` and `state.view` stay empty
 | `readouts` | object or null | The telemetry stream's readings, worded (below, "`readouts`"). Null with no stream model, and in the payload that failed to build. |
 | `picks` | object | The user's picks (PLAN T277 stage P1; below, "`picks`"). Never null: a payload that failed to build carries the empty block. |
 | `last` | object or null | Since plan T539 stage K2: the last known state, from the closing state the recorder keeps (below, "`last`"): the balance, the last ship and its fuel, each with its time. The page's strip shows its balance while the game starts, until the live one comes (the hand-over); the idle model's `last_known` is the same object. Null with no hint, when neither a balance nor a ship can be worded, and in the payload that failed to build. |
+| `daylight` | object or null | Since plan T1108: is it light where the user is, where they are heading and at their jobs on Nyx I, and until when (below, "`daylight`"). Null where it has nothing to say. |
 | `problems` | list of strings | Parts that failed and were left empty, such as `"model: KeyError"`, `"now: not a usable time"`, or `"build: KeyError"` when the whole payload fell back to an empty Now view. Empty normally. The service logs them; the page can ignore them. |
 
 ### `view`
@@ -557,6 +558,45 @@ An invented example:
                   "fuel": {"text": "97%", "fill": 0.974, "tone": null, "as_of": "1:06 PM"},
                   "qt_fuel": null}}
 ```
+
+### `daylight`
+
+Plan T1108 (`scdash/daylight.py`; `reference/daylight.json` has each body's turn and start angle, today Nyx I's alone).
+Null unless the location (not left) or the quantum target under way is on such a body, or an active contract names one
+of its sites; null too when anything in it fails (`problems` names `daylight`). All times are absolute, in ms: the page
+counts down by itself, and `next_change_ms` never lies past the next change of any row or hall, or a change of `ask`.
+
+| Key | Notes |
+| --- | --- |
+| `body`, `turn_min` | "Nyx I", 148.8: one day and night |
+| `trust` | `{"state", "text", "err_min"}`: `checked` ("Sunrise seen Dec 23: right to about 3 min"), `worked_out` ("Worked out, right to about 8 min"), `unchecked` (no sighting since a patch; 30 min) or `doubtful` ("LAMP went on twice in its daylight") |
+| `rows` | At most 8, no place twice, in this order: `why` `heading` (the quantum target), `here`, `job` (the active contracts, the most recently touched first; the site is the longest outpost name that stands whole in one of its objectives) |
+| `halls` | The body's guild halls (25 on Nyx I): those with light first, the most of it left at the top, then the dark ones, the first to get light at the top. Light: any state but `dark`, until the change `dark` |
+| `ask` | `{"place", "options"}` or null: the changes the page may ask about, from 15 min before to 15 min after each, only where the user is; never in a replay |
+
+A hall is `{"place", "name", "sub", "state", "next", "next_ms", "then", "then_ms", "changes"}`; a row has `why`, `job` and
+`contract` too. `state`: `day`, `dusk`, `dark` or `dawn`, null when the place's position is not known. The changes are
+`sunrise` and `sunset` (the sun at the horizon), `light` and `dark` (12 degrees under it). `changes` is the next one of each,
+`[["sunset", ms], ...]`, in order; one that does not happen at the place is left out. `next` and `then` are its first two. At
+the very ms of a change the state is the new one. `sub` is the place's town, or its region. `here` is the place itself, else
+the town the user is in or toward ("Near ..."), else the region; the planet alone gives no row. `job` is the contract's title
+and `contract` its id as the job views send it (`contract.id`: the mission id, else `title:` and the title); both null on the
+other rows, also when the user is at the job's site or heading there.
+
+**The clock.** `data/daylight.jsonl` (git-ignored, append only) has a line a sighting: `{"t": ms, "place", "saw", "by", "change"}`,
+`saw` one of the four changes or `lamp_on`, `by` `claude` (`scdash.py sun saw`), `page` (the POST) or `lamp`, `change` the
+build. A line that is not one, or names a place not in the table, is passed over and counted (`status.daylight.skipped`). The
+service looks at the file every 5 s. Only the running build's lines count, the newest six; each says how many minutes the sun
+is late, a sunrise or sunset to 4 min, `light` and `dark` to 6, beside the model itself (0, to 5 min) on the build in
+`checked_change`; one more than 37 min off, or more than 12 from the median of three or more, is dropped. The weighted
+mean is the shift. **LAMP** going on in a ship (the stream's `light_amplification`, False and then True in its next reading;
+never in a replay or while the log is caught up) leaves a line only when the clock's sun is more than 3 degrees up, or
+on an unchecked build more than 3 degrees down: two of the first at least 10 min apart since the last sighting make the
+clock `doubtful`, two of the second `worked_out`.
+
+`hints["daylight"]` is `{"ask": bool, "clocks": {body: daylight.judge()}}` or None; `status.daylight` is
+`{"sightings", "skipped", "clocks"}`. The session recording gets a `svc` line "universe clock" with `off_ms`, the game's
+universe clock less the real one, once a recording and again when it moved by more than 5 s.
 
 ### `picks`
 
@@ -2468,6 +2508,7 @@ object names a key twice, at any depth (400 `a field is named twice`; stage FW1)
 | `POST /api/trade/ask` | `{}`, exactly (plan T943 stage TD2) | `{"ok": true, "started": true, "trade": {...}, "view": {...}}` before the trade reader finishes (`trade` is `service.trade`); `"started": false` within 30 s of the last run's end; 409 "a desk run is under way" (since plan T998 M-V2 never for want of a ship: the 409 "no ship known yet" is gone); 503 "the trade desk is off" (the switch off, a replay, the tests' fence). "The trade desk" below. |
 | `POST /api/trade/pin` | `{"key": "<a row key>"}` or `{"key": null}`, nothing else (plan T943 stage TD2) | `{"ok": true, "view": {...}}`: the row of the desk's answer in hand copied into the user block as `trade_pin` (null unpins); a sell row's key too (plan T964 H-N2); 409 "that row is not in the desk's answer: ask again"; 400 for a key that is not `r` and 24 hex digits; 503 as the ask. |
 | `POST /api/trade/gone` | `{"lot": "h<24 hex>", "gone": true \| false}`, exactly (plan T964 stage SW3, H-V6) | `{"ok": true, "view": {...}}`: `true` puts the ids of every open lot of that lot's resource into the user block's `trade_gone`, `false` takes them out; 409 "that load is not on the desk" (an id no open lot has, or for `false` one not in `trade_gone`), nothing changed; 409 "a replay has no trade desk" in a replay; 503 as the ask; 400 for any other body. "The trade desk" below. |
+| `POST /api/daylight` | `{"saw": "sunset"}`, exactly (plan T1108) | `{"ok": true, "had": false, "view": {...}}`: the change was seen here and now; the place and the time are the service's own, a line goes into `data/daylight.jsonl` and the clock follows. `had` true: the same change was told for this place within 20 minutes, nothing new is saved. 400 for any other body and for a change not in `board.daylight.ask.options` (none in a replay); 503 while the log is caught up or when the line cannot be written. |
 | `POST /api/shutdown` | `{"reason": "<text>"}` (optional) | `{"ok": true, "pid"}`; the service stops. For the commands, not the page. |
 
 **The changing routes above (the pick routes too) can also answer 503**, each as `{"error": "<reason>"}`, and each means

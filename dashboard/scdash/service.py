@@ -109,6 +109,7 @@ from . import closing as closinglib                         # plan T539 §5.8: t
 from . import ffb as ffblib                                 # plan T693 stage B3b-1: force feedback
 from . import tradedesk as tradelib                         # plan T943 stage TD2: the trade desk
 from . import hold as holdlib                               # plan T964 stage SW3: the hold, by the log
+from . import daylight as daylightlib                       # plan T1108: day and night on Nyx I
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
 
@@ -151,6 +152,7 @@ class Paths:
         self.plan = self.data / config.PLAN_NAME             # written by tools/guide.py build, only read here
         self.unmapped = self.data / "unmapped.json"
         self.places = self.data / config.PLACES_NAME         # T1109: the places the log gives as a number alone
+        self.daylight = self.data / daylightlib.NAME         # plan T1108: sunrises and sunsets seen
         self.sessions = self.data / "sessions"
         self.log = self.data / "service.log"
         self.config = self.data / config.CONFIG_NAME
@@ -196,6 +198,7 @@ RIG_PRESS_WAIT_SECONDS = 0.05                    # ... and a press waiting for t
 REC_OFF_WORDS = "record.enabled is false in %s" % config.CONFIG_NAME
 REC_LOOK_SECONDS = 1.0
 REC_KEYS_SECONDS = 10.0
+UNIVERSE_MOVED_MS = 5000             # plan T1108 R12: the universe's clock against the real one, recorded again past this
 # The only texts a mark from window.py or terminal.py may carry (`_rec_event`): fixed words.
 REC_EVENT_WORDS = frozenset({"launcher", "game"})
 # T619 stage F3, the frame capture: why it is off with the code's default; how long the worker waits for
@@ -1228,7 +1231,7 @@ def fallback_board(plans, err):
             "plan": {"loaded": plans.plan is not None, "notice": plans.notice, "updated": None, "updated_text": None,
                      "run": None, "run_kind": None},
             "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
-            "picks": pickslib.empty_block(), "last": None,
+            "picks": pickslib.empty_block(), "last": None, "daylight": None,
             "hands": keyslib.hands_none(),             # stage K4: never null
             "problems": ["service: %s" % err.__class__.__name__]}
 
@@ -1838,7 +1841,12 @@ class Service:
                             "catalog_revs": {"contracts": None, "goods": None, "blueprints": None, "shops": None},
                             "carried_ids": [], "ledger": None, "carried_for": False,
                             "last": None,                 # plan T539 §5.8: the closing state's glance (`_last_turn`)
-                            "gamepad": None}              # T630: the Xbox controller (`_refresh_gamepad`)
+                            "gamepad": None,              # T630: the Xbox controller (`_refresh_gamepad`)
+                            "daylight": None}             # plan T1108: the daylight clocks (`_dl_judge`)
+        self._dl = daylightlib.Sightings(self.paths.daylight)
+        self._dl_next = 0.0                       # the next look at the file (mono)
+        self._dl_key = None                       # (the file's version, the build) the clocks were judged for
+        self._dl_lamp = None                      # LAMP in the stream's last reading, None when it gave none
         self._last_read = False                   # last.json read since the recorder's switch went on
         self._last_taken = None                   # the Recorder.closing() object last taken (by identity)
         self._last_live = False                   # a build drew a live balance since the game appeared
@@ -2237,6 +2245,7 @@ class Service:
         srv.route("POST", "/api/trade/ask", self._api_trade_ask, CHANGE)      # plan T943 stage TD2: a desk run
         srv.route("POST", "/api/trade/pin", self._api_trade_pin, CHANGE)      # a row pinned, or none
         srv.route("POST", "/api/trade/gone", self._api_trade_gone, CHANGE)    # plan T964 H-V6: a load not carried
+        srv.route("POST", "/api/daylight", self._api_daylight, CHANGE)        # plan T1108: a sunrise or sunset seen
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder
         srv.route("GET", "/api/catalog", self._api_catalog, READ)        # PLAN T277 stage P2: built once per run
         srv.route("GET", "/api/catalog/contracts", self._api_catalog_contracts, READ)   # stage FW3
@@ -2939,6 +2948,8 @@ class Service:
             "stats": self._st_status(),                # T658 stage S2: the switch and the sampler's figures
             "ffb": dict(self._ffb_look),              # plan T693 stage B3b-1: what was read, in words
             "trade": self._td_block(),                # plan T943 stage TD2: R-S8, never the balance
+            "daylight": {"sightings": len(self._dl.lines), "skipped": self._dl.skipped,    # plan T1108
+                         "clocks": (self.board_hints["daylight"] or {}).get("clocks")},
         }))
 
     # ------------------------------------------------------------------ the actions list
@@ -4934,6 +4945,12 @@ class Service:
                 if word is not None and self._rec_conds.get(what) != word:
                     self._rec_conds[what] = word
                     self._rec_mark(what, {"cond": word})
+            m = self._ro_model if isinstance(self._ro_model, dict) and self._ro_model.get("stale") is not True else {}
+            uni, game = (m.get("debug") or {}).get("universe_ms"), (m.get("stream") or {}).get("game_time_ms")
+            if uni and game and abs(uni - game - self._rec_conds.get("universe", float("inf"))) > UNIVERSE_MOVED_MS:
+                # Plan T1108 R12: does a shard or a patch move the universe's clock? Once a recording, and when it moves.
+                self._rec_conds["universe"] = uni - game
+                self._rec_mark("universe clock", {"off_ms": uni - game})
             if not self._rec_actions:
                 took = (self._actions.outcome or {}).get("took_ms") if self._actions is not None else None
                 if isinstance(took, (int, float)) and not isinstance(took, bool):
@@ -5922,6 +5939,7 @@ class Service:
         self._rig_turn()                               # stage M2: after the stream's turn (its seat is this turn's)
         self._last_turn()                              # plan T539 §5.8: the closing state's hint, before the board is judged
         self._td_turn()                                # plan T943 stage TD2: the balance, the pin's steps, the hint
+        self._dl_turn(busy, now, mono)                 # plan T1108: the sightings' file, LAMP going on, the hint
         if busy:
             # Catching up on a large log (a restart mid-session): a half-read state is not sent,
             # or an alert that ended an hour ago (a downing) would flash up again for a moment.
@@ -6556,6 +6574,7 @@ class Service:
         is not being caught up (`_busy_since` None) and was read once. Set here, where the build's
         inputs are read, so a board built and the signature it is kept under agree."""
         self.board_hints["caught_up"] = self._busy_since is None and bool(self._first_read_done)
+        self._dl_judge()                               # plan T1108: the daylight clocks, for the session's build
         return self.board_hints
 
     def _board_due(self, now):
@@ -6847,6 +6866,87 @@ class Service:
         if written:
             kept.changed = False
         return written
+
+    # ------------------------------------------------------------------ day and night (plan T1108, daylight.py)
+
+    def _dl_turn(self, busy, now, mono):
+        """The sightings' file looked at (one stat every LOOK_SECONDS), the clocks judged again when it or the build
+        changed, and LAMP going on: False, then True, in the stream's next reading; never in a replay or while the log
+        is still being read (R8). A fault costs the clock's news for the turn only."""
+        try:
+            sites = self.reader.state.ref.day_sites(self.names)
+            live = self.mode == "live" and not busy and self.game_running and self._ro_model is not None
+            lamp, was = ((self.readouts.readings()[0] if live else None) or {}).get("light_amplification"), self._dl_lamp
+            self._dl_lamp = lamp
+            if mono >= self._dl_next:
+                self._dl_next = mono + daylightlib.LOOK_SECONDS
+                self._dl.refresh(sites)
+            self._dl_judge()
+            place = daylightlib.here(self.reader.state, sites) if lamp is True and was is False else None
+            if place is not None:
+                s = sites.by_place[place]
+                if daylightlib.lamp_tells(self.board_hints["daylight"]["clocks"][s.body], sites.bodies[s.body], s, now):
+                    self._dl_add(sites, now, place, daylightlib.LAMP_ON, "lamp")
+        except Exception:                              # noqa: BLE001 - the turn goes on without it
+            self._error("the daylight clock")
+
+    def _dl_judge(self):
+        """`hints["daylight"]`, judged when the sightings or the build changed; asked where the build's inputs are read
+        (`_hints`), so the first board has it too. A fault leaves the hint None: the block then has its own (R11)."""
+        change = self.reader.state.session["build"]
+        if (self._dl.version, change) == self._dl_key:
+            return
+        clocks = None
+        try:
+            sites = self.reader.state.ref.day_sites(self.names)
+            if not self._dl.version:
+                self._dl.refresh(sites)
+            clocks = {key: daylightlib.judge(self._dl.lines, sites, key, change) for key in sites.bodies}
+        except Exception:                              # noqa: BLE001 - costs the clock, never the board
+            self._error("judging the daylight clock")
+        self.board_hints["daylight"] = None if clocks is None else {"ask": self.mode == "live", "clocks": clocks}
+        self._dl_key = (self._dl.version, change)
+
+    def _dl_add(self, sites, now, place, saw, by):
+        """One sighting of the running build saved and the clocks judged with it. True when it was written; may raise
+        OSError."""
+        change = self.reader.state.session["build"]
+        if change is None or self._linked(self.paths.daylight, include_self=True):
+            return False
+        self._dl.add(now, place, saw, by, change)
+        self._dl.refresh(sites)
+        self._dl_judge()
+        return True
+
+    def _api_daylight(self, req):
+        """POST /api/daylight, exactly {"saw": "<a change>"} (R10): the change is seen here and now; the place and the
+        time are the service's own. Only one the page asks about (`board.daylight.ask.options`), else 400. Told again
+        within 20 minutes: nothing new is saved, and `had` is true."""
+        try:
+            saw = body_fields(req.json, ("saw",))["saw"]
+            if not isinstance(saw, str) or saw not in daylightlib.CHANGES:
+                raise BadRequest("saw must be one of: %s" % ", ".join(daylightlib.CHANGES))
+        except BadRequest as e:
+            return 400, {"error": str(e)}
+
+        def do(now):
+            if self._busy_since is not None:
+                return 503, {"error": "still reading the log: press again in a moment"}
+            sites = self.reader.state.ref.day_sites(self.names)
+            asked = ((self.board or {}).get("daylight") or {}).get("ask") or {}
+            place = daylightlib.here(self.reader.state, sites)
+            if self.mode == "live" and self._dl.had(now, place, saw):
+                return 200, {"ok": True, "had": True}
+            if place is None or asked.get("place") != place or saw not in asked["options"]:
+                return 400, {"error": "not asked about here and now"}
+            try:
+                saved = self._dl_add(sites, now, place, saw, "page")
+            except OSError:
+                self._error("saving %s" % self.paths.daylight.name)
+                saved = False
+            return (200, {"ok": True, "had": False}) if saved else \
+                (503, {"error": "it could not be saved: press again in a moment"})
+        return self._locked_change(do)
 
     def _load_unmapped(self):
         """data/unmapped.json merged into what is in memory, once: True when that is done (or there
