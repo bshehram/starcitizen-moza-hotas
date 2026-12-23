@@ -35,7 +35,7 @@ from . import taken as takenlib                        # T1076: where a board's 
 from . import tradedesk as tradelib                 # plan T964 H-V2: what a press asks about, the service's own rule
 from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
 from .catalogs import LAW_WORDS, SETTING_WORDS
-from .names import UNNAMED, is_marker, norm
+from .names import GROUND_SITE, UNNAMED, is_marker, norm
 from .refdata import _amount_text, _day_ok, _figure_ok, rarest_key
 from .rules import SHIP_SEATS, leading, leg_places, pin_steps, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
@@ -112,7 +112,7 @@ def alone(st, code, short=False):
 
 
 def _capital(code, w):
-    return w[:1].upper() + w[1:] if w and (is_marker(code) or w == UNNAMED) else w
+    return w[:1].upper() + w[1:] if w and (is_marker(code) or w == UNNAMED or w.startswith(GROUND_SITE[:-2])) else w
 
 
 def place_words(ctx, code):

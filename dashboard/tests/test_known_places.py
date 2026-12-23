@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE))
 
 import scdash_testlib as lib  # noqa: E402,F401  (the browser tripwire)
 import test_place_numbers as tp  # noqa: E402
-from scdash import board, config, service  # noqa: E402
+from scdash import board, config, service, views  # noqa: E402
 from scdash.names import KEPT_FRESH_S, KeptPlaces  # noqa: E402
 
 NUMBER, OTHER = "900000000142", "900000000143"
@@ -192,6 +192,27 @@ class TheStream(unittest.TestCase):
             log.said(131, None, "cooldown", None)
             self.assertEqual(log.arrive(132), ["Quantum target: %s" % STREAM, "Arrived at %s" % STREAM])
             self.assertEqual(log.kept.get(NUMBER), (None, STREAM))
+
+    def test_a_target_on_the_ground_of_nyx_is_a_site_on_nyx_i(self):
+        log = Log()
+        log.target(50, NUMBER)
+        log.start(50, NUMBER, "Levski")
+        self.assertEqual(log.where(51), "To an unnamed place", "the route has not said where it is")
+        log.stops(51, NUMBER)
+        self.assertEqual(log.where(52), "To a site on Nyx I")
+        q = log.state.quantum
+        self.assertEqual(views._capital(q["target"], log.state.jump_word(q)), "A site on Nyx I", "as a heading")
+        log.said(60, "Nyx I")
+        self.assertEqual(log.where(60), "To a site on Nyx I", "the planet on the way says less")
+        log.said(90, STREAM)
+        self.assertEqual(log.where(90), "To " + STREAM)
+        for start in ("New Babbage", "Somewhere Else", None):                    # Stanton: which planet is not known
+            log = Log()
+            log.target(50, NUMBER)
+            if start:
+                log.start(50, NUMBER, start)
+            log.stops(50, NUMBER)
+            self.assertEqual(log.where(51), "To an unnamed place", start)
 
     def test_a_false_arrival_on_the_way_names_nothing(self):
         for t, eta in ((131, 40.0), (145, 1.0), (131, None)):                         # far from the end, long after, no time

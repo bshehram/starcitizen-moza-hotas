@@ -47,7 +47,7 @@ from collections import deque
 from . import config
 from . import law
 from . import refdata
-from .names import AT_KINDS, KEPT_NUMBER_RE, UNNAMED, KeptPlaces, LocationNames, marker_vehicle, norm
+from .names import AT_KINDS, GROUND_SITE, KEPT_NUMBER_RE, UNNAMED, KeptPlaces, LocationNames, marker_vehicle, norm
 from .words import GAP, GAP_CHARS, bare, spaces
 from .words import clean_all, clean_text, duration, iso, money, scu, ship_class
 
@@ -1573,9 +1573,15 @@ class State:
         return lines
 
     def jump_word(self, q, short=False):
-        """A quantum target in words: `place_word`'s, and while that knows no name the one the stream gives now."""
+        """A quantum target in words: `place_word`'s, and while that knows no name the one the stream gives now, or for a
+        target on the ground "a site on Nyx I": 20 of the 20 named ones set in Nyx were [seen, 5.0's logs to Dec 23]. The
+        planet's own name, which the stream gives on the way there, says less."""
         w = self.place_word(q["target"], short=short)
-        return q["_said"] if w == UNNAMED and q.get("_said") else w
+        if w != UNNAMED:
+            return w
+        body = self.names.ground_body(q["start"]) if q.get("_surface") else None
+        said = q.get("_said")
+        return said if said and said != body else GROUND_SITE % body if body else w
 
     def _on_planet_seen(self, ev):
         self._learn_entity(ev, ev.entity, ev.name)
@@ -1843,7 +1849,7 @@ class State:
              "arrived": None, "closed": None, "closed_by": None,
              # T1109: where the user was (`_loc`, and its place key while there), the stops on the way, whether a place
              # was passed and whether the number is settled; the stream's name now, its last one, and the last target's.
-             "_loc": loc, "_from": self.names.place(loc["code"]) if loc and loc["left"] is None else None, "_stops": 0,
+             "_surface": False, "_loc": loc, "_from": self.names.place(loc["code"]) if loc and loc["left"] is None else None, "_stops": 0,
              "_passed": False, "_done": not KEPT_NUMBER_RE.fullmatch(number), "_said": None, "_last": None,
              "_stale": self._said["name"] if self._said else None}
         self.quantum = q
@@ -1894,7 +1900,7 @@ class State:
         if ev.code is not None:
             q = self._route_for_jump(ev)
             if q:
-                q["_stops"] = max(q["_stops"], ev.stops)
+                q["_stops"], q["_surface"] = max(q["_stops"], ev.stops), True
         elif q and q["arrived"] is None and ev.vehicle_id == q["vehicle_id"]:
             q["_stops"] += ev.stops
 

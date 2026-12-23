@@ -28,6 +28,7 @@ MARKER_PREFIX = "UnattendedVehicleMarker_"
 DYNAMIC_RE = re.compile(r"^(?:MISSION_QT_|NavPoint_Dynamic_|UnattendedVehicleMarker_|[0-9]+$)")
 NUMBER_RE = re.compile(r"[0-9]+")
 UNNAMED = "an unnamed place"
+GROUND_SITE = "a site on %s"               # a number the log's route calls a "surface location", in a system with one such planet
 # The kinds of place a user is at when the log's inventory location has their number (T1080): a station's zone, a
 # city's, an outpost's. The same line gives the number of a planet, a field or a whole system too, which is where
 # they fly, not a place they are at.
@@ -206,6 +207,14 @@ class LocationNames:
         None; never a code this table does not hold (T1109)."""
         code, name = self.kept.get(number) if self.kept is not None else (None, None)
         return (code if self.known(code) else None), name
+
+    def ground_body(self, text):
+        """The one planet whose ground has places of its own in the system of the place called `text` (Nyx I, in Nyx),
+        or None: no such place or planet, or two of them."""
+        place = self.find_place(text) if text else None
+        systems = {e.get("system") for e in self.table.values() if place and e.get("place") == place}
+        bodies = {e.get("body") for e in self.table.values() if e.get("kind") == "region" and e.get("system") in systems}
+        return bodies.pop() if len(bodies) == 1 else None
 
     def called(self, code, text):
         """Is `text` one of the names the table has for this code's place?"""

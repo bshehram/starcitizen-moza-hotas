@@ -1160,8 +1160,10 @@ reference. *Built so far:* the models (stages EM and EV), not the drawing. *Sour
 times SC Dashboard is showing "An Unamed place" when im heading somewhere in QT or whatever" [told]. The name comes from the log's own
 pairs, a sure arrival, or the game's stream, the newest word winning, and stays in `data/places.json` for the sessions after it. On the
 first leg of a route with a stop the "To ..." line shows whatever the stream names, which may be the stop, as Travel already did; the feed
-and the file wait for the arrival (the Worker's choices, open to change). *Turned down:* the number on the page; a name from a landing
-long after the arrival. *Source:* `CLAUDE.md`, "A quantum target given as a number (5.0)".
+and the file wait for the arrival (the Worker's choices, open to change). A place not met on this server yet, set from Nyx and
+on the ground by the log's route, reads "a site on Nyx I" (3 of 7 targets of that morning had no name until seconds before the arrival).
+*Turned down:* the number on the page; a name from a landing long after the arrival; a name by a number's place in the order of another
+server's numbers (the order is nearly the same, the distances are not). *Source:* `CLAUDE.md`, "A quantum target given as a number (5.0)".
 
 ## 5. The page and its look
 
