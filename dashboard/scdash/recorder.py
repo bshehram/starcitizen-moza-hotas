@@ -93,6 +93,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import guildjobs
 from . import server
 from .words import clean_text
 
@@ -260,11 +261,11 @@ PATH_RE = re.compile(r"(?i)(?:(?<![a-z0-9])[a-z]:[\\/]|[\\/]{2}|%[a-z_][a-z0-9_]
 # plan DX §5.4), `scan` the scan readings' figures (the list the page draws in Mining and Salvage;
 # DESIGN names no key for it).
 # Stage RC1 (ruling U126): the eleven keys of `service.contract_projection`, each with its own rule
-# (PAGE_RULES below).
+# (PAGE_RULES below). Plan T1127: `guild`, [the step, the site's rating, does the clock run] or null.
 PAGE_KEYS = frozenset({"view", "auto", "rule", "picked", "state", "where", "ship", "mode", "master", "op",
                        "stale", "verified", "balance", "band", "alerts", "clients", "scan",
                        "held", "pinned", "obj", "ended", "tally", "brief", "site", "manifest", "trades",
-                       "bought", "cards", "run"})
+                       "bought", "cards", "run", "guild"})
 BAND_KEYS = frozenset({"fuel", "qt", "dash", "gear", "vtol", "flight", "lights", "lamp", "power", "decoys",
                        "noise"})
 ALERT_RE = re.compile(r"[^:]{1,40}:(bad|warn|ok)")
@@ -462,6 +463,7 @@ PAGE_RULES = {
     "obj": _rule(_page_counts(2)), "tally": _rule(_page_counts(3)), "manifest": _rule(_page_counts(4)),
     "ended": _rule(lambda v: v is None or (isinstance(v, str) and v in ENDED_WORDS)),
     "site": _page_site,
+    "guild": _rule(guildjobs.projected),          # plan T1127
 }
 
 

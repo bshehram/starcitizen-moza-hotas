@@ -351,7 +351,7 @@ class TheJobs(unittest.TestCase):
         log = farmland()
         log.camp(JOB_A, pos)
         c = log.state.contracts[JOB_A]
-        self.assertEqual(log.state.marker_spot(c), {"id": "o0", "planet": "nyx1", "pos": pos, "open": True})
+        self.assertEqual(log.state.marker_spot(c), {"id": "o0", "planet": "nyx1", "pos": pos, "open": True, "done": None})
         self.assertNotIn("_spots", log.state.to_dict(private=True)["contracts"][0])
         text = ("missionId [%s], generator name [G], contract [C], contractDefinitionId[%s], objectiveId [%s], markerEntityId [4470], "
                 "zoneHostId [900000000007]" % (JOB_A, JOB_B, JOB_B))

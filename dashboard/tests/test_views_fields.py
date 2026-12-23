@@ -98,8 +98,8 @@ NEWER = {"brief": ("taken",), "catalog_revs": ("shops",), "model": ("site",)}
 
 def older(p):
     """The payload without what came after the pins: `brief.taken`, where a board contract is taken (T1076), the shop
-    catalog's revision and Now's `site`, the place's services (T1079), all of 2026-12-19; and `daylight` (plan T1108,
-    2026-12-23), null on every one of these boards (`digest`)."""
+    catalog's revision and Now's `site`, the place's services (T1079), all of 2026-12-19; and `daylight` (plan T1108)
+    and `guild` (plan T1127), both of 2026-12-23 and null on every one of these boards (`digest`)."""
     if isinstance(p, dict):
         return {k: older({x: y for x, y in v.items() if x not in NEWER.get(k, ())} if isinstance(v, dict) else v) for k, v in p.items()}
     return [older(x) for x in p] if isinstance(p, list) else p
@@ -109,6 +109,8 @@ def digest(p):
     p = dict(p)
     if p.pop("daylight") is not None:
         raise AssertionError("a daylight clock on a board away from Nyx I")
+    if p.pop("guild") is not None:
+        raise AssertionError("a guild job on a board away from Nyx I")
     return hashlib.sha256(json.dumps(older(p), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
                           .encode("utf-8")).hexdigest()
 

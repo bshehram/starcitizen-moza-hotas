@@ -583,6 +583,7 @@ class RefData:
         self._positions = None                     # locations.json: place -> (x, y, z) in meters (T534)
         self._daylight = None                      # daylight.json: body -> its row (plan T1108)
         self._day_sites = None                     # (a names table, the daylight.Sites made of it)
+        self._guild = None                         # (guild_jobs.json as `guildjobs.clean` gives it, or None,) (plan T1127)
         self._price_systems = None                 # a price row's place -> its system (the terminals)
         self._ores = None
         self._salvage = None
@@ -1136,6 +1137,15 @@ class RefData:
             from . import daylight
             self._day_sites = (names.table, daylight.Sites(names, self.daylight_bodies()))
         return self._day_sites[1]
+
+    def guild_jobs(self):
+        """guild_jobs.json (plan T1127), read once: the clean rows (`guildjobs.clean`), or None with no table that can be
+        used."""
+        if self._guild is None:
+            from . import guildjobs
+            self._guild = (guildjobs.clean(_load(self.folder / "guild_jobs.json")),)
+            self._note("guild_jobs", self._guild[0] is not None)
+        return self._guild[0]
 
     def spot_pos(self, spot):
         """An ores.json spot's position: that of its one place (`spots.<key>.places`), or None. A spot

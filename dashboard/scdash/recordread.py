@@ -46,7 +46,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import alerts, config, pipeline, recorder, rules
+from . import alerts, config, guildjobs, pipeline, recorder, rules
 from .words import clean_text
 
 STEP_MS = 1000                      # a sync whose wall offset moved more than this: the PC's clock stepped
@@ -633,6 +633,7 @@ SHAPES = {
     "page": {"full": _opt(_int), "held": _opt(_int), "trades": _opt(_int), "cards": _opt(_int),
              "pinned": _opt(_bool), "brief": _opt(_bool), "bought": _opt(_bool), "ended": _opt(_str),
              "run": _opt(_bool),            # stage RC1 part R: whether a plan run is current (check K6)
+             "guild": guildjobs.projected,  # plan T1127: the guild job's step, the site's rating, the clock
              "obj": _opt(_ints), "tally": _opt(_ints), "manifest": _opt(_ints),
              "site": _opt(lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v))},
 }

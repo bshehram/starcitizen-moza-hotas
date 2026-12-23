@@ -99,6 +99,10 @@ MAX_GROUND_IDS = 400           # numbers of a planet's regions, towns and sites 
 
 GAME_STATES = ("not_running", "menu", "in_game", "ended")
 
+# Plan T1127: the notices of the edge of private property, whose turrets fire at who stays. ("Trespassing on <a player>'s
+# Private Property" is another one, about a player's land.) [seen, build 13468618]
+PROPERTY_IN, PROPERTY_OUT = "Entering Private Property", "Leaving Private Property"
+
 # Things a downed or dead player cannot do. While downed or dead, one of these means the user is
 # up again without a respawn [seen 2026-11, 36 "Incapacitated" notices: 26 followed by a respawn,
 # 8 by one of these with no respawn, 2 by leaving the server; one item-loss burst was followed by
@@ -452,6 +456,9 @@ class State:
         self.stream = None
         self._startup = True          # the start-up block: no front-end request or Spawned! yet
         self.location = None
+        # Plan T1127: since when the user is on private property, the time of the game's notice, or None: they left it,
+        # respawned, left the world or the planet. Memory only: `to_dict()` does not carry it.
+        self.trespass = None
         # PLAN T277 §4.9 (built in stage P1 for the place pick's drop rule; stage PR builds on it):
         # the unbroken time at one place key, {"place", "t", "docked_t"} or None (`_stay_seen`);
         # `docked_t` is the stay's arrival, a landing made in play (`_arrive`), else None.
@@ -1107,6 +1114,7 @@ class State:
     def _leave_zone(self, t):
         """Out of the world: "Monitored Space Down" was about where the user was. Without a
         "Restored" notice it would stay down for good (stage 3 review)."""
+        self.trespass = None                          # plan T1127: so was the private property
         if self.zone.get("monitored_down"):
             self.zone.update(monitored_down=None, t=t)
 
@@ -1195,6 +1203,7 @@ class State:
         self._close_queue(ev.t, "quit")
         self._close_incident(ev.t)
         self.held = None                              # T787: the session's end holds nothing
+        self.trespass = None                          # plan T1127: ... and is on nobody's land
         self.session["game"] = "ended"
         self.session["ended"] = {"t": ev.t, "how": "quit", "cause": ev.cause, "reason": ev.reason}
         return MAJOR, "Quit the game"
@@ -1219,6 +1228,8 @@ class State:
         self.location = {"code": code, "how": how, "t": ev.t, "docked": docked,
                          "id": loc_id, "left": None, "by": None}     # `by`: `_inside_changed`
         self._drop_far_body(code)
+        if self.names.known(code) and self.names.ground_planet(self.names.entry(code).get("body")) is None:
+            self.trespass = None                      # plan T1127: a place off the planet
         self._stay_seen(ev.t, arrival)
         self.codes.add(code)
         # From CSR sc_livelog.py lines 199-204: a place joins the capped history when it differs
@@ -1344,6 +1355,7 @@ class State:
         if not ev.landing_to or ev.landing_to == "0" or self._landing_code(ev.landing_to):
             planet, loc = s["planet"], self.location          # off to space, or straight to a place with a code
             self._leave_ground()
+            self.trespass = None                              # plan T1127
             if loc and not loc["docked"] and loc["left"] is None and loc["how"] in ("surface", "quantum") \
                     and self.names.entry(loc["code"]).get("body") == self.names.entry(planet).get("body"):
                 loc["left"], self.stay = ev.t, None
@@ -2300,6 +2312,7 @@ class State:
         inc = self._incident
         self._incident = None
         self._kiosk_reset()                        # plan T964 H-S1
+        self.trespass = None                       # plan T1127
         death = {"t": inc["t"] if inc else ev.t, "respawn": ev.t,
                  "cause": inc["cause"] if inc else "unknown",
                  "items_lost": inc["items_lost"] if inc else 0}
@@ -2386,7 +2399,8 @@ class State:
                  # output) and their counts, and when the contract was last worked (`_worked`)
                  "worked_t": None, "pushes": {"in_progress": 0, "completed": 0},
                  "_push_ids": {"in_progress": set(), "completed": set()},
-                 # T1119: where its markers stand on a planet, the newest last (never output, `marker_spot`)
+                 # T1119: where its markers stand on a planet, the newest last (never output, `marker_spot`), each with
+                 # `open`, is its objective still to be done, and `done`, when that was completed (plan T1127)
                  "_spots": []}
             self.contracts[key] = c
             self._trim_contracts(key)
@@ -2532,7 +2546,7 @@ class State:
         if o["text"] != text or o.get("stop") is None:
             o["stop"] = _stop(text, ev.objective_id or o["id"])
         o.update(text=text, state=state)
-        self._spot_open(c, ev.objective_id, state == "active")
+        self._spot_state(c, ev.objective_id, state, ev.t)
         if player is None:
             # not placed yet: the text as read, for when its title or marker comes (_look_again)
             raw = [pair for pair in c.get("_raw") or () if pair[0] is not o and any(x is pair[0] for x in objs)]
@@ -2582,7 +2596,7 @@ class State:
             c["pushes"][which] = len(ids)
         if which == "in_progress":
             return None                                # the contract is not touched
-        self._spot_open(c, ev.objective_id, False)
+        self._spot_state(c, ev.objective_id, "complete", ev.t)
         o = next((o for o in c["objectives"] if o["id"] == ev.objective_id and o["state"] == "active"), None)
         if o is not None:
             # Its state, its done time and the touch. The contract's current `objective` is not
@@ -2729,13 +2743,13 @@ class State:
         if planet is not None:
             c["_spots"] = [s for s in c["_spots"] if s["id"] != ev.objective_id and
                            (s["planet"] != planet or math.dist(s["pos"], ev.pos) > SAME_SPOT_M)][1 - MAX_SPOTS:]
-            c["_spots"].append({"id": ev.objective_id, "planet": planet, "pos": ev.pos, "open": True})
+            c["_spots"].append({"id": ev.objective_id, "planet": planet, "pos": ev.pos, "open": True, "done": None})
 
     @staticmethod
-    def _spot_open(c, objective_id, is_open):
+    def _spot_state(c, objective_id, state, t):
         for s in c["_spots"]:
-            if objective_id and s["id"] == objective_id:
-                s["open"] = is_open
+            if objective_id and s["id"] == objective_id and s["open"] is not (state == "active"):
+                s.update(open=state == "active", done=t if state == "complete" else None)
 
     def marker_spot(self, c):
         """Where a contract's work is on a planet, by its markers: {"planet": the code, "pos": (x, y, z) in meters from its
@@ -3057,6 +3071,8 @@ class State:
         return MINOR, "Screenshot %s" % ev.name
 
     def _on_notice(self, ev):
+        if ev.text in (PROPERTY_IN, PROPERTY_OUT):     # plan T1127; the feed has the notice as any other
+            self.trespass = ev.t if ev.text == PROPERTY_IN else None
         withheld = bool(getattr(ev, "withheld", ""))
         for name in getattr(ev, "names", ()) or ():    # a notice worded without a name
             self._learn(name, guess=withheld)

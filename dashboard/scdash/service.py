@@ -110,6 +110,7 @@ from . import ffb as ffblib                                 # plan T693 stage B3
 from . import tradedesk as tradelib                         # plan T943 stage TD2: the trade desk
 from . import hold as holdlib                               # plan T964 stage SW3: the hold, by the log
 from . import daylight as daylightlib                       # plan T1108: day and night on Nyx I
+from . import guildjobs as guildlib                          # plan T1127: the Mercenary Guild jobs' strategy
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
 
@@ -1233,7 +1234,7 @@ def fallback_board(plans, err):
             "plan": {"loaded": plans.plan is not None, "notice": plans.notice, "updated": None, "updated_text": None,
                      "run": None, "run_kind": None},
             "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
-            "picks": pickslib.empty_block(), "last": None, "daylight": None,
+            "picks": pickslib.empty_block(), "last": None, "daylight": None, "guild": None,
             "hands": keyslib.hands_none(),             # stage K4: never null
             "problems": ["service: %s" % err.__class__.__name__]}
 
@@ -1639,7 +1640,8 @@ def page_projection(b):
     parts, and the band (null when it is not drawn) as its cells' words, the four power lamps, the decoys
     and noise figures and whether the speed is a dash (the figure is in `tel`); the alerts as kind:level
     (never their ids, titles or texts), those the user dismissed on the page included (plan DX §5.4);
-    in Mining and Salvage the scan readings' figures; and since stage RC1 the eleven keys of
+    in Mining and Salvage the scan readings' figures; since plan T1127 `guild`, the first guild job's step,
+    its first site's rating and whether the private property's clock runs; and since stage RC1 the eleven keys of
     `contract_projection` (counts, bools and the board's own words, ruling U126) and `run`, whether a
     plan run is current on the board (its `plan.run` not null; never the run's name: check K6 reads
     it; null on a board with no `plan`). Only the board's own words, which the views made from the
@@ -1690,6 +1692,7 @@ def page_projection(b):
     out.update(contract_projection(model))
     plan = b.get("plan")
     out["run"] = plan.get("run") is not None if isinstance(plan, dict) else None
+    out["guild"] = guildlib.projection(b.get("guild"))
     return out
 
 
@@ -1894,7 +1897,7 @@ class Service:
         # Stage FW3: the contract and goods catalogs, built once per run by `_build_catalogs`, each
         # None before that, then as `catalog` ({"bytes", "rev", "error", "took_ms"}); stage AC1 adds the
         # blueprint catalog.
-        self.catalogs = {"contracts": None, "goods": None, "blueprints": None, "shops": None}
+        self.catalogs = {"contracts": None, "goods": None, "blueprints": None, "shops": None, "guild": None}
         self._save_now = False           # a change from the page: save state.json on this turn
         self._save_failing = False       # the last save of state.json raised: retried at the loop's pace only
         self._save_lock = threading.Lock()  # one writer of state.json at a time, never under self._lock
@@ -2254,6 +2257,7 @@ class Service:
         srv.route("GET", "/api/catalog/goods", self._api_catalog_goods, READ)
         srv.route("GET", "/api/catalog/shops", self._api_catalog_shops, READ)
         srv.route("GET", "/api/catalog/blueprints", self._api_catalog_blueprints, READ)
+        srv.route("GET", "/api/guild", self._api_guild, READ)            # plan T1127: the guild jobs' whole strategy
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
             # Stage 4b-C: behind the window's key, and `enter`, where a window trades its ticket for it.
             # Stage S4: registered in every live instance, the switch on or off: while it is off each
@@ -3212,7 +3216,8 @@ class Service:
         for name, make in (("contracts", lambda: catalogslib.build_contracts(ref)),
                            ("goods", lambda: catalogslib.build_goods(ref, names)),
                            ("blueprints", lambda: catalogslib.build_blueprints(ref)),
-                           ("shops", lambda: shoplib.build_shops(ref))):
+                           ("shops", lambda: shoplib.build_shops(ref)),
+                           ("guild", lambda: guildlib.make(ref))):               # plan T1127: `GET /api/guild`
             t0 = time.perf_counter()
             try:
                 data, rev = make()
@@ -3237,6 +3242,11 @@ class Service:
         if c["bytes"] is None:
             return 503, {"error": "the catalog could not be built: %s" % c["error"]}
         return 200, (c["bytes"], "application/json; charset=utf-8", ())
+
+    def _api_guild(self, req):
+        """GET /api/guild: how to open a site and every guild job's strategy, as built at the start, or 503 with why
+        (STATE.md; plan T1127)."""
+        return self._serve_catalog("guild")
 
     def _api_catalog_contracts(self, req):
         """GET /api/catalog/contracts: one row per contract family, as built at the start, or 503 with

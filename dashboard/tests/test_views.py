@@ -330,9 +330,11 @@ class PayloadTest(unittest.TestCase):
                                   "picks", "alerts_dismissed",   # plan DX, stage DX-S
                                   "last",                        # plan T539 §5.8: the closing state (None: no hint)                       # PLAN T277 stage P1
                                   "daylight",                    # plan T1108: day and night on Nyx I (None away from it)
+                                  "guild",                       # plan T1127: the guild jobs' strategy (None with none held)
                                   "hands"})                      # stage K4 (plan T781 §4.7): the service lifts it to the message's top level
         self.assertIsNone(p["readouts"])                 # no stream model given (stage 6b)
         self.assertIsNone(p["daylight"])
+        self.assertIsNone(p["guild"])
         # no keys list given (stage K4): the hands block has every key of §4.7, `context` "none" and the rest null
         self.assertEqual(p["hands"], {"context": "none", "since_s": None, "title": None, "name": None, "head": None,
                                       "keys": None, "groups": None, "total": None})

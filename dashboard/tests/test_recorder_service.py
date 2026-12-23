@@ -798,8 +798,9 @@ class ProjectionKeys(unittest.TestCase):
     AC2a) is not built on this tree."""
 
     def test_eleven_keys_more_than_the_sixteen(self):
-        # and part R's `run` (whether a plan run is current, for check K6: test_recordcheck_k.RunKey)
-        self.assertEqual(set(RC1_KEYS) | {"run"}, recorderlib.PAGE_KEYS - {
+        # and part R's `run` (whether a plan run is current, for check K6: test_recordcheck_k.RunKey) and plan T1127's
+        # `guild` (test_guildjobs)
+        self.assertEqual(set(RC1_KEYS) | {"run", "guild"}, recorderlib.PAGE_KEYS - {
             "view", "auto", "rule", "picked", "state", "where", "ship", "mode", "master", "op", "stale",
             "verified", "balance", "band", "alerts", "clients", "scan"})
         from scdash import views

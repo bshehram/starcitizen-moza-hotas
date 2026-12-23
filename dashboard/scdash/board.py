@@ -57,6 +57,7 @@ or bidi character survives.
 from . import alerts as alertlib
 from . import daylight
 from . import dismiss
+from . import guildjobs
 from . import picks as pickslib
 from . import rules
 from . import views
@@ -98,7 +99,7 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
                    "plan": {"loaded": plan_obj is not None, "notice": notice, "updated": None,
                             "updated_text": None, "run": None, "run_kind": None},
                    "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
-                   "picks": pickslib.empty_block(), "last": None, "daylight": None,
+                   "picks": pickslib.empty_block(), "last": None, "daylight": None, "guild": None,
                    "hands": keyslib.hands_none(),       # stage K4: never null
                    "problems": problems + ["build: %s" % e.__class__.__name__]}
     return _clip(state.scrub(payload))
@@ -193,6 +194,9 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     day, day_ms = _guarded(problems, "daylight", lambda: daylight.block(
         ctx, hints.get("daylight") if isinstance(hints, dict) else None,
         lambda c: (views._contract_id(c), views._contract_title(c))), (None, None))
+    # Plan T1127: the Mercenary Guild jobs' strategy, for the jobs held and at a guild hall; a fault costs it alone (R9).
+    guild = _guarded(problems, "guild", lambda: guildjobs.block(
+        ctx, lambda c: (views._contract_id(c), views._contract_title(c))), None)
     run = current_run(plan_obj)
     # Every worded time switches from "10:24 PM" to "Nov 26, 10:24 PM" at local midnight, so the
     # payload changes then too (stage 3 review).
@@ -224,6 +228,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
         "picks": ctx.picks,
         "last": last,
         "daylight": day,
+        "guild": guild,
         "hands": ctx.hands,                          # stage K4: the service sends it at the message's top level
         "problems": problems,
     }
