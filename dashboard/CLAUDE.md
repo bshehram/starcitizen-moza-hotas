@@ -3224,7 +3224,8 @@ things draw it, all in `web/app.js` under "the daylight clock"; the look is DECI
 - **The panel** is a block `day` that `dayPut()` adds to the view's own (after `footHands`, before `freeBlocks`): Travel after `dest`; Now
   after the last of `top`, `health`, `here`, `mats`, `con`; Combat, Mission and Cargo before `ctl` or `hands`, else last. Travel and Now
   draw the rows as they come and three halls (`dayPick`: the first two not dark and the first dark one, in the service's order). A
-  job's view draws no halls: the large row is the row whose `contracts` holds `model.contract.id`, with that contract's title, then the
+  job's view with no `model.contract` draws them too (on foot they go for Vitals, the last first: `freeFit`'s `is-given`); with one it
+  draws no halls: the large row is the row whose `contracts` holds `model.contract.id`, with that contract's title, then the
   other `job` rows; while a jump is under way, or no row holds the id, the rows as they come; with no row, no panel. A row is never
   known by its `place`: that is null for a spot with no name of its own ("Near Spinebreak Farm"), and two rows may have it so.
 - **Time.** `dayLight(place, now, turn)` is pure: each change comes next at `now + ((ms - now) mod turn)`, a whole turn later at its very ms,

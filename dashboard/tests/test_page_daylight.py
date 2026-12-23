@@ -162,6 +162,12 @@ def cases():
     out["combat"] = ("combat", m, True)
     for v, m in jobs(objectives=11, held=2, window=True).items():
         out[v + "-many"] = (v, m, False)
+    out["combat-none"] = copy.deepcopy(made["combat-none"])                    # a job's view with no contract
+    none = json.loads(json.dumps(TVT.models(TVT.Play(refdata.RefData(Path(refdata.__file__).resolve().parents[1] / "reference")).st)))
+    for v in JOB_VIEWS:
+        none[v]["controls"] = None
+        none[v].pop("free", None)
+        out[v + "-none-foot"] = (v, none[v], False)
     for v, k in SOME.items():
         out[v + "-some"] = (v, jobs(objectives=k, held=2, window=True)[v], False)
     return out
@@ -489,6 +495,17 @@ class Rows(_Page):
             self.assertEqual((alone["lead"], alone["rows"], len(alone["halls"]), alone["word"]), (None, [], 3, None), "no rows: the halls alone")
             self.assertIsNone(self.show(case, block(n, [], halls=[]))["panel"])
 
+    def test_a_jobs_view_with_no_job_has_the_halls(self):
+        """Combat came up by itself on arrival, and the halls were gone (the user, Dec 23): only a contract takes them away."""
+        n = self.now
+        for case in ("combat-none",) + tuple(v + "-none-foot" for v in JOB_VIEWS):
+            with self.subTest(case):
+                self.assertIsNone(self.cases[case][1]["contract"])
+                got, travel = self.show(case, block(n, [w9(n, "here")])), self.show("travel", block(n, [w9(n, "here")]))
+                self.assertEqual(self.names(got), [("You are here", W9, "Prosperous Mission")])
+                self.assertEqual(([r["name"] for r in got["halls"]], got["hallsHead"], got["all"]), ([r["name"] for r in travel["halls"]], travel["hallsHead"], True))
+                self.assertEqual((len(got["halls"]), [r["cut"] for r in got["halls"]]), (3, [False] * 3), "all three are seen in the user's frame")
+
     def test_it_stands_over_the_rigs_controls(self):
         """page.controls "show": after the job's own blocks and before the controls; in Travel still under the destination."""
         n = self.now
@@ -647,6 +664,26 @@ class Room(_Page):
         self.assertEqual(got["free"], ["Vitals"], "with a second job too")
         self.assertAlmostEqual(got["panel"][1], TALL["combat-foot", 2], delta=2)
         self.assertEqual(stays("combat", True)["free"], ["Weapons", "Warning lamps"])
+
+    def test_with_no_job_the_halls_go_for_vitals(self):
+        """On foot in a job's view with no contract: where Vitals stands without the panel's halls, it stands with them, the last hall first to go."""
+        n, given = self.now, set()
+        for tall in range(1920, 1000, -40):
+            self.frame("P-off", tall)
+            for case in tuple(v + "-none-foot" for v in JOB_VIEWS):
+                with self.subTest(case, height=tall):
+                    self.show(case, None)
+                    bare = self.show(case, block(n, [w9(n, "here")], hall=[]))["free"]
+                    self.show(case, None)
+                    got = self.show(case, block(n, [w9(n, "here")]))
+                    gone = [r["cut"] for r in got["halls"]]
+                    self.assertEqual("Vitals" in got["free"], "Vitals" in bare)
+                    self.assertEqual((gone, got["over"]), (sorted(gone), False))
+                    self.assertEqual(got["hallsHead"] is None, all(gone), "the halls' head goes with the last")
+                    if got["free"]:
+                        given.add(sum(gone))
+                    self.sound(got)
+        self.assertTrue({0, 3} <= given, sorted(given))
 
     def test_the_order_things_go_in_as_the_room_shrinks(self):
         """From tall to short: the readings, the halls (the last first, their head with the last), the places, the panel."""

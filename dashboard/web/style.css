@@ -4321,7 +4321,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .day__cnt { color: var(--c-text-3); font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); letter-spacing: 0; text-transform: none; }
 .day__row--hall :is(.day__at, .day__n, .day__v) { font-size: var(--t-s); }
 .day__row--hall .day__s { color: var(--c-text-3); }
-.day__halls:not(:has(> .day__row:not(.is-cut))) { display: none; }
+.day__halls:not(:has(> .day__row:not(.is-cut, .is-given))) { display: none; }
 
 /* figures the clock is not sure of: said in words ("about"), and a step down in color, as the page's old readings are */
 .day--unsure :is(.day__fig b, .day__word b, .day__then b) { color: var(--c-text-2); }
@@ -4347,7 +4347,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 /* wide (landscape, the terminal off): the places on the left, the halls on the right */
 @container view (min-width: 1500px) {
   .day__cols--two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--s-7); align-items: start; }
-  .day__cols--two:not(:has(> .day__halls > .day__row:not(.is-cut))) { grid-template-columns: minmax(0, 1fr); }
+  .day__cols--two:not(:has(> .day__halls > .day__row:not(.is-cut, .is-given))) { grid-template-columns: minmax(0, 1fr); }
   .day__cols--two > .day__halls > .day__hh { margin-top: 0; border-top: 0; min-height: var(--t-3xl); }
 }
 
@@ -4385,7 +4385,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .gj__rate b { align-self: baseline; font-weight: inherit; }
 .gj__prize { flex: none; color: var(--c-text-2); font-size: var(--t-s); white-space: nowrap; }
 .gj__prize b { font-weight: 600; color: var(--c-text); }
-.is-given { display: none; }                               /* a plan's line that made room for Vitals (freeFit) */
+.is-given { display: none; }                               /* a plan's line, or a hall's row, that made room for Vitals (freeFit) */
 /* Contracts' head with the button to the highlights: on the head's own first line, which it makes no taller, so that no row
    of the tracker goes for it. In a narrow region the kinds make room, on two small lines. */
 .gj-head > .gj__all { margin: -6px 0 -6px auto; align-self: center; }

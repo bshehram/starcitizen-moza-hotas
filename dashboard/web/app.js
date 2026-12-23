@@ -1540,8 +1540,9 @@
     return cut(h("section", "", dayHead(d, dayAsk(d)), cols), DAY_CUT.panel);
   }
 
-  /* The view's own blocks with the panel among them. Travel and Now: the block's rows as they come, then three halls. A job's
-     view: the site of the job it shows (the row whose `contracts` holds its id) with that job's title, then the other jobs'
+  /* The view's own blocks with the panel among them. Travel and Now: the block's rows as they come, then three halls; so too a
+     job's view that shows no contract (the user, Dec 23: the halls went when Combat came up by itself on arrival). With one:
+     the site of the job it shows (the row whose `contracts` holds its id) with that job's title, then the other jobs'
      sites, no halls, and nothing without a row; while a jump is under way, or no row holds the id, the rows as they come. */
   function dayPut(name, m, list) {
     if (!dayNow || !DAY_VIEWS.has(name) || !Array.isArray(list)) return list;
@@ -1549,7 +1550,7 @@
     let rows = dayNow.rows;
     const own = c && rows.length && rows[0].why !== "heading" ? rows.find((r) => r.ids.includes(c.id)) : null;
     if (own) rows = [Object.assign({}, own, { job: pkStr(c.title) || own.job })].concat(rows.filter((r) => r.why === "job" && r !== own));
-    const halls = after ? Math.min(DAY_HALLS, dayNow.halls.length) : 0;
+    const halls = after || !roObj(m.contract) ? Math.min(DAY_HALLS, dayNow.halls.length) : 0;
     if (!rows.length && !halls) return list;
     dayShown = rows;
     const d = { body: dayNow.body, trust: dayNow.trust, ask: dayNow.ask, away: !rows.length || rows[0].why !== "here", all: dayNow.halls.length > halls,
@@ -1900,7 +1901,8 @@
      size and their lines, in the middle of the room that is left.
      **On foot a guild job makes room for Vitals** (plan T1127, R14): where Vitals does not fit beside the job's panel, the
      contract card's record line (it says less than the panel) and then the plan's lines (`data-give`, gjPlan), the last first,
-     are hidden (`is-given`) until it does; where that does not help they all stay.
+     are hidden (`is-given`) until it does; where that does not help they all stay. In a job's view with no contract the
+     daylight panel's halls go for it the same way, the last first (Vitals stays there: the user, Dec 23).
      **No flicker**: the decision stands until the view's shape moves (its name, its region's size, its own blocks' data,
      the free nodes); a block that was not drawn at the last one must fit with 48 px to spare (`.is-back`'s margin, for
      the measure alone). */
@@ -1947,8 +1949,9 @@
       return false;
     };
     const first = () => { if (overflows()) return false; at = place(); return put(nodes[0]); };
-    const give = free[0][0] !== FREE + "vitals" || !host.blocks.has("gj") ? []
-      : Array.from(ui.host.querySelectorAll(".contract__brief")).concat(Array.from(ui.host.querySelectorAll("[data-give]")).reverse());
+    const q = (s) => Array.from(ui.host.querySelectorAll(s)).reverse();
+    const give = free[0][0] !== FREE + "vitals" ? [] : host.blocks.has("gj") ? q(".contract__brief").concat(q("[data-give]"))
+      : GJ_JOB_VIEWS.has(host.name) ? q(".day__row--hall") : [];
     let on = first();
     for (const n of on ? [] : give) { n.classList.add("is-given"); on = first(); if (on) break; }
     if (on) for (const n of nodes.slice(1)) { if (!put(n)) break; } else back();

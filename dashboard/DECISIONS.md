@@ -1736,6 +1736,8 @@ panel in Travel, Now and the job's view; and the two buttons that tell the clock
 *Turned down:* the panel as a list of words alone; the strip's word beside the place's name (it cut long names); the three best
 halls in a job's view (neither Vitals nor Surroundings had room). *Ours, open to change:*
 - in a job's view the large row is that job's site, and the place the user stands at is not said again (the strip has it);
+- a job's view with no contract has the three halls, as Travel has: Combat came up by itself on arrival and the halls were gone (the user, Dec 23, about 3:01 PM: "i liked it
+  showing the daylight times in all the other places too and then it just compressed" **[told]**). "No halls" is for a job; Vitals still goes first;
 - a hall counts as "in light" in dusk and dawn too, until it is dark;
 - a checked clock says "Checked, right to about 3 min"; the service's whole sentence is the text's title (it is too long beside
   the two buttons);
