@@ -395,9 +395,10 @@ def halls(sites, key, now, shift):
     return sorted((r for r, _ in out), key=order), min((u for _, u in out if u), default=None)
 
 
-def ask(sites, place, now, shift):
-    """({"place", "options"} or None, when that changes in ms): the changes the page may ask about here, each from ASK_S
-    before it to ASK_S after it (R10)."""
+def ask(sites, place, now, shift, told=()):
+    """({"place", "options", "noted"} or None, when that changes in ms): the changes the page may ask about here, each from
+    ASK_S before it to ASK_S after it (R10). `noted`: {an offered change: the ms it was last told for here}, for AGAIN_S, as
+    long as `Sightings.had` takes it for the same one; `told`: [(place, change, ms)], pressed or told to Claude."""
     s = sites.by_place[place]
     body, now_ms, options, edges = sites.bodies[s.body], math.floor(now * 1000.0), [], []
     for name, angle in (s.angles or {}).items():
@@ -409,12 +410,18 @@ def ask(sites, place, now, shift):
             if start <= now_ms < end:
                 options.append((ms, name))
             edges += [e for e in (start, end) if e > now_ms]
-    return {"place": place, "options": [n for _, n in sorted(options)]} if options else None, min(edges, default=None)
+    names, noted, again = [n for _, n in sorted(options)], {}, int(AGAIN_S * 1000)
+    for where, saw, ms in told:
+        if where == place and saw in names and abs(now_ms - ms) < again:
+            noted[saw] = max(ms, noted.get(saw, ms))
+    edges += [ms + again for ms in noted.values()]
+    return {"place": place, "options": names, "noted": noted} if names else None, min(edges, default=None)
 
 
 def block(ctx, hint, named):
     """`board.daylight` and the ms it holds until: ({...}, ms), or (None, None) where it has nothing to say (R1).
-    `hint`: the service's {"clocks": {body: judge()}, "ask": may the page ask}, or None: the clock with nothing seen.
+    `hint`: the service's {"clocks": {body: judge()}, "ask": may the page ask, "told": as `ask` takes it}, or None: the
+    clock with nothing seen.
     `named`: a contract's (id, title) as the views send them."""
     st = ctx.state
     sites = ctx.ref.day_sites(st.names)
@@ -430,7 +437,9 @@ def block(ctx, hint, named):
     hint = hint if isinstance(hint, dict) else {}
     clock = (hint.get("clocks") or {}).get(key) or judge((), sites, key, st.session["build"])
     shift, at = clock["shift"], here(st, sites)
-    rows, seen, until = [], set(), []
+    rows, seen, until, at_site = [], set(), [], {}
+    for c, p in work:                                        # every contract whose site a row is, whatever the row's why
+        at_site.setdefault(p, []).append(named(c)[0])
     for why, place, c in [("heading", to, None), ("here", at, None)] + [("job", p, c) for c, p in work]:
         if place is None or place in seen or sites.by_place[place].body != key or len(rows) >= MAX_ROWS:
             continue
@@ -439,10 +448,10 @@ def block(ctx, hint, named):
         if why == "here" and (sites.by_place[place].town or {}).get("map"):
             r["name"] = "Near " + r["name"]                 # the log says the town, not which of its sites
         cid, title = named(c) if c else (None, None)
-        rows.append(dict(r, why=why, job=title, contract=cid))
+        rows.append(dict(r, why=why, job=title, contract=cid, contracts=at_site.get(place, [])))
         until.append(holds)
     all_halls, holds = halls(sites, key, ctx.now, shift)
-    asked, edge = ask(sites, at, ctx.now, shift) if at in seen and hint.get("ask") is True else (None, None)
+    asked, edge = ask(sites, at, ctx.now, shift, hint.get("told") or ()) if at in seen and hint.get("ask") is True else (None, None)
     body = sites.bodies[key]
     return {"body": body["name"], "turn_min": round(body["hours"] * 60.0, 1), "trust": trust(clock, ctx.tz),
             "rows": rows, "halls": all_halls, "ask": asked}, min((x for x in until + [holds, edge] if x), default=None)

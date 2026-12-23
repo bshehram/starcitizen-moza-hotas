@@ -346,6 +346,32 @@ class TheBoard(unittest.TestCase):
         self.assertEqual({r["contract"] for r in got["daylight"]["rows"]}, {JOB_A, "title:Clear the Board"})
         self.assertEqual(got["model"]["contract"]["id"], "title:Clear the Board")
 
+    def test_every_contract_of_a_site_finds_its_row(self):
+        """Two jobs at one site share a row, and a job's site can be where the user is or goes: the ids are on it still."""
+        log = Log()
+        log.move(10, tp.LEVSKI)
+        log.job(12, JOB_A, "Clear the Board", "Go to Spinebreak Farm")
+        log.job(16, JOB_B, "Clear the Farm", "Report in at Spinebreak Farm")
+        rows = log.day(20)["rows"]
+        self.assertEqual([(r["place"], r["why"], sorted(r["contracts"])) for r in rows], [(FARM, "job", sorted([JOB_A, JOB_B]))])
+        log.at(30, W9_CODE)
+        log.to(110, FARM_CODE, "900000000150")
+        rows = {r["why"]: r for r in log.day(120)["rows"]}
+        self.assertEqual((sorted(rows["heading"]["contracts"]), rows["here"]["contracts"]), (sorted([JOB_A, JOB_B]), []))
+
+    def test_a_button_says_it_was_noted_for_twenty_minutes(self):
+        body, w9 = SITES.bodies["nyx-i"], SITES.by_place[W9]
+        t = daylight.near(body, w9, "sunset", SUNSET)
+        ms = int(t * 1000)
+        told = [(W9, "sunset", ms - 5000), (W9, "sunset", ms), (FARM, "dark", ms), (W9, "lamp_on", ms), (W9, "sunrise", ms)]
+        got, edge = daylight.ask(SITES, W9, t + 60, 0.0, told)
+        self.assertEqual((got["noted"], got["options"]), ({"sunset": ms}, ["sunset", "dark"]))
+        early = [(W9, "sunset", ms - 600000)]                      # told ten minutes before the clock's own sunset
+        got, edge = daylight.ask(SITES, W9, t + 60, 0.0, early)
+        self.assertEqual((got["noted"], edge), ({"sunset": ms - 600000}, min(edge, ms + 600000)))
+        self.assertLessEqual(daylight.ask(SITES, W9, t + 599, 0.0, early)[1], ms + 600000, "the page hears when it is over")
+        self.assertEqual(daylight.ask(SITES, W9, t + 600.5, 0.0, early)[0]["noted"], {})
+
     def test_the_longest_name_that_stands_whole(self):
         self.assertEqual(SITES.told("Go to Spinebreak Farm")[1], FARM)
         self.assertEqual(SITES.told("clear SPINEBREAK FARM, then leave")[1], FARM)
@@ -556,7 +582,7 @@ class TheService(unittest.TestCase):
         self.turn(svc)
         self.assertEqual(self.post(svc, {"saw": "sunset"})[0], 400, "nothing was asked yet")
         svc._update_board(self.now)
-        self.assertEqual(svc.board["daylight"]["ask"], {"place": W9, "options": ["sunset", "dark"]})
+        self.assertEqual(svc.board["daylight"]["ask"], {"place": W9, "options": ["sunset", "dark"], "noted": {}})
         for bad in ({}, {"saw": "sunrise"}, {"saw": "lamp_on"}, {"saw": 5}, {"saw": ["sunset"]}, {"saw": "sunset", "t": 5}, []):
             self.assertEqual(self.post(svc, bad)[0], 400, bad)
         self.assertEqual(self.lines(), [])
@@ -565,6 +591,7 @@ class TheService(unittest.TestCase):
         self.assertEqual((st, got["ok"], got["had"]), (200, True, False))
         self.assertEqual(self.lines(), [seen("sunset", self.now, by="page")])
         self.assertEqual(svc.board["daylight"]["trust"]["state"], "checked", "the answer's board has it")
+        self.assertEqual(svc.board["daylight"]["ask"]["noted"], {"sunset": self.lines()[0]["t"]}, "and says it is noted")
         self.now += 1100
         st, got = self.post(svc, {"saw": "sunset"})
         self.assertEqual((st, got["had"], len(self.lines())), (200, True, 1))

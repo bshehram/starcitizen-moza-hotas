@@ -572,10 +572,11 @@ counts down by itself, and `next_change_ms` never lies past the next change of a
 | `trust` | `{"state", "text", "err_min"}`: `checked` ("Sunrise seen Dec 23: right to about 3 min"), `worked_out` ("Worked out, right to about 8 min"), `unchecked` (no sighting since a patch; 30 min) or `doubtful` ("LAMP went on twice in its daylight") |
 | `rows` | At most 8, no place twice, in this order: `why` `heading` (the quantum target), `here`, `job` (the active contracts, the most recently touched first; the site is the longest outpost name that stands whole in one of its objectives) |
 | `halls` | The body's guild halls (25 on Nyx I): those with light first, the most of it left at the top, then the dark ones, the first to get light at the top. Light: any state but `dark`, until the change `dark` |
-| `ask` | `{"place", "options"}` or null: the changes the page may ask about, from 15 min before to 15 min after each, only where the user is; never in a replay |
+| `ask` | `{"place", "options", "noted"}` or null: the changes the page may ask about, from 15 min before to 15 min after each, only where the user is; never in a replay. `noted`: `{"sunset": ms}`, the offered changes already told for this place (pressed or `sun saw`), for 20 min: a press in that time saves nothing new |
 
-A hall is `{"place", "name", "sub", "state", "next", "next_ms", "then", "then_ms", "changes"}`; a row has `why`, `job` and
-`contract` too. `state`: `day`, `dusk`, `dark` or `dawn`, null when the place's position is not known. The changes are
+A hall is `{"place", "name", "sub", "state", "next", "next_ms", "then", "then_ms", "changes"}`; a row has `why`, `job`,
+`contract` and `contracts` too: `contracts` holds the ids of all active contracts whose site the row is, whatever its `why`
+(two jobs at one site share a row), and a job view finds its row by it. `state`: `day`, `dusk`, `dark` or `dawn`, null when the place's position is not known. The changes are
 `sunrise` and `sunset` (the sun at the horizon), `light` and `dark` (12 degrees under it). `changes` is the next one of each,
 `[["sunset", ms], ...]`, in order; one that does not happen at the place is left out. `next` and `then` are its first two. At
 the very ms of a change the state is the new one. `sub` is the place's town, or its region. `here` is the place itself, else
@@ -594,7 +595,7 @@ never in a replay or while the log is caught up) leaves a line only when the clo
 on an unchecked build more than 3 degrees down: two of the first at least 10 min apart since the last sighting make the
 clock `doubtful`, two of the second `worked_out`.
 
-`hints["daylight"]` is `{"ask": bool, "clocks": {body: daylight.judge()}}` or None; `status.daylight` is
+`hints["daylight"]` is `{"ask": bool, "clocks": {body: daylight.judge()}, "told": [(place, change, ms)]}` or None; `status.daylight` is
 `{"sightings", "skipped", "clocks"}`. The session recording gets a `svc` line "universe clock" with `off_ms`, the game's
 universe clock less the real one, once a recording and again when it moved by more than 5 s.
 

@@ -6904,7 +6904,8 @@ class Service:
             clocks = {key: daylightlib.judge(self._dl.lines, sites, key, change) for key in sites.bodies}
         except Exception:                              # noqa: BLE001 - costs the clock, never the board
             self._error("judging the daylight clock")
-        self.board_hints["daylight"] = None if clocks is None else {"ask": self.mode == "live", "clocks": clocks}
+        told = [(x["place"], x["saw"], x["t"]) for x in self._dl.lines[-50:] if x["saw"] in daylightlib.CHANGES]
+        self.board_hints["daylight"] = None if clocks is None else {"ask": self.mode == "live", "clocks": clocks, "told": told}
         self._dl_key = (self._dl.version, change)
 
     def _dl_add(self, sites, now, place, saw, by):
