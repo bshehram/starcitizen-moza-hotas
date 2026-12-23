@@ -176,6 +176,8 @@ class TheSightings(unittest.TestCase):
         self.assertEqual(got["saw"], "sunset", "the one that counts names the trust")
         two = self.judge(lines[0], lines[2])
         self.assertAlmostEqual(two["shift"], (5 + 24) / 16 / (2 / 16 + 1 / 25), delta=0.01, msg="of two neither is the wild one")
+        apart = self.judge(seen("sunrise", SUNRISE - 300), lines[2])
+        self.assertAlmostEqual(apart["shift"], (-5 + 24) / 16 / (2 / 16 + 1 / 25), delta=0.01, msg="nor with 29 minutes between them")
 
     def test_the_weights_the_far_ones_and_the_newest_six(self):
         got = self.judge(seen("light", daylight.near(NYX_I, SITES.by_place[W9], "light", SUNRISE) - 300))
@@ -404,6 +406,20 @@ class TheJobs(unittest.TestCase):
         log.marker(40, JOB_A, (9227.5, 5550.3, 575.3), "o9", zone="900000000072")          # near the town: its own frame
         self.assertEqual(self.rows(log), [(FARM, "Spinebreak Farm")], "the planet's stays")
 
+    def test_words_alone_the_longest_name_and_never_a_towns(self):
+        log = farmland()
+        log.job(20, JOB_A, "Clear Them Out", "Go to Raven's Lab", "Report in at Spinebreak Farm")
+        self.assertEqual(self.rows(log), [(FARM, "Spinebreak Farm")])
+        log = farmland()
+        log.job(20, JOB_A, "Clear Them Out", "Go to Prosperous Mission")
+        self.assertIsNone(log.day(100), "a town is not a site")
+
+    def test_a_marker_written_again_after_a_relog_is_one_spot(self):
+        log = farmland()
+        log.camp(JOB_A, off(FARM, 2400.0))
+        log.marker(40, JOB_A, off(FARM, 2400.0), "p0")
+        self.assertEqual([s["id"] for s in log.state.contracts[JOB_A]["_spots"]], ["p0"])
+
     def test_the_row_follows_the_newest_marker_of_what_is_left_to_do(self):
         log = farmland()
         farm, lab = (SITES.by_place[p].at for p in (FARM, "raven-s-lab"))
@@ -622,6 +638,13 @@ class TheBoard(unittest.TestCase):
             for h in got:
                 self.assertEqual([n for n, _ in h["changes"]][:2], [h["next"], h["then"]])
 
+    def test_the_ground_left_is_no_place_any_more(self):
+        log = Log()
+        log.at(30, W9_CODE)
+        self.assertEqual(log.day(100)["body"], "Nyx I")
+        log.state.location["left"] = log.state.session["start"] + 105
+        self.assertIsNone(log.day(110))
+
     def test_the_board_is_built_again_at_the_first_change_of_any_of_them(self):
         log = Log()
         log.to(30, W9_CODE)
@@ -669,12 +692,14 @@ class TheBoard(unittest.TestCase):
         """Its middle is up to 6 minutes of sun from its sites: the row stays, and what is seen there is held against nothing."""
         log = Log()
         log.storage(10, "nyx1")
-        region, town = (next(s for s in SITES.by_place.values() if s.name == n) for n in ("Keern Region", "Vera Rest"))
+        region = next(s for s in SITES.by_place.values() if s.name == "Keern Region")
+        town = next(s for s in SITES.by_place.values() if s.kind == "settlement" and s.angles and not (s.town and s.town["map"]))
         start = log.state.session["start"]
-        for s, name, asks in ((region, "Keern Region", False), (town, "Near Vera Rest", True)):
+        for s, name, asks in ((region, "Keern Region", False), (town, "Near " + town.name, True)):
             code = next(c for c, e in tp.NAMES.table.items() if e.get("place") == s.place and "local" in e)
             t = daylight.near(NYX_I, s, "sunset", start + 9000)
-            ground = {"at": None, "town": code if asks else None, "region": None if asks else code}
+            ground = {"planet": "nyx1", "at": None, "town": code if asks else None, "region": None if asks else code, "in_town": asks,
+                      "site": False, "t": start}                     # State.ground_now's shape
             with mock.patch.object(log.state, "ground_now", lambda g=ground: g):
                 got = log.day(t - start, clocks())
                 self.assertEqual((daylight.here(log.state, SITES), daylight.stands(log.state, SITES)), (s.place, s.place if asks else None))
@@ -862,6 +887,13 @@ class TheService(unittest.TestCase):
 
     def post(self, svc, body):
         return svc._api_daylight(types.SimpleNamespace(json=body))
+
+    def test_no_build_known_no_line(self):
+        svc = self.service()
+        self.turn(svc)
+        self.log.state.session["build"] = None
+        self.assertFalse(svc._dl_add(SITES, self.now, W9, "sunset", "page"))
+        self.assertEqual(self.lines(), [])
 
     def test_the_button(self):
         svc = self.service()
