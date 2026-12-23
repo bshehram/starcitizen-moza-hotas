@@ -25,7 +25,7 @@ import scdash_testlib as lib  # noqa: E402,F401  (the browser tripwire)
 import test_daylight as td  # noqa: E402
 import test_place_numbers as tp  # noqa: E402
 import test_service_helpers  # noqa: E402,F401  (it switches the actions step off)
-from scdash import board, config, guildjobs, recorder, recordread, service  # noqa: E402
+from scdash import board, config, daylight, guildjobs, recorder, recordread, service  # noqa: E402
 from scdash.events import EventParser  # noqa: E402
 from scdash.refdata import RefData  # noqa: E402
 from scdash.server import READ  # noqa: E402
@@ -49,12 +49,14 @@ def site(size, turrets, open=5, generators=0, rate=GREEN, **kw):
 
 TABLE = {
     "_meta": {"build": "x"}, "fire_s": 9, "late_s": 17, "tip": "A bad site: drop it.",
-    "opening": {"title": "Opening a site with turrets", "lines": ["Stop at Entering Private Property."], "turrets": {"8": "Leave"}},
+    "opening": {"title": "Opening a site with turrets", "lines": ["Stop at Entering Private Property."], "turrets": {"8": {"do": "Leave", "reach": "2,916 m"}}},
+    "standing": "For standing: Put a Stop to.",
     "jobs": [
         job("chase-down", "Chase Down", ["CB_MG_G_Eckhart_Locate-KillHVT_H"], prize="EE16 16x scope",
-            steps=[("terminal", ["S"]), ("target", ["L", "XL"])], board={"text": "Second choice:", "names": ["Ratbag's Mine"], "rated": ["yellow"]}),
+            steps=[("terminal", ["S"]), ("target", ["L", "XL"])], how=["Small first.", "Then large."],
+            board={"go": "Nearly any small site", "harder": ["Ratbag's Mine"], "leave": "An M8"}),
         job("generator-strike", "Generator Strike", ["CB_MG_R_Hockrow_Sabotage_Generators_Single_H"], prize="Stoic Suppressor2",
-            steps=[("generators", ["L", "XL"])], board={"text": "Take it only at", "names": ["Diablo's Quarters", "Killjoy Habs"], "rated": ["green"]}),
+            steps=[("generators", ["L", "XL"])], board={"go": ["Diablo's Quarters", "Killjoy Habs"]}),
         job("crash-the-party", "Crash the Party", ["CB_MG_R_Eckhart_MultiKillHVT_M"], prize="Demeco LMG", steps=[("target", ["M"])]),
         job("track-down", "Track Down", ["CB_MG_L_Eckhart_Locate-KillHVT_E"], "ok", [("terminal", ["S"]), ("target", ["XS", "S", "M"])]),
         job("put-a-stop", "Put a Stop to", ["CB_MG_R_Eckhart_KillHVT_M"], "ok", [("target", ["M"])]),
@@ -81,6 +83,10 @@ REF = ref_of(TABLE)
 
 def utc(text):
     return datetime.fromisoformat("2026-12-" + text).replace(tzinfo=timezone.utc).timestamp()
+
+
+def lit(place, now, shift=0.0):
+    return daylight.light(td.NYX_I, SITES.by_place[place], now, shift)[0]
 
 
 def guild(state, now, user=None, game=True):
@@ -165,11 +171,32 @@ class TheSitesOfAJob(unittest.TestCase):
                       "take": "yes", "prize": "Demeco LMG", "why": None, "step": "target", "rule": "Rule of target",
                       "plan": ["target 1", "target 2", "target 3", "target 4"],
                       "sites": [{"place": place, "name": name, "sub": "Last County", "at": False, "rate": "green",
-                                 "turrets": [["FOS-M3", 1], ["FOS-M1", 1]], "generators": 0, "open": n, "note": None}
+                                 "turrets": [["FOS-M3", 1], ["FOS-M1", 1]], "generators": 0, "open": n, "note": None,
+                                 **lit(place, utc("23T20:13:39"))}
                                 for place, name, n in (("liberated-fort-elias", ELIAS, 24),
                                                        ("moraine-depot-of-dedication-vi", DEDICATION, 20))]}],
             "more": 0, "clock": None, "hall": None})
-        self.assertEqual(s.guild("23T20:16:30"), got)               # tracked now: the same sites, by marker and by text
+        self.assertEqual(short(s.guild("23T20:16:30")), short(got))  # tracked now: the same sites, by marker and by text
+
+    def test_the_light_at_each_site(self):
+        """As a row of `board.daylight`, by the same clock, and the board is built again when the first of them changes."""
+        state = Sample("two_targets.log").at("23T20:24:00")
+        now, hint = utc("23T20:24:00"), td.clocks(shift=7.0)
+        got = board.build(state, None, None, now, True, td.PST, hints={"daylight": hint})
+        sites, keys = got["guild"]["jobs"][0]["sites"], ("state", "next", "next_ms", "then", "then_ms", "changes")
+        self.assertEqual([{k: s[k] for k in keys} for s in sites], [lit(s["place"], now, 7.0) for s in sites])
+        self.assertNotEqual(sites[0]["next_ms"], sites[1]["next_ms"])
+        self.assertNotEqual(sites[0]["next_ms"], lit(sites[0]["place"], now)["next_ms"])
+        row = next(r for r in got["daylight"]["rows"] if r["contract"])
+        self.assertEqual({k: row[k] for k in keys}, {k: next(s for s in sites if s["place"] == row["place"])[k] for k in keys})
+        first = min(s["next_ms"] for s in sites)
+        self.assertLessEqual(got["next_change_ms"], first)
+        with mock.patch.object(board.daylight, "block", return_value=(None, None)):
+            alone = board.build(state, None, None, now, True, td.PST, hints={"daylight": hint})
+        self.assertEqual(alone["next_change_ms"], first)
+        away = types.SimpleNamespace(body="nyx-i", angles=None, lon=None, lat=None)
+        ctx = types.SimpleNamespace(state=state, now=now)
+        self.assertEqual(guildjobs._light(ctx, SITES, away, {}), (dict(dict.fromkeys(keys), changes=[]), None))
 
     def test_open_until_go_to_is_done_then_at(self):
         s = Sample("one_target.log")
@@ -390,11 +417,11 @@ class AtAHall(unittest.TestCase):
         self.assertEqual(got, {"jobs": [], "more": 0, "clock": None, "hall": {
             "name": "Covalex Center W9IG05",
             "jobs": [{"id": "chase-down", "name": "Chase Down", "prize": "EE16 16x scope", "what": "What it is.",
-                      "text": "Second choice:", "names": ["Ratbag's Mine"]},
+                      "go": "Nearly any small site", "harder": ["Ratbag's Mine"], "leave": "An M8"},
                      {"id": "generator-strike", "name": "Generator Strike", "prize": "Stoic Suppressor2", "what": "What it is.",
-                      "text": "Take it only at", "names": ["Diablo's Quarters", "Killjoy Habs"]},
+                      "go": ["Diablo's Quarters", "Killjoy Habs"], "harder": [], "leave": None},
                      {"id": "crash-the-party", "name": "Crash the Party", "prize": "Demeco LMG", "what": "What it is.",
-                      "text": None, "names": []}],
+                      "go": None, "harder": [], "leave": None}],
             "leave": ["Crash the Party", "Ferret Out"], "tip": "A bad site: drop it."}})
         log.take(101, JOBS[0], "CB_MG_R_Hockrow_Sabotage_Generators_Single_H", "Generator Strike", "killjoy-habs")
         got = log.guild(102)
@@ -447,6 +474,8 @@ class TheTable(unittest.TestCase):
         table["jobs"][0]["take"] = "maybe"
         table["jobs"][1]["steps"][0]["kind"] = "swim"
         table["jobs"][3]["steps"][0]["plan"] = "one line"
+        table["jobs"][5]["board"] = {"go": 3}
+        table["opening"]["turrets"]["6"] = "Leave"
         table["jobs"].append("x")
         table["jobs"].append(job("late", "Late", ["CB_MG_R_Eckhart_KillHVT_M"]))              # a record name that is taken
         table["sites"]["killjoy-habs"]["turrets"] = 3
@@ -455,7 +484,8 @@ class TheTable(unittest.TestCase):
         got = ref.guild_jobs()
         self.assertIs(ref.guild_jobs(), got)
         self.assertEqual(ref.loaded, ["guild_jobs"])
-        self.assertEqual([j["id"] for j in got["jobs"]], ["crash-the-party", "put-a-stop", "cease", "crash-the-party-2", "ferret-out"])
+        self.assertEqual([j["id"] for j in got["jobs"]], ["crash-the-party", "put-a-stop", "crash-the-party-2", "ferret-out"])
+        self.assertEqual(got["opening"]["turrets"], TABLE["opening"]["turrets"])
         self.assertEqual(guildjobs.job_for(got, "CB_MG_R_Eckhart_KillHVT_M")["id"], "put-a-stop")
         self.assertIsNone(guildjobs.job_for(got, "Crash the Party"))
         self.assertEqual(sorted(set(TABLE["sites"]) - set(got["sites"])), ["killjoy-habs"])
@@ -491,11 +521,12 @@ class InTheService(unittest.TestCase):
         status, (data, kind, _) = route(None)
         doc = json.loads(data)
         self.assertEqual((status, kind), (200, "application/json; charset=utf-8"))
-        self.assertEqual(sorted(doc), ["jobs", "opening", "rev"])
-        self.assertEqual(doc["opening"], TABLE["opening"])
+        self.assertEqual(sorted(doc), ["jobs", "opening", "rev", "standing"])
+        self.assertEqual((doc["opening"], doc["standing"]), (TABLE["opening"], TABLE["standing"]))
         self.assertEqual([j["id"] for j in doc["jobs"]], [j["id"] for j in TABLE["jobs"]])
         want = {k: v for k, v in TABLE["jobs"][0].items() if k != "match"}
-        self.assertEqual(doc["jobs"][0], dict(want, why=None, board={"text": "Second choice:", "names": ["Ratbag's Mine"]}))
+        self.assertEqual(doc["jobs"][0], dict(want, why=None))
+        self.assertEqual([j["how"] for j in doc["jobs"][:2]], [["Small first.", "Then large."], []])
         self.assertEqual(guildjobs.make(ref_of(TABLE)), (data, doc["rev"]))
         other = copy.deepcopy(TABLE)
         other["jobs"][0]["what"] = "Another thing."

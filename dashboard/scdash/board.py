@@ -195,12 +195,14 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
         ctx, hints.get("daylight") if isinstance(hints, dict) else None,
         lambda c: (views._contract_id(c), views._contract_title(c))), (None, None))
     # Plan T1127: the Mercenary Guild jobs' strategy, for the jobs held and at a guild hall; a fault costs it alone (R9).
-    guild = _guarded(problems, "guild", lambda: guildjobs.block(
-        ctx, lambda c: (views._contract_id(c), views._contract_title(c))), None)
+    guild, guild_ms = _guarded(problems, "guild", lambda: guildjobs.block(
+        ctx, hints.get("daylight") if isinstance(hints, dict) else None,
+        lambda c: (views._contract_id(c), views._contract_title(c))), (None, None))
     run = current_run(plan_obj)
     # Every worded time switches from "10:24 PM" to "Nov 26, 10:24 PM" at local midnight, so the
     # payload changes then too (stage 3 review).
-    nxt = [t for t in (t_next, a_next, next_midnight(now, tz), day_ms and day_ms / 1000.0) if t is not None]
+    nxt = [t for t in (t_next, a_next, next_midnight(now, tz), day_ms and day_ms / 1000.0,
+                       guild_ms and guild_ms / 1000.0) if t is not None]
     since = ctx.hands.get("since_s") if ctx.hands.get("context") == "tool" else None
     if isinstance(since, int):                     # stage K4: a held tool stops counting after HELD_MAX_S
         nxt.append(now + max(1.0, keyslib.HELD_MAX_S - since + 1))
