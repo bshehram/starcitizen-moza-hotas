@@ -51,6 +51,10 @@ Writes these files next to this script:
                     the modules to fit (one for each of the laser's slots), the sets to change to when a rock reads impossible (each with how
                     much heavier a rock it breaks) and a gadget note, from the rule in mining.hand.json (plan
                     T544); the reach in rock mass is computed and unproven (`mass_proven`)
+  daylight.json     per body that turns, what a clock of its day and night needs (plan T1108): the hours of one
+                    turn and the direction of the star's light from the game's files, and the angle a turn
+                    starts from, which no game file gives, from daylight.hand.json (credited there). Nyx I
+                    alone today: no other body's places have a longitude in locations.json
 
 and one into dashboard/data/reference/ (git-ignored, see PRICES_WHY):
 
@@ -96,6 +100,7 @@ parses them (`card_bytes`); a comment, other code or another field of a row move
 likewise only what controls.json reads (`rig_bytes`: each row's id, its actions' part, map and
 action, its jobs' press and actions), and in controls.json's hash alone (`table_inputs`): a moved
 action makes that table stale and no other; a status, a disc or rig.json's own _meta moves nothing.
+daylight.hand.json likewise counts in daylight.json's hash alone.
 tests/test_reference.py fails when a committed table's `_meta.inputs` is stale, without running this
 script.
 
@@ -137,11 +142,11 @@ SYSTEM_ROOTS = ('Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socp
                 'Data\\ObjectContainers\\PU\\system\\nyx\\nyxsystem.socpak')
 GROUND_TEXTURES = ('_geo_soil_type.dds', '_elev.dds')     # a ground planet's two maps (`find_ground_ores`)
 OUTPUTS = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops',
-           'briefs', 'law', 'prices', 'stock', 'mining', 'ship_weapons')
+           'briefs', 'law', 'prices', 'stock', 'mining', 'ship_weapons', 'daylight')
 MAIN_MAP = {'locations': 'locations', 'resources': 'resources', 'ores': 'ores', 'salvage': 'pieces',
             'refineries': 'stations', 'controls': 'modes', 'ships': 'ships', 'contracts': 'contracts', 'shops': 'shops',
             'briefs': 'contracts', 'law': 'infractions', 'prices': 'commodities', 'stock': 'goods',
-            'mining': 'ores', 'ship_weapons': 'weapons'}
+            'mining': 'ores', 'ship_weapons': 'weapons', 'daylight': 'bodies'}
 SOURCES = {
     'game': 'Read from the installed game files for this build: Data\\Game2.dcb records, '
             'Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) '
@@ -902,6 +907,87 @@ def build_ground(game, locs, ents, rocks):
         out[rec['code']] = {'mix': '%s resourceDistributions' % (p['texture'].rsplit('/', 1)[-1] + '.ale'),
                             'rocks': mix, 'ground': {'grounds': grounds, 'sea': r3(sea), 'towns': by_town}}
     return out
+
+
+# =========================================================================== day and night (plan T1108)
+# Whether a place has the sun needs four figures of its body. Three are the game's [game]: the hours one turn takes
+# (`fRotationSpeed`, in the `General` part of the body's own file, <body>.ale: a chunk file of JSON), where the body
+# stands in its system, and where the star's light stands (the SunLight entity of the star's container). A body
+# turns about its own z axis, so only the direction from the body to the light counts, in the system's frame. The
+# fourth, the angle a turn starts from, is in no game file we know of. Bodies with the same hours turn together
+# [ref, VerseTime's angles; T1108], so daylight.hand.json gives it by the hours, with its source.
+DAYLIGHT_SYSTEMS = ('nyxsystem',)       # the systems read: only Nyx I's places have a `local` in locations.json
+SUN_CLASS = 'SunLight'
+
+
+def own_ale(game, pak):
+    """The file a container keeps for itself, <container>.ale, unpacked (a planet's or a star's); None without one."""
+    base, inner = game.arc.socpak_files(pak)
+    ale = (inner or {}).get(pak.rsplit('\\', 1)[-1][:-len('.socpak')] + '.ale')
+    return game.arc.socpak_read(base, ale) if ale else None
+
+
+def sun_place(blob):
+    """Where the star's light stands in its own container, in meters: the `Pos` of the SunLight entity in a star's
+    .ale, a chunk file that holds its entities as CryXmlB. An entity with no `Pos` stands at the center. None when
+    the file has no such entity."""
+    at = (blob or b'').find(b'CryXmlB')
+    if at < 0:
+        return None
+    for e in gamedata.cryxml_to_tree(blob[at:]).iter('Entity'):
+        if e.get('EntityClass') == SUN_CLASS:
+            return _floats(e.get('Pos'), 3, (0.0, 0.0, 0.0))
+    return None
+
+
+def sun_of(game, ents, i):
+    """Where the light entity `i` turns under stands, in the system's frame: that of the nearest container above it
+    that has one, turned and moved as that container is. None when none has."""
+    p = ents[i]['parent']
+    while p is not None:
+        e = ents[p]
+        at = sun_place(own_ale(game, e['pak']))
+        if at is not None:
+            r = _qrot(e['grot'], at)
+            return tuple(a + b for a, b in zip(e['gpos'], r))
+        p = e['parent']
+    return None
+
+
+def build_daylight(game, ents, place_of, starts):
+    """({place id: its row}, {name: why it has none}) of the bodies of DAYLIGHT_SYSTEMS, from `ents` (walk_hierarchy)
+    and `starts` (daylight.hand.json: the start angle by the hours of a turn). `place_of(entity)` gives a body's
+    locations.json entry. A body with no start angle for its hours gets no row: an angle is never guessed."""
+    bodies, left_out, seen = {}, {}, set()
+    for i, e in enumerate(ents):
+        top = e
+        while top['parent'] is not None:
+            top = ents[top['parent']]
+        if top['in'] not in DAYLIGHT_SYSTEMS or '\\pu\\system\\' not in e['pak'] or e['pak'] in seen:
+            continue
+        seen.add(e['pak'])
+        hours = ground_value(own_ale(game, e['pak']) or b'', b'"fRotationSpeed"')
+        if hours is None:
+            continue                    # no planet file: not a body
+        hours = round(hours, 4)         # the file writes a 32-bit float: 2.48000002
+        place = place_of(e) or {}
+        name = place.get('name') or e['pak'].rsplit('\\', 1)[-1][:-len('.socpak')]
+        start, sun = starts.get(str(hours)), sun_of(game, ents, i)
+        why = ('it does not turn' if not hours
+               else 'daylight.hand.json has no start angle for a turn of %s h' % hours if not start
+               else 'no place in locations.json' if not place.get('place')
+               else "no star's light found above it" if sun is None else None)
+        if why:
+            left_out[name] = why
+            continue
+        x, y, z = (a - b for a, b in zip(sun, e['gpos']))
+        bodies[place['place']] = {
+            'name': name, 'system': place['system'], 'hours': hours,
+            'star_lon': round(math.degrees(math.atan2(y, x)), 4),
+            'star_lat': round(math.degrees(math.atan2(z, math.hypot(x, y))), 4) + 0.0,      # + 0.0: never "-0.0"
+            'start_deg': start['start_deg'], 'err_min': start['err_min'], 'start_from': start['from'],
+            'checked_change': start['checked_change']}
+    return bodies, left_out
 
 
 # =========================================================================== a planet's own places (task T1074)
@@ -6271,6 +6357,12 @@ def rig_bytes(path=RIG_FILE):
                       separators=(',', ':')).encode('utf-8')
 
 
+DAYLIGHT_HAND = HERE / 'daylight.hand.json'
+# Hand files that do not count for every table: keys.hand.json is tools/gamedata.py's input (plan T781 stage K1b), not
+# this generator's; daylight.hand.json shapes daylight.json alone (table_inputs), and may change after each patch.
+APART_HANDS = ('keys.hand.json', DAYLIGHT_HAND.name)
+
+
 def inputs_hash(extra_files=(), card_file=CARD_FILE, rig_file=None):
     """A hash of everything besides the game files that shapes the outputs: the hand files, the card
     tables (card_bytes(), not the whole of tools/regen_cards.py), with `rig_file` the rig rows' actions
@@ -6279,9 +6371,8 @@ def inputs_hash(extra_files=(), card_file=CARD_FILE, rig_file=None):
     this script it decides whether a difference in an output can only be a hand edit (see `guard`);
     test_reference.py fails when a committed table's `_meta.inputs` is not this hash any more."""
     h = hashlib.sha256()
-    # keys.hand.json is tools/gamedata.py's input (plan T781 stage K1b), not this generator's.
     parts = [(p, text_bytes) for p in sorted(HERE.glob('*.hand.json'))
-             if p.name != 'keys.hand.json'] + [(Path(card_file), card_bytes)] \
+             if p.name not in APART_HANDS] + [(Path(card_file), card_bytes)] \
         + ([(Path(rig_file), rig_bytes)] if rig_file else []) \
         + [(Path(f), text_bytes) for f in extra_files]
     for p, read in parts:
@@ -6296,8 +6387,10 @@ def table_inputs(name, rig_file=RIG_FILE):
     """A table's `_meta.inputs`: inputs_hash(), and for controls.json, the one table that reads
     rig.json (its parts' `actions`, plan T781 stage K2), also the rig rows' actions, so a moved action
     makes controls.json stale and no other table; for locations.json also tools/scguide/kb/surface.py, which reads
-    a planet's own places for it (task T1074). (prices.json adds its snapshot in main.)"""
-    return inputs_hash((SURFACE_FILE,) if name == 'locations' else (), rig_file=rig_file if name == 'controls' else None)
+    a planet's own places for it (task T1074); for daylight.json also daylight.hand.json, its own alone (T1108).
+    (prices.json adds its snapshot in main.)"""
+    extra = {'locations': (SURFACE_FILE,), 'daylight': (DAYLIGHT_HAND,)}.get(name, ())
+    return inputs_hash(extra, rig_file=rig_file if name == 'controls' else None)
 
 
 LOCAL_TABLES = ('prices', 'stock')               # community data, git-ignored (PRICES_WHY)
@@ -6720,6 +6813,26 @@ def main(argv=None):
     print('  ship weapons: %d (%s), %d left out' % (len(weapons), ', '.join(
         '%s %d' % kv for kv in weapon_doc['_meta']['counts']['kinds'].items()), len(weapons_left)))
 
+    # ---- day and night (plan T1108): the start angles are the hand file's
+    def body_place(e):
+        rec = locs.by_guid.get(e['smr']) if e['smr'] else None
+        return loc_entries.get(rec['code']) if rec else None
+
+    daylight, no_day = build_daylight(game, ents, body_place, hand['daylight'].get('starts') or {})
+    hand_keys['daylight'] = set()
+    day_doc = {'_meta': meta(game, 'daylight', {
+        'lookup': 'bodies.<place> is keyed by the body\'s place id of locations.json. `hours`: one turn. `star_lon`, '
+                  '`star_lat`: the direction from the body to the star\'s light in the system\'s frame, in degrees; '
+                  'these three are the game\'s. `start_deg`: the angle of the body\'s longitude 0 at '
+                  '2020-01-01T00:00:00Z, in degrees; `err_min`: how far off it may be, in minutes; `start_from`: its '
+                  'source; `checked_change`: the build it was last checked on; these four are daylight.hand.json\'s. '
+                  'At t seconds after that moment the sun\'s hour angle at longitude lon is star_lon - start_deg - '
+                  '360 * t / (3600 * hours) - lon: 0 at noon, falling with time. `_meta.left_out` has the bodies with '
+                  'no row, each with its reason.',
+        'left_out': no_day, 'counts': {'bodies': len(daylight)}}), 'bodies': sort_map(daylight)}
+    print('  daylight: %s%s' % (', '.join('%s turns in %s h' % (b['name'], b['hours']) for b in daylight.values()) or 'no body',
+                                ''.join('; %s left out: %s' % kv for kv in sorted(no_day.items()))))
+
     # ---- the law table (stage FW2d): every crime and jurisdiction the game defines; no hand file
     infractions, jurisdictions, law_counts = build_law(game)
     hand_keys['law'] = set()
@@ -6919,7 +7032,7 @@ def main(argv=None):
 
     docs = {'locations': loc_doc, 'resources': res_doc, 'ores': ore_doc, 'salvage': salvage_doc, 'refineries': ref_doc,
             'controls': ctl_doc, 'ships': ship_doc, 'contracts': con_doc, 'shops': shop_doc, 'briefs': brief_doc,
-            'law': law_doc, 'mining': mining_doc, 'ship_weapons': weapon_doc}
+            'law': law_doc, 'mining': mining_doc, 'ship_weapons': weapon_doc, 'daylight': day_doc}
     if price_doc is not None:
         docs['prices'] = price_doc
     if stock_doc is not None:

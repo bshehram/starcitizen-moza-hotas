@@ -1,0 +1,6 @@
+{
+ "_doc": "Hand-entered start angles for daylight.json (build_reference.py, plan T1108), keyed by the hours of one turn as daylight.json writes them (`hours`). `start_deg`: the angle, in degrees in the system's frame, of a body's longitude 0 at 2020-01-01T00:00:00Z; bodies with the same hours turn together, so one angle serves them all. `err_min`: how far off it may be, in minutes. `from`: the source. `checked_change`: the build it was last checked on; a patch can shift a body (at 4.7 many moved by 17.6 to 70.3 degrees), so after one it is unchecked until a sighting agrees. Credit: the angle comes from VerseTime by dydrmr (github.com/dydrmr/VerseTime, GPL-3.0), whose rotation corrections for Hurston and Daymar are 27.481 and 27.482 degrees (read 2026-12-23, its data of 2026-07-10); 90 degrees are added because the hour angle is counted from another axis here. That one figure is taken as a fact; no code of VerseTime is used. Checked on Nyx I, build 13468618, 2026-12-23: a sunrise the player saw and six times the night vision went on agree with it, to 8 minutes. A body whose hours have no entry here gets no row.",
+ "starts": {
+  "2.48": {"start_deg": 117.481, "err_min": 8, "from": "VerseTime's angle for Hurston and Daymar, Jul 10, 2026", "checked_change": "13468618"}
+ }
+}

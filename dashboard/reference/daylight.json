@@ -1,0 +1,25 @@
+{
+  "_meta": {
+    "build": "5.0.205.33738",
+    "change": "13468618",
+    "generated": "2026-12-23",
+    "generator": "c36e036a8a36",
+    "inputs": "681a10ea7c60",
+    "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in daylight.hand.json)",
+    "sources": {
+      "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",
+      "ref": "A community source, named and dated on the entry.",
+      "seen": "Seen in the game's own output (Game.log lines or the in-game screen); the entry says what.",
+      "user": "Told to an earlier session by the player."
+    },
+    "lookup": "bodies.<place> is keyed by the body's place id of locations.json. `hours`: one turn. `star_lon`, `star_lat`: the direction from the body to the star's light in the system's frame, in degrees; these three are the game's. `start_deg`: the angle of the body's longitude 0 at 2020-01-01T00:00:00Z, in degrees; `err_min`: how far off it may be, in minutes; `start_from`: its source; `checked_change`: the build it was last checked on; these four are daylight.hand.json's. At t seconds after that moment the sun's hour angle at longitude lon is star_lon - start_deg - 360 * t / (3600 * hours) - lon: 0 at noon, falling with time. `_meta.left_out` has the bodies with no row, each with its reason.",
+    "left_out": {},
+    "counts": {
+      "bodies": 1
+    },
+    "hand_keys": []
+  },
+  "bodies": {
+    "nyx-i": {"name": "Nyx I", "system": "Nyx", "checked_change": "13468618", "err_min": 8, "hours": 2.48, "star_lat": 0.0, "star_lon": 149.6073, "start_deg": 117.481, "start_from": "VerseTime's angle for Hurston and Daymar, Jul 10, 2026"}
+  }
+}
