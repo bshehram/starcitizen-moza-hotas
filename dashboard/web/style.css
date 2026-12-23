@@ -4370,3 +4370,107 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
   .dayall .day__halls { display: block; min-width: 0; }
   .dayall .day__hh--second { display: grid; }
 }
+
+/* ---- The guild jobs on Nyx I (plan T1127, stage P; app.js, "the guild jobs") ------------------------------------------------
+   Three blocks of one grammar: the job's panel (.gj), the board's list (.gj--hall), the highlights (.gj--whole). A verdict is a
+   shape, a word and a color together. The light in the panel's right column is the daylight panel's own (.day__now, .day__bar). */
+.gj { --fill: var(--c-pane); padding: var(--s-3) var(--s-5); min-width: 0; font-stretch: var(--w-semi); }
+:where(.gj) :where(p, dd, dl, dt, ol, ul) { margin: 0; padding: 0; list-style: none; }
+.gj .is-green { color: var(--c-ok); }
+.gj .is-yellow { color: var(--c-warn); }
+.gj .is-red { color: var(--c-bad); }
+.gj .is-q { color: var(--c-text-3); }
+.gj__rate { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font: 600 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__rate .i { flex: none; width: 1.05em; height: 1.05em; stroke-width: 2.4; }
+.gj__rate b { align-self: baseline; font-weight: inherit; }
+.gj__prize { flex: none; color: var(--c-text-2); font-size: var(--t-s); white-space: nowrap; }
+.gj__prize b { font-weight: 600; color: var(--c-text); }
+.is-given { display: none; }                               /* a plan's line that made room for Vitals (freeFit) */
+.gj-head > .gj__all { margin-left: auto; align-self: center; }
+
+/* ---- the job's panel: what on the left, how long on the right, the daylight panel's own columns */
+.gj__cap { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gj__top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); column-gap: var(--s-5); align-items: end; padding: 2px 0 6px; }
+.gj__site { min-width: 0; align-self: start; }
+.gj__light { min-width: 0; }
+.gj__n { font: 600 var(--t-l)/1.15 var(--f-ui); font-stretch: var(--w-semi); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.gj__s { color: var(--c-text-2); font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gj__v { display: flex; align-items: center; gap: var(--s-2) var(--s-4); min-width: 0; margin-top: var(--s-1); }
+.gj__big { gap: var(--s-3); font: 600 var(--t-3xl)/.86 var(--f-ui); font-stretch: var(--w-cond); text-transform: uppercase; letter-spacing: .01em; }
+.gj__big .i { width: .82em; height: .82em; stroke-width: 2.2; }
+.gj__t { min-width: 0; color: var(--c-text); font: 600 var(--t-m)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__v--many .gj__t { font-size: var(--t-s); }
+.gj__this { font: 600 var(--t-l)/1.05 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__why { padding-bottom: 4px; color: var(--c-text); font: 600 var(--t-m)/1.22 var(--f-ui); font-stretch: var(--w-semi); }
+/* since when turrets can shoot: one line, as tall in every state */
+.gj__clk { display: flex; align-items: center; gap: var(--s-3); box-sizing: border-box; height: calc(var(--t-3xl) * .8); padding: 2px 0; border-top: var(--hair-2); color: var(--c-text-2);
+  font: 400 var(--t-m)/1.15 var(--f-ui); font-stretch: var(--w-semi); white-space: nowrap; }
+.gj__clk .i { flex: none; width: 1.15em; height: 1.15em; color: var(--c-text-3); }
+.gj__clk b { font-weight: 600; color: var(--c-text); }
+.gj__clk.is-run, .gj__clk.is-bad { color: var(--c-warn); font-weight: 600; font-size: var(--t-l); }
+.gj__clk.is-bad { color: var(--c-bad); }
+.gj__clk.is-run .i, .gj__clk.is-bad .i { color: inherit; stroke-width: 2.4; }
+.gj__clk.is-none .i { color: var(--c-ok); }
+.gj__sec { display: flex; align-items: baseline; gap: 4px; min-width: 1.75em; font: 400 var(--t-2xl)/1 var(--f-ui); font-stretch: var(--w-semi); font-variant-numeric: tabular-nums; }
+.gj__clk .gj__sec b { color: inherit; }
+.gj__cells { display: grid; grid-template-columns: repeat(var(--n, 1), 1fr); gap: 5px; flex: 1; max-width: 50%; height: 24px; margin-left: auto; }
+.gj__cells i { background: var(--c-line-2); }
+.gj__cells .is-on { background: currentColor; }
+/* the rule, then the plan */
+.gj__plan { padding: 4px 0 6px; border-top: var(--hair-2); }
+.gj__rule { font: 600 var(--t-l)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__steps { counter-reset: gj; }
+.gj__steps > li { counter-increment: gj; display: grid; grid-template-columns: 1.1em minmax(0, 1fr); color: var(--c-text); font: 400 var(--t-m)/1.22 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__steps > li.is-given { display: none; }
+.gj__steps > li::before { content: counter(gj); color: var(--c-text-3); font-weight: 600; }
+.gj__steps > .is-note { color: var(--c-text-2); }
+.gj__steps > .is-note::before { display: none; }
+.gj__steps > .is-note .i { width: .95em; height: .95em; margin-top: .12em; color: var(--c-text-3); }
+/* the other sites, one line each: verdict, name, turrets, light */
+.gj__row { display: grid; grid-template-columns: 5.4em minmax(max-content, 1fr) minmax(0, auto) auto; column-gap: var(--s-4); align-items: baseline; padding: 4px 0; border-top: var(--hair); font: 400 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__others--dark .gj__row { grid-template-columns: 5.4em minmax(max-content, 1fr) minmax(0, auto); }
+.gj__rn, .gj__rt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gj__rn { font-weight: 600; }
+.gj__rn i { font-style: normal; font-weight: 400; color: var(--c-text-2); }
+.gj__rt, .gj__lit { color: var(--c-text-2); }
+.gj__lit { min-width: 9.6em; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ---- the board's list: the job on the left, its names by verdict on the right, one look down the jobs and one across */
+.gj__job { display: grid; grid-template-columns: 270px minmax(0, 1fr); column-gap: var(--s-4); padding: var(--s-2) 0; border-top: var(--hair-2); }
+.gj__jh { min-width: 0; }
+.gj__jn { margin: 0; font: 600 var(--t-xl)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__job .gj__prize { white-space: normal; }
+.gj__what { margin-top: 2px; color: var(--c-text-2); font-size: var(--t-s); line-height: 1.25; }
+.gj__groups { display: grid; grid-template-columns: 5.4em minmax(0, 1fr); align-items: baseline; align-content: start; }
+.gj__names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s-4); }
+.gj__names, .gj__say { font: 500 var(--t-l)/1.22 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__names .is-long { grid-column: 1 / -1; }
+.gj__foot { display: flex; align-items: baseline; gap: var(--s-3); padding: 5px 0; border-top: var(--hair); color: var(--c-text-2); font: 400 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__foot > .i { flex: none; align-self: center; }
+.gj__foot > .cap { flex: none; }
+
+/* ---- the highlights, one screen */
+.gj__title { margin: 0; font: 600 var(--t-xl)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
+.gj--whole .day__close { margin-left: auto; }
+.gj__open { padding: var(--s-2) 0 var(--s-3); }
+.gj__sizes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); margin: var(--s-2) 0; }
+.gj__size { padding: 6px var(--s-3); border: var(--hair-2); border-left: 3px solid var(--c-accent); }
+.gj .gj__size.is-red { border-left-color: var(--c-bad); color: inherit; }
+.gj__sn { font: 600 var(--t-l)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__sd { display: flex; align-items: center; gap: 6px; font-size: var(--t-m); font-weight: 600; }
+.is-red > .gj__sd { color: var(--c-bad); }
+.gj__sr { color: var(--c-text-2); font-size: var(--t-s); }
+:is(.gj--whole, .gj--tight) .gj__say, .gj--whole .gj__prize { font-size: var(--t-m); }
+:is(.gj--whole, .gj--tight) .gj__jn { font-size: var(--t-l); }
+.gj__how, .gj__pl { font: 400 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__how { padding-left: 1.3em; color: var(--c-text-3); font-weight: 600; }
+.gj__groups:not(:has(.gj__pl > :not(.is-cut))) .gj__how { display: none; }
+.gj__full b { font-weight: 600; color: var(--c-text); }
+.gjall { overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--c-line-2) transparent; }
+
+/* wide (landscape, the terminal off): the site on the left, what to do on the right; the jobs in two columns */
+@container view (aspect-ratio >= 1.7) {
+  .gj__body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-6); }
+  .gj__plan { border-top: 0; }
+  .gj--hall .gj__jobs, .gj--whole .gj__jobs, .gj--whole .gj__steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-6); }
+}

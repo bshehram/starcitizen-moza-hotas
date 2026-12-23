@@ -174,17 +174,17 @@ FIVE = ("travel", "now-foot", "combat-foot", "mission-foot", "cargo-foot")
 # hand (`go`); /api/daylight is answered here (`answers`, null: no answer), and every request is noted (`all`)
 HOOK = r"""
 (() => {
-  const d = window.__day = { block: undefined, rule: null, where: "Covalex Center W9IG05", now: null, tick: null, sent: [], all: [], answers: [[200, { ok: true, had: false }]], picks: true, controls: false };
+  const d = window.__day = { block: undefined, guild: undefined, whole: null, rule: null, where: "Covalex Center W9IG05", now: null, tick: null, sent: [], all: [], answers: [[200, { ok: true, had: false }]], picks: true, controls: false };
   const real = Date.now.bind(Date), st = window.setTimeout.bind(window), rf = window.fetch.bind(window), cp = (x) => JSON.parse(JSON.stringify(x));
   Date.now = () => (d.now !== null ? d.now : real());
   window.setTimeout = (fn, ms, ...a) => { if (fn && fn.name === "tick") { d.tick = fn; if (d.now !== null) return 0; } return st(fn, ms, ...a); };
   d.go = (ms) => { d.now = ms; d.tick(); };
   d.stop = () => { if (d.now !== null) { d.now = null; d.tick(); } };
   window.fetch = (url, opt) => {
-    const u = String(url), a = u === "/api/daylight" ? (d.answers.length > 1 ? d.answers.shift() : d.answers[0]) : undefined;
+    const u = String(url), a = u === "/api/guild" ? d.whole || undefined : u === "/api/daylight" ? (d.answers.length > 1 ? d.answers.shift() : d.answers[0]) : undefined;
     d.all.push(((opt && opt.method) || "GET") + " " + u);
     if (a === undefined) return rf(url, opt);
-    d.sent.push(opt.body);
+    if (u === "/api/daylight") d.sent.push(opt.body);
     return a === null ? Promise.reject(new TypeError("no answer")) : Promise.resolve(new Response(JSON.stringify(a[1]), { status: a[0], headers: { "Content-Type": "application/json" } }));
   };
   d.feed = async () => { const g = window.__trk; g.fn({ data: JSON.stringify(g.edit(JSON.parse(g.last))) }); await window.__fr.two(); await window.__fr.two(); };
@@ -201,6 +201,7 @@ HOOK = r"""
       const b = p.board;
       if (b) {
         if (d.block === undefined) delete b.daylight; else b.daylight = cp(d.block);
+        if (d.guild === undefined) delete b.guild; else b.guild = cp(d.guild);      // test_page_guild.py
         if (!d.picks) b.picks = null;
         b.view.rule = d.rule || "test";
         b.view.picked = false;

@@ -265,6 +265,6 @@ def block(ctx, hint, named):
             r.update(lit)
             until.append(holds)
     since = ctx.state.trespass                               # None with no job: at a hall nobody is on private property
-    return {"jobs": out, "more": max(0, len(jobs) - MAX_JOBS),
+    return {"jobs": out, "more": max(0, len(jobs) - MAX_JOBS), "fire_s": table["fire_s"],     # the page says it before the clock runs too
             "clock": None if since is None else {"in_ms": int(round(since * 1000)), "fire_s": table["fire_s"], "late_s": table["late_s"]},
             "hall": hall}, min((x for x in until if x), default=None)

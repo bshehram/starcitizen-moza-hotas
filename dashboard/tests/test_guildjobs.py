@@ -175,7 +175,7 @@ class TheSitesOfAJob(unittest.TestCase):
                                  **lit(place, utc("23T20:13:39"))}
                                 for place, name, n in (("liberated-fort-elias", ELIAS, 24),
                                                        ("moraine-depot-of-dedication-vi", DEDICATION, 20))]}],
-            "more": 0, "clock": None, "hall": None})
+            "more": 0, "fire_s": 9, "clock": None, "hall": None})
         self.assertEqual(short(s.guild("23T20:16:30")), short(got))  # tracked now: the same sites, by marker and by text
 
     def test_the_light_at_each_site(self):
@@ -414,7 +414,7 @@ class AtAHall(unittest.TestCase):
         log = Log()
         log.on_foot_at(30, td.W9_CODE)
         got = log.guild(100)
-        self.assertEqual(got, {"jobs": [], "more": 0, "clock": None, "hall": {
+        self.assertEqual(got, {"jobs": [], "more": 0, "fire_s": 9, "clock": None, "hall": {
             "name": "Covalex Center W9IG05",
             "jobs": [{"id": "chase-down", "name": "Chase Down", "prize": "EE16 16x scope", "what": "What it is.",
                       "go": "Nearly any small site", "harder": ["Ratbag's Mine"], "leave": "An M8"},

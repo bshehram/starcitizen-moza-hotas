@@ -626,6 +626,7 @@ never moves `next_change_ms`; the light at the jobs' sites does, as `daylight`'s
 | --- | --- |
 | `jobs` | At most 3 of those contracts: the leading one first (the pin, else the one worked last: `rules.leading`), the rest as they were last touched. `[]` at a hall with none held |
 | `more` | How many are left out |
+| `fire_s` | After how many seconds on private property the first shot came at the earliest, the clock running or not (stage P) |
 | `clock` | `{"in_ms", "fire_s", "late_s"}` or null: since when the user is on private property (the time of the game's notice "Entering Private Property"), and between which seconds the first shot came. Only with a job in `jobs`. The page counts by itself |
 | `hall` | `{"name", "jobs", "leave", "tip"}` or null: on foot at a guild hall (never while on private property, for the log can go on naming the hall the user flew from), the jobs worth taking (`take` "yes") in the table's order, less those held, each `{"id", "name", "prize", "what", "go", "harder", "leave"}` (the sites to take at the board: `go` a phrase, a list of names or null; `harder` a list of names; `leave` a phrase or null); the names of the jobs to leave; what to do with a bad site |
 

@@ -42,7 +42,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-39
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-40
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-23 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
@@ -1742,6 +1742,16 @@ halls in a job's view (neither Vitals nor Surroundings had room). *Ours, open to
 - under a minute an unsure clock says "under 1 min" too, not "about under 1 min".
 
 Where the panel stands, and what gives way for what: `CLAUDE.md`, "The daylight clock on the page".
+
+**PG-40. The guild jobs: one panel "Job site", the board's list, one screen of highlights (Dec 23; plan T1127).** The user wants the
+strategy of the Mercenary Guild's jobs on the dashboard, and "the dashboard can just have summary or highlights of the strategy" (12:58 PM)
+**[told]**: the whole guide is SC Guide's. **Way B, built on the recommendation of the Designer, the Architect and the lead; the user's
+pick between A and B is open.** B: the site's name once, its verdict and turrets beside its light, the clock and the plan under them, in
+the daylight panel's place. A: a panel of its own over the daylight one, about 60 px more. The verdict is one grammar everywhere: Go
+(circle with a check), Harder (triangle), Leave (octagon), "?", always a shape and a word (PG-1). No alert box: the clock's place is held
+from the start, so nothing moves when it runs. Ours, open to change: on foot the contract card's record line goes for Vitals before the
+plan's lines, for the real words are longer than the drawing's; under a job's panel the board's names stand as one text; in Now
+at a hall the place's record and the daylight panel go before a job of the list.
 
 ## 6. Settings: color, light look, layout
 

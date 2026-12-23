@@ -590,6 +590,7 @@
     guarded("page", () => applyPage(svc && svc.page));
     guarded("settings", () => renderSettings(svc));   // the pop-up's controls (settings stage S3)
     guarded("daylight", () => dayHear(b));    // before all that draws it: the strip, the view, the halls
+    guarded("guild jobs", () => gjHear(b));
     guarded("strip", () => renderStrip(Object.assign({}, p, { state: st, service: svc || {} }), b));
     guarded("readouts", () => renderReadouts(b, svc));   // the balance and the ship band (stage 6b-C), before the view's fit
     guarded("switcher", () => renderSwitcher(b));
@@ -1223,7 +1224,7 @@
       rig.shown = false;               // the rig reference opens afresh the next time it is drawn
     }
     try {
-      drawBlocks(m.unavailable && name !== "reference" ? frameOnly(name) : freeBlocks(m, dayPut(name, m, footHands(name, RENDERERS[name](m, b)))));
+      drawBlocks(m.unavailable && name !== "reference" ? frameOnly(name) : freeBlocks(m, gjPut(name, m, dayPut(name, m, footHands(name, RENDERERS[name](m, b))))));
     } catch (err) {
       // A view that cannot be drawn says so, plainly, and the next message tries it afresh.
       guarded("view " + name, () => { throw err; });
@@ -1616,9 +1617,267 @@
     const b = ui.host.querySelector(".day__all");
     if (b && b.offsetParent) b.focus({ preventScroll: true });
   }
-  /* Escape closes the halls, but not from inside the terminal (its program's key), nor with a pop-up open over them. */
+  /* Escape closes the halls and the guild jobs, but not from inside the terminal (its program's key), nor with a pop-up open over them. */
   function dayEscape(e) {
-    if (pk.layer === "halls" && !tm.el.contains(e.target) && !document.querySelector("dialog[open]")) dayClose();
+    if ((pk.layer === "halls" || pk.layer === "guild") && !tm.el.contains(e.target) && !document.querySelector("dialog[open]")) { dayClose(); gjClose(); }
+  }
+
+  // ---------------------------------------------------------------- the guild jobs on Nyx I (plan T1127, stage P)
+  /* board.guild (dashboard/STATE.md, "`guild`") and GET /api/guild: is the site at hand worth it, what shoots there and since
+     when, the plan of this step; at a guild hall the jobs worth taking; and the highlights of the whole strategy. The words, the
+     ratings and the turrets are the message's: this part words only its own labels, and what it does not know reads "?".
+     - One helper, gjHear(), reads each message into `gjNow`, a clean copy; outside the game (RO_OFF_RULES) it is null.
+     - gjPut() adds the blocks to a view's own, after dayPut(): `gj`, the job's panel ("Job site", gjPanel), which stands in the
+       daylight panel's place in a job's view (its light, its trust, its buttons are the same functions), and one line a site over
+       it in Travel; `gjhall`, the board's list (gjHall), only while the strip's place is that hall; `gjwhole`, the highlights
+       (gjWhole), in Contracts with nothing held. With contracts held they are a layer of the tables' kind ("guild", gjHome).
+     - **The verdict** is one grammar in all three (gjRate): a shape and a word, never a color alone.
+     - **Time rebuilds nothing.** The block's data holds what stands still. The clock's line (gjClock), as tall in every state, and
+       the light are written live from `gjNow` and `gjShown`.
+     - **What gives way** (GJ_CUT): the readings first, but on foot the card's record line and the plan's lines go for Vitals (freeFit). */
+  const GJ_ICON = { green: "ok", yellow: "warn", red: "stop" }, GJ_WORD = { green: "Go", yellow: "Harder", red: "Leave" };
+  const GJ_CUT = Object.freeze({ track: 7.9, standing: 7.8, hallJob: 7.7, plan: 7.2, open: 7.1, site: 6.95, record: 6.85, panel: 6.75, hall: 6.6 });
+  const GJ_LINES = 3, GJ_JOBS = 3, GJ_SITES = 4, GJ_LIST = 40;   // the plan's lines drawn at most; what is read of a message, at most
+  const GJ_SECONDS = 60;               // the seconds count to here, then the words alone
+  const GJ_LONG = 20;                  // a name longer than this takes the whole width of the board's two columns
+  const GJ_JOB_VIEWS = new Set(["combat", "mission", "cargo"]);
+  let gjNow = null;                    // the newest message's block, clean, or null
+  let gjShown = [];                    // the sites the panel draws, from the newest block: what its live writers read
+  const gw = { cat: null, cstate: "none", cerr: "", cseq: 0 };   // the highlights: fetched once, when first drawn (catFetch)
+
+  const gjTexts = (x, most) => (Array.isArray(x) ? x.filter(pkStr).slice(0, most) : []);
+  function gjTurrets(x) {              // [["FOS-M3", 1], ...], the largest first; [] none, null not known
+    return Array.isArray(x) && x.every((t) => Array.isArray(t) && pkStr(t[0]) && Number.isInteger(t[1]) && t[1] > 0) ? x.slice(0, 8).map((t) => [t[0], t[1]]) : null;
+  }
+  function gjSite(x) {
+    const p = dayPlace(x);
+    return p && Object.assign(p, { rate: GJ_WORD[x.rate] ? x.rate : null, turrets: gjTurrets(x.turrets), open: Number.isInteger(x.open) && x.open >= 0 ? x.open : null, note: pkStr(x.note) });
+  }
+  function gjBoard(x) {                // what to take at the board, by verdict: a phrase, names, or null
+    const names = (v) => { const xs = gjTexts(v, GJ_LIST); return xs.length ? xs : null; };
+    return roObj(x) ? { go: pkStr(x.go) || names(x.go), harder: names(x.harder), leave: pkStr(x.leave) || names(x.leave) } : null;
+  }
+  function gjHear(b) {
+    gjNow = null;
+    const g = b && !(roObj(b.view) && RO_OFF_RULES.has(b.view.rule)) && roObj(b.guild) ? b.guild : null;
+    if (!g) return;
+    const rows = (xs) => (Array.isArray(xs) ? xs.filter(roObj) : []), c = roObj(g.clock) ? g.clock : {}, l = roObj(g.hall) && pkStr(g.hall.name) ? g.hall : null;
+    const secs = (x) => (num(x) && x >= 1 && x <= 30 ? Math.round(x) : null), fire = secs(c.fire_s) || secs(g.fire_s);
+    const jobs = rows(g.jobs).slice(0, GJ_JOBS).map((j) => ({
+      contract: pkStr(j.contract), name: pkStr(j.name), take: ["yes", "ok", "leave"].includes(j.take) ? j.take : null, prize: pkStr(j.prize), why: pkStr(j.why),
+      rule: pkStr(j.rule), plan: gjTexts(j.plan, GJ_LINES), sites: rows(j.sites).map(gjSite).filter(Boolean).slice(0, GJ_SITES) })).filter((j) => j.sites.length);
+    const where = roObj(b.strip) && roObj(b.strip.where) ? b.strip.where.text : null;     // the log can go on naming a hall the user left
+    gjNow = {
+      jobs: jobs, more: num(g.more) && g.more > 0 ? Math.floor(g.more) : 0, fire: fire,
+      clock: num(c.in_ms) && Math.abs(c.in_ms) < 8e15 && fire ? c.in_ms : null,
+      hall: l && l.name === where ? { name: l.name, leave: gjTexts(l.leave, GJ_LIST), tip: pkStr(l.tip),
+        jobs: rows(l.jobs).filter((j) => pkStr(j.name)).slice(0, 12).map((j) => ({ name: j.name, prize: pkStr(j.prize), what: pkStr(j.what), board: gjBoard(j) })) } : null,
+    };
+  }
+
+  // ---- the parts
+  function gjRate(cls, rate) {         // the verdict: a shape and a word, always both; not rated: "?"
+    return h("p", "gj__rate " + cls + " is-" + (rate || "q"), rate ? icon(GJ_ICON[rate]) : null, h("b", "", GJ_WORD[rate] || "?"));
+  }
+  function gjTur(ts) {                 // by the name on the ship's target display, its first part once
+    if (!ts) return "Turrets ?";
+    return ts.length ? ts.map(([n, c], i) => (c > 1 ? c + "\u00a0x\u00a0" : "") + (i ? n.replace(/^FOS-/, "") : n)).join(", ") : "No turret";
+  }
+  const gjTip = (n) => { n.title = n.textContent; return n; };
+  const gjPrize = (s) => (s ? h("p", "gj__prize", "Prize: ", h("b", "", s)) : null);
+  const gjButton = () => dayButton("gj__all pbtn--quiet", null, "Guild jobs", gjOpen);
+  function gjVerdict(j, s) {           // the largest words of the panel, and the turrets beside them
+    const leave = j.take === "leave", big = !j.take || (!s.rate && !s.turrets) ? null : gjRate("gj__big", leave ? "red" : s.rate);
+    return h("div", "gj__v" + ((s.turrets || []).length > 2 ? " gj__v--many" : ""), leave ? gjRate("gj__big", "red") : big,
+             h("div", "", leave ? h("p", "gj__this is-red", "this job") : null, gjTip(h("p", "gj__t" + (s.turrets ? "" : " is-q"), gjTur(s.turrets)))));
+  }
+  /* Since when turrets can shoot: one line, as tall in every state, written on the tick. A site with none says so. */
+  function gjClock(s) {
+    const n = h("div", "gj__clk"), fig = h("b", ""), cells = h("div", "gj__cells");
+    cells.setAttribute("aria-hidden", "true");
+    let was = null;
+    return { node: n, put: (now) => {
+      const fire = gjNow ? gjNow.fire : null, at = gjNow ? gjNow.clock : null, sec = at === null ? null : Math.max(0, Math.floor((now - at) / 1000));
+      const st = s.turrets && !s.turrets.length ? "none" : sec === null ? "before" : sec < fire ? "run" : sec <= GJ_SECONDS ? "bad" : "long", key = st + " " + fire;
+      if (key !== was) {
+        was = key;
+        const on = st === "run" || st === "bad" || st === "long", bad = on && st !== "run";
+        n.className = "gj__clk" + (st === "none" ? " is-none" : bad ? " is-bad" : on ? " is-run" : "");
+        cells.replaceChildren(...Array.from({ length: fire || 0 }, () => h("i", "")));
+        cells.style.setProperty("--n", String(fire || 1));
+        n.replaceChildren(...(st === "none" ? [icon("ok"), h("p", "gj__cw", "No turret here")]
+          : st === "before" ? [icon("clock"), h("p", "gj__cw", "Turrets answer " + (fire ? "about " + fire + " s" : "soon") + " after ", h("b", "", "Entering Private Property"))]
+          : [st === "long" ? null : h("p", "gj__sec", fig, "s"), icon(bad ? "stop" : "warn"),
+             h("p", "gj__cw", !bad ? "Out by " + fire + " s" : s.turrets ? "Turrets are shooting" : "Turrets may be shooting"), cells].filter(Boolean)));
+      }
+      if (sec === null || st === "none") return;
+      if (fig.textContent !== String(sec)) fig.textContent = String(sec);      // not setText: its line's height is held, so nothing is fitted again
+      Array.from(cells.children).forEach((c, i) => c.classList.toggle("is-on", i < sec));
+    } };
+  }
+  function gjPlan(rule, lines, note) { // the rule, then the lines, the last first to go; `data-give`: also for Vitals on foot (freeFit)
+    const li = lines.map((x) => h("li", "", x)).concat(note ? [h("li", "is-note", icon("pin"), h("span", "", note))] : []);
+    for (const n of li) { cut(n, GJ_CUT.plan); n.dataset.give = ""; }
+    return rule || li.length ? h("div", "gj__plan", rule ? h("p", "gj__rule", rule) : null, li.length ? h("ol", "gj__steps", li) : null) : null;
+  }
+  /* Other sites, one line each: verdict, name, turrets and, in a job's view, the light (`from`: the first one's place in gjShown). */
+  function gjRows(rows, more, live, from) {
+    if (!rows.length) return null;
+    const box = h("div", "gj__others" + (live ? "" : " gj__others--dark"));
+    box.dataset.moreScope = "";
+    rows.forEach((r, i) => {
+      const lit = live ? h("span", "gj__lit") : null;
+      box.appendChild(fresh(countRow(h("div", "gj__row", r.take === "leave" ? gjRate("", "red") : r.take && r.turrets ? gjRate("", r.rate) : h("p", "gj__rate"),
+        gjTip(h("p", "gj__rn", r.name, r.job ? h("i", "", " · " + r.job) : null)), gjTip(h("p", "gj__rt", gjTur(r.turrets))), lit), GJ_CUT.site), GJ_CUT.site));
+      if (live) live.push((now) => {
+        const p = gjShown[from + i];
+        if (p) setText(lit, dayNow ? dayWords(dayLight(p, now, dayNow.turn), now, dayNow.unsure).text : "Light ?");
+      });
+    });
+    box.appendChild(moreLine("p", "day__more", "below", more));
+    return box;
+  }
+
+  // ---- the panel with a job held. Its drawing is this one function and the style sheet's "the job's panel"
+  /* d: { job, prize, take, rule, plan, sites (the first is the one at hand), more, day: the daylight's head or null, travel } */
+  function gjPanel(d, live) {
+    const s = d.sites[0], rest = d.sites.slice(1);
+    if (d.travel) {                    // in a jump: a line a site, no clock and no plan yet
+      return cut(h("section", "", h("div", "day__h", gjTip(h("h2", "cap gj__cap", d.job)), gjPrize(d.prize), gjButton()),
+        d.take === "leave" && d.rule ? cut(h("p", "gj__why", d.rule), GJ_CUT.plan) : null, gjRows(d.sites, d.more, null, 0)), GJ_CUT.panel);
+    }
+    const day = d.day, trust = day ? h("p", "day__trust" + (day.trust.bad ? " day__trust--bad" : ""), day.trust.bad ? icon("warn") : null, h("span", "", day.trust.say)) : null;
+    if (trust && day.trust.text) trust.title = day.trust.text;
+    const head = h("div", "day__h", h("h2", "cap", "Job site"), gjPrize(d.prize), gjButton(), day && day.all ? dayButton("day__all pbtn--quiet", null, "All halls", dayOpen) : null, trust, day ? dayAsk(day) : null);
+    const under = [s.sub, s.open !== null ? s.open + (s.open === 1 ? " guard spot outdoors" : " guard spots outdoors") : null].filter(Boolean).join(" · ");
+    const lead = day ? dayLead({ name: s.name, why: "job", job: null, sub: null }) : null, clock = gjClock(s);
+    if (lead) live.push((now) => { if (dayNow && gjShown[0]) lead.put(gjShown[0], now, dayNow.turn, dayNow.unsure); });
+    live.push(clock.put);
+    const room = Math.max(1, GJ_LINES - Math.max(0, rest.length - 1));       // three lines, one less for each site past the second
+    return cut(h("section", "", head, h("div", "gj__body",
+      h("div", "gj__l", h("div", "gj__top", h("div", "gj__site", gjTip(h("p", "gj__n", s.name)), under ? gjTip(h("p", "gj__s", under)) : null, gjVerdict(d, s)),
+                          lead ? h("div", "gj__light", ...lead.node.lastElementChild.childNodes) : h("div", "")), clock.node),
+      h("div", "gj__r", gjPlan(d.rule, d.plan.slice(0, s.note ? room - 1 : room), s.note), gjRows(rest, d.more, live, 1)))), GJ_CUT.panel);
+  }
+
+  // ---- the board's names by verdict, each a shape and a word, then the names in two columns (`small`: as one text)
+  function gjGroups(g, small, how) {
+    const rows = g ? [["green", g.go], ["yellow", g.harder], ["red", g.leave]].filter(([, x]) => x) : [];
+    return h("dl", "gj__groups", rows.map(([r, x]) => [h("dt", "", gjRate("", r)), typeof x === "string" ? h("dd", "gj__say", x) : small ? h("dd", "gj__say", x.join(", "))
+      : h("dd", "gj__names", x.map((n) => h("span", n.length > GJ_LONG ? "is-long" : "", n)))]), how && how.length ? [h("dt", "gj__how", "How"), h("dd", "gj__pl", how.map((x) => cut(h("p", "", x), GJ_CUT.plan)))] : null);
+  }
+  const gjLeave = (names) => h("p", "gj__foot", gjRate("", "red"), h("span", "", names.join(", ")));
+  // The hall's list. Its arrangement is this one function and the style sheet's "the board's list". d: { jobs, leave, tip, own: the view is for it }
+  function gjHall(d) {
+    /* the tip goes first, then the jobs to leave, then a job at a time, the last first ("+N more"), and with the first one the list.
+       Under a job's panel there is little room: the names stand as one text there, as in the highlights */
+    const at = d.own ? GJ_CUT.hall : GJ_CUT.hallJob;
+    const s = h("section", "", h("div", "day__h", h("h2", "cap", "At this board, in this order"), gjButton()),
+      h("ol", "gj__jobs", d.jobs.map((j, i) => { const n = h("li", "gj__job", h("div", "gj__jh", h("h3", "gj__jn", j.name), gjPrize(j.prize), j.what ? h("p", "gj__what", j.what) : null), gjGroups(j.board, !d.own)); return !i ? n : d.own ? countRow(n, at) : fresh(countRow(n, at), at); })),
+      moreLine("p", "day__more", "below", 0),
+      d.leave.length ? cut(gjLeave(d.leave), at + 0.05) : null, d.tip ? cut(h("p", "gj__foot", icon("clock"), h("span", "", d.tip)), at + 0.07) : null);
+    s.dataset.moreScope = "";
+    return d.own ? cut(s, at) : fresh(s, at);     // under a panel it does not come back while a line of the plan is out
+  }
+
+  // ---- the highlights: one screen of the whole strategy (GET /api/guild); the long guide is SC Guide's
+  function gjModel(a) {                // the route's answer, clean, or null
+    if (!roObj(a) || !Array.isArray(a.jobs)) return null;
+    const o = roObj(a.opening) ? a.opening : {}, t = roObj(o.turrets) ? o.turrets : {};
+    const jobs = a.jobs.filter((j) => roObj(j) && pkStr(j.name)).slice(0, GJ_LIST);
+    return { rev: pkStr(a.rev), title: pkStr(o.title), lines: gjTexts(o.lines, 8), standing: pkStr(a.standing),
+             sizes: Object.keys(t).filter((k) => /^\d{1,2}$/.test(k) && roObj(t[k]) && pkStr(t[k].do)).sort((x, y) => x - y).slice(0, 8).map((k) => ({ name: "FOS-M" + k, order: t[k].do, reach: pkStr(t[k].reach) })),
+             jobs: jobs.filter((j) => j.take === "yes").map((j) => ({ name: j.name, prize: pkStr(j.prize), runs: pkStr(j.runs), board: gjBoard(j.board), how: gjTexts(j.how, 4) })),
+             leave: Array.from(new Set(jobs.filter((j) => j.take === "leave").map((j) => j.name))) };
+  }
+  function gjEnsure() {                // fetched when first drawn, once a page: a new service loads the page again
+    if (gw.cstate === "none") catFetch(gw, "/api/guild", gjModel, "the answer was not the guild jobs", () => {
+      if (gw.cstate === "loading") return;                                   // the caller is drawing it
+      pkDraw();
+      renderView(payload && roObj(payload.board) ? payload.board : null);
+    });
+  }
+  function gjWhole(d, close) {
+    const head = h("div", "day__h", h("h2", "gj__title", "Guild jobs on Nyx I"), h("p", "gj__s", "The highlights"), close || null), g = gw.cat;
+    if (d.state !== "held" || !g) {
+      return h("section", "", head, h("p", "gj__foot", d.state === "failed" ? icon("warn") : null, h("span", "", d.state === "failed" ? "They could not be read: " + d.err : "Reading them"),
+        d.state === "failed" ? dayButton("gj__again", null, "Try again", (e) => { if (e.detail > 1) return; gw.cstate = "none"; gjEnsure(); pkDraw(); }) : null));
+    }
+    return h("section", "", head,
+      g.title && (g.lines.length || g.sizes.length) ? h("section", "gj__open", h("h2", "cap", g.title),
+        h("div", "gj__sizes", g.sizes.map((t) => { const bad = t.order === GJ_WORD.red; return h("div", "gj__size" + (bad ? " is-red" : ""), h("p", "gj__sn", t.name), h("p", "gj__sd", bad ? icon("stop") : null, t.order), t.reach ? h("p", "gj__sr", t.reach) : null); })),
+        h("ol", "gj__steps", g.lines.map((x) => cut(h("li", "", x), GJ_CUT.open)))) : null,
+      h("ol", "gj__jobs", g.jobs.map((j) => h("li", "gj__job", h("div", "gj__jh", h("h3", "gj__jn", j.name), j.prize ? h("p", "gj__prize", h("b", "", j.prize)) : null, j.runs ? h("p", "gj__what", j.runs) : null), gjGroups(j.board, true, j.how)))),
+      g.standing ? cut(h("p", "gj__foot", h("span", "cap", "For standing"), h("span", "", g.standing)), GJ_CUT.standing) : null, g.leave.length ? gjLeave(g.leave) : null,
+      h("p", "gj__foot gj__full", icon("doc"), h("span", "", "The full guide is in SC Guide: Plans, ", h("b", "", "Mercenary Guild strategy"))));
+  }
+  const gjState = () => ({ state: gw.cstate, err: gw.cerr, rev: gw.cat && gw.cat.rev });
+
+  /* A view's blocks with the guild jobs among them (the comment at the top). The job of a job's view is the one of its own
+     contract: with none in the block (a job elsewhere, or more than three guild jobs held) the daylight panel stays as it is. */
+  function gjPut(name, m, list) {
+    if (!Array.isArray(list)) return list;
+    const out = list.filter(Boolean), at = (k) => out.findIndex((b) => b.key === k), unsure = dayNow && dayNow.unsure ? " day--unsure" : "";
+    const inJob = GJ_JOB_VIEWS.has(name), id = inJob && roObj(m.contract) ? pkStr(m.contract.id) : null, jobs = gjNow ? gjNow.jobs : [];
+    const own = name === "travel" ? jobs[0] : id ? jobs.find((j) => j.contract === id) : null;
+    const foot = () => { const i = out.findIndex((b) => b.key === "ctl" || b.key === "hands"); return i >= 0 ? i : out.length; };
+    if (own) {
+      const sites = own.sites.map((s) => [s, own, null]).concat(jobs.filter((j) => j !== own).map((j) => [j.sites[0], j, j.name]));
+      gjShown = sites.map(([s]) => s);
+      const leave = own.take === "leave", main = name === "combat" ? out[at("main")] : null;
+      const d = { travel: !inJob, job: own.name, prize: own.prize, take: own.take, rule: leave ? own.why : own.rule, plan: own.plan, more: gjNow.more,
+                  sites: sites.map(([s, j, title]) => ({ name: s.name, sub: s.sub, rate: s.rate, turrets: s.turrets, open: s.open, note: s.note, take: j.take, job: title })),
+                  day: inJob && dayNow ? { trust: dayNow.trust, ask: dayNow.ask, away: !dayNow.rows.length || dayNow.rows[0].why !== "here", all: dayNow.halls.length > 0 } : null };
+      if (main && main.data && main.data.brief) out[at("main")] = Object.assign({}, main, { data: Object.assign({}, main.data, { brief: null }) });   // it says less than the panel
+      const day = at("day"), blk = B("gj", "gj frame" + unsure, d, gjPanel);
+      if (day >= 0) out.splice(day, inJob ? 1 : 0, blk); else out.splice(inJob ? foot() : at("dest") + 1, 0, blk);
+    }
+    const open = name === "contracts" && !(Array.isArray(m.held) && m.held.some(roObj)) && !roObj(m.carried), l = gjNow ? gjNow.hall : null;
+    if (l && l.jobs.length && (inJob || name === "now" || name === "contracts")) {
+      const i = name === "now" ? at("top") + 1 : name === "contracts" ? at("cols") : at("gj") >= 0 ? at("gj") + 1 : at("day") >= 0 ? at("day") : foot();
+      out.splice(i, 0, B("gjhall", "gj gj--hall frame" + (inJob ? " gj--tight" : ""), { jobs: l.jobs, leave: l.leave, tip: l.tip, own: !inJob }, gjHall));
+    } else if (open) {
+      gjEnsure();
+      out.splice(at("cols"), 0, B("gjwhole", "gj gj--whole frame", gjState(), (d) => gjWhole(d)));
+    }
+    if (name === "contracts" && !open && at("gjhall") < 0 && at("head") >= 0) {      // contracts held: the highlights are behind a button
+      const c = out[at("head")];
+      out[at("head")] = Object.assign({}, c, { cls: c.cls + " gj-head", build: (d, live) => { const n = c.build(d, live); n.appendChild(gjButton()); return n; } });
+    }
+    /* What goes before the list and the highlights: in Contracts the tracker's groups of ended contracts, in Now at a hall the
+       place's record and its rocks (their own levels are lower: the list would lose its last jobs for them). */
+    for (const [k, level] of open ? [["cols", GJ_CUT.track]] : name === "now" && at("gjhall") >= 0 ? [["site", GJ_CUT.record], ["duo", GJ_CUT.record]] : []) {
+      const i = at(k), c = out[i];
+      if (c) out[i] = Object.assign({}, c, { cls: (c.cls || "") + " gj-under", build: (d, live) => cut(c.build(d, live), level) });
+    }
+    return out;
+  }
+
+  /* The highlights over the view: the tables' layer (kind "guild"), built when it opens and again only when the answer comes. */
+  let gjLayerKey = null;
+  function gjHome(root) {
+    const d = gjState(), key = JSON.stringify(d);
+    if (root.firstChild && gjLayerKey === key) return;
+    gjLayerKey = key;
+    const had = root.contains(document.activeElement), close = dayButton("day__close", "x", "Close", (e) => { if (e.detail < 2) gjClose(); }), s = gjWhole(d, close);
+    s.className = "gj gj--whole frame";
+    root.replaceChildren(s);
+    if (had) close.focus({ preventScroll: true });
+  }
+  function gjOpen(e) {
+    if (e && e.detail > 1) return;
+    pk.layer = "guild";
+    gjEnsure();
+    pkDraw();
+    const b = ui.layer.querySelector(".day__close");
+    if (b) b.focus({ preventScroll: true });
+  }
+  function gjClose() {
+    if (pk.layer !== "guild") return;
+    pk.layer = null;
+    pkDraw();
+    const b = ui.host.querySelector(".gj__all");
+    if (b && b.offsetParent) b.focus({ preventScroll: true });
   }
 
   // ---------------------------------------------------------------- the free space of the live views
@@ -1630,6 +1889,9 @@
      block of the view's own stands anywhere but where it stands without them.** One exception (the lead's ruling, Dec
      19): `.empty`, the words that say there is nothing to show, gives up the height it stretched to; the words keep their
      size and their lines, in the middle of the room that is left.
+     **On foot a guild job makes room for Vitals** (plan T1127, R14): where Vitals does not fit beside the job's panel, the
+     contract card's record line (it says less than the panel) and then the plan's lines (`data-give`, gjPlan), the last first,
+     are hidden (`is-given`) until it does; where that does not help they all stay.
      **No flicker**: the decision stands until the view's shape moves (its name, its region's size, its own blocks' data,
      the free nodes); a block that was not drawn at the last one must fit with 48 px to spare (`.is-back`'s margin, for
      the measure alone). */
@@ -1651,33 +1913,36 @@
   }
   function freeFit() {
     const all = Array.from(host.blocks), free = all.filter(([k]) => isFree(k)), own = all.filter(([k]) => !isFree(k));
-    if (!free.length) { freeWas = null; return; }
+    const back = () => { for (const n of ui.host.querySelectorAll(".is-given")) n.classList.remove("is-given"); };
+    if (!free.length) { freeWas = null; back(); return; }
     const nodes = free.map(([, blk]) => blk.node), keys = [host.name].concat(free.map(([k]) => k)).join(" ");
     const sig = [ui.view.clientWidth, ui.view.clientHeight].concat(own.map(([k, blk]) => k + "\u0001" + blk.json)).join("\u0002");
     const was = freeWas && freeWas.keys === keys ? freeWas : null;      // another view, or seat to foot: none was drawn
     if (was && was.sig === sig && nodes.every((n, i) => n === was.nodes[i]) && !(was.drawn && overflows())) return;
     for (const n of nodes) { n.classList.add("is-cut"); n.classList.remove("is-foot", "is-back"); }
-    let drawn = 0;
-    if (!overflows()) {
-      // the host is as tall as its region while all of it fits, to the pixel (overflows() lets one pass)
-      const tall = (n) => n.getBoundingClientRect().height / drawnScale();
-      const place = () => [tall(ui.host)].concat(...own.map(([, blk]) => [blk.node.getBoundingClientRect().top / drawnScale(), blk.node.classList.contains("empty") ? 0 : tall(blk.node)]));
-      const at = place();
-      for (const n of nodes) {
-        n.classList.remove("is-cut");
-        n.classList.toggle("is-foot", !drawn);
-        n.classList.toggle("is-back", !was || drawn >= was.drawn);
-        sxFigures(n);
-        const fits = !overflows() && place().every((x, i) => Math.abs(x - at[i]) < 0.05);
-        n.classList.remove("is-back");
-        if (!fits) {
-          n.classList.add("is-cut");
-          n.classList.remove("is-foot");
-          break;
-        }
-        drawn++;
-      }
-    }
+    back();
+    // the host is as tall as its region while all of it fits, to the pixel (overflows() lets one pass)
+    const tall = (n) => n.getBoundingClientRect().height / drawnScale();
+    const place = () => [tall(ui.host)].concat(...own.map(([, blk]) => [blk.node.getBoundingClientRect().top / drawnScale(), blk.node.classList.contains("empty") ? 0 : tall(blk.node)]));
+    let drawn = 0, at = null;
+    const put = (n) => {
+      n.classList.remove("is-cut");
+      n.classList.toggle("is-foot", !drawn);
+      n.classList.toggle("is-back", !was || drawn >= was.drawn);
+      sxFigures(n);
+      const fits = !overflows() && place().every((x, i) => Math.abs(x - at[i]) < 0.05);
+      n.classList.remove("is-back");
+      if (fits) { drawn++; return true; }
+      n.classList.add("is-cut");
+      n.classList.remove("is-foot");
+      return false;
+    };
+    const first = () => { if (overflows()) return false; at = place(); return put(nodes[0]); };
+    const give = free[0][0] !== FREE + "vitals" || !host.blocks.has("gj") ? []
+      : Array.from(ui.host.querySelectorAll(".contract__brief")).concat(Array.from(ui.host.querySelectorAll("[data-give]")).reverse());
+    let on = first();
+    for (const n of on ? [] : give) { n.classList.add("is-given"); on = first(); if (on) break; }
+    if (on) for (const n of nodes.slice(1)) { if (!put(n)) break; } else back();
     freeWas = { keys: keys, sig: sig, nodes: nodes, drawn: drawn };
   }
 
@@ -7269,7 +7534,7 @@
   }
 
   // ---- the catalog
-  function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts" && pk.layer !== "goods" && pk.layer !== "blueprints" && pk.layer !== "shops" && pk.layer !== "halls") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
+  function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts" && pk.layer !== "goods" && pk.layer !== "blueprints" && pk.layer !== "shops" && pk.layer !== "halls" && pk.layer !== "guild") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
   /* A catalog is fetched as a home first shows, and again when a message names a revision other than
      the one held, once per revision the message names (T533): an answer of another revision is held as
      it is. Before, every draw fetched again, and the answer's own draw is one, so a service that named a
@@ -7999,16 +8264,16 @@
   }
   function pkLayerRoot() {
     const L = ui.layer;
-    const kind = pk.p || pk.layer === "halls" ? pk.layer : null;
+    const kind = pk.p || pk.layer === "halls" || pk.layer === "guild" ? pk.layer : null;
     if ((L.dataset.kind || "") !== (kind || "")) {
       L.textContent = "";
       L.dataset.kind = kind || "";
       pk.homes.layer = null;
       pk.placesKey = "";
       if (kind) L.appendChild(h("div", kind === "table" ? "otab" : kind === "contracts" ? "otab otab--fam" : kind === "goods" ? "otab otab--goods"
-                                     : kind === "blueprints" ? "otab otab--bp" : kind === "shops" ? "otab otab--shops" : kind === "halls" ? "v dayall" : "places"));
+                                     : kind === "blueprints" ? "otab otab--bp" : kind === "shops" ? "otab otab--shops" : kind === "halls" ? "v dayall" : kind === "guild" ? "v gjall" : "places"));
       L.setAttribute("aria-label", kind === "places" ? "Pick a place" : kind === "contracts" ? "Contracts" : kind === "goods" ? "Goods"
-                                   : kind === "blueprints" ? "Blueprints" : kind === "shops" ? "Shops" : kind === "halls" ? "Guild halls" : "Ores");
+                                   : kind === "blueprints" ? "Blueprints" : kind === "shops" ? "Shops" : kind === "halls" ? "Guild halls" : kind === "guild" ? "Guild jobs" : "Ores");
     }
     show(L, !!kind);
     return kind ? L.firstChild : null;
@@ -8032,6 +8297,7 @@
     else if (lr && pk.layer === "blueprints") btHome(lr);
     else if (lr && pk.layer === "shops") shHome(lr);
     else if (lr && pk.layer === "halls") dayHome(lr);
+    else if (lr && pk.layer === "guild") gjHome(lr);
     if (pk.layer !== "halls") lives.layer = [];
     const vr = pk.viewRoot;
     if (vr && vr.isConnected) {
@@ -8075,10 +8341,10 @@
     shHear();
     btHear();
     if (pk.layer === "halls" && !(dayNow && dayNow.halls.length)) pk.layer = null;   // the daylight clock has nothing to say
-    if (!pk.p) {                       // an older service: no picker (the guild halls need none)
-      if (pk.layer !== "halls") { pk.layer = null; lives.layer = []; }
+    if (!pk.p) {                       // an older service: no picker (the guild halls and jobs need none)
+      if (pk.layer !== "halls") { if (pk.layer !== "guild") pk.layer = null; lives.layer = []; }
       const lr = pkLayerRoot();
-      if (lr) dayHome(lr);
+      if (lr) (pk.layer === "guild" ? gjHome : dayHome)(lr);
       show(ui.panelPicked, false);
       return;
     }
