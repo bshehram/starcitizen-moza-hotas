@@ -23,6 +23,7 @@ sys.path.insert(0, str(HERE))
 
 import scdash_testlib as lib  # noqa: E402,F401  (the browser tripwire)
 import test_place_numbers as tp  # noqa: E402
+import test_service_helpers  # noqa: E402,F401  (it switches the actions step off)
 import test_recordread as trr  # noqa: E402
 from scdash import board, config, daylight, events, recordread, service  # noqa: E402
 from scdash.refdata import RefData  # noqa: E402
