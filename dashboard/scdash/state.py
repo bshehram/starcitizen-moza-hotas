@@ -46,7 +46,7 @@ from collections import deque
 from . import config
 from . import law
 from . import refdata
-from .names import UNNAMED, LocationNames, marker_vehicle, norm
+from .names import AT_KINDS, KEPT_NUMBER_RE, UNNAMED, KeptPlaces, LocationNames, marker_vehicle, norm
 from .words import GAP, GAP_CHARS, bare, spaces
 from .words import clean_all, clean_text, duration, iso, money, scu, ship_class
 
@@ -84,7 +84,13 @@ SITE_KEEP_S = 300.0            # on entering another region, sites loaded longer
 TOWN_LEAST = 5                 # a town needs this many of those sites, and TOWN_LEAD times the next town's
 TOWN_LEAD = 2
 MAX_ENTITIES = 2000            # places whose entity number in this session's log is remembered (T1080)
-MAX_UNNAMED = 20               # feed lines that say "an unnamed place", kept until its name comes
+MAX_UNNAMED = 20               # arrivals at a target logged as a number, whose feed lines a later name changes
+# T1109: when an arrival or the stream says what place a quantum target's number is.
+NEAR_S = 60.0                  # a place entered this soon after the drive's end is the target [seen, 5.0's logs to Dec 23,
+#                                2026: all but one of those that came in 90 s; the first wrong place came at 177 s]
+SAID_S = 2.0                   # the stream's name has stood this long for this target before it is remembered
+END_S, END_ETA_S = 10.0, 5.0   # at an arrival: the name's last sample no older, and its time left no more
+START_KINDS = (AT_KINDS - {"gateway"}) | {"planet", "moon", "field"}      # where a trip to a gateway can start from
 MAX_GROUND_IDS = 400           # numbers of a planet's regions, towns and sites remembered
 
 GAME_STATES = ("not_running", "menu", "in_game", "ended")
@@ -461,6 +467,11 @@ class State:
         # `_unnamed`, the feed lines that call a place by such a number before its name came: [(number, line)].
         self.entities = {}
         self._unnamed = deque(maxlen=MAX_UNNAMED)
+        # T1109: `_told`, what an arrival or the game's stream has said of such numbers in this session (`_numbered`
+        # has the order; `names.kept` holds the earlier sessions'); `_said`, the name the stream gives now for where
+        # the drive goes, {"name", "since"}, or None. The stream's readings are no part of the state otherwise.
+        self._told = KeptPlaces()
+        self._said = None
         # T1074: `surface`, where the user is on a planet laid out in one file, or None away from one: {"planet":
         # its code, "t", "stack": the numbers of the region, town and site the user is in, outermost first, "at":
         # the code of the site they jumped to, while the numbers allow it (T1080)}. The log gives those numbers
@@ -556,6 +567,7 @@ class State:
             self._landed_in_play = False           # and the landing's standing with it (round 5e, NP-R62)
             self._leave_ground()                   # T1074: and the planet's ground
             self._kiosk_reset()                    # plan T964 H-S1: and the kiosk's ship with them
+        self._place_told(ev)
         if self.mined_t is None and self._mining_seen(ev):
             self.mined_t = ev.t
         self._vehicle_facts(ev)
@@ -567,8 +579,8 @@ class State:
             lines.append(line)
             if ev.kind == "quantum_target" and self.quantum and self.quantum["offset"] == ev.offset:
                 self.quantum["_line"] = line          # the route and fuel fill it in later
-            elif ev.kind == "quantum_arrived" and self.location and UNNAMED in text:
-                self._unnamed.append((self.location["code"], line))      # its name may come later (T1080)
+            elif ev.kind == "quantum_arrived" and self.quantum and KEPT_NUMBER_RE.fullmatch(self.quantum["_id"]):
+                self._unnamed.append((self.quantum["_id"], line))        # its name may come later (T1080)
         k = 0
         for line in lines:                            # ids: the offset and the order within it
             if "id" not in line:
@@ -638,10 +650,16 @@ class State:
         """A location code in words: the names table's name (`short`: its short form), except
         that a parked ship's marker (names.MARKER_PREFIX) is named for the ship it stands for when
         this state has seen that ship ("your parked Anvil Liberator"), else "your parked ship".
-        Never the marker's id (T215)."""
+        Never the marker's id (T215). A number is named by what has been told of it (`_numbered`), else "an unnamed
+        place"."""
         vid = marker_vehicle(code)
         if vid is not None and vid in self.vehicles:
             return "your parked %s" % self._ship_word(vid)
+        if isinstance(code, str) and KEPT_NUMBER_RE.fullmatch(code):
+            known, name = self._numbered(code)
+            if name and not known:
+                return name
+            code = known or code
         return self.names.short(code) if short else self.names.name(code)
 
     def _mine(self, name):
@@ -1383,42 +1401,175 @@ class State:
             had = self.entities[number]
             if had is not None and self.names.place(had) != self.names.place(name):
                 self.entities[number] = None
+                self._keep(number, ev.t)
+            elif had is not None:
+                self._keep(number, ev.t, had)
             return
         if len(self.entities) >= MAX_ENTITIES:
             del self.entities[next(iter(self.entities))]
         self.entities[number] = name
-        if number in self.codes:
+        self._keep(number, ev.t, name)
+        if number in self.codes or any(j["_id"] == number and j["target"] != name for j in self.jumps):
             self._named_late(ev, number, name)
 
     def _named_late(self, ev, number, name):
-        self.codes.discard(number)
-        self.codes.add(name)
-        for j in self.jumps:
-            if j["target"] == number:
-                j["target"] = name
-        if self.quantum:
-            self._update_jump_line()
+        """A number is told to be the place `name` (a code; None: it has a name and no code, T1109): the jumps to it,
+        the place the drive ended at and their feed lines say so, whatever they said before."""
+        jumps = [j for j in self.jumps if j["_id"] == number]
+        since = min((j["selected"] for j in jumps), default=0)
+        said = {number} | {j["target"] for j in jumps}           # what the number was taken for until now
+        new = name or number
+
+        def was(code, how, t):
+            return code == number or (how == "quantum" and code in said and t >= since)
+
+        if name:
+            self.codes.discard(number)
+            self.codes.add(name)
+        for j in jumps:
+            j["target"] = new
+            self._update_jump_line(j)
         for p in self.places:
-            if p["code"] == number:
-                p["code"] = name
+            if was(p["code"], p["how"], p["t"]):
+                p["code"] = new
+        for k in range(len(self.places) - 1, 0, -1):             # the same place twice in a row is one
+            if self.places[k]["code"] == self.places[k - 1]["code"]:
+                del self.places[k]
         for v in self.vehicles.values():
             if v.get("last") and v["last"]["at"] == number:
-                v["last"]["at"] = name
+                v["last"]["at"] = new
         if self.ship_left and self.ship_left["code"] == number:
-            self.ship_left["code"] = name
-        if self.stay and self.stay["place"] == number:
-            self.stay["place"] = self.names.place(name)
+            self.ship_left["code"] = new
         loc = self.location
-        if loc and loc["code"] == number:
-            loc["code"] = name
-            self._drop_far_body(name)
-            if loc["left"] is None and loc["how"] == "quantum":
-                self._jumped_to_site(ev, name)
+        if loc and was(loc["code"], loc["how"], loc["t"]):
+            if self.stay and self.stay["place"] in (loc["code"], self.names.place(loc["code"])):
+                self.stay["place"] = self.names.place(new)
+            loc["code"] = new
+            if name:
+                self._drop_far_body(name)
+                if loc["left"] is None and loc["how"] == "quantum":
+                    self._jumped_to_site(ev, name)
         for n, line in self._unnamed:
-            if n == number and UNNAMED in line["text"]:
-                line["text"] = line["text"].replace(UNNAMED, self._place(name))
+            text = "Arrived at %s" % self._place(new)
+            if n == number and line["text"] != text:
+                line["text"] = text
                 line["rev"] += 1
                 self._extra_lines.append(line)
+
+    # T1109. 5.0 gives most quantum targets as the number alone, and the log's own pairs above name the planets and the
+    # sites of a planet's ground, but no station, gateway or outpost. Two more words tell a number's place: the place
+    # the user is at when the drive has ended (`_place_told`), and the name the game's stream gives while the drive
+    # aligns and travels (`stream_destination`). What is told is kept for the sessions after this one (`names.kept`).
+
+    def _numbered(self, number):
+        """(code, name) of the place a quantum target's number stands for, each or both None: the log's own pair of this
+        session, else what was told in it, else what earlier sessions kept."""
+        if number in self.entities:
+            return self.entities[number], None
+        if number in self._told.rows:
+            return self._told.get(number)
+        return self.names.numbered(number)
+
+    def _keep(self, number, t, code=None, name=None):
+        if not KEPT_NUMBER_RE.fullmatch(number):
+            return
+        self._told.learn(number, t, code, name)
+        if self.names.kept is not None:
+            self.names.kept.learn(number, t, code, name)
+
+    def _tell(self, ev, number, code=None, name=None):
+        """An arrival (`code`) or the stream (`name`) says what place a quantum target's number is. The newer word
+        wins, but never over the log's own pair of this session; a place the stream calls by another of its names, or
+        by the one it gave before, is the same place. `ev`: the event, or for the stream its time as `ev.t`."""
+        had, called = self._numbered(number)
+        if name:
+            same = name == called or (had is not None and self.names.called(had, name))
+            if same or number in self.entities:
+                if had or same:
+                    self._keep(number, ev.t, had, name)
+                return
+        elif number in self.entities or (had and self.names.place(had) == self.names.place(code)):
+            return
+        self._keep(number, ev.t, code, name)
+        self._named_late(ev, number, code)
+
+    def _elsewhere(self, q, code):
+        """Is this place another than the one the jump started from?"""
+        e, start = self.names.entry(code), norm(q["start"])
+        return self.names.place(code) != q["_from"] and (not start or start not in (norm(e.get("name")), norm(e.get("short"))))
+
+    def _entered(self, q):
+        """The code of the place the log has put the user at since the jump's target was set, or None."""
+        loc = self.location
+        if loc is None or loc is q["_loc"] or loc["left"] is not None or loc["how"] != "inventory" \
+                or self.names.entry(loc["code"]).get("kind") not in AT_KINDS or not self._elsewhere(q, loc["code"]):
+            return None
+        return loc["code"]
+
+    def _place_told(self, ev):
+        """The first place the user enters after the drive has ended, within NEAR_S, is the quantum target. A jump to
+        a gateway mostly logs no arrival line [seen: 9 of 11]: then the first place entered since the target was set
+        counts when it is a gateway and the trip started at a known place that is none, for nothing but the drive
+        crosses that way, and the drive goes to its target alone."""
+        q = self.quantum
+        if q is None or q["_done"]:
+            return
+        if self._incident is not None or q["closed_by"] not in (None, "arrival", "docked"):
+            q["_done"] = True                      # a respawn's place, another server's: not the target's
+            return
+        code = self._entered(q)
+        if code is None:
+            return
+        if q["arrived"] is None:
+            if not q["_passed"] and self.names.entry(code).get("kind") == "gateway" and self._starts_afar(q):
+                self._tell(ev, q["_id"], code)
+                q["_done"] = True
+            q["_passed"] = True
+        else:
+            if self.location["t"] - q["arrived"] <= NEAR_S:      # before it too: the zone's line can come first (T1080)
+                self._tell(ev, q["_id"], code)
+            q["_done"] = True
+
+    def _starts_afar(self, q):
+        place = self.names.find_place(q["start"])
+        kinds = {e.get("kind") for e in self.names.table.values() if place and e.get("place") == place}
+        return bool(kinds & START_KINDS) and "gateway" not in kinds
+
+    def stream_destination(self, t, state, name, eta):
+        """The quantum drive as the game's stream has it at `t` (T1109): the drive's `state`, the `name` of where it goes
+        and the seconds left, each None when the stream does not say. Returns the feed lines it changed.
+
+        The name is taken for the jump that is open in the log. One that stood already when this target was set was the
+        last one's: it counts again only once it has gone or changed. A jump with no stop on its way goes to its target,
+        so its name is the number's after SAID_S. With a stop [seen: every jump to a site on Nyx I, the planet first],
+        whether the stream names the stop or the target on the way is not known [verify]: the page shows it while it
+        stands (`jump_word`), and it is the number's only when the drive ended there (`_on_quantum_arrived`)."""
+        self._extra_lines = lines = []
+        word = name if state in ("aligning", "traveling") and isinstance(name, str) and name else None
+        if word is None:
+            self._said = None
+        elif self._said is None or self._said["name"] != word:
+            self._said = {"name": word, "since": t}
+        q = self.quantum
+        if q is None:
+            return lines
+        if word != q["_stale"]:
+            q["_stale"] = None
+        q["_said"] = word if q["_stale"] is None and q["closed"] is None and q["arrived"] is None else None
+        if q["_said"] is None:
+            return lines
+        last = q["_last"]
+        if eta is None and last and last["name"] == word:
+            eta = last["eta"]
+        q["_last"] = {"name": word, "t": t, "eta": eta}
+        if not q["_stops"] and KEPT_NUMBER_RE.fullmatch(q["_id"]) and t - max(self._said["since"], q["selected"]) >= SAID_S:
+            self._tell(_At(t), q["_id"], name=word)
+        return lines
+
+    def jump_word(self, q, short=False):
+        """A quantum target in words: `place_word`'s, and while that knows no name the one the stream gives now."""
+        w = self.place_word(q["target"], short=short)
+        return q["_said"] if w == UNNAMED and q.get("_said") else w
 
     def _on_planet_seen(self, ev):
         self._learn_entity(ev, ev.entity, ev.name)
@@ -1674,12 +1825,17 @@ class State:
         q = self.quantum
         if q and q["closed"] is None and q["arrived"] is None:
             q["closed"], q["closed_by"] = ev.t, "new target"
-        number = code
-        code = self.entities.get(code) or code                # T1080: 5.0 gives a planet or a site as its number
+        number, loc = code, self.location
+        code = self._numbered(code)[0] or code                # T1080, T1109: 5.0 gives most places as a number
         self.codes.add(code)
         q = {"target": code, "_id": number, "vehicle_id": vid, "vehicle_class": cls, "selected": ev.t,
              "offset": ev.offset, "start": None, "fuel": None, "obstructed": None,
-             "arrived": None, "closed": None, "closed_by": None}
+             "arrived": None, "closed": None, "closed_by": None,
+             # T1109: where the user was (`_loc`, and its place key while there), the stops on the way, whether a place
+             # was passed and whether the number is settled; the stream's name now, its last one, and the last target's.
+             "_loc": loc, "_from": self.names.place(loc["code"]) if loc and loc["left"] is None else None, "_stops": 0,
+             "_passed": False, "_done": not KEPT_NUMBER_RE.fullmatch(number), "_said": None, "_last": None,
+             "_stale": self._said["name"] if self._said else None}
         self.quantum = q
         self.jumps.append(q)
         self._cap(self.jumps)
@@ -1693,11 +1849,12 @@ class State:
             text += ", fuel estimate %s" % money(q["fuel"])
         return text
 
-    def _update_jump_line(self):
-        """The jump's feed line, changed in place and handed out again with the same id."""
-        line = self.quantum.get("_line")
+    def _update_jump_line(self, q=None):
+        """The jump's feed line (the newest jump's), changed in place and handed out again with the same id."""
+        q = q or self.quantum
+        line = q.get("_line")
         if line is not None:
-            text = self._jump_text(self.quantum)
+            text = self._jump_text(q)
             if text != line["text"]:
                 line["text"] = text
                 line["rev"] += 1
@@ -1721,6 +1878,16 @@ class State:
             self._update_jump_line()
         return None
 
+    def _on_route_stops(self, ev):
+        """T1109: the route goes by a stop first: a planet, for a place on its ground, or a point around one."""
+        q = self.quantum
+        if ev.code is not None:
+            q = self._route_for_jump(ev)
+            if q:
+                q["_stops"] = max(q["_stops"], ev.stops)
+        elif q and q["arrived"] is None and ev.vehicle_id == q["vehicle_id"]:
+            q["_stops"] += ev.stops
+
     def _on_quantum_obstructed(self, ev):
         if self.quantum and self.quantum["closed"] is None:
             self.quantum["obstructed"] = ev.t
@@ -1737,8 +1904,14 @@ class State:
         q["arrived"] = ev.t
         if q["closed"] is None:
             q["closed"], q["closed_by"] = ev.t, "arrival"
+        last = q["_last"]
+        if q["_stops"] and last and ev.t - last["t"] <= END_S and last["eta"] is not None and last["eta"] <= END_ETA_S \
+                and KEPT_NUMBER_RE.fullmatch(q["_id"]):
+            self._tell(ev, q["_id"], name=last["name"])          # T1109: the drive ended where the stream said
+        self._place_told(ev)
+        q["_said"] = None
         loc = self.location
-        if loc and loc["docked"] and loc["left"] is None and loc["t"] >= q["selected"] \
+        if loc and (loc["docked"] or loc["code"] == q["target"]) and loc["left"] is None and loc["t"] >= q["selected"] \
                 and self.names.place(loc["code"]) == self.names.place(q["target"]):
             # Its landing zone's line came first, in this travel [seen: two gateways, in the same second] (T1080).
             return MAJOR, "Arrived at %s" % self._place(loc["code"])
@@ -3005,6 +3178,14 @@ class State:
 
 TIME_KEYS = {"t", "joined", "ready", "retrieved", "selected", "arrived", "closed", "obstructed",
              "accepted", "ended", "respawn", "up", "treated", "touched", "done", "worked_t"}
+
+
+class _At:
+    """The time of something that is no event of the log's (T1109: the stream's word)."""
+    __slots__ = ("t",)
+
+    def __init__(self, t):
+        self.t = t
 
 
 def _times(d):

@@ -108,7 +108,10 @@ def alone(st, code, short=False):
     """A place's name where it stands alone (a heading, a cell, the start of a line): a parked
     ship's marker with a capital ("Your parked Anvil Liberator"); in a sentence ("To ...", "Left
     ...", the feed's lines) `State.place_word` keeps the small letter (T215, review T224)."""
-    w = st.place_word(code, short=short)
+    return _capital(code, st.place_word(code, short=short))
+
+
+def _capital(code, w):
     return w[:1].upper() + w[1:] if w and (is_marker(code) or w == UNNAMED) else w
 
 
@@ -375,7 +378,7 @@ def strip(ctx, view):
     else:
         session = {"label": "Session", "since_ms": None, "text": "none yet"}
     if f.jump is not None:
-        where = {"icon": "jump", "text": "To %s" % st.place_word(f.jump["target"], short=True)}   # T215: a marker too
+        where = {"icon": "jump", "text": "To %s" % st.jump_word(f.jump, short=True)}   # T215: a marker too
     elif s["game"] == "menu" and f.live:
         where = {"icon": "pin", "text": "Main menu"}
     elif st.location:
@@ -1482,7 +1485,8 @@ def travel_view(ctx):
             sub.append("%s near %s" % (e["kind"].capitalize(), e["body"]) if e["kind"] != "planet" else e["body"])
         if leg:
             sub.append("leg %d of %d" % (leg["index"] + 1, len(ctx.run["legs"])))
-        dest = {"short": alone(ctx.state, q["target"], short=True), "name": alone(ctx.state, q["target"]),
+        dest = {"short": _capital(q["target"], ctx.state.jump_word(q, short=True)),
+                "name": _capital(q["target"], ctx.state.jump_word(q)),
                 "code": q["target"], "sub": " · ".join(sub) or None}       # T215: a parked ship's marker too
     arrive = _arrive_list(ctx, leg)
     arrive_from = "plan" if arrive else None

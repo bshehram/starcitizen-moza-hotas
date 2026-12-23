@@ -8,6 +8,7 @@
     python dashboard/scdash.py replay "26 Nov 26 (15 11 12)"   # a past log, at speed, on port 47827
     python dashboard/scdash.py replay <log> --plan dashboard/plan.example.json   # with a plan of its own
     python dashboard/scdash.py timeline [log] [--json] [--list --since 2026-11-26]
+    python dashboard/scdash.py places                   # names for the places 5.0 logs as a number, from every log
     python dashboard/scdash.py frames read <file> [--hz 60]   # a frame-rate run file or a PresentMon CSV, per place
     python dashboard/scdash.py frames last | compare [code]   # the newest readings; the gain verdicts
     python dashboard/scdash.py open [--portrait | --landscape]   # the dashboard's own window; starts the service if needed
@@ -169,6 +170,11 @@ def main(argv=None):
                                    "for example dashboard/plan.example.json). Without it there is no plan")
     _base_args(rp)
 
+    pl = sub.add_parser("places", help="read every session log for the places 5.0 logs as a number alone and keep their "
+                                       "names in data/places.json, where the service reads them (T1109)")
+    pl.add_argument("--live", help="the game's LIVE folder (%s)" % LIVE_DEFAULT)
+    pl.add_argument("--data", help="the data folder (default dashboard/data)")
+
     op = sub.add_parser("open", help="open the dashboard in its own window, starting the service if it is not running")
     _instance_args(op)
     op.add_argument("--wait", type=float, default=15.0, help="seconds to wait for a service it starts (default 15)")
@@ -198,7 +204,7 @@ def main(argv=None):
 
     args = ap.parse_args(argv)
     return {"timeline": cmd_timeline, "record": cmd_record, "last": cmd_last, "frames": cmd_frames, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
-            "status": cmd_status, "telemetry-facts": cmd_telemetry_facts, "replay": cmd_replay, "open": cmd_open,
+            "status": cmd_status, "telemetry-facts": cmd_telemetry_facts, "replay": cmd_replay, "places": cmd_places, "open": cmd_open,
             "shortcut": cmd_shortcut, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
 
 
@@ -938,6 +944,10 @@ def cmd_replay(args):
             service.atomic_write(plan_copy, plan_src.read_bytes()[:PLAN_COPY_MAX + 1])
         elif plan_copy.exists():
             plan_copy.unlink()
+        # The names kept for the numbers 5.0 logs its places as (T1109): a copy, as the plan's is.
+        kept = service.read_json(config.DATA_DIR / config.PLACES_NAME)
+        if isinstance(kept, dict) and service.link_on_the_way(data, data / config.PLACES_NAME, include_self=True) is None:
+            service.write_json(data / config.PLACES_NAME, kept)
         # A copy in the replay's own folder, taken now: the feed may take minutes, and a live
         # Game.log must never be held open that long.
         copy = service.copy_log(src, data / "replay" / "source.log")
@@ -968,6 +978,43 @@ def cmd_replay(args):
     finally:
         if temp and not args.keep:
             shutil.rmtree(data, ignore_errors=True)
+
+
+def cmd_places(args):
+    """T1109: every session log read once through the state, the oldest first, with one table of kept places: what each
+    session was told of a number (the log's own pairs, a sure arrival) stays in it. Then data/places.json is saved. The
+    service may be running: it takes the file in when it next saves its own."""
+    from scdash import service
+    from scdash.names import KEPT_NUMBER_RE, KeptPlaces
+    from scdash.pipeline import read_whole
+    live = _live_for_logs(args.live)
+    if live is None:
+        raise SystemExit(_live_unknown(False))
+    data = Path(args.data).resolve() if args.data else config.DATA_DIR
+    path = data / config.PLACES_NAME
+    bad = service.link_on_the_way(data, path, include_self=True)
+    if bad is not None:
+        raise SystemExit("places never writes through a junction or a link: %s" % bad)
+    names = timeline.load_names()
+    names.kept = KeptPlaces()
+    old = service.read_json(path)
+    if old is None and path.exists():
+        raise SystemExit("%s cannot be read: nothing is written over it" % path.name)
+    names.kept.take(old)
+    before = len(names.kept.rows)
+    targets, logs = set(), 0
+    for row in timeline.list_sessions(live):
+        log = config.game_log(live) if row["current"] else config.backups_dir(live) / row["file"]
+        reader = read_whole(log, names, keep_events=False)
+        logs += 1
+        targets.update(j["_id"] for j in reader.state.jumps if KEPT_NUMBER_RE.fullmatch(j["_id"]))
+    if names.kept.changed:
+        service.write_json(path, names.kept.out())
+    named = sum(1 for n in targets if any(names.numbered(n)))
+    print("%d logs read: %d places were quantum targets logged as a number, %d of them are named now and %d are not." % (
+        logs, len(targets), named, len(targets) - named))
+    print("%s: %d numbers kept, %d of them new." % (path.name, len(names.kept.rows), len(names.kept.rows) - before))
+    return 0
 
 
 def _span_words(seconds):

@@ -709,9 +709,9 @@ None of these blocked a commit. Grouped by the part they are in.
   read the rest from the first whole capture (Dec 19, 5:37 to 6:26 AM, the Golem Teach's Special, Levski and
   Nyx I): what it corrected is [`DECISIONS.md`](DECISIONS.md) VW-68, the whole answer
   `.claude/scbot/notes/T1044/FIELDS-5.0.md` (git-ignored).
-- **The log gives a 5.0 destination as a bare entity id** [seen, Dec 18 and 19], worded "an unnamed
-  place"; Travel puts the stream's own name first, which came for Nyx I and Levski and not for a mining
-  point [seen, Dec 19]. Whether the other systems' codes are as before is not seen yet.
+- **A 5.0 destination logged as a bare entity id is named by what was learned of it** (T1109, "A quantum target given as a
+  number" below), built and not seen on the live page yet. Two things a jump with the page open settles: whether the stream
+  names the stop or the target on the first leg of a route with a stop, and whether it names a gateway as the table does [verify].
 - **The stream's alerts are built, not seen** (stage EA, Dec 19): no value in a capture has crossed a limit,
   so each of the ten has its first real lighting still to be read from a recording: the page line's
   `alerts` (`Vitals:warn`, `Fuel:bad`, `Missile:bad`) beside the reading. The hunger and thirst limits (25 and
@@ -885,6 +885,7 @@ python -m unittest discover -s dashboard/tests -p test_cli.py   # one file; with
 python dashboard/scdash.py timeline                     # the current Game.log
 python dashboard/scdash.py timeline "26 Nov 26 (15 11 12)"   # a session by a piece of its name: a backup, or Game.log until the next launch
 python dashboard/scdash.py timeline <log> --json        # the same as data; --all adds minor lines
+python dashboard/scdash.py places                       # every log read for the places 5.0 logs as a number (T1109)
 python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: local start, length, how it ended
 python dashboard/scdash.py telemetry-facts [--log PATH] [--live DIR] [--data DIR]   # the game's telemetry facts, files only
 ```
@@ -1355,6 +1356,7 @@ it open.
 a prefix only the service uses, swept at start when its writer is gone) and renamed: `run.json`, `stopped.json`, `state.json` (the public
 state plus the `user` block: the quick timers and the view picked by hand; loaded at start, saved
 at most every 10 s and only on change, and at once after a change from the page),
+`places.json` (T1109: the places 5.0 logs as a number alone; "A quantum target given as a number" below),
 `unmapped.json` (`locations`: codes with no name, at most 2,000; `contracts`: contracts the
 contract table could not place, at most 500, keyed by a hash of contract, generator and title;
 both merged across sessions, the oldest first seen going first), `state.damaged.json` and
@@ -8225,10 +8227,9 @@ from the game's own files, or second-hand from other tools' parsers.
   id in the same log, one names no vehicle there, and none names one at another id within three
   **[seen]**. Shown as "your parked <ship>" or "your parked ship", with a capital where it stands
   alone (`views.alone`), never the id (`names.marker_vehicle`, `State.place_word`).
-- **Since 5.0 a destination can be a bare entity id** (`route to destination 990520733884`, a spot on
-  Nyx I, Dec 18 **[seen]**; whether other systems' codes changed too is not seen yet): shown as "an
-  unnamed place" (`names.UNNAMED`), never the number. The stream's own place names come with the SDK
-  source (stages B3 and B7).
+- **Since 5.0 a destination can be a bare entity id** (`route to destination 990520733884`, Dec 18 **[seen]**), in
+  Stanton, Pyro and Nyx: 84 selections of 64 numbers from Dec 18 to 23 **[seen]**. Shown by the name learned for the number (T1109,
+  below), else as "an unnamed place" (`names.UNNAMED`), never the number.
 - **A refinery kiosk's refusal is logged; its acceptance is not** (T215, 2026-12-03 at MIC-L1):
   `[Error] <CEntityComponentMiningShopUIProvider::RmToken_RefineryTransactionResponse> Commodity
   Refinery Response Error - playerId[..] result[InvalidQuantityError] type[Selling]`, 0.46 s after
@@ -8254,6 +8255,12 @@ The landing id comes on ENTERING the place's zone, in flight, 1 to 4 min before 
 `Landing [0]` with such a place as the Location (`_inside_changed`): an asteroid base, Security Post Kareah, an outpost with no landing: at it, not docked. Its zone is small: leaving it brings back the quantum arrival beside it (`location["by"]`), and a place the quantum drive ended at does not end with its zone.
 A "Quantum Drive Arrived" line can be false (Dec 19, 6:16:25 AM: after 1 s of travel, by the recording); the number line after it stands.
 **A quantum target given as a number (5.0).** `state.entities` learns number -> name for this session from the three line forms that print both: `Planet '<name>' (entity N)`, `Harvestable Slot Host [<name>][N]`, `zone host id = N name = <name>` (events `planet_seen`, `site_loaded`, `town_zone`, `entity_named`); only names in the table, and a number with two names names neither. Every numeric target of 5.0's logs was named by one of them [seen]. The name may come after the target or the arrival: both, the place and their feed lines then change (`_named_late`). `destination (Levski)[N]` is a lift's stop: never learned.
+**What a number's place is, and that it is kept (T1109).** Those pairs name planets and the sites of a planet's ground, not a station, a gateway or an outpost (they name 22 of the 64 numbers of Dec 18 to 23) [seen]. Each shard has its own number for a place, the same one again days later (W9IG05 on `_060` on Dec 22 and 23, another on `_190`) [seen]. So `names.KeptPlaces` (number -> the table's code, the stream's name, when) holds what was told, and `data/places.json` keeps it from session to session: at most 4,000 numbers, the newest, written by `service._save_places` at most every 30 s (what the file holds is taken in first; never over an unread file). The newer word wins, by the time it was told. `State._numbered` has the order: the log's own pair of this session, what was told in it, what earlier sessions kept. Who tells:
+- *The log's pairs* (`_learn_entity`).
+- *A sure arrival* (`_place_told`): the first place entered within 60 s of the arrival line, or the one the user stands in at it, never the place the route started from, nor one after a downing. A jump to a gateway mostly logs no arrival line [seen, 9 of 11]: then the first place entered since the target was set counts when it is a gateway and the route started at a known place that is none.
+- *The stream* (`stream_destination`, from `service._places_turn` once a turn, never while the log is being caught up): `texts.destination` while the drive aligns or travels, for the jump open in the log. A name that stood already when the target was set is the last target's and waits until it goes or changes. The "To ..." line and Travel's heading show it at once (`jump_word`); it is the number's, in the feed and the file, after 2 s.
+- *A route with a stop first* (`<Calculate Route!> ... New final index 1`, or `<Found Obstruction while Routing - Routing Around>`: event `route_stops`): every jump to a site on Nyx I goes to the planet first, in two spells of TRAVELING [seen, the recordings]. The name on the way may be the stop's, so it is only shown there; the number takes the name that stood in the last 10 s before the arrival line with 5 s or less left.
+`python dashboard/scdash.py places` reads every session log once and writes the same file (it may run beside the service): 153 logs on Dec 23, 6 s, 51 of the 64 numbers named, 1,351 numbers in all [seen]. `replay` takes a copy of the file. Tests: `test_known_places.py`.
 
 ### Line shapes not yet seen in the user's logs
 

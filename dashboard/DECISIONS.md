@@ -1156,6 +1156,13 @@ them. A warning lamp is shown as a state, not judged: several light in routine f
 (`q1-free-space.png`, "Both (Recommended)"; `q2-ship-one-or-two.png`, "One page (Recommended)") [told]. *Turned down:* pages alone; two Ship pages; a raw list of every field in the rig
 reference. *Built so far:* the models (stages EM and EV), not the drawing. *Source:* plan T1049 sections 5, 7, 11 and 12 (git-ignored).
 
+**VW-71. A quantum target the log gives as a number is named, and the name is kept (Dec 23; T1109).** The user: "im noticing alot of
+times SC Dashboard is showing "An Unamed place" when im heading somewhere in QT or whatever" [told]. The name comes from the log's own
+pairs, a sure arrival, or the game's stream, the newest word winning, and stays in `data/places.json` for the sessions after it. On the
+first leg of a route with a stop the "To ..." line shows whatever the stream names, which may be the stop, as Travel already did; the feed
+and the file wait for the arrival (the Worker's choices, open to change). *Turned down:* the number on the page; a name from a landing
+long after the arrival. *Source:* `CLAUDE.md`, "A quantum target given as a number (5.0)".
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML

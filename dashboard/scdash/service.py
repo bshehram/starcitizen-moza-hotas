@@ -48,6 +48,7 @@ The clock is read here and only here, and handed to what needs it (`clock_facts`
 the state never reads it. Every file is written to a temporary file and renamed into
 place, and never through a junction or a symbolic link below the data folder (`link_on_the_way`).
 """
+import copy
 import functools
 import hashlib
 import http.client
@@ -84,7 +85,7 @@ from . import dismiss as dismisslib                          # plan DX: the keys
 from . import alerts as alertlib                             # stage EA: the dismissed stream warnings that are over
 from . import frames as frameslib, framecap as framecaplib  # T619 stage F3: the frame capture
 from . import sysstats as sysstatslib                        # T658 stage S2: the stats panel's sampler
-from .names import LocationNames
+from .names import KeptPlaces, LocationNames
 from .pipeline import LogReader
 from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES
 from .records import parse_ts
@@ -149,6 +150,7 @@ class Paths:
         self.state = self.data / "state.json"
         self.plan = self.data / config.PLAN_NAME             # written by tools/guide.py build, only read here
         self.unmapped = self.data / "unmapped.json"
+        self.places = self.data / config.PLACES_NAME         # T1109: the places the log gives as a number alone
         self.sessions = self.data / "sessions"
         self.log = self.data / "service.log"
         self.config = self.data / config.CONFIG_NAME
@@ -1742,8 +1744,14 @@ class Service:
         self.background = background
         self.replay_info = replay_info
         self.exit_when_done = exit_when_done
-        self.names = names if names is not None else LocationNames.load(config.LOCATIONS_FILE)
+        # A copy, so that what this instance keeps (T1109) stays out of a table handed in.
+        self.names = copy.copy(names if names is not None else LocationNames.load(config.LOCATIONS_FILE))
         self.log = self._make_logger(console)
+        self.names.kept = KeptPlaces()
+        self._next_places_save = 0.0
+        raw = self._read_data_file(self.paths.places)          # read once more, and never written over unread, at each save
+        if isinstance(raw, dict):
+            self.names.kept.take(raw)
         # T207: the preflight check's devices, `joysticks.expected`, read at the start (a change needs
         # a restart; the live look says so); the MOZA pair when the settings hold none.
         self.expected_joysticks = config.expected_joysticks(self.settings)
@@ -2091,6 +2099,8 @@ class Service:
                 self._last_save_at_stop()
             except Exception:                          # noqa: BLE001
                 self._error("the last save")
+            if self.names.kept.changed:
+                self._save_places()                    # T1109: what the stream said is in no log to read again
             self._rec_stop()                           # stage R3: the close queued, the writer asked to end (no wait)
             self._fr_stop()                            # T619 stage F3: the capture's end and reading queued (no wait)
             self._st_stop()                            # T658 stage S2: the sampler stopped (at most sysstats.STOP_S)
@@ -5905,6 +5915,7 @@ class Service:
         # Stage 6b-B: the stream's gate and one sample, after the read (the gate sees what the log
         # says now) and before a catch-up's early return (so the gate follows the log while it is read).
         self._readouts_turn()
+        self._places_turn(busy, now, mono)             # T1109: the stream's name for the jump's target, the names kept
         self._fr_turn(busy)                            # T619 stage F3: the place stamped into the run (no I/O), the pop-up's words
         self._st_turn()                                # T658 stage S2: the sampler's snapshot of the game (no I/O)
         self._rec_turn()                               # stage R3: the recorder's emits and its tail (enqueues only; before the rig's turn, so a recording is asked for before the reader starts)
@@ -6803,6 +6814,39 @@ class Service:
             return
         if written:
             self._unmapped_dirty = False
+
+    def _places_turn(self, busy, now, mono):
+        """T1109: the stream's word for where the quantum drive goes, handed to the state, and what was learned saved. Not
+        while the log is still being caught up: the jump the state holds then can be an old one."""
+        if not busy and self.game_running:
+            m = self._ro_model if isinstance(self._ro_model, dict) and self._ro_model.get("stale") is not True else {}
+            qt, texts = (m.get(k) if isinstance(m.get(k), dict) else {} for k in ("qt", "texts"))
+            try:
+                if self.reader.state.stream_destination(now, qt.get("state"), texts.get("destination"), qt.get("eta_s")):
+                    self._dirty = True
+            except Exception:                          # noqa: BLE001 - the turn goes on without the name
+                self._error("the stream's destination")
+        if self.names.kept.changed and mono >= self._next_places_save:
+            self._next_places_save = mono + config.PLACES_SAVE_SECONDS
+            self._save_places()
+
+    def _save_places(self):
+        """data/places.json: what the file holds taken in first, the newer word winning (`scdash.py places` writes it
+        too), then the whole saved. Like unmapped.json it is never saved over unread, and a damaged one is moved aside."""
+        path, kept = self.paths.places, self.names.kept
+        old = self._read_data_file(path)
+        if old is _UNREADABLE or (old is _DAMAGED and not self._move_aside(path)):
+            return False                               # tried again after PLACES_SAVE_SECONDS
+        if isinstance(old, dict):
+            kept.take(old)
+        try:
+            written = self._write(path, self.reader.state.scrub(kept.out()))
+        except Exception:                              # noqa: BLE001 - kept in memory, tried again
+            self._error("saving %s" % path.name)
+            return False
+        if written:
+            kept.changed = False
+        return written
 
     def _load_unmapped(self):
         """data/unmapped.json merged into what is in memory, once: True when that is done (or there

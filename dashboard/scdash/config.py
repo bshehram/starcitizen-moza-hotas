@@ -274,6 +274,8 @@ SERVER_CHECK_SECONDS = 10.0          # the main loop looks at the server's threa
 
 # Stage 3 in the service: the plan, the board, what the user changes on the page.
 PLAN_NAME = "plan.json"              # data/plan.json, written by tools/guide.py build, only read here
+PLACES_NAME = "places.json"          # data/places.json: what places the numbers of 5.0's quantum targets are (T1109)
+PLACES_SAVE_SECONDS = 30.0           # it is saved at most this often, and only when a name was learned
 PLAN_CHECK_SECONDS = 1.0             # plan.json is looked at on a loop turn at most this often (one stat)
 MAX_UNMAPPED_CONTRACTS = 500         # contracts kept in data/unmapped.json (each up to ~1 KB)
 CATCH_UP_PUBLISH_SECONDS = 2.0       # while catching up on a large log, a half-read state goes out at most this often

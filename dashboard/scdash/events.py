@@ -159,6 +159,13 @@ class RouteFuel(Event):             # `<Calculate Route> ... Successfully calcul
     fuel: float
 
 
+@_event("route_stops")
+class RouteStops(Event):            # `<Calculate Route!> ... Adding surface location <CODE> to end of route. New final index <n>`
+    vehicle_id: Optional[str]       # and `<Found Obstruction while Routing - Routing Around>` (no code: one stop more)
+    code: Optional[str]
+    stops: int                      # the stops before the destination (T1109)
+
+
 @_event("quantum_arrived")
 class QuantumArrived(Event):        # `<Quantum Drive Arrived - Arrived at Final Destination>`: can be another ship
     vehicle_class: Optional[str]
@@ -659,7 +666,7 @@ class Unreadable(Event):            # a line of interest that could not be read;
 EVENT_TYPES = {cls.kind: cls for cls in [
     SessionStart, GameVersion, Joystick, Login, Character, ProfileLoaded, FrontEnd, Connecting,
     StreamAnnounced, StreamStopped, JoinServer, Spawned, Disconnected, Quit, QuantumTarget, RouteStart, RouteFuel,
-    QuantumArrived,
+    RouteStops, QuantumArrived,
     InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, PlanetSeen, SiteLoaded, TownZone, EntityNamed, ShipRetrieved, SeatLeft,
     VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, BodyReceived, ItemDrawn, ItemHead,
     ItemStowed, MissionEnded,
@@ -751,6 +758,7 @@ QT_SELECT_RE = re.compile(r"selected point (\S{1,200}) as their destination")
 ROUTE_START_RE = re.compile(r"Projected Start Location is (.{1,200}?) for route to destination (\S{1,200})")
 # From CSR sc_livelog.py line 52 (QT_ROUTE_RE). Changed: bounded.
 ROUTE_FUEL_RE = re.compile(r"Successfully calculated route to (\S{1,200}) fuel estimate ([\d.]+)")
+ROUTE_STOPS_RE = re.compile(r"Adding surface location (\S{1,200}) to end of route\. New final index (\d{1,3})")
 # From CSR sc_livelog.py line 33 (LOGIN_RE). Changed: the login words in front. The second is 5.0's line (T1083): every
 # 5.0 log has it and none the first [seen, Dec 18 and 19, 2026, five logs]. With neither read, no other player's name
 # is known to be another's, and the state hides none.
@@ -1013,6 +1021,16 @@ def _h_route(rec, base):
     m = ROUTE_START_RE.search(rec.text)
     if m:
         return RouteStart(*base, _vehicle(rec.text)[1], m.group(1), m.group(2))
+
+
+def _h_route_stops(rec, base):
+    m = ROUTE_STOPS_RE.search(rec.text)
+    if m:
+        return RouteStops(*base, _vehicle(rec.text)[1], m.group(1), int(m.group(2)))
+
+
+def _h_route_around(rec, base):
+    return RouteStops(*base, _vehicle(rec.text)[1], None, 1)
 
 
 def _h_arrived(rec, base):
@@ -1846,6 +1864,8 @@ TAG_HANDLERS = {
     "SystemQuit": _h_quit,
     "Player Selected Quantum Target - Local": _h_qt_target,
     "Calculate Route": _h_route,
+    "Calculate Route!": _h_route_stops,
+    "Found Obstruction while Routing - Routing Around": _h_route_around,
     "Quantum Drive Arrived - Arrived at Final Destination": _h_arrived,
     "Update Inventory Location": _h_inv_location,
     "RequestLocationInventory": _h_loc_inventory,

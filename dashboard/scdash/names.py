@@ -14,6 +14,8 @@ A missing or unreadable file gives an empty table: every code is then shown raw.
 import json
 import re
 
+from .words import clean_text, iso, parse_time
+
 # Codes made up per mission or per player, which no table can hold [seen 2026-11:
 # MISSION_QT_Quantum_Beacon_LongRange_<n> (36 routes), NavPoint_Dynamic_<n>]. Not "unmapped".
 # T215: `UnattendedVehicleMarker_<entity id>`, the marker of a ship left parked, which the game offers
@@ -69,6 +71,83 @@ MAX_FIND = 200            # find_place() reads no longer text (stage 3 review: 5
 MAX_FOUND = 500           # its cache
 
 
+# T1109: what place each number was that 5.0 logs a quantum target as, kept from session to session. Each shard has its
+# own number for a place, and it was the same number again days later [seen, Dec 19 to 23, 2026: 1,126 numbers named in
+# the logs, none with two places]; whether one can ever come to mean another place is not known [verify], so the newer
+# word always wins.
+MAX_KEPT = 4000              # numbers kept: past it the ones named longest ago go
+KEPT_SLACK = 200             # ... this many at once, so a flood of names does not sort the table at each one
+KEPT_FRESH_S = 86400.0       # the time of an entry that is only told again moves once a day: each change is a write
+KEPT_NUMBER_RE = re.compile(r"[1-9][0-9]{0,19}")
+MAX_KEPT_CODE, MAX_KEPT_NAME = 200, 60
+
+
+class KeptPlaces:
+    """number -> {"code": a code of the names table or None, "name": the name the game's stream gives the place or
+    None, "t": when it was told}. Told both ways, a place has both. Neither: two places were told for the number, and
+    it names nothing until it is told again. Pure: the service reads and writes the file (data/places.json)."""
+
+    def __init__(self):
+        self.rows = {}
+        self.changed = False                  # something the file does not hold yet
+
+    def get(self, number):
+        """(code, name), either None."""
+        row = self.rows.get(number)
+        return (row["code"], row["name"]) if row else (None, None)
+
+    def learn(self, number, t, code=None, name=None):
+        """The place `number` stands for, told at `t`: by its code (the stream's name held for the same place, or for a
+        place without a code, stays), or by its name alone (then no code is known), or by neither (it names nothing).
+        Older than what is held: passed over, so the order the logs are read in does not matter."""
+        row = self.rows.get(number)
+        if row is not None:
+            if t < row["t"]:
+                return
+            if code and name is None and row["code"] in (None, code):
+                name = row["name"]
+            if (row["code"], row["name"]) == (code, name):
+                if t - row["t"] >= KEPT_FRESH_S:
+                    row["t"], self.changed = t, True
+                return
+        self.rows[number] = {"code": code, "name": name, "t": t}
+        self.changed = True
+        if len(self.rows) > MAX_KEPT:
+            for n in sorted(self.rows, key=lambda n: self.rows[n]["t"])[:len(self.rows) - MAX_KEPT + KEPT_SLACK]:
+                del self.rows[n]
+
+    def take(self, raw):
+        """The entries of a file's object added to those held, the newer of two winning. Returns how many it left out
+        because they were not entries. Never raises. `changed` is left as it was."""
+        places = raw.get("places") if isinstance(raw, dict) else None
+        bad, changed = 0, self.changed
+        for number, v in places.items() if isinstance(places, dict) else ():
+            t = parse_time(v.get("t")) if isinstance(v, dict) else None
+            code, name = (v.get("code"), v.get("name")) if isinstance(v, dict) else (None, None)
+            if t is None or not KEPT_NUMBER_RE.fullmatch(number) or not (code is None or _text(code, MAX_KEPT_CODE)) \
+                    or not (name is None or _text(name, MAX_KEPT_NAME)):
+                bad += 1
+                continue
+            row = self.rows.get(number)
+            if row is None or t > row["t"]:
+                self.rows[number] = {"code": code, "name": name, "t": t}
+        if len(self.rows) > MAX_KEPT:
+            self.rows = dict(sorted(self.rows.items(), key=lambda x: -x[1]["t"])[:MAX_KEPT])
+        self.changed = changed
+        return bad
+
+    def out(self):
+        """The file's object."""
+        return {"schema": 1,
+                "about": "the places the game's log gives as a number alone, by the names learned for them (T1109)",
+                "places": {n: {"code": r["code"], "name": r["name"], "t": iso(r["t"])}
+                           for n, r in sorted(self.rows.items())}}
+
+
+def _text(x, most):
+    return isinstance(x, str) and 0 < len(x) <= most and clean_text(x) == x
+
+
 def norm(text):
     """'MIC-L2 Long Forest' -> 'micl2longforest': names as the plan and the log write them."""
     return _NORM_RE.sub("", (text or "").lower())
@@ -85,6 +164,7 @@ class LocationNames:
         self._by_place = None           # place -> (name, short), built on first use (stage 3)
         self._by_name = None            # normalized name or short -> place
         self._found = {}                # find_place() answers, bounded
+        self.kept = None                # T1109: the KeptPlaces of earlier sessions, where there is one (the service's)
 
     @classmethod
     def load(cls, path):
@@ -120,6 +200,17 @@ class LocationNames:
             if code.startswith(prefix):
                 return label
         return UNNAMED if NUMBER_RE.fullmatch(code) else code
+
+    def numbered(self, number):
+        """(code, name) of the place earlier sessions kept for a number the log gives a quantum target as, each or both
+        None; never a code this table does not hold (T1109)."""
+        code, name = self.kept.get(number) if self.kept is not None else (None, None)
+        return (code if self.known(code) else None), name
+
+    def called(self, code, text):
+        """Is `text` one of the names the table has for this code's place?"""
+        e = self.entry(code)
+        return norm(text) in {norm(e.get(k)) for k in ("name", "short", "map_name") if isinstance(e.get(k), str)}
 
     def short(self, code):
         e = self.table.get(code)
