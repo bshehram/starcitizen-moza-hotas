@@ -4368,7 +4368,7 @@ class HandAndGenerated(unittest.TestCase):
                                                          'target_mass', 'mass_proven', 'tools', 'flown'})
         self.assertEqual(set(load('daylight.hand.json')), {'_doc', 'starts'})
         self.assertEqual(set(load('guild_jobs.hand.json')), {'_doc', 'fire_s', 'late_s', 'fire_from', 'opening', 'tip',
-                                                             'standing', 'jobs', 'sites'})
+                                                             'drop', 'standing', 'jobs', 'sites'})
 
     def test_outputs_say_they_are_generated(self):
         for name in ('ships', 'contracts', 'shops', 'refineries', 'briefs', 'mining', 'daylight', 'guild_jobs'):
@@ -6347,6 +6347,7 @@ class GuildJobs(unittest.TestCase):
     def test_every_text_has_its_bound(self):
         long = lambda n: 'x' * (n + 1)
         cases = [('tip', 90, lambda h, j, t: h.__setitem__('tip', t)),
+                 ('drop', 72, lambda h, j, t: h.__setitem__('drop', t)),
                  ('opening.title', 40, lambda h, j, t: h['opening'].__setitem__('title', t)),
                  ('opening.lines[1]', 90, lambda h, j, t: h['opening']['lines'].__setitem__(1, t)),
                  ('opening.turrets[8].do', 18, lambda h, j, t: h['opening']['turrets']['8'].__setitem__('do', t)),

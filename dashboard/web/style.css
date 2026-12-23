@@ -4386,7 +4386,15 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .gj__prize { flex: none; color: var(--c-text-2); font-size: var(--t-s); white-space: nowrap; }
 .gj__prize b { font-weight: 600; color: var(--c-text); }
 .is-given { display: none; }                               /* a plan's line that made room for Vitals (freeFit) */
-.gj-head > .gj__all { margin-left: auto; align-self: center; }
+/* Contracts' head with the button to the highlights: on the head's own first line, which it makes no taller, so that no row
+   of the tracker goes for it. In a narrow region the kinds make room, on two small lines. */
+.gj-head > .gj__all { margin: -6px 0 -6px auto; align-self: center; }
+.gj-head > .trk__src + .gj__all { margin-left: 0; }
+.gj-head > .trk__kinds { flex: 1 1 0; min-width: 160px; max-width: max-content; }
+@container view (max-width: 1240px) {
+  .gj-head > .trk__kinds { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; align-self: center; margin: -6px 0; white-space: normal; font-size: 18px; line-height: 1.12; }
+}
+.v--contracts:has(> .gj--whole:not(.is-cut)) > .gj-head > .gj__all { display: none; }     /* they stand in the open */
 
 /* ---- the job's panel: what on the left, how long on the right, the daylight panel's own columns */
 .gj__cap { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

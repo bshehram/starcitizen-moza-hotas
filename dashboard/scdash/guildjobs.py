@@ -47,7 +47,7 @@ def clean(data):
         return None
     sites = {k: s for k, s in ((k, _site(v)) for k, v in data["sites"].items()) if s}
     return {"fire_s": fire, "late_s": late, "opening": _opening(data.get("opening")), "tip": _text(data.get("tip")),
-            "standing": _text(data.get("standing")), "jobs": jobs, "by_match": by_match, "sites": sites}
+            "drop": _text(data.get("drop")), "standing": _text(data.get("standing")), "jobs": jobs, "by_match": by_match, "sites": sites}
 
 
 def job_for(table, internal):
@@ -144,11 +144,28 @@ def _same(a, b):
     return a is b or (a.place is None and b.place is None and a.body == b.body and math.dist(a.at, b.at) <= daylight.SAME_M)
 
 
-def job_sites(sites, c):
+def _told(sites, o):
+    """The site an objective's words name, or None."""
+    named = sites.told(o["text"]) if isinstance(o.get("text"), str) else None
+    return sites.by_place[named[1]] if named else None
+
+
+def _site_of(sites, c, o):
+    """The site of an objective: its marker's, else the one its words name; or None."""
+    for m in reversed(c["_spots"]):
+        key = sites.body_of(m["planet"]) if m["id"] and m["id"] == o["id"] else None
+        s = sites.spot(key, m["pos"]) if key else None
+        if s is not None:
+            return s
+    return _told(sites, o)
+
+
+def job_sites(sites, c, large=None):
     """[(a site, is the user's work there now)] of a contract, at most MAX_SITES (R2). Its sites are its map markers' (all of
     them are written when the job is taken), then those its objectives name. Its own objective, "Go to ...", opens a
     site and is complete on arrival; each other objective done ends the work at the site reached last before it. First
-    the sites reached, the last one first, then the open ones in the markers' order; with none of either the last one."""
+    the sites reached, the last one first, then the open ones in the markers' order, the one the view's large line names
+    before them (`large`, that objective: by its marker, else by its words); with none of either the last one."""
     found = []
     for m in c["_spots"]:
         key = sites.body_of(m["planet"])
@@ -159,8 +176,7 @@ def job_sites(sites, c):
     for o in c["objectives"]:
         text = o.get("text") if isinstance(o.get("text"), str) else ""
         reached = o["done"] if o["state"] == "complete" else None
-        named = sites.told(text)
-        s = sites.by_place[named[1]] if named else None
+        s = _told(sites, o)
         if s is not None and all(x.site is not s for x in found):
             found.append(_At(s, o["state"] == "active", reached))
         if reached is not None and not text.casefold().startswith(TRAVEL):
@@ -170,7 +186,9 @@ def job_sites(sites, c):
         if last is not None:
             last.over = True
     at = sorted((x for x in found if not x.open and not x.over), key=lambda x: -x.reached)
-    out = [(x.site, True) for x in at] + [(x.site, False) for x in found if x.open]
+    named = _site_of(sites, c, large) if large else None
+    still = sorted((x for x in found if x.open), key=lambda x: named is None or not _same(x.site, named))    # the rest keep their order
+    out = [(x.site, True) for x in at] + [(x.site, False) for x in still]
     if not out and found:
         out = [(max(found, key=lambda x: x.reached or 0).site, False)]
     return out[:MAX_SITES]
@@ -210,11 +228,13 @@ def _site_out(table, job, c, s, at):
 
 def _job_out(table, job, c, on, named):
     rows = [_site_out(table, job, c, s, at) for s, at in on]
-    step = rows[0][1]
-    cid, title = named(c)
+    first, step = rows[0]
+    plan, (cid, title) = step["plan"] if step else [], named(c)
+    if first["rate"] == "red":                               # a site to leave: how to work the job's other sites is no help there
+        plan, first["note"] = [table["drop"]] if table["drop"] else [], None
     return {"contract": cid, "id": job and job["id"], "name": job["name"] if job else title, "take": job and job["take"],
             "prize": job and job["prize"], "why": job and job["why"], "step": step and step["kind"],
-            "rule": step and step["rule"], "plan": step["plan"] if step else [], "sites": [r for r, _ in rows]}
+            "rule": step and step["rule"], "plan": plan, "sites": [r for r, _ in rows]}
 
 
 def _hall(ctx, sites, table, held):
@@ -245,16 +265,17 @@ def projected(v):
                          and isinstance(v[2], bool))
 
 
-def block(ctx, hint, named):
+def block(ctx, hint, named, large):
     """`board.guild` and the ms its light holds until: ({...}, ms), or (None, None) with nothing to say (R1). `hint`: the
-    service's `hints["daylight"]`, or None. `named`: a contract's (id, title) as the views send them."""
+    service's `hints["daylight"]`, or None. `named`: a contract's (id, title) as the views send them; `large`: its
+    objective in the views' large type (`views.current_objective`), or None."""
     table = ctx.ref.guild_jobs()
     if table is None:
         return None, None
     sites = ctx.ref.day_sites(ctx.state.names)
     mine = [(c, job_for(table, c["internal"])) for c in ctx.f.active if (c["internal"] or "").startswith(PREFIX)]
     mine.sort(key=lambda x: x[0] is not ctx.f.contract)      # the leading one first, the rest as they were last touched
-    jobs = [(c, job, on) for c, job in mine for on in [job_sites(sites, c)] if on]
+    jobs = [(c, job, on) for c, job in mine for on in [job_sites(sites, c, large(c))] if on]
     hall = _hall(ctx, sites, table, {job["id"] for _, job in mine if job})
     if not jobs and hall is None:
         return None, None

@@ -6281,7 +6281,7 @@ GUILD_TAKES = ('yes', 'ok', 'leave')                        # worth taking; for 
 GUILD_KINDS = ('terminal', 'target', 'generators', 'indoors')       # what a step is, and what a site is rated for
 GUILD_SIZES = ('XS', 'S', 'M', 'L', 'XL')
 GUILD_VERDICTS = {'go': 'green', 'harder': 'yellow'}        # a board's lists of names, by what each name is rated
-GUILD_KEYS = ('fire_s', 'late_s', 'fire_from', 'opening', 'tip', 'standing', 'jobs', 'sites')
+GUILD_KEYS = ('fire_s', 'late_s', 'fire_from', 'opening', 'tip', 'drop', 'standing', 'jobs', 'sites')
 GUILD_JOB_KEYS = ('id', 'name', 'match', 'take', 'prize', 'what', 'runs', 'how', 'board', 'steps', 'why')
 # the most characters of each text, so that a glance is enough and the page's lines hold it
 GUILD_BOUNDS = {'title': 40, 'line': 90, 'do': 18, 'reach': 18, 'tip': 90, 'standing': 72, 'name': 40, 'prize': 40,
@@ -6303,7 +6303,7 @@ GUILD_LOOKUP = (
     "`standing`: the jobs that pay standing. "
     "`fire_s`, `late_s`: seconds from \"Entering Private Property\" to the first hit, the earliest and the latest seen "
     "(`_meta.fire_from`). `opening`: how a site with turrets is opened, `opening.turrets` per size what to `do` with it and its `reach`; `tip`: on a bad "
-    "draw at the board. `_meta.left_out`: notes left out because the site has changed.")
+    "draw at the board; `drop`: said in place of the plan at a held job's site rated red. `_meta.left_out`: notes left out because the site has changed.")
 
 
 class GuildHandError(ValueError):
@@ -6403,6 +6403,7 @@ def check_guild_hand(hand, contracts, by_name):
             if not k.isdigit():
                 bad('opening.turrets', '%r is not the size of a turret', k)
     text('tip', hand['tip'], 'tip')
+    text('drop', hand['drop'], 'plan')
     text('standing', hand['standing'], 'standing')
 
     ids, matched = set(), {}
@@ -6482,7 +6483,7 @@ def build_guild_jobs(records, hand, contracts):
             by_name[name]['notes'] = v['notes']
         else:
             left[name] = 'written for %s, now %s' % (v['is'], now)
-    doc = {k: hand[k] for k in ('fire_s', 'late_s', 'opening', 'tip', 'standing', 'jobs')}
+    doc = {k: hand[k] for k in ('fire_s', 'late_s', 'opening', 'tip', 'drop', 'standing', 'jobs')}
     doc['sites'] = sort_map(sites)
     return doc, left
 

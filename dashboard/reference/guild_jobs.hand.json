@@ -1,18 +1,19 @@
 {
- "_doc": "The words of guild_jobs.json (build_reference.py, plan T1127): the Mercenary Guild's jobs on the ground of Nyx I, cut from the project's own strategy guide of Dec 23, 2026 (game build 13468618). Everything here is a glance's worth: a line may say less than the guide, never another thing. Turrets go by the name the game shows, FOS-M<size>: M1, M3, M6, M8. \"Not flown\", \"worked out\" and \"by our count\" mark what is reckoned from the game's figures and not yet tried. `jobs` stand in the order to look at them; `take`: yes, ok (for standing), leave (then `why`); `match`: contract names of contracts.json. `board`: the first site by verdict: a name in `go` is rated green for the job's first step, one in `harder` yellow (`rate_site` in the builder). `sites`: notes on a site by kind of step; `is` is the size and the turrets they were written for (\"L 3+6\", \"XS -\" for none), and the builder leaves a note out, and says so, when a patch has changed them. Bearings are true, from the site's marker or from a turret, read from the game's files. The builder refuses a name this build does not have and a text over its bound (GUILD_BOUNDS). Nothing about the player goes in here: the file is public.",
+ "_doc": "The words of guild_jobs.json (build_reference.py, plan T1127): the Mercenary Guild's jobs on the ground of Nyx I, cut from the project's own strategy guide of Dec 23, 2026 (game build 13468618). Everything here is a glance's worth: a line may say less than the guide, never another thing. Turrets go by the name the game shows, FOS-M<size>: M1, M3, M6, M8. \"Not flown\", \"worked out\" and \"by our count\" mark what is reckoned from the game's figures and not yet tried. `jobs` stand in the order to look at them; `take`: yes, ok (for standing), leave (then `why`); `match`: contract names of contracts.json. `board`: the first site by verdict: a name in `go` is rated green for the job's first step, one in `harder` yellow (`rate_site` in the builder). `sites`: notes on a site by kind of step; `is` is the size and the turrets they were written for (\"L 3+6\", \"XS -\" for none), and the builder leaves a note out, and says so, when a patch has changed them. Bearings are true, from the site's marker or from a turret, read from the game's files. The builder refuses a name this build does not have and a text over its bound (GUILD_BOUNDS). `tip` is said at the board, `drop` in place of the plan when a held job's site is rated red. Nothing about the player goes in here: the file is public.",
  "fire_s": 9, "late_s": 17, "fire_from": "seen Dec 22 and 23, 2026, build 13468618",
  "opening": {"title": "Opening a site with turrets",
   "lines": [
    "Safe way, not flown yet: stop 2.3 km from the marker, 300 to 500 m up.",
    "M3 first, from 2.0 km on its own distance; then the M1. Shield drops: back up 200 m.",
    "\"Entering Private Property\": out within about 8 s and nothing happens, unless you shoot.",
-   "Quick way: full speed to 400 to 700 m, out at 40 % shield. With an M6, we reckon, only so."],
+   "Quick way: full speed to 400 to 700 m, out at 40 % shield. With an M6 only this way."],
   "turrets": {
    "1": {"do": "Second", "reach": "Reaches 1.6 km"},
    "3": {"do": "First", "reach": "Reaches 1.9 km"},
    "6": {"do": "Only fast, close", "reach": "Reaches 2.9 km"},
    "8": {"do": "Leave", "reach": "Reaches 2.9 km"}}},
  "tip": "A bad site: take the job, drop it, and a new one with a new site comes in about 5 minutes.",
+ "drop": "Dropping costs nothing; a new one comes in about 5 minutes.",
  "standing": "Generator Demolition Contract, Put a Stop to, Cease and Desist",
  "jobs": [
   {"id": "crash-the-party", "name": "Crash the Party", "match": ["CB_MG_R_Eckhart_MultiKillHVT_M"], "take": "yes",

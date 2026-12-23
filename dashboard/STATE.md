@@ -634,7 +634,8 @@ A job is `{"contract", "id", "name", "take", "prize", "why", "step", "rule", "pl
 views send it (`contract.id`); `id`, `name`, `take` ("yes", "ok" for standing, "leave"), `prize` and `why` (on a job to leave)
 are the table's row for the contract's record name, never for its title: two jobs are titled "Crash the Party". With no row
 `name` is the contract's title and the others are null. `step` is what its first site is for: `terminal`, `target`, `generators`
-or `indoors`; `rule` one line, `plan` up to 5. A step is the job's one that takes the site's size; where two do, `terminal` until
+or `indoors`; `rule` one line, `plan` up to 5; where that first site is rated "red" `plan` is the table's one line on dropping a job
+(`drop`) and the site's `note` null. A step is the job's one that takes the site's size; where two do, `terminal` until
 an objective with "Computer" in it is done, then the next. With no row for the job or the site `step` and `rule` are null and
 `plan` is `[]`.
 
@@ -650,7 +651,8 @@ are null for a site the table does not have, which is not "none": the page says 
 (`daylight.Sites.told`); two in one place are one site, as the newest marker has it. A site is open until its own objective, "Go
 to ...", is done. Then `at` is true, the work is there, until another objective is done that is no "Go to" or "Return to": each
 of those ends the work at one site, the one reached last before it. First the sites with `at`, the last one reached at the top, then
-the open ones in the markers' order, at most 4; the ones done are left out, but the last one stays while nothing else is left.
+the open ones in the markers' order, but first the one of the objective in the view's large type (`views.current_objective`: by its
+marker, else by its words); at most 4; the ones done are left out, but the last one stays while nothing else is left.
 
 **The clock** is `State.trespass`, in memory only (`to_dict()` does not carry it): the time of "Entering Private Property", the last
 one's when they alternate at the edge [seen: in 0.4 s]; None at "Leaving Private Property", a respawn, the menu, another server, the end of

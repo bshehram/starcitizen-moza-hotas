@@ -197,7 +197,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     # Plan T1127: the Mercenary Guild jobs' strategy, for the jobs held and at a guild hall; a fault costs it alone (R9).
     guild, guild_ms = _guarded(problems, "guild", lambda: guildjobs.block(
         ctx, hints.get("daylight") if isinstance(hints, dict) else None,
-        lambda c: (views._contract_id(c), views._contract_title(c))), (None, None))
+        lambda c: (views._contract_id(c), views._contract_title(c)), views.current_objective), (None, None))
     run = current_run(plan_obj)
     # Every worded time switches from "10:24 PM" to "Nov 26, 10:24 PM" at local midnight, so the
     # payload changes then too (stage 3 review).

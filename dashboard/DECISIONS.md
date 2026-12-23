@@ -1745,13 +1745,18 @@ Where the panel stands, and what gives way for what: `CLAUDE.md`, "The daylight 
 
 **PG-40. The guild jobs: one panel "Job site", the board's list, one screen of highlights (Dec 23; plan T1127).** The user wants the
 strategy of the Mercenary Guild's jobs on the dashboard, and "the dashboard can just have summary or highlights of the strategy" (12:58 PM)
-**[told]**: the whole guide is SC Guide's. **Way B, built on the recommendation of the Designer, the Architect and the lead; the user's
-pick between A and B is open.** B: the site's name once, its verdict and turrets beside its light, the clock and the plan under them, in
+**[told]**: the whole guide is SC Guide's. **Way B, the user's pick** (Dec 23, about 2:41 PM: "layout b is fine") **[told]**, as the
+Designer, the Architect and the lead had recommended, and built before it. B: the site's name once, its verdict and turrets beside its light, the clock and the plan under them, in
 the daylight panel's place. A: a panel of its own over the daylight one, about 60 px more. The verdict is one grammar everywhere: Go
 (circle with a check), Harder (triangle), Leave (octagon), "?", always a shape and a word (PG-1). No alert box: the clock's place is held
 from the start, so nothing moves when it runs. Ours, open to change: on foot the contract card's record line goes for Vitals before the
 plan's lines, for the real words are longer than the drawing's; under a job's panel the board's names stand as one text; in Now
-at a hall the place's record and the daylight panel go before a job of the list.
+at a hall the place's record and the daylight panel go before a job of the list. **The highlights in Contracts, the lead's ruling after
+the whole suite (Dec 23, T1135):** in play the tracker's own rows come first, as many as before, and the highlights stand in the open only
+where they fit whole beside them; with no game running, or no row in the tracker, they come first, for that is when they are read.
+Everywhere else they are behind the head's "Guild jobs" button, which takes no height: for it the kinds of the held contracts go on two
+small lines in a narrow region. A site rated red says how to drop the job and nothing on how to work another site; the panel begins with
+the site the view's large line names.
 
 ## 6. Settings: color, light look, layout
 

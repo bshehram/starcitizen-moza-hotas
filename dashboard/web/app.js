@@ -1630,18 +1630,20 @@
      - gjPut() adds the blocks to a view's own, after dayPut(): `gj`, the job's panel ("Job site", gjPanel), which stands in the
        daylight panel's place in a job's view (its light, its trust, its buttons are the same functions), and one line a site over
        it in Travel; `gjhall`, the board's list (gjHall), only while the strip's place is that hall; `gjwhole`, the highlights
-       (gjWhole), in Contracts with nothing held. With contracts held they are a layer of the tables' kind ("guild", gjHome).
+       (gjWhole), in Contracts with nothing held: in play only whole and beside every row of the tracker's. Else they are a
+       layer of the tables' kind ("guild", gjHome) behind the button in that view's head.
      - **The verdict** is one grammar in all three (gjRate): a shape and a word, never a color alone.
      - **Time rebuilds nothing.** The block's data holds what stands still. The clock's line (gjClock), as tall in every state, and
        the light are written live from `gjNow` and `gjShown`.
      - **What gives way** (GJ_CUT): the readings first, but on foot the card's record line and the plan's lines go for Vitals (freeFit). */
   const GJ_ICON = { green: "ok", yellow: "warn", red: "stop" }, GJ_WORD = { green: "Go", yellow: "Harder", red: "Leave" };
-  const GJ_CUT = Object.freeze({ track: 7.9, standing: 7.8, hallJob: 7.7, plan: 7.2, open: 7.1, site: 6.95, record: 6.85, panel: 6.75, hall: 6.6 });
+  const GJ_CUT = Object.freeze({ room: 9.5, track: 7.9, standing: 7.8, hallJob: 7.7, plan: 7.2, open: 7.1, whole: 7, site: 6.95, record: 6.85, panel: 6.75, hall: 6.6 });
   const GJ_LINES = 3, GJ_JOBS = 3, GJ_SITES = 4, GJ_LIST = 40;   // the plan's lines drawn at most; what is read of a message, at most
   const GJ_SECONDS = 60;               // the seconds count to here, then the words alone
   const GJ_LONG = 20;                  // a name longer than this takes the whole width of the board's two columns
   const GJ_JOB_VIEWS = new Set(["combat", "mission", "cargo"]);
   let gjNow = null;                    // the newest message's block, clean, or null
+  let gjIdle = false;                  // no game runs: a view picked by hand keeps the rule's name
   let gjShown = [];                    // the sites the panel draws, from the newest block: what its live writers read
   const gw = { cat: null, cstate: "none", cerr: "", cseq: 0 };   // the highlights: fetched once, when first drawn (catFetch)
 
@@ -1659,6 +1661,7 @@
   }
   function gjHear(b) {
     gjNow = null;
+    gjIdle = !!b && roObj(b.view) && b.view.rule === "no_game";
     const g = b && !(roObj(b.view) && RO_OFF_RULES.has(b.view.rule)) && roObj(b.guild) ? b.guild : null;
     if (!g) return;
     const rows = (xs) => (Array.isArray(xs) ? xs.filter(roObj) : []), c = roObj(g.clock) ? g.clock : {}, l = roObj(g.hall) && pkStr(g.hall.name) ? g.hall : null;
@@ -1833,20 +1836,26 @@
       if (day >= 0) out.splice(day, inJob ? 1 : 0, blk); else out.splice(inJob ? foot() : at("dest") + 1, 0, blk);
     }
     const open = name === "contracts" && !(Array.isArray(m.held) && m.held.some(roObj)) && !roObj(m.carried), l = gjNow ? gjNow.hall : null;
+    let first = open;                  // does the tracker give way?
     if (l && l.jobs.length && (inJob || name === "now" || name === "contracts")) {
       const i = name === "now" ? at("top") + 1 : name === "contracts" ? at("cols") : at("gj") >= 0 ? at("gj") + 1 : at("day") >= 0 ? at("day") : foot();
       out.splice(i, 0, B("gjhall", "gj gj--hall frame" + (inJob ? " gj--tight" : ""), { jobs: l.jobs, leave: l.leave, tip: l.tip, own: !inJob }, gjHall));
     } else if (open) {
+      /* The tracker gives way to them with no game running, for that is when they are read, and where it has no row to show;
+         but only once there is something to read. In play its rows come first: the highlights stand only where they fit whole
+         beside all the view has. Where they are not drawn they are behind the head's button, which the style sheet hides while they are. */
+      const bare = ![m.last, m.ended].some((g) => roObj(g) && Array.isArray(g.rows) && g.rows.some(roObj));
       gjEnsure();
-      out.splice(at("cols"), 0, B("gjwhole", "gj gj--whole frame", gjState(), (d) => gjWhole(d)));
+      first = (gjIdle || bare) && gw.cstate === "held";
+      out.splice(at("cols"), 0, B("gjwhole", "gj gj--whole frame", Object.assign(gjState(), { first: first }), (d) => (d.first ? cut(gjWhole(d), GJ_CUT.whole) : fresh(gjWhole(d), GJ_CUT.room))));
     }
-    if (name === "contracts" && !open && at("gjhall") < 0 && at("head") >= 0) {      // contracts held: the highlights are behind a button
+    if (name === "contracts" && at("gjhall") < 0 && at("head") >= 0) {
       const c = out[at("head")];
       out[at("head")] = Object.assign({}, c, { cls: c.cls + " gj-head", build: (d, live) => { const n = c.build(d, live); n.appendChild(gjButton()); return n; } });
     }
     /* What goes before the list and the highlights: in Contracts the tracker's groups of ended contracts, in Now at a hall the
        place's record and its rocks (their own levels are lower: the list would lose its last jobs for them). */
-    for (const [k, level] of open ? [["cols", GJ_CUT.track]] : name === "now" && at("gjhall") >= 0 ? [["site", GJ_CUT.record], ["duo", GJ_CUT.record]] : []) {
+    for (const [k, level] of first ? [["cols", GJ_CUT.track]] : name === "now" && at("gjhall") >= 0 ? [["site", GJ_CUT.record], ["duo", GJ_CUT.record]] : []) {
       const i = at(k), c = out[i];
       if (c) out[i] = Object.assign({}, c, { cls: (c.cls || "") + " gj-under", build: (d, live) => cut(c.build(d, live), level) });
     }

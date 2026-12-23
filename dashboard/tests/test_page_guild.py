@@ -240,8 +240,10 @@ class ThePanel(_Guild):
                 m["guild"]["jobs"][0]["contract"] = m["model"]["contract"]["id"]
             got = self.put(m)
             p = got["panel"]
-            self.assertEqual((p["name"], p["big"], p["tur"], got["day"]), ("Shiner's Depot", GO, "FOS-M3, M1", False), view)
-            self.assertEqual([r[:3] for r in p["rows"]], [[GO, "Moraine Stash of Glory-VIII", "FOS-M3, M1"]])
+            self.assertEqual((p["name"], p["big"], p["tur"], got["day"]), ("Moraine Stash of Glory-VIII", GO, "FOS-M3, M1", False), view)
+            self.assertEqual([r[:3] for r in p["rows"]], [[GO, "Shiner's Depot", "FOS-M3, M1"]])
+            if view == "combat":
+                self.assertEqual(self.js("document.querySelector('#view-host .obj--now .obj__t').textContent"), "Go to " + p["name"], "the site of the large line leads")
             self.assertRegex(p["rows"][0][3], r"^(Light|Dark|Getting)")
             self.assertEqual(p["rule"], TABLE["jobs"][0]["steps"][0]["rule"])
             self.sound(got)
@@ -250,7 +252,7 @@ class ThePanel(_Guild):
         got = self.scene("d-m8")
         p = got["panel"]
         self.assertEqual((p["name"], p["big"], p["this"], p["tur"]), (name(LIVESEY), LEAVE, None, "3\u00a0x\u00a0FOS-M8, 2\u00a0x\u00a0M6, 2\u00a0x\u00a0M3, 2\u00a0x\u00a0M1"))
-        self.assertEqual(p["rule"], TABLE["jobs"][1]["steps"][1]["rule"])
+        self.assertEqual((p["rule"], p["plan"], p["note"]), (TABLE["jobs"][1]["steps"][1]["rule"], [TABLE["drop"]], None), "no line of how to work another site")
         self.sound(got)
 
     def test_a_job_to_leave_says_why(self):
@@ -277,9 +279,9 @@ class ThePanel(_Guild):
 
     def test_two_and_three_jobs(self):
         p = self.scene("i-two")["panel"]
-        self.assertEqual([r[:3] for r in p["rows"]], [[GO, "Moraine Stash of Glory-VIII", "FOS-M3, M1"], [HARDER, "Killjoy Habs · Generator Strike", "FOS-M6, M3"]])
+        self.assertEqual([r[:3] for r in p["rows"]], [[GO, "Shiner's Depot", "FOS-M3, M1"], [HARDER, "Killjoy Habs · Generator Strike", "FOS-M6, M3"]])
         got = self.scene("i-three")
-        self.assertEqual(([r[1] for r in got["panel"]["rows"]], got["panel"]["rows"][2][2]), (["Moraine Stash of Glory-VIII", "Killjoy Habs · Generator Strike", "Dagger's Edge Habs · Clear the Board"], "No turret"))
+        self.assertEqual(([r[1] for r in got["panel"]["rows"]], got["panel"]["rows"][2][2]), (["Shiner's Depot", "Killjoy Habs · Generator Strike", "Dagger's Edge Habs · Clear the Board"], "No turret"))
         self.sound(got)
         got = self.scene("i-three", change=lambda m: m["guild"].update(more=2))
         self.assertEqual(got["panel"]["more"], "+ 2 more")
@@ -292,7 +294,7 @@ class ThePanel(_Guild):
         got = self.put(dict(self.make("i-two"), view="travel", model=copy.deepcopy(self.cases["travel"][1])), seat=True)
         p = got["panel"]
         self.assertEqual((p["cap"], p["clk"], p["big"], p["rule"], got["day"]), ("Crash the Party", None, None, None, True))
-        self.assertEqual(p["rows"], [[GO, "Shiner's Depot", "FOS-M3, M1", None], [GO, "Moraine Stash of Glory-VIII", "FOS-M3, M1", None], [HARDER, "Killjoy Habs · Generator Strike", "FOS-M6, M3", None]])
+        self.assertEqual(p["rows"], [[GO, "Moraine Stash of Glory-VIII", "FOS-M3, M1", None], [GO, "Shiner's Depot", "FOS-M3, M1", None], [HARDER, "Killjoy Habs · Generator Strike", "FOS-M6, M3", None]])
         self.assertLess(got["keys"].index("dest"), got["keys"].index("gj"))
         self.assertLess(got["keys"].index("gj"), got["keys"].index("day"))
         self.sound(got)
@@ -394,7 +396,7 @@ class AtTheBoard(_Guild):
 
     def test_with_a_job_held(self):
         got = self.scene("k-held")
-        self.assertEqual((got["panel"]["name"], got["keys"].index("gjhall") - got["keys"].index("gj")), ("Shiner's Depot", 1))
+        self.assertEqual((got["panel"]["name"], got["keys"].index("gjhall") - got["keys"].index("gj")), ("Moraine Stash of Glory-VIII", 1))
         self.assertNotIn("Crash the Party", [j["name"] for j in got["hall"]["jobs"]])
         self.assertGreaterEqual(len(got["hall"]["jobs"]), 1)
         self.sound(got)
@@ -463,6 +465,63 @@ class TheHighlights(_Guild):
         got = self.put(m)
         self.assertEqual((got["whole"], got["head"]), (None, ["Guild jobs"]))
 
+    def ended(self, n, rule=None):
+        """Contracts with nothing held, `n` contracts ended and the week's history: (what is drawn, the ended rows drawn, is the history)."""
+        m = self.bare()
+        row = {"title": "Eliminate Drake Holder", "giver": "Eckhart Security", "end": "Complete", "tone": "ok", "text": "4:52 PM", "pay": "12,000 aUEC"}
+        m["model"].update(ended={"more": 0, "rows": [row] * n}, history={"text": "Last 7 days: 12 completed", "at_least": False, "by_giver": [], "pay": None})
+        self.put(m, rule=rule)
+        got = self.ready()
+        rows, hist = self.js("['.trk-erow', '.trk__hist'].map((q) => Array.from(document.querySelectorAll(q)).filter((n) => n.getClientRects().length).length)")
+        self.assertEqual((got["over"], got["bad"]), (False, []))
+        self.assertEqual(got["head"], [] if got["whole"] else ["Guild jobs"], "in the open or behind the button")
+        return got, rows, hist
+
+    def test_in_play_the_trackers_rows_come_first(self):
+        got, rows, hist = self.ended(6)
+        self.assertEqual((got["whole"], rows, hist), (None, 6, 1))
+        self.js("document.querySelector('.gj-head .gj__all').click()")
+        self.assertEqual(len(self.ready()["layer"]["has"]["jobs"]), 4)
+        self.key("Escape")
+        self.assertEqual(self.ended(1)[0]["whole"], None)
+        self.frame("P-off", 2300)                                     # room for all of the view's own: they stand over it, whole
+        got, rows, hist = self.ended(6)
+        self.assertEqual((rows, hist, len(got["whole"]["lines"]), [len(dict(j["groups"])["How"]) for j in got["whole"]["jobs"]]), (6, 1, 4, [2] * 4))
+        self.frame("P-off", 2100)                                     # nearly: they are not drawn in part, nor for a row
+        self.assertEqual((self.ended(1)[0]["whole"] is None, self.ended(6)[0]["whole"], self.ended(6)[1]), (False, None, 6))
+
+    def test_with_no_game_they_come_first(self):
+        got, rows, hist = self.ended(6, "no_game")
+        self.assertEqual((len(got["whole"]["lines"]), [len(dict(j["groups"])["How"]) for j in got["whole"]["jobs"]]), (4, [2] * 4))
+        self.assertLess(rows, 6)
+        self.frame("P-off", 2100)                                     # the ended rows go a row at a time, the last first
+        got, rows, hist = self.ended(6, "no_game")
+        self.assertEqual((bool(got["whole"]), 0 < rows < 6), (True, True), rows)
+
+    def test_a_region_too_short_for_them_has_the_button(self):
+        for rule in (None, "no_game"):
+            self.frame("P-off", 900)
+            got, rows, _ = self.ended(3, rule)
+            self.assertEqual((got["whole"], rows), (None, 3))
+            self.put(self.bare(), rule=rule)                          # and with nothing in the tracker
+            got = self.js(READ)
+            self.assertEqual((got["whole"], got["head"], got["over"], "cols" in got["keys"]), (None, ["Guild jobs"], False, True))
+
+    def test_the_button_makes_the_head_no_taller(self):
+        m = dict(self.make("c-two"), view="contracts")
+        m["model"] = message(SCENES["c-two"][0](), 200, "contracts", self.now)["model"]
+        m["model"]["head"].update(held=12, text="12 contracts held", kinds="4 hauling, 3 bounty, 3 mercenary, 2 delivery")
+        m["model"]["est_from"] = "SCMDB, Dec 25"
+        for f in ALL:
+            self.frame(f)
+            got = self.put(m)
+            self.assertEqual((got["head"], got["bad"]), (["Guild jobs"], []), f)
+            lines = self.js("""(() => { const h = document.querySelector('.trk__head'), k = h.querySelector('.trk__kinds'), box = () => h.getBoundingClientRect().height, one = h.querySelector('.trk__count').getBoundingClientRect().height;
+                const out = [box(), one, k.scrollHeight - k.clientHeight, k.scrollWidth - k.clientWidth]; h.querySelector('.gj__all').style.display = 'none'; h.classList.remove('gj-head'); out.push(box()); h.classList.add('gj-head'); h.querySelector('.gj__all').style.display = ''; return out; })()""")
+            self.assertLessEqual(lines[0], lines[4], (f, lines))
+            self.assertLess(abs(lines[0] - lines[1]), 1, (f, lines))
+            self.assertLessEqual(max(lines[2:4]), 2, (f, lines))
+
     def test_the_other_frames(self):
         for f, over in (("P-on", False), ("L-off", False)):
             self.frame(f)
@@ -482,6 +541,8 @@ class TheHighlights(_Guild):
                 self.assertEqual(asked(), 1)
                 self.feed()
                 self.assertEqual(asked(), 1, "not asked again by a message")
+                self.assertEqual(self.ended(6, "no_game")[1:], (6, 1), "nothing to read: the tracker gives way for nothing")
+                self.put(self.bare())
                 self.js("window.__day.whole = null; document.querySelector('.gj__again').click()")
                 self.assertTrue(self.page.wait("!!document.querySelector('.gj--whole .gj__job')", 10))
                 self.assertEqual(asked(), 2)
@@ -602,6 +663,14 @@ class Room(_Guild):
         self.js("window.__day.controls = true")
         got = self.scene("a-one")
         self.assertEqual((got["over"], bool(got["panel"])), (False, True))
+
+
+class InTheSource(unittest.TestCase):
+    """No browser: what the pictures leave open, for in the user's frame both fit."""
+
+    def test_the_tracker_gives_way_only_to_highlights_that_were_read(self):
+        text = (Path(__file__).resolve().parents[1] / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"\n +first = (.+);", text), ['(gjIdle || bare) && gw.cstate === "held"'])
 
 
 ALL, P = ("P-off", "P-on", "L-off", "L-on"), ("P-off",)

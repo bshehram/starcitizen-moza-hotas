@@ -48,7 +48,7 @@ def site(size, turrets, open=5, generators=0, rate=GREEN, **kw):
 
 
 TABLE = {
-    "_meta": {"build": "x"}, "fire_s": 9, "late_s": 17, "tip": "A bad site: drop it.",
+    "_meta": {"build": "x"}, "fire_s": 9, "late_s": 17, "tip": "A bad site: drop it.", "drop": "Dropping costs nothing.",
     "opening": {"title": "Opening a site with turrets", "lines": ["Stop at Entering Private Property."], "turrets": {"8": {"do": "Leave", "reach": "2,916 m"}}},
     "standing": "For standing: Put a Stop to.",
     "jobs": [
@@ -69,7 +69,7 @@ TABLE = {
         "crashcourse-s-growlab": site("S", [1], 9, notes={"terminal": "Long house, 35 m southeast of the turret"}),
         "moraine-dig-site-of-loyalty-ix": site("S", [1, 3]), "spinebreak-farm": site("S", [1], 8, 4),
         "killjoy-habs": site("L", [3, 6, 3], 30, 1, notes={"generators": "One, 135 m northwest"}),
-        "diablo-s-quarters": site("L", [1, 8], rate={"target": "red"})}}
+        "diablo-s-quarters": site("L", [1, 8], rate={"target": "red"}, notes={"target": "Its target stands on the roof"})}}
 
 
 def ref_of(table):
@@ -176,7 +176,8 @@ class TheSitesOfAJob(unittest.TestCase):
                                 for place, name, n in (("liberated-fort-elias", ELIAS, 24),
                                                        ("moraine-depot-of-dedication-vi", DEDICATION, 20))]}],
             "more": 0, "fire_s": 9, "clock": None, "hall": None})
-        self.assertEqual(short(s.guild("23T20:16:30")), short(got))  # tracked now: the same sites, by marker and by text
+        # tracked now, "Go to" for both: the same sites, first the one in the view's large line
+        self.assertEqual(short(s.guild("23T20:16:30")), [("crash-the-party", "target", [(DEDICATION, False, "green"), (ELIAS, False, "green")])])
 
     def test_the_light_at_each_site(self):
         """As a row of `board.daylight`, by the same clock, and the board is built again when the first of them changes."""
@@ -265,6 +266,38 @@ class TheSitesOfAJob(unittest.TestCase):
         self.assertEqual(self.sites(log, 91), [(ELIAS, True)])
         log.done(95, JOBS[0], "Neutralize B Miner", "o3")
         self.assertEqual(self.sites(log, 96), [(DEDICATION, False)])
+
+    def test_the_site_of_the_views_large_line_leads(self):
+        """With two "Go to" open the large line is the newest one; the panel under it begins with the same site."""
+        def both():
+            m = board.build(log.state, None, None, log.now, True, td.PST)
+            return next(o["text"] for o in m["model"]["contract"]["objectives"] if o["state"] == "now"), m["guild"]["jobs"][0]["sites"][0]["name"]
+        log = Log()
+        log.take(20, JOBS[0], "CB_MG_R_Eckhart_MultiKillHVT_M", "Crash the Party", "liberated-fort-elias", "moraine-depot-of-dedication-vi", "dagger-s-edge-stash")
+        for t, i, first, name in ((30, 1, DEDICATION, "Moraine Depot of Dedication-VI"), (40, 0, ELIAS, "Liberated Fort Elias")):
+            log.notice(t, "New Objective: Go to " + name, JOBS[0], "o%d" % i)
+            rest = [x for x in (ELIAS, DEDICATION, STASH) if x != first]
+            self.assertEqual(self.sites(log, t + 1), [(first, False)] + [(x, False) for x in rest], "the others in the markers' order")
+        self.assertEqual(both(), ("Go to " + ELIAS, ELIAS))
+        # its marker says which site, whatever its words are
+        log.notice(50, "New Objective: Neutralize A Miner", JOBS[0], "o2")
+        self.assertEqual(self.sites(log, 51)[0], (STASH, False))
+        log.done(60, JOBS[0], "Go to " + DEDICATION, "o1")
+        self.assertEqual(self.sites(log, 61), [(DEDICATION, True), (STASH, False), (ELIAS, False)], "where the user is comes first")
+        log = self.two()
+        self.assertEqual(self.sites(log, 31)[0], (DEDICATION, False))
+        log.notice(40, "New Objective: Wait for the target", JOBS[0], "o9")
+        self.assertEqual(self.sites(log, 41)[0], (ELIAS, False), "a line that names no site of the job leaves the markers' order")
+
+    def test_a_site_rated_red_has_the_word_on_dropping_and_no_plan(self):
+        log = Log()
+        log.take(20, JOBS[0], "CB_MG_G_Eckhart_Locate-KillHVT_H", "Chase Down", "diablo-s-quarters")
+        j = log.guild(21)["jobs"][0]
+        self.assertEqual((j["sites"][0]["rate"], j["rule"], j["plan"], j["sites"][0]["note"]), ("red", "Rule of target", ["Dropping costs nothing."], None))
+        self.assertEqual(REF.guild_jobs()["sites"]["diablo-s-quarters"]["notes"], {"target": "Its target stands on the roof"}, "the table has a note")
+        log = Log(ref_of({k: v for k, v in TABLE.items() if k != "drop"}))
+        log.take(20, JOBS[0], "CB_MG_G_Eckhart_Locate-KillHVT_H", "Chase Down", "diablo-s-quarters")
+        self.assertEqual(log.guild(21)["jobs"][0]["plan"], [], "an older table has no such word")
 
     def test_a_push_ends_a_site_before_its_text(self):
         """A job that is not tracked has no "Go to" in the log; the push says its marker's objective is done."""

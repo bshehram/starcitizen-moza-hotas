@@ -3,8 +3,8 @@
     "build": "5.0.205.33738",
     "change": "13468618",
     "generated": "2026-12-23",
-    "generator": "6ad0f3ecf497",
-    "inputs": "6de2e177035a",
+    "generator": "e2f71312cc4e",
+    "inputs": "526522c86dd2",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in guild_jobs.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",
@@ -12,7 +12,7 @@
       "seen": "Seen in the game's own output (Game.log lines or the in-game screen); the entry says what.",
       "user": "Told to an earlier session by the player."
     },
-    "lookup": "sites.<place> is keyed by the place id of locations.json: every hostile site of Nyx I with a name. `size`, `turrets` (the size of each turret, the smallest first), `generators`, `open` and `indoors` (spots its people come out of) are the game's; the game shows a turret as FOS-M<size>. `rate` is ours, by what a job's step is there: terminal (land and go in): green XS or S with no turret or one size 1, yellow XS or S with nothing over size 3, red the rest; target (from the ship) and generators (one pass of the ship): green nothing over size 3, yellow a size 6, red a size 8; indoors (on foot): green nothing over size 1 and at most 3 `open`, yellow no size 8 and at most 10, red the rest; null: the size is not known. `notes.<kind>`: a word on the site for that step. All other words are guild_jobs.hand.json's: `jobs` in the order to look at them, `match` the contract names of contracts.json, `take` yes, ok (for standing) or leave (`why`), `how` the whole job in two lines, `board` which first site to look for before taking it: `go` and `harder` are a phrase or the names of sites, a name in `go` rated green for the first step and one in `harder` yellow, `leave` a phrase; `steps` in their order, each for the `sizes` it goes to. `standing`: the jobs that pay standing. `fire_s`, `late_s`: seconds from \"Entering Private Property\" to the first hit, the earliest and the latest seen (`_meta.fire_from`). `opening`: how a site with turrets is opened, `opening.turrets` per size what to `do` with it and its `reach`; `tip`: on a bad draw at the board. `_meta.left_out`: notes left out because the site has changed.",
+    "lookup": "sites.<place> is keyed by the place id of locations.json: every hostile site of Nyx I with a name. `size`, `turrets` (the size of each turret, the smallest first), `generators`, `open` and `indoors` (spots its people come out of) are the game's; the game shows a turret as FOS-M<size>. `rate` is ours, by what a job's step is there: terminal (land and go in): green XS or S with no turret or one size 1, yellow XS or S with nothing over size 3, red the rest; target (from the ship) and generators (one pass of the ship): green nothing over size 3, yellow a size 6, red a size 8; indoors (on foot): green nothing over size 1 and at most 3 `open`, yellow no size 8 and at most 10, red the rest; null: the size is not known. `notes.<kind>`: a word on the site for that step. All other words are guild_jobs.hand.json's: `jobs` in the order to look at them, `match` the contract names of contracts.json, `take` yes, ok (for standing) or leave (`why`), `how` the whole job in two lines, `board` which first site to look for before taking it: `go` and `harder` are a phrase or the names of sites, a name in `go` rated green for the first step and one in `harder` yellow, `leave` a phrase; `steps` in their order, each for the `sizes` it goes to. `standing`: the jobs that pay standing. `fire_s`, `late_s`: seconds from \"Entering Private Property\" to the first hit, the earliest and the latest seen (`_meta.fire_from`). `opening`: how a site with turrets is opened, `opening.turrets` per size what to `do` with it and its `reach`; `tip`: on a bad draw at the board; `drop`: said in place of the plan at a held job's site rated red. `_meta.left_out`: notes left out because the site has changed.",
     "fire_from": "seen Dec 22 and 23, 2026, build 13468618",
     "left_out": {},
     "counts": {
@@ -26,10 +26,11 @@
   "late_s": 17,
   "opening": {
     "title": "Opening a site with turrets",
-    "lines": ["Safe way, not flown yet: stop 2.3 km from the marker, 300 to 500 m up.", "M3 first, from 2.0 km on its own distance; then the M1. Shield drops: back up 200 m.", "\"Entering Private Property\": out within about 8 s and nothing happens, unless you shoot.", "Quick way: full speed to 400 to 700 m, out at 40 % shield. With an M6, we reckon, only so."],
+    "lines": ["Safe way, not flown yet: stop 2.3 km from the marker, 300 to 500 m up.", "M3 first, from 2.0 km on its own distance; then the M1. Shield drops: back up 200 m.", "\"Entering Private Property\": out within about 8 s and nothing happens, unless you shoot.", "Quick way: full speed to 400 to 700 m, out at 40 % shield. With an M6 only this way."],
     "turrets": {"1": {"do": "Second", "reach": "Reaches 1.6 km"}, "3": {"do": "First", "reach": "Reaches 1.9 km"}, "6": {"do": "Only fast, close", "reach": "Reaches 2.9 km"}, "8": {"do": "Leave", "reach": "Reaches 2.9 km"}}
   },
   "tip": "A bad site: take the job, drop it, and a new one with a new site comes in about 5 minutes.",
+  "drop": "Dropping costs nothing; a new one comes in about 5 minutes.",
   "standing": "Generator Demolition Contract, Put a Stop to, Cease and Desist",
   "jobs": [
     {"name": "Crash the Party", "board": {"go": "In Keern Region any site not listed here", "harder": ["Burndown's Mine", "Piston's Mine", "Stomper's Mine", "Moraine Mine of Fortitude-IV", "Moraine Farm of Endurance-IV"]}, "how": ["Two targets in one town, any order, no terminal.", "Open each site, then the target from the seat or by rifle."], "id": "crash-the-party", "match": ["CB_MG_R_Eckhart_MultiKillHVT_M"], "prize": "Demeco LMG", "runs": "1 run, sure", "steps": [{"kind": "target", "sizes": ["S", "M"], "rule": "M1 and M3: the safe way. An M6: the quick way, M6 first.", "plan": ["15 s of fire, 10 s of pause. If the shield drops, back up 200 m.", "Then the target from the seat, or with a rifle from 300 to 500 m."]}], "take": "yes", "what": "Two targets in one town, both named from the start, in any order, no terminal."},
