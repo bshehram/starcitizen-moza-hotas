@@ -1,4 +1,5 @@
-"""Day and night on Nyx I (plan T1108, stage S): the sun's math, the sightings, `board.daylight`, the service, the command.
+"""Day and night on Nyx I (plan T1108, stage S; T1119): the sun's math, the sightings, `board.daylight` with each job's
+site from its map marker, the service, the command.
 
 The bodies' figures, the places and the times something was seen are the plan's (`Fixtures`, `TheUsersMorning`); the log
 lines are invented, in the real lines' shape. Run:
@@ -6,6 +7,7 @@ lines are invented, in the real lines' shape. Run:
 """
 import io
 import json
+import math
 import sys
 import tempfile
 import types
@@ -21,8 +23,10 @@ sys.path.insert(0, str(HERE))
 
 import scdash_testlib as lib  # noqa: E402,F401  (the browser tripwire)
 import test_place_numbers as tp  # noqa: E402
-from scdash import board, config, daylight, service  # noqa: E402
+import test_recordread as trr  # noqa: E402
+from scdash import board, config, daylight, events, recordread, service  # noqa: E402
 from scdash.refdata import RefData  # noqa: E402
+from scdash.state import MAX_PLANETS, MAX_SPOTS  # noqa: E402
 
 PST = timezone(timedelta(hours=-8))
 SITES = tp.REF.day_sites(tp.NAMES)
@@ -31,6 +35,7 @@ BUILD = NYX_I["checked_change"]
 W9, W9_CODE = "covalex-center-w9ig05", "location_ht_a_habitation_xl_hub_001 (Covalex Center W9IG05)"
 FARM, FARM_CODE = "spinebreak-farm", "location_ht_a_agriculture_s_002 (Spinebreak Farm)"
 CYCLE = ["light", "sunrise", "sunset", "dark"]
+NYX_NUMBER = "900000000070"                                       # the planet's entity number on the server
 JOB_A, JOB_B = "b0000001-0000-4000-8000-000000000001", "b0000002-0000-4000-8000-000000000002"
 
 
@@ -150,8 +155,9 @@ def lamp(t, change=BUILD):
 class TheSightings(unittest.TestCase):
     """R6 to R8: what moves the clock, and what it is worth."""
 
-    def judge(self, *lines, change=BUILD):
-        return daylight.judge(lines, SITES, "nyx-i", change)
+    def judge(self, *lines, change=BUILD, after=60):
+        now = max((x["t"] / 1000 for x in lines), default=MORNING) + after
+        return daylight.judge(lines, SITES, "nyx-i", change, now)
 
     def test_one_sunrise_six_minutes_late(self):
         got = self.judge(seen("sunrise", SUNRISE + 360))
@@ -206,6 +212,15 @@ class TheSightings(unittest.TestCase):
         self.assertEqual(self.judge(lamp(night), lamp(night + 660))["state"], "worked_out")
         self.assertEqual(self.judge(lamp(SUNSET - 60), lamp(SUNSET - 720))["state"], "worked_out", "too low a sun to tell")
 
+    def test_lamp_counts_for_a_day(self):
+        noon, day = (SUNRISE + SUNSET) / 2, 86400
+        two = lamp(noon), lamp(noon + 660)
+        self.assertEqual(self.judge(*two, after=day - 661)["state"], "doubtful")
+        self.assertEqual(self.judge(*two, after=day - 659)["state"], "worked_out", "the first of the two is a day old")
+        turns = 10 * NYX_I["hours"] * 3600                                                          # a day later, at noon
+        self.assertEqual(self.judge(lamp(noon), lamp(noon + turns))["state"], "worked_out", "never twice in one day")
+        self.assertEqual(self.judge(seen("sunrise", SUNRISE), after=9 * day)["state"], "checked", "what was seen stays")
+
     def test_lamp_in_the_clocks_night_on_a_new_build(self):
         night = SUNSET + 2000
         self.assertEqual(self.judge(lamp(night, "99"), lamp(night + 540, "99"), change="99")["state"], "unchecked")
@@ -257,6 +272,24 @@ class Log(tp.Log):
         for i, text in enumerate(objectives):
             self.notice(t + 1 + i, "New Objective: " + text, mission, "o%d" % i)
 
+    def done(self, t, mission, text, objective):
+        return self.notice(t, "Objective Complete: " + text, mission, objective)
+
+    def planet(self, t, name="nyx1", number=NYX_NUMBER):
+        return self.line(t, "[Notice] <Planet Update Branch Inputs> Planet '%s' (entity %s) first update: tech type 2, server no "
+                            "[Team_PlanetTech][Planet]" % (name, number))
+
+    def marker(self, t, mission, pos, objective="o0", zone=NYX_NUMBER):
+        return self.line(t, "[Notice] <CLocalMissionPhaseMarker::CreateMarker> Creating objective marker: missionId [%s], generator "
+                            "name [Example_CareerBoard], contract [CB_Example_E], contractDefinitionId[%s], objectiveId [%s], "
+                            "markerEntityId [6906], zoneHostId [%s], position [x: %f, y: %f, z: %f] [Team_MissionFeatures][Missions]"
+                         % ((mission, JOB_B, objective, zone) + tuple(pos)))
+
+    def camp(self, mission, pos, t=20, title="Missing: A Miner"):
+        """A job as the log has one: its marker, the notice, an objective that names no place."""
+        self.marker(t, mission, pos)
+        self.job(t, mission, title, "Go To Campsite")
+
     def over(self, t, mission, how):
         return self.line(t, "[Notice] <EndMission> Ending mission for player. MissionId[%s] Player[x] PlayerId[1] "
                             "CompletionType[%s] Reason[x] [Team_X]" % (mission, how))
@@ -281,6 +314,176 @@ class Log(tp.Log):
 
 def clocks(shift=0.0, ask=True, state="worked_out"):
     return {"ask": ask, "clocks": {"nyx-i": {"shift": shift, "err_min": 8, "state": state, "saw": None, "seen_t": None}}}
+
+
+def off(place, meters, turn=330.0):
+    """A spot this far from a place, along the ground, in the direction `turn` (degrees)."""
+    at, up = SITES.by_place[place].at, math.hypot(*SITES.by_place[place].at)
+    n = [v / up for v in at]
+    flat = math.hypot(n[0], n[1])
+    east = (-n[1] / flat, n[0] / flat, 0.0)
+    north = (n[1] * east[2] - n[2] * east[1], n[2] * east[0] - n[0] * east[2], n[0] * east[1] - n[1] * east[0])
+    a = math.radians(turn)
+    return tuple(c + meters * (math.cos(a) * e + math.sin(a) * o) for c, e, o in zip(at, east, north))
+
+
+def farmland():
+    """A log at Levski, on a server whose sign-in has named the planets."""
+    log = Log()
+    log.planet(5)
+    log.planet(5, "OOC_Stanton_1_Hurston", "900000000071")
+    log.move(10, tp.LEVSKI)
+    return log
+
+
+class TheJobs(unittest.TestCase):
+    """T1119: where a job is, from its map marker; the words of its objectives when there is none."""
+
+    def rows(self, log, t=60):
+        got = log.day(t)
+        return [(r["place"], r["name"]) for r in got["rows"]] if got else None
+
+    def test_the_markers_line(self):
+        pos = (-576444.26624, -307806.214118, -761325.644534)
+        log = farmland()
+        log.camp(JOB_A, pos)
+        c = log.state.contracts[JOB_A]
+        self.assertEqual(log.state.marker_spot(c), {"id": "o0", "planet": "nyx1", "pos": pos, "open": True})
+        self.assertNotIn("_spots", log.state.to_dict(private=True)["contracts"][0])
+        text = ("missionId [%s], generator name [G], contract [C], contractDefinitionId[%s], objectiveId [%s], markerEntityId [4470], "
+                "zoneHostId [900000000007]" % (JOB_A, JOB_B, JOB_B))
+        base = ("s", 0, 1.0)
+        for tail, want in ((", position [x: 1, y: -2.5, z: 0] [Team_X]", (JOB_B, "900000000007", (1.0, -2.5, 0.0))),
+                           (", [Team_X]", (None, None, None)), (", position [x: nan, y: 1, z: 2] [Team_X]", (None, None, None))):
+            ev = events._h_marker(types.SimpleNamespace(text="Creating objective marker: " + text + tail), base)
+            self.assertEqual((ev.mission_id, ev.contract, ev.objective_id, ev.zone, ev.pos), (JOB_A, "C") + want, tail)
+            self.assertEqual(events.event_from_dict(json.loads(json.dumps(ev.to_dict()))), ev)
+
+    def test_a_marker_at_a_place_is_that_places_row(self):
+        log = farmland()
+        log.camp(JOB_A, SITES.by_place[FARM].at)
+        self.assertEqual([(r["place"], r["name"], r["why"], r["job"], r["contract"], r["contracts"]) for r in log.day(60)["rows"]],
+                         [(FARM, "Spinebreak Farm", "job", "Missing: A Miner", JOB_A, [JOB_A])])
+        for m, want in ((299, (FARM, "Spinebreak Farm")), (301, (None, "Near Spinebreak Farm"))):
+            log = farmland()
+            log.camp(JOB_A, off(FARM, m))
+            self.assertEqual(self.rows(log), [want], m)
+
+    def test_a_site_goes_before_the_town_it_is_in(self):
+        town = next(s for s in SITES.by_place.values() if s.kind == "settlement" and s.at and
+                    any(x.kind == "outpost" and x.at and 100 < math.dist(x.at, s.at) < 200 for x in SITES.by_place.values()))
+        self.assertEqual(SITES.spot("nyx-i", town.at).kind, "outpost")
+
+    def test_a_camp_has_the_light_of_its_own_spot(self):
+        log, pos = farmland(), off(FARM, 2380)
+        log.camp(JOB_A, pos)
+        r = log.day(60)["rows"][0]
+        self.assertEqual({k: r[k] for k in ("place", "name", "sub", "why", "job", "contract", "contracts")},
+                         {"place": None, "name": "Near Spinebreak Farm", "sub": "2.4 km, Keern Region", "why": "job",
+                          "job": "Missing: A Miner", "contract": JOB_A, "contracts": [JOB_A]})
+        lon, lat = daylight.lonlat(pos)
+        want = daylight.light(NYX_I, spot(NYX_I, lon, lat), log.now)[0]
+        self.assertEqual({k: r[k] for k in want}, want)
+        self.assertNotEqual(want["next_ms"], daylight.light(NYX_I, SITES.by_place[FARM], log.now)[0]["next_ms"])
+        self.assertEqual(SITES.spot("nyx-i", off(FARM, 644)).sub, "640 m, Keern Region")
+        before = log.board(r["next_ms"] / 1000 - 1 - log.state.session["start"])
+        self.assertLessEqual(before["next_change_ms"], r["next_ms"], "the board is built again at its change")
+
+    def test_only_a_planets_own_frame_is_a_spot(self):
+        """The number of the marker's zone has to be the planet's by the log's own word: a town's frame is not, nor is
+        another planet's, whose ground can be as far from its center; and it stands on the ground."""
+        at = SITES.by_place[FARM].at
+        for zone, pos in (("900000000072", (9227.5, 5550.3, 575.3)), ("900000000072", at), ("900000000071", at),
+                          (NYX_NUMBER, tuple(v * 1.05 for v in at)), (NYX_NUMBER, (9227.5, 5550.3, 575.3))):
+            log = farmland()
+            log.marker(20, JOB_A, pos, zone=zone)
+            log.job(20, JOB_A, "Missing: A Miner", "Go To Campsite")
+            self.assertIsNone(log.day(60), (zone, pos))
+        log = farmland()
+        log.camp(JOB_A, at)
+        log.marker(40, JOB_A, (9227.5, 5550.3, 575.3), "o9", zone="900000000072")          # near the town: its own frame
+        self.assertEqual(self.rows(log), [(FARM, "Spinebreak Farm")], "the planet's stays")
+
+    def test_the_row_follows_the_newest_marker_of_what_is_left_to_do(self):
+        log = farmland()
+        farm, lab = (SITES.by_place[p].at for p in (FARM, "raven-s-lab"))
+        log.marker(20, JOB_A, farm, "o0")
+        log.job(20, JOB_A, "Track Down a Man", "Go There", "Find the Intel")
+        log.done(30, JOB_A, "Go There", "o0")
+        self.assertEqual(self.rows(log), [(FARM, "Spinebreak Farm")], "it goes on where the marker was")
+        log.marker(40, JOB_A, farm, "p0")                                                  # after a relog, new numbers
+        log.notice(40, "New Objective: Go There", JOB_A, "p0")
+        log.done(45, JOB_A, "Go There", "p0")
+        log.marker(50, JOB_A, lab, "p1")
+        log.notice(50, "New Objective: Go to Him", JOB_A, "p1")
+        self.assertEqual(self.rows(log), [("raven-s-lab", "Raven's Lab")])
+        log.done(55, JOB_A, "Go to Him", "p1")
+        self.assertEqual(self.rows(log), [("raven-s-lab", "Raven's Lab")], "never back to a marker written before the relog")
+        log = farmland()
+        log.marker(20, JOB_A, farm, "o0")
+        log.marker(20, JOB_A, lab, "o1")
+        log.job(20, JOB_A, "Two Places", "Go to One", "Go to the Other")
+        self.assertEqual(self.rows(log), [("raven-s-lab", "Raven's Lab")])
+        log.done(30, JOB_A, "Go to the Other", "o1")
+        self.assertEqual(self.rows(log), [(FARM, "Spinebreak Farm")], "the one still to do")
+
+    def test_a_completed_push_closes_its_marker_too(self):
+        log = farmland()
+        for i, p in enumerate((FARM, "raven-s-lab")):
+            log.marker(20, JOB_A, SITES.by_place[p].at, "o%d" % i)
+        log.job(20, JOB_A, "Two Places", "Go to One", "Go to the Other")
+        log.line(30, "[Notice] <ObjectiveUpserted> Received ObjectiveUpserted push message for: mission_id %s - objective_id o1 - state "
+                     "MISSION_OBJECTIVE_STATE_COMPLETED - created 1 - flags=A| [Team_X]" % JOB_A)
+        self.assertEqual(self.rows(log), [(FARM, "Spinebreak Farm")])
+
+    def test_the_words_where_no_marker_tells(self):
+        log = farmland()
+        log.job(20, JOB_A, "Clear the Farm", "Go to Spinebreak Farm")
+        self.assertEqual(self.rows(log), [(FARM, "Spinebreak Farm")], "no marker at all")
+        log.marker(30, JOB_A, SITES.by_place["raven-s-lab"].at, "o9")
+        self.assertEqual(self.rows(log), [("raven-s-lab", "Raven's Lab")], "an open marker goes first")
+        log.done(40, JOB_A, "Go to the Lab", "o9")
+        self.assertEqual(self.rows(log), [(FARM, "Spinebreak Farm")], "the words of what is still to do")
+        log.done(50, JOB_A, "Go to Spinebreak Farm", "o0")
+        self.assertEqual(self.rows(log), [("raven-s-lab", "Raven's Lab")], "with all done, the last marker")
+
+    def test_two_jobs_at_one_spot_share_a_row(self):
+        log = farmland()
+        log.camp(JOB_A, off(FARM, 2380), 20, "Missing: One")
+        log.camp(JOB_B, off(FARM, 2380 + 250), 30, "Missing: Two")
+        rows = log.day(60)["rows"]
+        self.assertEqual([(r["name"], r["job"], sorted(r["contracts"])) for r in rows],
+                         [("Near Spinebreak Farm", "Missing: Two", sorted([JOB_A, JOB_B]))])
+        log = farmland()
+        log.camp(JOB_A, off(FARM, 2380), 20, "Missing: One")
+        log.camp(JOB_B, off(FARM, 2380 + 350), 30, "Missing: Two")
+        self.assertEqual([r["contracts"] for r in log.day(60)["rows"]], [[JOB_B], [JOB_A]])
+
+    def test_a_job_that_is_over_leaves_with_its_spot(self):
+        log = farmland()
+        log.camp(JOB_A, off(FARM, 2380))
+        self.assertEqual(len(log.day(60)["rows"]), 1)
+        log.over(70, JOB_A, "Complete")
+        self.assertIsNone(log.day(80))
+
+    def test_at_most_eight_rows(self):
+        log, names = farmland(), sorted(s.place for s in SITES.by_place.values() if s.hall)[:10]
+        for i, p in enumerate(names):
+            log.camp("b00000%02d-0000-4000-8000-000000000001" % (i + 10), SITES.by_place[p].at, 20 + i)
+        got = [r["place"] for r in log.day(60)["rows"]]
+        self.assertEqual((daylight.MAX_ROWS, got), (8, names[:1:-1]), "the jobs touched last")
+
+    def test_what_is_kept_is_bounded(self):
+        log = farmland()
+        log.job(20, JOB_A, "A Long Job", "Go To Campsite")
+        for i in range(MAX_SPOTS + 4):
+            log.marker(21 + i, JOB_A, off(FARM, 500 * (i + 1)), "m%d" % i)
+        self.assertEqual([s["id"] for s in log.state.contracts[JOB_A]["_spots"]], ["m%d" % i for i in range(4, MAX_SPOTS + 4)])
+        for i in range(MAX_PLANETS + 5):
+            log.planet(50, "nyx1", str(910000000000 + i))
+        self.assertEqual(len(log.state.planets), MAX_PLANETS)
+        log.marker(51, JOB_B, SITES.by_place[FARM].at, zone=str(910000000000 + MAX_PLANETS + 4))
+        self.assertIsNotNone(log.state.marker_spot(log.state.contracts[JOB_B]))
 
 
 class TheBoard(unittest.TestCase):
@@ -462,6 +665,33 @@ class TheBoard(unittest.TestCase):
         log.to(dark - start, FARM_CODE, "900000000150")
         self.assertIsNotNone(options(dark + 10), "still here, though the drive is set")
 
+    def test_with_the_region_alone_known_nothing_is_asked(self):
+        """Its middle is up to 6 minutes of sun from its sites: the row stays, and what is seen there is held against nothing."""
+        log = Log()
+        log.storage(10, "nyx1")
+        region, town = (next(s for s in SITES.by_place.values() if s.name == n) for n in ("Keern Region", "Vera Rest"))
+        start = log.state.session["start"]
+        for s, name, asks in ((region, "Keern Region", False), (town, "Near Vera Rest", True)):
+            code = next(c for c, e in tp.NAMES.table.items() if e.get("place") == s.place and "local" in e)
+            t = daylight.near(NYX_I, s, "sunset", start + 9000)
+            ground = {"at": None, "town": code if asks else None, "region": None if asks else code}
+            with mock.patch.object(log.state, "ground_now", lambda g=ground: g):
+                got = log.day(t - start, clocks())
+                self.assertEqual((daylight.here(log.state, SITES), daylight.stands(log.state, SITES)), (s.place, s.place if asks else None))
+            self.assertEqual([(r["place"], r["name"], r["why"]) for r in got["rows"]], [(s.place, name, "here")])
+            self.assertEqual(got["ask"] and got["ask"]["place"], s.place if asks else None)
+
+    def test_here_is_near_a_town_with_a_name_on_the_star_map_or_without(self):
+        towns = [s for s in SITES.by_place.values() if s.kind == "settlement" and s.angles]
+        mapped, plain = next(s for s in towns if s.town and s.town["map"]), next(s for s in towns if not (s.town and s.town["map"]))
+        log = Log()
+        log.storage(10, "nyx1")
+        for s in (mapped, plain):
+            with mock.patch.object(daylight, "here", return_value=s.place):
+                self.assertEqual([r["name"] for r in log.day(40)["rows"]], ["Near " + s.name])
+        with mock.patch.object(daylight, "here", return_value=FARM):
+            self.assertEqual([r["name"] for r in log.day(40)["rows"]], ["Spinebreak Farm"], "a site is the place itself")
+
     def test_a_table_that_cannot_be_used_costs_the_block_alone(self):
         for text in ("{broken", '{"bodies": []}', '{"bodies": {"nyx-i": {"name": "Nyx I"}}}',
                      '{"bodies": {"nyx-i": %s}}' % json.dumps(dict(NYX_I, hours=0))):
@@ -557,6 +787,62 @@ class TheService(unittest.TestCase):
         self.turn(svc, True)
         self.assertEqual(self.lines(), [])
 
+    def test_lamp_never_with_the_game_gone_nor_with_the_region_alone(self):
+        svc = self.service()
+        self.now = self.down - 1800
+        self.turn(svc, False)
+        svc.game_running = False                                                       # the stream's last reading lives on
+        self.turn(svc, True)
+        svc.game_running = True
+        self.turn(svc, False)
+        with mock.patch.object(daylight, "here", return_value="keern-region"):
+            self.turn(svc, True)
+        self.assertEqual(self.lines(), [])
+        self.turn(svc, False)
+        self.turn(svc, True)
+        self.assertEqual(len(self.lines()), 1, "and as ever after that")
+
+    def test_lamps_word_is_a_day_old_with_no_new_line(self):
+        svc = self.service()
+        self.now = self.down - 1800
+        with open(self.data / daylight.NAME, "w", encoding="ascii") as f:
+            f.writelines(json.dumps(lamp(self.now - back)) + "\n" for back in (700, 0))
+        self.turn(svc)
+        self.assertEqual(svc.board_hints["daylight"]["clocks"]["nyx-i"]["state"], "doubtful")
+        before = svc._board_inputs()
+        self.now += 86400 - 700 - service.DL_AGE_SECONDS
+        self.assertEqual(svc._board_inputs(), before)
+        self.now += 2 * service.DL_AGE_SECONDS
+        self.assertNotEqual(svc._board_inputs(), before, "so the board is built again")
+        self.assertEqual(svc.board_hints["daylight"]["clocks"]["nyx-i"]["state"], "worked_out")
+
+    def test_the_page_hears_of_the_newest_fifty(self):
+        with open(self.data / daylight.NAME, "w", encoding="ascii") as f:
+            f.writelines(json.dumps(seen("sunset", self.down - k)) + "\n" for k in range(60, 0, -1))
+        svc = self.service()
+        self.turn(svc)
+        told = svc.board_hints["daylight"]["told"]
+        self.assertEqual((len(told), told[0], told[-1]), (50, *((W9, "sunset", int(round((self.down - k) * 1000))) for k in (50, 1))))
+
+    def test_nothing_is_written_through_a_link(self):
+        svc = self.service()
+        self.turn(svc)
+        svc._update_board(self.now)
+        with mock.patch.object(svc, "_linked", return_value=True) as asked:
+            self.assertEqual(self.post(svc, {"saw": "sunset"})[0], 503)
+        asked.assert_called_once_with(svc.paths.daylight, include_self=True)
+        self.assertEqual(self.lines(), [])
+
+    def test_the_button_with_the_region_alone(self):
+        svc = self.service()
+        daylight.Sightings(self.data / daylight.NAME).add(self.down, "keern-region", "sunset", "claude", BUILD)
+        self.turn(svc)
+        with mock.patch.object(daylight, "here", return_value="keern-region"):
+            svc._update_board(self.now)
+            self.assertIsNone(svc.board["daylight"]["ask"])
+            self.assertEqual(self.post(svc, {"saw": "sunset"})[0], 400)
+        self.assertEqual(len(self.lines()), 1)
+
     def test_a_line_written_by_the_command_is_taken_in(self):
         svc = self.service()
         self.turn(svc)
@@ -646,21 +932,47 @@ class TheService(unittest.TestCase):
         svc._rec_emit = lambda *a: None
 
         def turn(off, stale=False, t=1.8e12):
-            svc._ro_model = {"stale": stale, "debug": {"universe_ms": int(t + off)}, "stream": {"game_time_ms": int(t)}}
+            svc._ro_model = {"stale": stale, "debug": {"universe_ms": int(6 * t + off)}, "stream": {"game_time_ms": int(t)}}
             with mock.patch.object(svc, "_error", side_effect=AssertionError):
                 svc._rec_turn()
         turn(9000000, stale=True)
         self.assertEqual(marks, [])
-        for off in (9000000, 9004000, 9005000, 8996000, 9005001, 9004000):
-            turn(off)
-        self.assertEqual(marks, [("universe clock", {"off_ms": 9000000}), ("universe clock", {"off_ms": 9005001})])
+        for k, off in enumerate((9000000, 9059000, 9060000, 8941000, 9060001, 9059000)):
+            turn(off, t=1.8e12 + 1000 * k)                                             # it runs 6 times as fast as the real one
+        for k in range(500):                                                           # and a little more [seen: 6.001]
+            turn(9060001 + k, t=1.8e12 + 1400 * k)
+        want = [("universe clock", {"off_ms": off, "rate": 6}) for off in (9000000, 9060001)]
+        self.assertEqual(marks, want)
         svc._rec_conds = {}                                                            # a new recording
-        turn(9005001)
-        self.assertEqual(len(marks), 3)
+        turn(9060001)
+        self.assertEqual(marks, want + want[1:])
         for model in (None, {"debug": None, "stream": None}, {"debug": {"universe_ms": None}, "stream": {"game_time_ms": 5}}):
             svc._ro_model = model
             svc._rec_turn()
         self.assertEqual(len(marks), 3)
+
+
+class TheRecording(unittest.TestCase):
+    """T1119: what the recordings' reader says of the universe's clock."""
+
+    def texts(self, *lines):
+        b = trr.Build()
+        for m, fields in lines:
+            b.add(m, "svc", what="universe clock", **fields)
+        with tempfile.TemporaryDirectory(prefix="scdash-day-") as d:
+            rec = recordread.Recording(b.write(Path(d)))
+            self.assertEqual(rec.problems, [])
+            return [e["text"] for e in recordread.entries(rec) if e["data"].get("what") == "universe clock"]
+
+    def test_the_figure_is_printed_each_time_it_moved(self):
+        self.assertEqual(self.texts((1000, {"off_ms": 21458822400643, "rate": 6}), (9000, {"off_ms": 21458822500643, "rate": 6})),
+                         ["universe clock, off_ms 21458822400643, rate 6", "universe clock, off_ms 21458822500643, rate 6"])
+
+    def test_a_flooded_recording_reads_as_one_line(self):
+        old = [(1000 + 1400 * k, {"off_ms": 30449049489238 + 7000 * k}) for k in range(300)]
+        self.assertEqual(self.texts(*old), ["universe clock, off_ms 30449049489238, and 299 more like it"])
+        self.assertEqual(self.texts(*old[:1]), ["universe clock, off_ms 30449049489238"])
+        self.assertEqual(len(self.texts(*old, (500000, {"off_ms": 5, "rate": 6}))), 2)
 
 
 class TheCommand(unittest.TestCase):
@@ -703,6 +1015,48 @@ class TheCommand(unittest.TestCase):
         self.assertEqual(self.run_it("covalex", "center", "w9ig05"), got)
         with self.assertRaisesRegex(SystemExit, "did you mean Spinebreak Farm, Spinebreak Survey Site"):
             self.run_it("Spinebreak")
+
+    def test_one_place_at_a_time_asked_about(self):
+        local = datetime.fromtimestamp(SUNRISE)
+        day, at = local.strftime("%Y-%m-%d"), local.strftime("%I:%M %p")
+        got = self.run_it("Covalex Center W9IG05", "--time", (local + timedelta(minutes=2)).strftime("%H:%M"), "--date", day)
+        self.assertRegex(got[0], r"^At \w+ \d+, \d+:\d\d [AP]M: Covalex Center W9IG05 \(Prosperous Mission\): light, sunset ")
+        got = self.run_it("Covalex Center W9IG05", "--time", (local - timedelta(minutes=4)).strftime("%H:%M"))
+        self.assertIn(": getting light, sunrise ", got[0], "today's, though it is still to come")
+        for change, days, state_then in (("light", 0, "getting light"), ("sunset", 30, "getting dark")):
+            t = datetime.fromtimestamp(daylight.near(NYX_I, SITES.by_place[W9], change, SUNRISE + days * 86400) + 120)
+            got = self.run_it("Covalex Center W9IG05", "--time", t.strftime("%H:%M:%S"), "--date", t.strftime("%Y-%m-%d"))
+            self.assertIn(": %s, " % state_then, got[0])
+        self.assertEqual(self.lines(), [])
+        for bad, why in ((["Nam's Hub", "--at", "Spinebreak Farm"], "--at goes with saw"), (["--at", "Nam's Hub"], "--at goes with saw"),
+                         (["--time", at], "go with a place"), (["--date", day], "go with a place"),
+                         (["Nam's Hub", "--date", day], "--date needs --time")):
+            with self.assertRaisesRegex(SystemExit, why):
+                self.run_it(*bad)
+
+    def test_saw_never_writes_through_a_link(self):
+        with mock.patch.object(service, "link_on_the_way", return_value=self.data / "x") as asked, self.assertRaisesRegex(SystemExit, "a link"):
+            self.run_it("saw", "light", "--at", "Nam's Hub")
+        asked.assert_called_once_with(self.data, self.data / daylight.NAME, include_self=True)
+        self.assertEqual(self.lines(), [])
+
+    def test_with_the_region_alone_saw_asks_where(self):
+        log = Log()
+        log.storage(10, "nyx1")
+        with mock.patch.object(daylight, "here", return_value="keern-region"):
+            self.msg = {"state": {"session": {"build": BUILD}}, "board": {"daylight": log.day(100)}}
+        self.assertTrue(self.run_it()[1].startswith("  Keern Region, here: "), "the row itself stays")
+        with self.assertRaisesRegex(SystemExit, "only the region you are in, Keern Region"):
+            self.run_it("saw", "dark")
+        self.assertEqual(self.lines(), [])
+        self.run_it("saw", "dark", "--at", "Keern Region")                              # told outright it counts
+        self.assertEqual(len(self.lines()), 1)
+
+    def test_a_jobs_own_spot_is_listed(self):
+        log = farmland()
+        log.camp(JOB_A, off(FARM, 2380))
+        self.msg = {"state": {"session": {"build": BUILD}}, "board": {"daylight": log.day(100)}}
+        self.assertTrue(self.run_it()[1].startswith("  Near Spinebreak Farm (2.4 km, Keern Region), job Missing: A Miner: "), self.run_it()[1])
 
     def test_saw_with_no_service_needs_the_place(self):
         with self.assertRaisesRegex(SystemExit, "--at"):

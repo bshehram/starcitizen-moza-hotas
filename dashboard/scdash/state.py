@@ -38,6 +38,7 @@ and giver, the ship's job and cargo grid, and each shop's kind and place. What t
 beyond the state (the view, its model, alerts, timers) is board.build(); the state's own
 `plan`, `timers`, `alerts` and `view` slots stay empty.
 """
+import math
 import re
 from array import array
 from bisect import bisect_left, bisect_right
@@ -84,6 +85,9 @@ SITE_KEEP_S = 300.0            # on entering another region, sites loaded longer
 TOWN_LEAST = 5                 # a town needs this many of those sites, and TOWN_LEAD times the next town's
 TOWN_LEAD = 2
 MAX_ENTITIES = 2000            # places whose entity number in this session's log is remembered (T1080)
+MAX_PLANETS = 200              # planets' and moons' entity numbers (T1119): 29 a server's sign-in [seen, build 13468618]
+MAX_SPOTS = 8                  # places of a contract's markers remembered, and how far apart, in meters, two of them
+SAME_SPOT_M = 10.0             # are one: written again after a relog, a place moves by less than a millimeter [seen]
 MAX_UNNAMED = 20               # arrivals at a target logged as a number, whose feed lines a later name changes
 # T1109: when an arrival or the stream says what place a quantum target's number is.
 NEAR_S = 60.0                  # a place entered this soon after the drive's end is the target [seen, 5.0's logs to Dec 23,
@@ -465,7 +469,9 @@ class State:
         # T1080: `entities`, the entity number of each place this session's log has named beside its number -> its
         # code (None: two places of one number), for a quantum target logged as the number alone (`_learn_entity`);
         # `_unnamed`, the feed lines that call a place by such a number before its name came: [(number, line)].
+        # T1119: `planets`, the planets' and moons' own (`entities` drops its oldest, and they are the first named).
         self.entities = {}
+        self.planets = {}
         self._unnamed = deque(maxlen=MAX_UNNAMED)
         # T1109: `_told`, what an arrival or the game's stream has said of such numbers in this session (`_numbered`
         # has the order; `names.kept` holds the earlier sessions'); `_said`, the name the stream gives now for where
@@ -1573,6 +1579,10 @@ class State:
 
     def _on_planet_seen(self, ev):
         self._learn_entity(ev, ev.entity, ev.name)
+        if self.names.known(ev.name) and self.planets.get(ev.entity) != ev.name:
+            self.planets[ev.entity] = ev.name
+            while len(self.planets) > MAX_PLANETS:
+                del self.planets[next(iter(self.planets))]
 
     def _on_entity_named(self, ev):
         self._learn_entity(ev, ev.entity, ev.name)
@@ -2369,7 +2379,9 @@ class State:
                  # stage FW4: the pushes' distinct objective ids (never
                  # output) and their counts, and when the contract was last worked (`_worked`)
                  "worked_t": None, "pushes": {"in_progress": 0, "completed": 0},
-                 "_push_ids": {"in_progress": set(), "completed": set()}}
+                 "_push_ids": {"in_progress": set(), "completed": set()},
+                 # T1119: where its markers stand on a planet, the newest last (never output, `marker_spot`)
+                 "_spots": []}
             self.contracts[key] = c
             self._trim_contracts(key)
             self._classify(c)
@@ -2514,6 +2526,7 @@ class State:
         if o["text"] != text or o.get("stop") is None:
             o["stop"] = _stop(text, ev.objective_id or o["id"])
         o.update(text=text, state=state)
+        self._spot_open(c, ev.objective_id, state == "active")
         if player is None:
             # not placed yet: the text as read, for when its title or marker comes (_look_again)
             raw = [pair for pair in c.get("_raw") or () if pair[0] is not o and any(x is pair[0] for x in objs)]
@@ -2563,6 +2576,7 @@ class State:
             c["pushes"][which] = len(ids)
         if which == "in_progress":
             return None                                # the contract is not touched
+        self._spot_open(c, ev.objective_id, False)
         o = next((o for o in c["objectives"] if o["id"] == ev.objective_id and o["state"] == "active"), None)
         if o is not None:
             # Its state, its done time and the touch. The contract's current `objective` is not
@@ -2701,6 +2715,28 @@ class State:
             c["giver"], c["internal"] = ev.giver, ev.contract
             self._classify(c)
         self._touch(c, ev.t)
+        # T1119: the marker's place, kept when the log has named its zone's number as a planet's (at sign-in, minutes
+        # before the first one [seen: 6 of 6 logs of build 13468618 with one on Nyx I]). Near a town the same place
+        # comes again in the town's own frame, which says nothing here. How far it is from a center does not tell
+        # planets apart: Hurston's markers stand 1,001 km out too.
+        planet = self.planets.get(ev.zone) if ev.pos is not None else None
+        if planet is not None:
+            c["_spots"] = [s for s in c["_spots"] if s["id"] != ev.objective_id and
+                           (s["planet"] != planet or math.dist(s["pos"], ev.pos) > SAME_SPOT_M)][1 - MAX_SPOTS:]
+            c["_spots"].append({"id": ev.objective_id, "planet": planet, "pos": ev.pos, "open": True})
+
+    @staticmethod
+    def _spot_open(c, objective_id, is_open):
+        for s in c["_spots"]:
+            if objective_id and s["id"] == objective_id:
+                s["open"] = is_open
+
+    def marker_spot(self, c):
+        """Where a contract's work is on a planet, by its markers: {"planet": the code, "pos": (x, y, z) in meters from its
+        center, "open": is that marker's objective still to be done}, or None. The newest marker of an objective not done
+        yet; with all of them done the newest, for "Go to ..." is done on arrival, and the work goes on there (T1119)."""
+        spots = c["_spots"]
+        return next((s for s in reversed(spots) if s["open"]), spots[-1] if spots else None)
 
     def _on_reward(self, ev):
         # "Awarded <n> aUEC": only legacy contracts log their pay [ref: QuantumWake].

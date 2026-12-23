@@ -198,7 +198,9 @@ RIG_PRESS_WAIT_SECONDS = 0.05                    # ... and a press waiting for t
 REC_OFF_WORDS = "record.enabled is false in %s" % config.CONFIG_NAME
 REC_LOOK_SECONDS = 1.0
 REC_KEYS_SECONDS = 10.0
-UNIVERSE_MOVED_MS = 5000             # plan T1108 R12: the universe's clock against the real one, recorded again past this
+DL_AGE_SECONDS = 600                 # plan T1108 R7: the daylight clocks are judged again this often, for the LAMP lines a day old
+UNIVERSE_RATE = 6                    # R12: the universe's clock runs this many times the real one [seen: 6.001 over 8 minutes, Dec 23]
+UNIVERSE_MOVED_MS = 60000            # ... and what is left of it after that is recorded again when it moved by more than this
 # The only texts a mark from window.py or terminal.py may carry (`_rec_event`): fixed words.
 REC_EVENT_WORDS = frozenset({"launcher", "game"})
 # T619 stage F3, the frame capture: why it is off with the code's default; how long the worker waits for
@@ -1845,7 +1847,7 @@ class Service:
                             "daylight": None}             # plan T1108: the daylight clocks (`_dl_judge`)
         self._dl = daylightlib.Sightings(self.paths.daylight)
         self._dl_next = 0.0                       # the next look at the file (mono)
-        self._dl_key = None                       # (the file's version, the build) the clocks were judged for
+        self._dl_key = None                       # (the file's version, the build, the 10 minutes) the clocks were judged for
         self._dl_lamp = None                      # LAMP in the stream's last reading, None when it gave none
         self._last_read = False                   # last.json read since the recorder's switch went on
         self._last_taken = None                   # the Recorder.closing() object last taken (by identity)
@@ -4947,10 +4949,11 @@ class Service:
                     self._rec_mark(what, {"cond": word})
             m = self._ro_model if isinstance(self._ro_model, dict) and self._ro_model.get("stale") is not True else {}
             uni, game = (m.get("debug") or {}).get("universe_ms"), (m.get("stream") or {}).get("game_time_ms")
-            if uni and game and abs(uni - game - self._rec_conds.get("universe", float("inf"))) > UNIVERSE_MOVED_MS:
+            off = uni - UNIVERSE_RATE * game if uni and game else None
+            if off is not None and abs(off - self._rec_conds.get("universe", float("inf"))) > UNIVERSE_MOVED_MS:
                 # Plan T1108 R12: does a shard or a patch move the universe's clock? Once a recording, and when it moves.
-                self._rec_conds["universe"] = uni - game
-                self._rec_mark("universe clock", {"off_ms": uni - game})
+                self._rec_conds["universe"] = off
+                self._rec_mark("universe clock", {"off_ms": off, "rate": UNIVERSE_RATE})
             if not self._rec_actions:
                 took = (self._actions.outcome or {}).get("took_ms") if self._actions is not None else None
                 if isinstance(took, (int, float)) and not isinstance(took, bool):
@@ -6882,7 +6885,7 @@ class Service:
                 self._dl_next = mono + daylightlib.LOOK_SECONDS
                 self._dl.refresh(sites)
             self._dl_judge()
-            place = daylightlib.here(self.reader.state, sites) if lamp is True and was is False else None
+            place = daylightlib.stands(self.reader.state, sites) if lamp is True and was is False else None
             if place is not None:
                 s = sites.by_place[place]
                 if daylightlib.lamp_tells(self.board_hints["daylight"]["clocks"][s.body], sites.bodies[s.body], s, now):
@@ -6891,22 +6894,24 @@ class Service:
             self._error("the daylight clock")
 
     def _dl_judge(self):
-        """`hints["daylight"]`, judged when the sightings or the build changed; asked where the build's inputs are read
-        (`_hints`), so the first board has it too. A fault leaves the hint None: the block then has its own (R11)."""
-        change = self.reader.state.session["build"]
-        if (self._dl.version, change) == self._dl_key:
+        """`hints["daylight"]`, judged when the sightings or the build changed, and every DL_AGE_SECONDS for the LAMP lines
+        that are a day old by then; asked where the build's inputs are read (`_hints`), so the first board has it too. A
+        fault leaves the hint None: the block then has its own (R11)."""
+        change, now = self.reader.state.session["build"], self.clock.now()
+        key = (self._dl.version, change, int(now // DL_AGE_SECONDS))
+        if key == self._dl_key:
             return
         clocks = None
         try:
             sites = self.reader.state.ref.day_sites(self.names)
             if not self._dl.version:
                 self._dl.refresh(sites)
-            clocks = {key: daylightlib.judge(self._dl.lines, sites, key, change) for key in sites.bodies}
+            clocks = {k: daylightlib.judge(self._dl.lines, sites, k, change, now) for k in sites.bodies}
         except Exception:                              # noqa: BLE001 - costs the clock, never the board
             self._error("judging the daylight clock")
         told = [(x["place"], x["saw"], x["t"]) for x in self._dl.lines[-50:] if x["saw"] in daylightlib.CHANGES]
         self.board_hints["daylight"] = None if clocks is None else {"ask": self.mode == "live", "clocks": clocks, "told": told}
-        self._dl_key = (self._dl.version, change)
+        self._dl_key = (self._dl.version,) + key[1:]                          # the version as read just now
 
     def _dl_add(self, sites, now, place, saw, by):
         """One sighting of the running build saved and the clocks judged with it. True when it was written; may raise
@@ -6935,7 +6940,7 @@ class Service:
                 return 503, {"error": "still reading the log: press again in a moment"}
             sites = self.reader.state.ref.day_sites(self.names)
             asked = ((self.board or {}).get("daylight") or {}).get("ask") or {}
-            place = daylightlib.here(self.reader.state, sites)
+            place = daylightlib.stands(self.reader.state, sites)
             if self.mode == "live" and self._dl.had(now, place, saw):
                 return 200, {"ok": True, "had": True}
             if place is None or asked.get("place") != place or saw not in asked["options"]:

@@ -83,6 +83,7 @@ DEPTH_MAX = 4                       # ... and so does nesting deeper than this
 INDEX_WHYS = ("fault", "write failed", "bound", "reopened", "service stopped", "tail over", "game appeared",
               "switched off")
 
+UNIVERSE = "universe clock"                           # plan T1108 R12
 # The `svc` words the reader knows (R3 emits them; DOCS.md lists them for the lead): their lines are
 # printed with their fields (`_svc_text`). Any other word is printed alone, without its fields (the
 # writer lets only short ASCII words through).
@@ -90,7 +91,8 @@ SVC_WORDS = ("game appeared", "game gone", "service started", "service stopped",
              "setting", "actions", "keys", "window opened", "window close asked", "window close held",
              "window closed", "launcher gone", "launcher post", "terminal on", "terminal off",
              "terminal started", "terminal ended",
-             "pin set", "pin cleared")                # stage RC1 (ruling U127): the pin route's marks, no field
+             "pin set", "pin cleared",                # stage RC1 (ruling U127): the pin route's marks, no field
+             UNIVERSE)
 
 # The log's whitelist (DESIGN §7): kind -> the fields kept, each judged by `_log_field`.
 CONTRACT_KINDS = ("contract_accepted", "contract_complete", "contract_failed", "contract_withdrawn",
@@ -1184,6 +1186,9 @@ def entries(rec, log=None, caps=None, show_all=False, all_names=None):
     def add(m, src, text, data=None, t=None):
         out.append({"m": m, "t": rec.wall(m) if t is None else t, "src": src, "text": text, "data": data or {}})
 
+    # A recording of the morning of Dec 23, 2026, has a universe clock every 1.4 s, each a difference that grew with the
+    # time (no `rate`, T1118): they say one thing, so they are one line.
+    old = [x for x in rec.svcs if x.get("what") == UNIVERSE and "rate" not in x]
     for x in rec.lines:
         k, m = x["k"], x["m"]
         if k == "head":
@@ -1191,7 +1196,10 @@ def entries(rec, log=None, caps=None, show_all=False, all_names=None):
         elif k == "end":
             add(m, "SVC", "recording ended (%s), %s lines, %s dropped" % (_txt(x.get("why")), _txt(x.get("lines")), _txt(x.get("dropped"))))
         elif k == "svc":
-            add(m, "SVC", _svc_text(x), {"what": x.get("what")})
+            if x.get("what") != UNIVERSE or "rate" in x:
+                add(m, "SVC", _svc_text(x), {"what": x.get("what")})
+            elif x is old[0]:
+                add(m, "SVC", _svc_text(x) + (", and %d more like it" % (len(old) - 1) if len(old) > 1 else ""), {"what": UNIVERSE})
         elif k == "log":
             add(m, "SVC", "log session (build %s)" % _txt(x.get("change")))
         elif k == "drop":

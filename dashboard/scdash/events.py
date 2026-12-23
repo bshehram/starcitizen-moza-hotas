@@ -347,6 +347,9 @@ class MissionMarker(Event):         # `<CLocalMissionPhaseMarker::CreateMarker> 
     mission_id: str
     giver: str
     contract: str
+    objective_id: Optional[str] = None   # plan T1108 / T1119, `... objectiveId [..], markerEntityId [..], zoneHostId [..],
+    zone: Optional[str] = None           # position [x: .., y: .., z: ..]`: where it stands on the map, in meters, in the frame
+    pos: Optional[tuple] = None          # of the zone of that number: a planet's own, or a town's when the user is near
 
 
 # Shops and trade
@@ -803,6 +806,8 @@ MAX_ATTACH = 1000         # a longer attachment line (not the body's) is refused
 # From CSR sc_livelog.py line 35 (MISSION_RE). Changed: the reason captured too, and bounded.
 END_MISSION_RE = re.compile(r"MissionId\[([^\]]{1,100})\].{0,300}?CompletionType\[([^\]]{1,50})\](?: Reason\[([^\]]{0,200})\])?")
 MARKER_RE = re.compile(r"missionId \[([^\]]{1,100})\], generator name \[([^\]]*)\], contract \[([^\]]*)\]")
+MARKER_AT_RE = re.compile(r"objectiveId \[([^\]]{1,100})\][^\[\]]{0,40}\[\d{1,20}\], zoneHostId \[(\d{1,20})\], position \[x: (%s), y: (%s), z: (%s)\]"
+                          % ((r"-?\d{1,12}(?:\.\d{1,12})?",) * 3))
 # Shop and commodity lines: each field found on its own (one linear search each), not one
 # pattern with several lazy runs between them, which a line with many "shopName[" and no
 # "itemName[" made scan the text again from every one of them.
@@ -1224,10 +1229,12 @@ def _h_marker(rec, base):
     names are cut where they are parsed (`_marker_name`): no real generator or contract name is
     near `MAX_FIELD`, and the contract lookup runs patterns over them (a 60 KB marker took 8.9 s,
     stage 3 review). A name over `MAX_FIELD` with gap characters in it has its runs of them cut to
-    one character first (T416)."""
+    one character first (T416). A line whose place is not of the shape known has the three alone."""
     m = MARKER_RE.search(rec.text)
     if m:
-        return MissionMarker(*base, m.group(1), _marker_name(m.group(2)), _marker_name(m.group(3)))
+        at = MARKER_AT_RE.search(rec.text, m.end())
+        where = (at.group(1), at.group(2), tuple(float(at.group(i)) for i in (3, 4, 5))) if at else ()
+        return MissionMarker(*base, m.group(1), _marker_name(m.group(2)), _marker_name(m.group(3)), *where)
 
 
 def _shop(cls):

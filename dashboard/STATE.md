@@ -562,17 +562,17 @@ An invented example:
 ### `daylight`
 
 Plan T1108 (`scdash/daylight.py`; `reference/daylight.json` has each body's turn and start angle, today Nyx I's alone).
-Null unless the location (not left) or the quantum target under way is on such a body, or an active contract names one
-of its sites; null too when anything in it fails (`problems` names `daylight`). All times are absolute, in ms: the page
+Null unless the location (not left) or the quantum target under way is on such a body, or an active contract has its
+site there; null too when anything in it fails (`problems` names `daylight`). All times are absolute, in ms: the page
 counts down by itself, and `next_change_ms` never lies past the next change of any row or hall, or a change of `ask`.
 
 | Key | Notes |
 | --- | --- |
 | `body`, `turn_min` | "Nyx I", 148.8: one day and night |
 | `trust` | `{"state", "text", "err_min"}`: `checked` ("Sunrise seen Dec 23: right to about 3 min"), `worked_out` ("Worked out, right to about 8 min"), `unchecked` (no sighting since a patch; 30 min) or `doubtful` ("LAMP went on twice in its daylight") |
-| `rows` | At most 8, no place twice, in this order: `why` `heading` (the quantum target), `here`, `job` (the active contracts, the most recently touched first; the site is the longest outpost name that stands whole in one of its objectives) |
+| `rows` | At most 8, no place twice, in this order: `why` `heading` (the quantum target), `here`, `job` (the active contracts, the most recently touched first; "A job's site" below) |
 | `halls` | The body's guild halls (25 on Nyx I): those with light first, the most of it left at the top, then the dark ones, the first to get light at the top. Light: any state but `dark`, until the change `dark` |
-| `ask` | `{"place", "options", "noted"}` or null: the changes the page may ask about, from 15 min before to 15 min after each, only where the user is; never in a replay. `noted`: `{"sunset": ms}`, the offered changes already told for this place (pressed or `sun saw`), for 20 min: a press in that time saves nothing new |
+| `ask` | `{"place", "options", "noted"}` or null: the changes the page may ask about, from 15 min before to 15 min after each, only where the user is, and not with the region alone known; never in a replay. `noted`: `{"sunset": ms}`, the offered changes already told for this place (pressed or `sun saw`), for 20 min: a press in that time saves nothing new |
 
 A hall is `{"place", "name", "sub", "state", "next", "next_ms", "then", "then_ms", "changes"}`; a row has `why`, `job`,
 `contract` and `contracts` too: `contracts` holds the ids of all active contracts whose site the row is, whatever its `why`
@@ -580,9 +580,20 @@ A hall is `{"place", "name", "sub", "state", "next", "next_ms", "then", "then_ms
 `sunrise` and `sunset` (the sun at the horizon), `light` and `dark` (12 degrees under it). `changes` is the next one of each,
 `[["sunset", ms], ...]`, in order; one that does not happen at the place is left out. `next` and `then` are its first two. At
 the very ms of a change the state is the new one. `sub` is the place's town, or its region. `here` is the place itself, else
-the town the user is in or toward ("Near ..."), else the region; the planet alone gives no row. `job` is the contract's title
+the town the user is in or toward ("Near ...", with or without a name on the star map), else the region; the planet alone
+gives no row. A region's middle is up to 6 minutes of sun from its sites, so there nothing is asked, LAMP tells nothing and
+`sun saw` asks where. `job` is the contract's title
 and `contract` its id as the job views send it (`contract.id`: the mission id, else `title:` and the title); both null on the
 other rows, also when the user is at the job's site or heading there.
+
+**A job's site** (T1119). The log gives a map marker per objective with a place to go to, first when the job is taken:
+`mission_marker` has the `zone` it stands in and its `pos` there. Kept (`State.marker_spot`) when that zone's number is one
+the log named as a planet's at sign-in (`planet_seen`); near a town the same place comes again in the town's own frame, which
+is passed over. The row is the newest marker's whose objective is not done; else the longest outpost name that stands whole
+in the words of an open objective; else the newest marker's (a "Go to ..." is done on arrival, and the work goes on there);
+else a name in the words of a done one. A marker within 300 m of a site or town is that place. **Any other is a spot of its
+own: `place` is null**, `name` "Near Spinebreak Farm" (the closest site or town), `sub` how far that is and its region ("2.4 km,
+Keern Region"), and the light is the spot's. Two jobs with spots within 300 m of each other share a row, as two at one site do.
 
 **The clock.** `data/daylight.jsonl` (git-ignored, append only) has a line a sighting: `{"t": ms, "place", "saw", "by", "change"}`,
 `saw` one of the four changes or `lamp_on`, `by` `claude` (`scdash.py sun saw`), `page` (the POST) or `lamp`, `change` the
@@ -593,11 +604,13 @@ is late, a sunrise or sunset to 4 min, `light` and `dark` to 6, beside the model
 mean is the shift. **LAMP** going on in a ship (the stream's `light_amplification`, False and then True in its next reading;
 never in a replay or while the log is caught up) leaves a line only when the clock's sun is more than 3 degrees up, or
 on an unchecked build more than 3 degrees down: two of the first at least 10 min apart since the last sighting make the
-clock `doubtful`, two of the second `worked_out`.
+clock `doubtful`, two of the second `worked_out`. A LAMP line counts for 24 hours, so `doubtful` ends by itself (the service
+judges again every 10 min).
 
 `hints["daylight"]` is `{"ask": bool, "clocks": {body: daylight.judge()}, "told": [(place, change, ms)]}` or None; `status.daylight` is
-`{"sightings", "skipped", "clocks"}`. The session recording gets a `svc` line "universe clock" with `off_ms`, the game's
-universe clock less the real one, once a recording and again when it moved by more than 5 s.
+`{"sightings", "skipped", "clocks"}`. The session recording gets a `svc` line "universe clock" once a recording and again when
+it moved by more than 60 s: `off_ms`, the game's universe clock less `rate` (6) times the real one, for it runs that fast
+[seen, Dec 23, 2026: 6.001 over 8 minutes].
 
 ### `picks`
 
