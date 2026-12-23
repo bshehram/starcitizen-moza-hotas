@@ -158,7 +158,7 @@
   const servedBy = document.querySelector('meta[name="scdash-instance"]').getAttribute("content");
   let serviceId = /^\d+\//.test(servedBy) ? servedBy : null;
   const feedItems = new Map();        // line id -> {li, rev, ...}
-  const lives = { strip: [], alerts: [], panel: [] };   // tick functions outside the view's blocks
+  const lives = { strip: [], alerts: [], panel: [], layer: [] };   // tick functions outside the view's blocks
   let toastUntil = 0;
   let busy = false;                   // one change at a time
   let qlistAt = 0;                    // when the quick timers' list was last redrawn
@@ -367,7 +367,7 @@
     setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
     const now = nowMs();
     guarded("clock", () => renderClock(now));
-    for (const list of [lives.strip, lives.alerts, lives.panel]) for (const f of list) guarded("tick", () => f(now));
+    for (const list of [lives.strip, lives.alerts, lives.panel, lives.layer]) for (const f of list) guarded("tick", () => f(now));
     // A view's live text that changed its length (a countdown going from "10:00:00" to "9:59:59", a
     // count-up gaining a digit at 10 h: hms() always prints the hours) changes what the view holds but
     // not its region, so no ResizeObserver fires: it is fitted again at the next frame. A tick that
@@ -589,6 +589,7 @@
     guarded("theme", () => applyTheme(svc && svc.theme));
     guarded("page", () => applyPage(svc && svc.page));
     guarded("settings", () => renderSettings(svc));   // the pop-up's controls (settings stage S3)
+    guarded("daylight", () => dayHear(b));    // before all that draws it: the strip, the view, the halls
     guarded("strip", () => renderStrip(Object.assign({}, p, { state: st, service: svc || {} }), b));
     guarded("readouts", () => renderReadouts(b, svc));   // the balance and the ship band (stage 6b-C), before the view's fit
     guarded("switcher", () => renderSwitcher(b));
@@ -606,7 +607,7 @@
   }
 
   function tick0(now) {                // the live texts at once, not a second later
-    for (const list of [lives.strip, lives.alerts, lives.panel]) for (const f of list) guarded("tick", () => f(now));
+    for (const list of [lives.strip, lives.alerts, lives.panel, lives.layer]) for (const f of list) guarded("tick", () => f(now));
     for (const blk of host.blocks.values()) for (const f of blk.live) guarded("tick", () => f(now));
   }
   function timeText(ms) {              // "8:39 AM", or a dash for a time that cannot be shown
@@ -649,6 +650,7 @@
       setTip(ui.loc, "–");
       setTip(ui.ship, "–");
     }
+    lives.strip.push(dayWord);
 
     const pf = st.preflight || {};
     const off = pf.off === true;              // T207: joysticks.expected is empty, the check is off
@@ -1221,7 +1223,7 @@
       rig.shown = false;               // the rig reference opens afresh the next time it is drawn
     }
     try {
-      drawBlocks(m.unavailable && name !== "reference" ? frameOnly(name) : freeBlocks(m, footHands(name, RENDERERS[name](m, b))));
+      drawBlocks(m.unavailable && name !== "reference" ? frameOnly(name) : freeBlocks(m, dayPut(name, m, footHands(name, RENDERERS[name](m, b)))));
     } catch (err) {
       // A view that cannot be drawn says so, plainly, and the next message tries it afresh.
       guarded("view " + name, () => { throw err; });
@@ -1279,6 +1281,344 @@
     }
     const stray = ui.host.querySelector(":scope > .vfail");
     if (stray) stray.remove();
+  }
+
+  // ---------------------------------------------------------------- the daylight clock (plan T1108, stage P)
+  /* board.daylight (dashboard/STATE.md, "`daylight`"): is it light on Nyx I where the user is, where they are heading and at
+     their jobs, and until when. Three places draw it: the word in the strip's place cell (dayWord), the panel, a block `day`
+     that dayPut() adds to the five views' own, and all the guild halls, a layer of the tables' kind ("halls", dayHome).
+     - One helper, dayHear(), reads each message into `dayNow`, a clean copy: a part of a wrong type is left out, and a wrong
+       `turn_min`, no block or no game (RO_OFF_RULES) is null, which draws nothing and closes the layer.
+     - **Time.** The service sends each place's next changes as absolute times; one pure function, dayLight(), turns them round
+       by the planet's turn, so a page that slept, a clock that jumped and a lost service are right at the next tick. Minutes
+       only, the floor of the time left. No request comes of it.
+     - **What rebuilds.** The block's data holds what stands still (names, towns, jobs, how many halls, the trust, `ask`), so
+       time never takes a button away under the pointer; the rest, the halls' names too, is written live from `dayNow` and
+       `dayShown`, and changes no height. A bar and the half hours are drawn again only at a new minute or state.
+     - **What gives way** (DAY_CUT): the halls, then the places after the large one, then the panel, before anything a view is for. */
+  const DAY_VIEWS = new Map([["travel", ["dest"]], ["now", ["top", "health", "here", "mats", "con"]],   // it stands after the last of these
+                             ["combat", null], ["mission", null], ["cargo", null]]);                    // a job's view: after its own blocks
+  const DAY_CUT = Object.freeze({ hall: 7.6, place: 6.9, panel: 6.8 });
+  const DAY_ROWS = 8, DAY_HALLS = 3, DAY_HALLS_MAX = 60;   // places, the panel's halls, the layer's: at most
+  const DAY_MIN = 60000, DAY_HALF_HOUR = 30 * DAY_MIN;
+  const DAY_TURN = [1, 6000];                              // a turn in minutes that can be drawn
+  const DAY_BEFORE = new Map([["sunset", "day"], ["dark", "dusk"], ["light", "dark"], ["sunrise", "dawn"]]);   // the state a change ends
+  const DAY_AFTER = new Map([["sunset", "dusk"], ["dark", "dark"], ["light", "dawn"], ["sunrise", "day"]]);    // ... and the one it starts
+  const DAY_SAY = new Map([["day", "Light"], ["dusk", "Getting dark"], ["dark", "Dark"], ["dawn", "Getting light"]]);
+  const DAY_WHY = new Map([["heading", "Heading to"], ["here", "You are here"], ["job", "Job site"]]);
+  const DAY_ASK = new Map([["sunset", "Sun is down"], ["dark", "It is dark"], ["light", "It gets light"], ["sunrise", "Sun is up"]]);
+  const DAY_UNKNOWN = "Its place on the planet is not known";
+  let dayNow = null;                   // the newest message's block, clean, or null
+  let dayShown = null;                 // the rows the panel draws, from the newest block: what its live writers read
+
+  function dayPlace(x) {               // a row's or a hall's clean copy, or null; its state null: not known
+    if (!roObj(x) || !pkStr(x.name)) return null;
+    const ch = [];
+    for (const c of Array.isArray(x.changes) ? x.changes.slice(0, 8) : []) {
+      if (Array.isArray(c) && DAY_AFTER.has(c[0]) && num(c[1]) && Math.abs(c[1]) < 8e15 && !ch.some((k) => k[0] === c[0])) ch.push([c[0], c[1]]);
+    }
+    ch.sort((a, b) => a[1] - b[1]);
+    return { name: x.name, sub: pkStr(x.sub), state: ch.length && DAY_SAY.has(x.state) ? x.state : null, changes: ch };
+  }
+  function dayHear(b) {
+    dayNow = null;
+    const d = b && !(roObj(b.view) && RO_OFF_RULES.has(b.view.rule)) && roObj(b.daylight) ? b.daylight : null;
+    if (!d || !num(d.turn_min) || d.turn_min < DAY_TURN[0] || d.turn_min > DAY_TURN[1]) return;
+    const list = (xs, most, more) => (Array.isArray(xs) ? xs.map((x) => { const p = dayPlace(x); return p && more ? more(p, x) : p; }).filter(Boolean).slice(0, most) : []);
+    const t = roObj(d.trust) ? d.trust : {}, text = pkStr(t.text) || "", a = roObj(d.ask) && Array.isArray(d.ask.options) ? d.ask : null;
+    dayNow = {
+      body: pkStr(d.body), turn: Math.round(d.turn_min * DAY_MIN),
+      trust: { bad: t.state === "doubtful", text: text, say: t.state === "checked" && num(t.err_min) ? "Checked, right to about " + Math.round(t.err_min) + " min" : text },
+      unsure: t.state === "unchecked" || t.state === "doubtful",
+      rows: list(d.rows, DAY_ROWS, (p, x) => (DAY_WHY.has(x.why) ? Object.assign(p, { why: x.why, job: x.why === "job" ? pkStr(x.job) : null, ids: Array.isArray(x.contracts) ? x.contracts : [] }) : null)),
+      halls: list(d.halls, DAY_HALLS_MAX),
+      // [what was seen, when it was told or null], in the service's order
+      ask: a ? Array.from(new Set(a.options.filter((k) => DAY_ASK.has(k))), (k) => [k, roObj(a.noted) && num(a.noted[k]) ? a.noted[k] : null]) : [],
+    };
+  }
+
+  /* A place's light at `now`: its state, and its changes with the times they next come at, in order. At the very ms of a
+     change it has happened, and comes again a whole turn later. */
+  function dayLight(p, now, turn) {
+    if (!p.state) return { state: null, changes: [] };
+    const ch = p.changes.map(([k, ms]) => [k, Math.round(now + ((((ms - now) % turn) + turn) % turn || turn))]).sort((a, b) => a[1] - b[1]);
+    return { state: ch[0][0] === p.changes[0][0] ? p.state : DAY_BEFORE.get(ch[0][0]), changes: ch };
+  }
+  /* Its words: "Light, 48 min left", "Getting dark, 6 min", "Dark, light in 31 min", "Getting light, 4 min", "Light ?". An
+     unsure clock says "about"; under a minute both say "under 1 min". */
+  function dayWords(l, now, unsure) {
+    if (!l.state) return { word: "Light", phrase: "?", text: "Light ?", pre: "", fig: "?", post: "" };
+    const n = Math.floor((l.changes[0][1] - now) / DAY_MIN), fig = String(Math.max(1, n)), word = DAY_SAY.get(l.state);
+    const pre = [l.state === "dark" ? "light in" : "", n < 1 ? "under" : unsure ? "about" : ""].filter(Boolean).join(" ");
+    const post = l.state === "day" ? "min left" : "min", phrase = (pre ? pre + " " : "") + fig + " " + post;
+    return { word: word, phrase: phrase, text: word + ", " + phrase, pre: pre, fig: fig, post: post };
+  }
+  function dayTip(node, s) { if (node.title !== s) node.title = s; }
+
+  // ---- the drawing: each part is { node, put(...) }, written again on the tick
+  // a filled sun; a half sun with an arrow down, up; a crescent, outline only; not known: a dashed ring. The words say it too.
+  // Each shape: a circle's radius or a path's line, and whether it is filled
+  const DAY_HALF = ["M6.6 14.5a5.4 5.4 0 0 1 10.8 0Z", true], DAY_RAYS = ["M12 2.2v2.6M4 6.4l1.8 1.8M20 6.4l-1.8 1.8"];
+  const DAY_SHAPES = {
+    day: [[4.6, true], ["M12 1.8v2.6M12 19.6v2.6M1.8 12h2.6M19.6 12h2.6M4.8 4.8l1.8 1.8M17.4 17.4l1.8 1.8M4.8 19.2l1.8-1.8M17.4 6.6l1.8-1.8"]],
+    dusk: [DAY_HALF, ["M2 14.5h20M8.6 18.4 12 21.8l3.4-3.4"], DAY_RAYS],
+    dawn: [DAY_HALF, ["M2 14.5h20M8.6 21.6 12 18.2l3.4 3.4"], DAY_RAYS],
+    dark: [["M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"]],
+    q: [[8]],
+  };
+  const daySvg = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
+  function dayShape([what, filled]) {
+    const n = daySvg(typeof what === "number" ? "circle" : "path");
+    if (typeof what === "number") { n.setAttribute("cx", "12"); n.setAttribute("cy", "12"); n.setAttribute("r", String(what)); }
+    else n.setAttribute("d", what);
+    if (filled) n.setAttribute("class", "dm__f");
+    return n;
+  }
+  function dayMark() {
+    const n = daySvg("svg");
+    n.setAttribute("viewBox", "0 0 24 24");
+    n.setAttribute("aria-hidden", "true");
+    let was = null;
+    return { node: n, put: (state) => {
+      const s = state || "q";
+      if (s === was) return;
+      was = s;
+      n.setAttribute("class", "dm dm--" + s);
+      n.replaceChildren(...DAY_SHAPES[s].map(dayShape));
+    } };
+  }
+  function dayShare(n, a, z) {         // a place on the bar, 0 (now) to 1 (a turn from now); no inline style but these two
+    n.style.setProperty("--a", a.toFixed(4));
+    if (z !== undefined) n.style.setProperty("--z", z.toFixed(4));
+    return n;
+  }
+  function dayHalfHours(now, turn) {   // the clock's half hours within a turn from now
+    const out = [], off = new Date(now).getTimezoneOffset() * DAY_MIN;
+    for (let t = Math.ceil((now - off + 1) / DAY_HALF_HOUR) * DAY_HALF_HOUR + off; t < now + turn; t += DAY_HALF_HOUR) out.push(t);
+    return out;
+  }
+  function dayBar() {                  // one turn of the planet from now: day full, dusk and dawn a slope, dark the line at the foot
+    const n = h("div", "day__bar");
+    n.setAttribute("aria-hidden", "true");
+    let was = null;
+    return { node: n, put: (l, now, turn) => {
+      const key = [Math.floor(now / DAY_MIN), turn, l.state].concat(...l.changes).join();
+      if (key === was) return;
+      was = key;
+      n.classList.toggle("day__bar--q", !l.state);
+      if (!l.state) { n.replaceChildren(); return; }
+      const kids = dayHalfHours(now, turn).map((t) => dayShare(h("s", "day__tick"), (t - now) / turn));
+      let from = now, s = l.state;
+      for (const [k, ms] of l.changes.concat([[null, now + turn]])) {
+        const to = Math.min(ms, now + turn);
+        if (s !== "dark" && to > from) kids.push(dayShare(h("i", "is-" + s), (from - now) / turn, (to - now) / turn));
+        from = to;
+        s = DAY_AFTER.get(k);
+      }
+      n.replaceChildren(...kids);
+    } };
+  }
+  function dayAxis() {                 // the half hours in figures; none under "now", none past the pane
+    const n = h("div", "day__axis");
+    n.setAttribute("aria-hidden", "true");
+    let was = null;
+    return { node: n, put: (now, turn) => {
+      const key = Math.floor(now / DAY_MIN) + "," + turn;
+      if (key === was) return;
+      was = key;
+      n.replaceChildren(dayShare(h("span", "is-now", "now"), 0), ...dayHalfHours(now, turn).map((t) => [t, (t - now) / turn])
+        .filter(([, x]) => x > 0.12 && x < 0.96).map(([t, x]) => dayShare(h("span", "", timeText(t).replace(/ [AP]M$/, "")), x)));
+    } };
+  }
+  /* The line under a name: the job's title first (it tells two sites apart), then the town. */
+  function dayUnder(p, lead) {
+    const why = p.job || (lead ? null : DAY_WHY.get(p.why)), n = h("p", "day__s", why, p.sub ? h("i", "", (why ? " · " : "") + p.sub) : null);
+    n.title = [why, p.sub].filter(Boolean).join(" · ");
+    return n;
+  }
+  const dayName = (p) => { const n = h("p", "day__n", p.name); n.title = p.name; return n; };
+  function dayLead(p) {                // the panel's one large reading: where the user is going, stands, or the job is
+    const mark = dayMark(), bar = dayBar(), axis = dayAxis(), word = h("span", "day__w"), pre = h("span", ""), fig = h("b", ""), post = h("span", "");
+    const then = [h("span", ""), h("b", ""), h("span", "")], line = h("p", "day__then", then);
+    return {
+      node: h("div", "day__lead", h("div", "day__at", h("p", "cap", DAY_WHY.get(p.why)), dayName(p), dayUnder(p, true), line),
+              h("div", "", h("div", "day__now", mark.node, word, h("p", "day__fig", pre, fig, post)), bar.node, axis.node)),
+      put: (x, now, turn, unsure) => {
+        const l = dayLight(x, now, turn), w = dayWords(l, now, unsure), [a, z] = l.changes;
+        mark.put(l.state);
+        for (const [n, s] of [[word, w.word], [pre, w.pre], [fig, w.fig], [post, w.post]]) { setText(n, s); show(n, !!s); }
+        const words = l.state ? [a[0] + (unsure ? " about " : " "), timeText(a[1]), z ? " · " + z[0] + " " + timeText(z[1]) : ""] : [DAY_UNKNOWN, "", ""];
+        words.forEach((s, i) => setText(then[i], s));
+        dayTip(line, words.join(""));
+        line.classList.toggle("day__q", !l.state);
+        bar.put(l, now, turn);
+        axis.put(now, turn);
+      },
+    };
+  }
+  /* Another place, or a hall. `p`: what stands still of a place; a hall's name and town are written live. `one`: on one line. */
+  function dayRow(p, hall, one) {
+    const mark = dayMark(), bar = dayBar(), name = p ? dayName(p) : h("p", "day__n"), sub = p ? dayUnder(p, false) : h("p", "day__s");
+    const st = h("span", "day__st"), b = h("b", ""), word = h("span", "day__word", st, b), clk = h("span", "day__clock");
+    return {
+      node: h("div", "day__row" + (hall ? " day__row--hall" : ""), h("div", "day__at", mark.node, one ? h("div", "day__line", name, sub) : [name, sub]),
+              h("div", "", h("div", "day__v", word, clk), bar.node)),
+      put: (x, now, turn, unsure) => {
+        const l = dayLight(x, now, turn), w = dayWords(l, now, unsure);
+        if (!p) { setTip(name, x.name); setTip(sub, x.sub); }
+        mark.put(l.state);
+        setText(st, w.word + (l.state ? ", " : " "));
+        setText(b, w.phrase);
+        b.classList.toggle("day__q", !l.state);
+        dayTip(word, w.text);
+        setText(clk, l.state ? l.changes[0][0] + " " + timeText(l.changes[0][1]) : "");
+        bar.put(l, now, turn);
+      },
+    };
+  }
+  /* "25 guild halls, 14 in light, the longest first": in light is every one not dark, so dusk and dawn count. */
+  function dayHallsHead() {
+    const k = h("span", ""), c = h("span", "day__cnt"), axis = dayAxis();
+    return { node: h("div", "day__hh", h("h3", "cap", k, c), axis.node), put: (now) => {
+      const n = dayNow.halls.length, lit = dayNow.halls.filter((x) => dayLit(x, now) === true).length;
+      setText(k, n + (n === 1 ? " guild hall" : " guild halls"));
+      setText(c, lit ? lit + " in light, the longest first" : "none in light, the next one first");
+      axis.put(now, dayNow.turn);
+    } };
+  }
+  function dayLit(x, now) { const s = dayLight(x, now, dayNow.turn).state; return s ? s !== "dark" : null; }   // null: not known
+  /* The panel's halls, in the service's order: the first two in light and the first dark one, so that a hall to wait for
+     shows too; fewer of one kind, more of the other, and one of no known place last. */
+  function dayPick(now, n) {
+    const lit = [], dark = [], rest = [];
+    for (const x of dayNow.halls) { const on = dayLit(x, now); (on ? lit : on === false ? dark : rest).push(x); }
+    const a = Math.min(lit.length, Math.max(n - 1, n - dark.length)), z = Math.min(dark.length, n - a);
+    return lit.slice(0, a).concat(dark.slice(0, z), rest).slice(0, n);
+  }
+  function dayHead(d, ...kids) {       // the name, "All halls", the trust at the right, the buttons
+    const p = h("p", "day__trust" + (d.trust.bad ? " day__trust--bad" : ""), d.trust.bad ? icon("warn") : null, h("span", "", d.trust.say));
+    if (d.trust.text) p.title = d.trust.text;
+    return h("div", "day__h", h("h2", "cap", "Daylight" + (d.body ? " on " + d.body : "")), d.all ? dayButton("day__all pbtn--quiet", null, "All halls", dayOpen) : null, p, kids);
+  }
+  function dayButton(cls, ic, words, on) {
+    const b = h("button", "pbtn pbtn--sm" + (cls ? " " + cls : ""), ic ? icon(ic) : null, words);
+    b.type = "button";
+    b.addEventListener("click", on);
+    return b;
+  }
+  /* What the user sees where they stand, told to the service: it moves the clock, and the next message draws "Noted". */
+  function dayAsk(d) {
+    if (!d.ask.length) return null;
+    const at = Date.now();
+    return h("div", "day__ask", d.away ? h("span", "day__here", "Here:") : null, d.ask.map(([k, ms]) => {
+      if (ms !== null) return h("span", "day__noted", icon("check"), "Noted, " + timeText(ms));
+      const b = dayButton("", null, DAY_ASK.get(k), (e) => { if (!notTaken(e, at)) change("/api/daylight", { saw: k }, b, "The daylight clock", null, e); });
+      return b;
+    }));
+  }
+  function dayPanel(d, live) {
+    const cols = h("div", "day__cols" + (d.sites.length && d.halls ? " day__cols--two" : ""));
+    if (d.sites.length) {
+      const rows = d.sites.map((p, i) => (i ? dayRow(p, false) : dayLead(p))), box = h("div", "day__sites", rows.map((r) => r.node));
+      box.dataset.moreScope = "";
+      rows.slice(1).forEach((r) => fresh(countRow(r.node, DAY_CUT.place), DAY_CUT.place));
+      if (rows.length > 1) box.appendChild(moreLine("p", "day__more", "below", 0));
+      cols.appendChild(box);
+      live.push((now) => { if (dayNow && dayShown) rows.forEach((r, i) => { if (dayShown[i]) r.put(dayShown[i], now, dayNow.turn, dayNow.unsure); }); });
+    }
+    if (d.halls) {
+      const head = dayHallsHead(), rows = Array.from({ length: d.halls }, () => dayRow(null, true));
+      for (const r of rows) fresh(countRow(r.node, DAY_CUT.hall), DAY_CUT.hall);
+      cols.appendChild(h("div", "day__halls", head.node, rows.map((r) => r.node)));
+      live.push((now) => {
+        if (!dayNow) return;
+        head.put(now);
+        dayPick(now, d.halls).forEach((x, i) => rows[i].put(x, now, dayNow.turn, dayNow.unsure));
+      });
+    }
+    return cut(h("section", "", dayHead(d, dayAsk(d)), cols), DAY_CUT.panel);
+  }
+
+  /* The view's own blocks with the panel among them. Travel and Now: the block's rows as they come, then three halls. A job's
+     view: the site of the job it shows (the row whose `contracts` holds its id) with that job's title, then the other jobs'
+     sites, no halls, and nothing without a row; while a jump is under way, or no row holds the id, the rows as they come. */
+  function dayPut(name, m, list) {
+    if (!dayNow || !DAY_VIEWS.has(name) || !Array.isArray(list)) return list;
+    const after = DAY_VIEWS.get(name), c = !after && roObj(m.contract) && pkStr(m.contract.id) ? m.contract : null;
+    let rows = dayNow.rows;
+    const own = c && rows.length && rows[0].why !== "heading" ? rows.find((r) => r.ids.includes(c.id)) : null;
+    if (own) rows = [Object.assign({}, own, { job: pkStr(c.title) || own.job })].concat(rows.filter((r) => r.why === "job" && r !== own));
+    const halls = after ? Math.min(DAY_HALLS, dayNow.halls.length) : 0;
+    if (!rows.length && !halls) return list;
+    dayShown = rows;
+    const d = { body: dayNow.body, trust: dayNow.trust, ask: dayNow.ask, away: !rows.length || rows[0].why !== "here", all: dayNow.halls.length > halls,
+                sites: rows.map((r) => ({ name: r.name, sub: r.sub, why: r.why, job: r.job })), halls: halls };
+    const out = list.filter(Boolean), last = after ? out.reduce((x, b, i) => (after.includes(b.key) ? i : x), -1) : -1, foot = out.findIndex((b) => b.key === "ctl" || b.key === "hands");
+    out.splice(last >= 0 ? last + 1 : foot >= 0 ? foot : out.length, 0, B("day", "day frame" + (dayNow.unsure ? " day--unsure" : ""), d, dayPanel));
+    return out;
+  }
+
+  /* The strip's word, over the place's name: only for the place the cell names, so where the user is heading or stands. */
+  const dayUi = { box: $("s-day"), mark: dayMark(), warn: icon("warn"), text: h("span", "dw__t") };
+  function dayWord(now) {
+    const n = dayUi.box, p = dayNow ? dayNow.rows[0] : null;
+    if (!p || p.why === "job") {
+      if (n.firstChild) { n.replaceChildren(); n.className = "dw"; n.removeAttribute("title"); }
+      show(n, false);
+      return;
+    }
+    const l = dayLight(p, now, dayNow.turn), w = dayWords(l, now, dayNow.unsure).text;
+    if (!n.firstChild) n.append(dayUi.mark.node, dayUi.warn, dayUi.text);
+    setClass(n, "dw dw--" + (l.state || "q"));
+    dayUi.mark.put(l.state);
+    roShow(dayUi.mark.node, !dayNow.trust.bad);       // a doubtful clock: the triangle in the mark's place
+    roShow(dayUi.warn, dayNow.trust.bad);
+    setText(dayUi.text, w);
+    dayTip(n, p.name + ": " + w);
+    show(n, true);
+  }
+
+  /* All the halls, over the view: the tables' layer (pkLayerRoot, kind "halls"). Built when it opens and again only when its
+     head or the number of halls changes (the scroll place and Close's focus kept); its texts tick (lives.layer). Two halves:
+     in a narrow region one list under one head, from 1500 px two columns, each with its own (style.css, `.dayall`). */
+  let dayLayerKey = null;
+  function dayHome(root) {
+    const n = dayNow.halls.length, key = JSON.stringify([dayNow.body, dayNow.trust, dayNow.unsure, n]);
+    if (root.firstChild && dayLayerKey === key) return;
+    dayLayerKey = key;
+    const was = root.querySelector(".day__cols"), y = was ? was.scrollTop : 0, had = root.contains(document.activeElement);
+    const heads = [dayHallsHead(), dayAxis()], rows = dayNow.halls.map(() => dayRow(null, true, true)), half = Math.ceil(n / 2);
+    const cols = h("div", "day__cols day__cols--two", h("div", "day__halls", heads[0].node, rows.slice(0, half).map((r) => r.node)),
+                   n > 1 ? h("div", "day__halls", h("div", "day__hh day__hh--second", h("span", ""), heads[1].node), rows.slice(half).map((r) => r.node)) : null);
+    const close = dayButton("day__close", "x", "Close", (e) => { if (e.detail < 2) dayClose(); });
+    root.replaceChildren(h("section", "day frame" + (dayNow.unsure ? " day--unsure" : ""), dayHead({ body: dayNow.body, trust: dayNow.trust }, close), cols));
+    cols.scrollTop = y;
+    if (had) close.focus({ preventScroll: true });
+    lives.layer = [(now) => {
+      if (!dayNow) return;
+      heads[0].put(now);
+      heads[1].put(now, dayNow.turn);
+      dayNow.halls.forEach((x, i) => { if (rows[i]) rows[i].put(x, now, dayNow.turn, dayNow.unsure); });
+    }];
+    lives.layer[0](nowMs());
+  }
+  function dayOpen(e) {
+    if ((e && e.detail > 1) || !dayNow || !dayNow.halls.length) return;
+    pk.layer = "halls";
+    pkDraw();
+    const b = ui.layer.querySelector(".day__close");
+    if (b) b.focus({ preventScroll: true });
+  }
+  function dayClose() {
+    if (pk.layer !== "halls") return;
+    pk.layer = null;
+    pkDraw();
+    const b = ui.host.querySelector(".day__all");
+    if (b && b.offsetParent) b.focus({ preventScroll: true });
+  }
+  /* Escape closes the halls, but not from inside the terminal (its program's key), nor with a pop-up open over them. */
+  function dayEscape(e) {
+    if (pk.layer === "halls" && !tm.el.contains(e.target) && !document.querySelector("dialog[open]")) dayClose();
   }
 
   // ---------------------------------------------------------------- the free space of the live views
@@ -6929,7 +7269,7 @@
   }
 
   // ---- the catalog
-  function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts" && pk.layer !== "goods" && pk.layer !== "blueprints" && pk.layer !== "shops") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
+  function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts" && pk.layer !== "goods" && pk.layer !== "blueprints" && pk.layer !== "shops" && pk.layer !== "halls") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
   /* A catalog is fetched as a home first shows, and again when a message names a revision other than
      the one held, once per revision the message names (T533): an answer of another revision is held as
      it is. Before, every draw fetched again, and the answer's own draw is one, so a service that named a
@@ -7659,16 +7999,16 @@
   }
   function pkLayerRoot() {
     const L = ui.layer;
-    const kind = pk.p ? pk.layer : null;
+    const kind = pk.p || pk.layer === "halls" ? pk.layer : null;
     if ((L.dataset.kind || "") !== (kind || "")) {
       L.textContent = "";
       L.dataset.kind = kind || "";
       pk.homes.layer = null;
       pk.placesKey = "";
       if (kind) L.appendChild(h("div", kind === "table" ? "otab" : kind === "contracts" ? "otab otab--fam" : kind === "goods" ? "otab otab--goods"
-                                     : kind === "blueprints" ? "otab otab--bp" : kind === "shops" ? "otab otab--shops" : "places"));
+                                     : kind === "blueprints" ? "otab otab--bp" : kind === "shops" ? "otab otab--shops" : kind === "halls" ? "v dayall" : "places"));
       L.setAttribute("aria-label", kind === "places" ? "Pick a place" : kind === "contracts" ? "Contracts" : kind === "goods" ? "Goods"
-                                   : kind === "blueprints" ? "Blueprints" : kind === "shops" ? "Shops" : "Ores");
+                                   : kind === "blueprints" ? "Blueprints" : kind === "shops" ? "Shops" : kind === "halls" ? "Guild halls" : "Ores");
     }
     show(L, !!kind);
     return kind ? L.firstChild : null;
@@ -7691,6 +8031,8 @@
     else if (lr && pk.layer === "goods") gtHome(lr);
     else if (lr && pk.layer === "blueprints") btHome(lr);
     else if (lr && pk.layer === "shops") shHome(lr);
+    else if (lr && pk.layer === "halls") dayHome(lr);
+    if (pk.layer !== "halls") lives.layer = [];
     const vr = pk.viewRoot;
     if (vr && vr.isConnected) {
       if (pk.layer) {
@@ -7732,9 +8074,11 @@
     gtHear();
     shHear();
     btHear();
-    if (!pk.p) {                       // an older service: no picker
-      pk.layer = null;
-      pkLayerRoot();
+    if (pk.layer === "halls" && !(dayNow && dayNow.halls.length)) pk.layer = null;   // the daylight clock has nothing to say
+    if (!pk.p) {                       // an older service: no picker (the guild halls need none)
+      if (pk.layer !== "halls") { pk.layer = null; lives.layer = []; }
+      const lr = pkLayerRoot();
+      if (lr) dayHome(lr);
       show(ui.panelPicked, false);
       return;
     }
@@ -11147,6 +11491,7 @@
   }
   function refusal(status, a, what) {
     const why = a && typeof a.error === "string" ? a.error : "";
+    if (status === 503 && why.startsWith("it could not be saved")) return "Not taken: " + why + ".";
     if (status === 503) return "Not taken: the service is busy reading the game log. Try again in a moment.";
     if (status === 403) return "Not taken: this page is out of date. Reload it.";
     if (status === 400) return "Not taken: " + (why || "the service refused it") + ".";
@@ -11172,7 +11517,11 @@
       if (!ui.panel.hidden && !ui.panel.contains(e.target) && !ui.swMore.contains(e.target)) closePanel();
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") { closePanel(); hideToast(); }
+      if (e.key !== "Escape") return;
+      const panel = !ui.panel.hidden;
+      closePanel();
+      hideToast();
+      if (!panel) dayEscape(e);        // one thing a press: the desk panel first, then the guild halls
     });
     ui.toast.addEventListener("click", hideToast);
     window.addEventListener("resize", () => { if (!ui.panel.hidden) openPanel(); });

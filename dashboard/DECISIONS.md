@@ -42,7 +42,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-38
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-39
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-23 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
@@ -1727,6 +1727,21 @@ place and the rungs are measured against it by PG-28's rule (a rung only where i
 
 *Who:* the two sets, the user; the key, its rule against the trip set and the wording, Claude's. *Source:*
 `reference/mining.hand.json`; [`STATE.md`][state], "Mining modules"; `.claude/scbot/notes/T1089/` (git-ignored).
+
+**PG-39. Is it light on Nyx I: a word in the strip, a panel with a time line, all the halls (Dec 23; plan T1108).** Nyx I turns once in
+148.8 minutes, and the user's jobs there are on foot. *The user's picks, from pictures, Dec 23, 8:43 AM [told]:* the time line (a
+bar of one turn from now under each place's words); in a job's view no guild halls, so that Vitals stays; and the button "All
+halls", which lists all 25 over the view. *Before that, the same morning [told]:* the word in the strip on every view, with the
+panel in Travel, Now and the job's view; and the two buttons that tell the clock what the user sees ("Sun is down", "It is dark").
+*Turned down:* the panel as a list of words alone; the strip's word beside the place's name (it cut long names); the three best
+halls in a job's view (neither Vitals nor Surroundings had room). *Ours, open to change:*
+- in a job's view the large row is that job's site, and the place the user stands at is not said again (the strip has it);
+- a hall counts as "in light" in dusk and dawn too, until it is dark;
+- a checked clock says "Checked, right to about 3 min"; the service's whole sentence is the text's title (it is too long beside
+  the two buttons);
+- under a minute an unsure clock says "under 1 min" too, not "about under 1 min".
+
+Where the panel stands, and what gives way for what: `CLAUDE.md`, "The daylight clock on the page".
 
 ## 6. Settings: color, light look, layout
 

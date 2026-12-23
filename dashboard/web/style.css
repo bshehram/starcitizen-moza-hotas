@@ -4239,3 +4239,134 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 @container view (aspect-ratio >= 1.7) and (width >= 2200px) and (height >= 860px) {
   .blk--free + .blk--free { margin-top: calc(var(--s-4) - var(--s-5)); }
 }
+
+/* ---- the daylight clock (plan T1108 stage P; dayPut, dayWord and dayHome in app.js; DECISIONS PG-39) ---- */
+/* The mark: light is a lit lamp, dark an unlit one. Four shapes, so that color is never the only sign: a filled sun; a half
+   sun with an arrow down; a crescent, outline only; a half sun with an arrow up. Not known: a dashed ring. Never amber */
+.dm { flex: none; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: square; stroke-linejoin: round; }
+.dm--day, .dm--dusk, .dm--dawn { color: var(--c-accent); }
+.dm__f { fill: currentColor; }
+.dm--dark, .dm--q { color: var(--c-text-3); }
+.dm--q circle { stroke-dasharray: 3.2 3.2; }
+
+/* The strip's word, on the label's line over the place's name. The line keeps the label's own height, so the name stands
+   where every other cell's value stands, with the word or without; the label gives way as before when it stands alone */
+.si__top { display: flex; align-items: center; gap: var(--s-3); min-width: 0; height: var(--t-cap); }
+.si__top:has(> .dw:not([hidden])) > .si__k { flex: none; max-width: 100%; }
+.dw { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; font: 600 var(--t-m)/24px var(--f-ui); font-stretch: var(--w-semi);
+      font-variant-numeric: tabular-nums; color: var(--c-text); white-space: nowrap; }
+.dw .dm { font-size: 22px; }
+.dw .i { flex: none; font-size: 20px; color: var(--c-warn); stroke-width: 2.2; stroke-linejoin: round; }
+.dw__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dw--dark, .dw--q { color: var(--c-text-2); }
+
+/* The panel. One grid for every row: which place on the left, its light on the right. The right part has one width, so
+   every bar stands under the last one's */
+.day { --day-r: minmax(0, 1.08fr); --day-gap: var(--s-5); padding: var(--s-3) var(--s-5); --fill: var(--c-pane); min-width: 0; }
+.day__lead, .day__row, .day__hh { display: grid; grid-template-columns: minmax(0, 1fr) var(--day-r); column-gap: var(--day-gap); min-width: 0; }
+.day__cols { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+
+/* the head: the name, the clock's trust, and in its 44 px (kept whether they are there or not) the two buttons */
+.day__h { display: flex; align-items: center; gap: var(--s-3) var(--s-4); min-width: 0; min-height: 44px; }
+.day__h > .cap, .day__h > .pbtn { flex: none; white-space: nowrap; }
+.day__trust { display: flex; align-items: center; gap: var(--s-2); margin-left: auto; min-width: 0; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.day__trust > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day__trust--bad { color: var(--c-warn); font-weight: 600; }
+.day__trust .i { flex: none; font-size: 20px; stroke-width: 2.2; stroke-linejoin: round; }
+.day__ask { display: flex; align-items: center; gap: var(--s-2); flex: none; }
+.day__ask .pbtn { white-space: nowrap; }
+.day__here { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.day__noted { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 var(--s-2); color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); white-space: nowrap; }
+.day__noted .i { font-size: 20px; color: var(--c-ok); stroke-width: 2.5; }
+/* the service gone: nothing can be told to it. The buttons are not drawn, their room stays */
+.is-offline .day__ask > :is(.pbtn, .day__here) { visibility: hidden; }
+
+/* the place: its mark, its name, the line under it (one line each, so no word changes a row's height) */
+.day__at { display: grid; grid-template-columns: 1.25em minmax(0, 1fr); column-gap: var(--s-3); align-content: start; min-width: 0; font-size: var(--t-m); }
+.day__at > .dm { grid-row: 1; grid-column: 1; width: 1.2em; height: 1.2em; align-self: center; }
+.day__at > .cap { grid-column: 2; margin-bottom: 2px; }
+.day__n { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
+.day__s { grid-column: 2; min-width: 0; min-height: 1.2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-2); font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
+.day__s i { font-style: normal; color: var(--c-text-3); }
+
+/* the first row, where the user is going or stands, or the job's site: the panel's one large reading */
+.day__lead { align-items: end; padding: var(--s-1) 0 var(--s-2); }
+.day__lead .day__at { grid-template-columns: minmax(0, 1fr); align-self: center; }
+.day__lead .day__at > * { grid-column: 1; }
+.day__lead .day__s:empty { display: none; }
+.day__lead .day__n { font-weight: 600; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.day__now { display: flex; align-items: center; gap: var(--s-3); min-width: 0; height: calc(var(--t-3xl) * .82); padding-top: var(--s-1); white-space: nowrap; }      /* the padding: the figure as far from the buttons over it as from the bar under it */
+.day__now > .dm { font-size: var(--t-2xl); }
+.day__w { font: 600 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi); letter-spacing: .04em; text-transform: uppercase; }
+.day__fig { display: flex; align-items: baseline; gap: var(--s-2); margin-left: auto; color: var(--c-text-2); font: 400 var(--t-m)/1 var(--f-ui); font-stretch: var(--w-semi); }
+.day__fig b { font: 300 var(--t-3xl)/1 var(--f-ui); font-stretch: var(--w-semi); font-variant-numeric: tabular-nums; color: var(--c-text); }
+.day__then { color: var(--c-text-2); font: 400 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day__then b { font-weight: 600; color: var(--c-text); }
+
+/* the other rows */
+.day__row { padding: 5px 0; border-top: var(--hair); align-items: start; }
+.day__v { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--s-3); min-width: 0; min-height: 1.2em; white-space: nowrap;
+          font: 400 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); font-variant-numeric: tabular-nums; }
+.day__word { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.day__word b { font-weight: 600; color: var(--c-text); }
+.day__st { color: var(--c-text-2); }
+.day__clock { color: var(--c-text-2); font-size: var(--t-s); }
+.day__q, .day__word b.day__q { color: var(--c-text-3); }
+.day__word b.day__q { font-weight: 400; }
+.day__more { padding: var(--s-1) 0; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+
+/* the halls: their own small head; their rows one step quieter. The fit took every row: the head goes with the last */
+.day__hh { margin-top: var(--s-2); padding: var(--s-2) 0 6px; border-top: var(--hair-2); align-items: end; }
+.day__hh .cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-3); }
+.day__cnt { color: var(--c-text-3); font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); letter-spacing: 0; text-transform: none; }
+.day__row--hall :is(.day__at, .day__n, .day__v) { font-size: var(--t-s); }
+.day__row--hall .day__s { color: var(--c-text-3); }
+.day__halls:not(:has(> .day__row:not(.is-cut))) { display: none; }
+
+/* figures the clock is not sure of: said in words ("about"), and a step down in color, as the page's old readings are */
+.day--unsure :is(.day__fig b, .day__word b, .day__then b) { color: var(--c-text-2); }
+
+/* time runs from left to right: the bar is one turn of the planet, from now. Light: the page's lit cells, full height; dusk
+   and dawn: a slope between the two heights; dark: the line at the foot alone. The shape carries it, the accent repeats it */
+.day__bar { position: relative; height: 16px; margin-top: 6px; border-bottom: 2px solid var(--c-line-2); }
+.day__lead .day__bar { height: 24px; margin-top: var(--s-1); }
+.day__bar > i { --seg: 7px; --gap: 3px; position: absolute; top: 0; bottom: 0; left: calc(var(--a) * 100%); width: calc((var(--z) - var(--a)) * 100%);
+                background: repeating-linear-gradient(90deg, var(--c-accent) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
+.day__bar > .is-dusk { background: var(--c-accent-dim); clip-path: polygon(0 0, 100% 100%, 0 100%); }
+.day__bar > .is-dawn { background: var(--c-accent-dim); clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.day__bar::before { content: ""; position: absolute; left: -2px; top: -3px; bottom: -5px; width: 2px; background: var(--c-text); }      /* now */
+.day__bar--q { border-bottom-style: dashed; }
+.day__bar--q::before { display: none; }
+/* the clock's half hours, printed under the first bar and once more over the halls; a hair line up through each bar */
+.day__axis { position: relative; height: 1.1em; margin-top: 5px; color: var(--c-text-3); font: 400 var(--t-s)/1.1 var(--f-ui); font-stretch: var(--w-cond); font-variant-numeric: tabular-nums; }
+.day__hh .day__axis { margin-top: 0; }
+.day__axis > span { position: absolute; left: calc(var(--a) * 100%); transform: translateX(-50%); white-space: nowrap; }
+.day__axis > .is-now { transform: none; color: var(--c-text-2); }
+.day__tick { position: absolute; left: calc(var(--a) * 100%); top: -2px; bottom: -4px; width: 1px; background: var(--c-line-2); }
+
+/* wide (landscape, the terminal off): the places on the left, the halls on the right */
+@container view (min-width: 1500px) {
+  .day__cols--two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--s-7); align-items: start; }
+  .day__cols--two:not(:has(> .day__halls > .day__row:not(.is-cut))) { grid-template-columns: minmax(0, 1fr); }
+  .day__cols--two > .day__halls > .day__hh { margin-top: 0; border-top: 0; min-height: var(--t-3xl); }
+}
+
+/* All the halls (the tables' layer, kind "halls"): one line a hall, 48 px. All 25 stand in portrait with the terminal hidden;
+   anywhere shorter the list scrolls under the head and the half hours. A sticky head stays only within its parent, so in one
+   column the two halves are no boxes of their own and the second one's head is not drawn */
+.dayall { flex: 1 1 auto; min-height: 0; height: 100%; }
+.dayall > .day { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.dayall .day__h { flex: none; }
+.dayall .day__cols { display: block; flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--c-line-2) transparent; }
+.dayall .day__halls { display: contents; }
+.dayall .day__halls > .day__hh { position: sticky; top: 0; z-index: 1; margin-top: 0; border-top: 0; background: var(--c-pane); }
+.dayall .day__hh--second { display: none; }
+.dayall .day__row { padding: 3px 0; }
+.dayall .day__bar { height: 12px; margin-top: 4px; }
+.dayall .day__line { grid-column: 2; display: flex; gap: var(--s-2); min-width: 0; align-items: baseline; }
+.dayall .day__line .day__s { flex: 1 1 0; }
+@container view (min-width: 1500px) {
+  .dayall .day__cols { display: grid; }
+  .dayall .day__halls { display: block; min-width: 0; }
+  .dayall .day__hh--second { display: grid; }
+}

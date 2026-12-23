@@ -3,7 +3,8 @@
 **Where it stands (2026-12-20).** Every stage of the dashboard's plans is built and on `main`, but
 the base color's stage B, which the settings pop-up overtook (*The build's stage names* below). The whole suite (`python dashboard/tests/run_parallel.py`,
 *Running*) ran on 2026-12-20 over everything of Dec 19 (ce98784): 6,628 tests, three stale ones failed and were set right (f262131, b0cb0f3);
-on b0cb0f3 every test that is no page test, and the pages it touched, pass (5,683). Built and tested, not
+on b0cb0f3 every test that is no page test, and the pages it touched, pass (5,683). It ran again on Dec 23 with the daylight clock: 6,771 tests, two failed for one
+missing test switch, set right (05e6624). Built and tested, not
 yet seen in a session: the first wave of plan T1049 (next list), the Crafting view, the blueprint table,
 Now's two lines, Idle's fleet block, and four page parts of Dec 9 (*Only the user can check*). Open
 tasks, each with its brief and notes: `python tools/scbot.py queue list`. Keep this block true by
@@ -3202,6 +3203,51 @@ Tests: `tests/test_page_where.py` (19 tests, about 3.5 min, Edge; `B7_CAPTURES` 
 (SHA-256 of `.now__place` and `.now__top` and the row's box, taken on the page of `12d4c6c`, never changed), `States`,
 `NoPlaceFromTheLog`, `PickKeepsItsBlock`, `TextIsPlainText`, `Frames` (the four frames at the design's regions, on foot and
 seated, beside a countdown, and with the fullest Now).
+
+### The daylight clock on the page (plan T1108, stage P)
+
+`board.daylight` (`STATE.md`) says whether it is light on Nyx I where the user is, where they are heading and at their jobs. Three
+things draw it, all in `web/app.js` under "the daylight clock"; the look is DECISIONS PG-39, the drawing the git-ignored
+`data/design/daylight/`.
+
+- **When.** `dayHear(b)` reads each message once, before the strip, into `dayNow`, a clean copy (a part of a wrong type is left out). Null
+  without a block, with a `turn_min` that is no turn, and outside the game (`RO_OFF_RULES`, as the ship band): then no word, no
+  panel, no room taken, the layer closed, and the page is the one without the key. A job on Nyx I held from Levski gives the panel
+  and no word (plan R1).
+- **The strip's word** (`dayWord`, `#s-day` in `.si__top`): on the label's line of the place cell, over the name, which does not move;
+  only when the first row is where the user is heading or stands. A doubtful clock has the triangle in the mark's place.
+- **The panel** is a block `day` that `dayPut()` adds to the view's own (after `footHands`, before `freeBlocks`): Travel after `dest`; Now
+  after the last of `top`, `health`, `here`, `mats`, `con`; Combat, Mission and Cargo before `ctl` or `hands`, else last. Travel and Now
+  draw the rows as they come and three halls (`dayPick`: the first two not dark and the first dark one, in the service's order). A
+  job's view draws no halls: the large row is the row whose `contracts` holds `model.contract.id`, with that contract's title, then the
+  other `job` rows; while a jump is under way, or no row holds the id, the rows as they come; with no row, no panel. A row is never
+  known by its `place`: that is null for a spot with no name of its own ("Near Spinebreak Farm"), and two rows may have it so.
+- **Time.** `dayLight(place, now, turn)` is pure: each change comes next at `now + ((ms - now) mod turn)`, a whole turn later at its very ms,
+  and the first one says the state. So a page that slept, a clock that jumped and a lost service are right at the next tick. The
+  words are written each tick (`setText`: a changed length refits the view, as any live text), the bars and the half hours at a
+  new minute or state only. No request comes of time.
+- **Time rebuilds nothing.** The block's data holds only what stands still (names, towns, jobs, how many halls, the trust, `ask`); the
+  rest is written live from `dayNow` and `dayShown`, the halls' names too, and no word changes a row's height (one line, an ellipsis,
+  the whole text in the title).
+- **What gives way** (`DAY_CUT`): the game's readings first (`freeFit`), the halls' rows 7.6 (their head with the last), the views' own lists
+  at 7.5 to 7.3, the places after the large one 6.9 and "+N more", the panel 6.8; halls and places are `data-fresh`. Nothing at 6.7
+  or under goes for the panel; the strip's word never goes. In the user's frame, with a time limit and three places, "+N more" comes at
+  four objectives in Combat and Mission and at six in Cargo, and one objective later the whole panel goes. A reading that was not
+  drawn needs 48 px to spare (`freeFit`): Travel opened with three places shows Flight alone, and Doors stays only when it was there.
+- **The two buttons** (`dayAsk`): `POST /api/daylight` through `change()`; the page notes nothing itself, "Noted, 7:47 AM" comes with the next
+  message. With the service gone (`body.is-offline`) they are hidden and their room stays. `refusal()` says a 503 whose `error` starts
+  with "it could not be saved" in its own words (the other 503s are the log being caught up).
+- **"All halls"** is the tables' layer with the kind `"halls"` (`pkLayerRoot`, `dayHome`; it loads no catalog and needs no `picks` block): one line
+  a hall, built when it opens and again only when its head or the number of halls changes, its texts in `lives.layer`. In one column
+  the two halves are `display: contents`, so the first half's sticky head stays over the whole list; from 1500 px of `view` they are two
+  columns, each with its head. Opening puts the focus on Close, closing puts it back. Escape closes it, but not from inside the
+  terminal, nor over an open pop-up, nor at the press that closes the desk panel.
+- **Tests:** `tests/test_page_daylight.py` (32, about 130 s, Edge; run class by class on Dec 23), and the two of `Captures`, which run only with
+  `DAYLIGHT_CAPTURES=<folder>`: the design's pictures by its names, the light look too, and `measured.jsonl` (45 s). On Dec 23
+  every panel in them was within 1 px of the design's height in all four frames, with the same readings left on the page [seen].
+  A click by the real pointer waits 0.8 s after a redraw (`MOVED_MS`), and a scene that is to show which readings *stay* is drawn
+  without the block first. On `main` and live since the afternoon of Dec 23. One real dawn was compared with the clock that day, before the page was live:
+  it said sunrise 12:23 PM at two sites, and the user saw daybreak there at almost 12:23 [told]. No sunset yet.
 
 ### Measured (the page, 2026-11-28) [seen]
 
