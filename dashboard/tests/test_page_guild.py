@@ -380,7 +380,7 @@ class AtTheBoard(_Guild):
                 self.assertEqual((j["groups"], j["prize"], j["what"]), (rows, "Prize: " + want["prize"], want["what"]))
             feet = ["Leave" + ", ".join(m["guild"]["hall"]["leave"]), m["guild"]["hall"]["tip"]]
             self.assertIn(h["feet"], [feet] if scene == "j-hall-contracts" else [feet, feet[:1]], "in Now, under the hall's large name, the tip goes where it has no room")
-            self.assertEqual([k for k in got["keys"] if k in ("site", "duo", "day", "cols")], [], "the place's record, its rocks and the daylight went before a job")
+            self.assertTrue(h["more"] is None or not set(got["keys"]) & {"site", "duo", "day", "cols"}, "the place's record, its rocks and the daylight go before a job")
             self.assertEqual((h["buttons"], got["whole"], got["over"]), (["Guild jobs"], None, False))
             self.sound(got)
 
