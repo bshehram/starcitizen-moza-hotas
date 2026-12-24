@@ -6281,26 +6281,29 @@ GUILD_TAKES = ('yes', 'ok', 'leave')                        # worth taking; for 
 GUILD_KINDS = ('terminal', 'target', 'generators', 'indoors')       # what a step is, and what a site is rated for
 GUILD_SIZES = ('XS', 'S', 'M', 'L', 'XL')
 GUILD_VERDICTS = {'go': 'green', 'harder': 'yellow'}        # a board's lists of names, by what each name is rated
-GUILD_KEYS = ('fire_s', 'late_s', 'fire_from', 'opening', 'tip', 'drop', 'standing', 'jobs', 'sites')
-GUILD_JOB_KEYS = ('id', 'name', 'match', 'take', 'prize', 'what', 'runs', 'how', 'board', 'steps', 'why')
+GUILD_KEYS = ('fire_s', 'late_s', 'fire_from', 'halls', 'opening', 'tip', 'drop', 'standing', 'jobs', 'sites')
+GUILD_JOB_KEYS = ('id', 'name', 'match', 'take', 'prize', 'what', 'runs', 'how', 'board', 'at', 'regional', 'steps', 'why')
 # the most characters of each text, so that a glance is enough and the page's lines hold it
 GUILD_BOUNDS = {'title': 40, 'line': 90, 'do': 18, 'reach': 18, 'tip': 90, 'standing': 72, 'name': 40, 'prize': 40,
-                'runs': 28, 'what': 90, 'why': 90, 'how': 60, 'board': 60, 'rule': 60, 'plan': 72, 'note': 90}
+                'runs': 28, 'what': 90, 'why': 90, 'how': 60, 'board': 60, 'say': 60, 'rule': 60, 'plan': 72, 'note': 90}
 # the most opening lines, lines on how a job goes, plan lines a step, and names in one list at the board
 GUILD_LINES, GUILD_HOW, GUILD_PLAN, GUILD_NAMES = 4, 2, 2, 8
+GUILD_WOODS = ('forest', 'swamp')
 GUILD_LOOKUP = (
     "sites.<place> is keyed by the place id of locations.json: every hostile site of Nyx I with a name. `size`, `turrets` "
     "(the size of each turret, the smallest first), `generators`, `open` and `indoors` (spots its people come out of) are "
     "the game's; the game shows a turret as FOS-M<size>. `rate` is ours, by what a job's step is there: terminal (land "
     "and go in): green XS or S with no turret or one size 1, yellow XS or S with nothing over size 3, red the rest; "
     "target (from the ship) and generators (one pass of the ship): green nothing over size 3, yellow a size 6, red a "
-    "size 8; indoors (on foot): green nothing over size 1 and at most 3 `open`, yellow no size 8 and at "
+    "size 8, and in a forest or a swamp (`land`) one step harder with anything over size 1; indoors (on foot): green nothing over size 1 and at most 3 `open`, yellow no size 8 and at "
     "most 10, red the rest; null: the size is not known. `notes.<kind>`: a word on the site for that step. All other "
     "words are guild_jobs.hand.json's: `jobs` in the order to look at them, `match` the contract names of contracts.json, "
     "`take` yes, ok (for standing) or leave (`why`), `how` the whole job in two lines, `board` which first site to look for "
     "before taking it: `go` and `harder` are a phrase or the names of sites, a name in `go` rated green for the first step "
     "and one in `harder` yellow, `leave` a phrase; `steps` in their order, each for the `sizes` it goes to. "
     "`standing`: the jobs that pay standing. "
+    "`halls`: the guild halls to fly to, the best first, each with what to `say` of it; a job's `board` is for the first, `at` "
+    "holds another hall's own, and `regional` says that its sites lie in the region of the hall it is taken at. "
     "`fire_s`, `late_s`: seconds from \"Entering Private Property\" to the first hit, the earliest and the latest seen "
     "(`_meta.fire_from`). `opening`: how a site with turrets is opened, `opening.turrets` per size what to `do` with it and its `reach`; `tip`: on a bad "
     "draw at the board; `drop`: said in place of the plan at a held job's site rated red. `_meta.left_out`: notes left out because the site has changed.")
@@ -6313,7 +6316,9 @@ class GuildHandError(ValueError):
 def rate_site(kind, site):
     """How hard one step is at a site: green, yellow, red, or None where the site's size is needed and not known. The
     rules of plan T1127 (3.2), over the turrets' sizes, the site's size and the guard spots in the open; generators are
-    rated as a target is, so a size 6 is yellow there too, as the strategy guide has it (the plan had it green)."""
+    rated as a target is, so a size 6 is yellow there too, as the strategy guide has it (the plan had it green). Among trees
+    (`land`) those two are one step harder with a turret over size 1: it shoots through them, the user's shots stop at them
+    (told, Dec 23, 2026; an M80 lost that day to a size 3 and a size 6 in a forest)."""
     turrets, top = site['turrets'], max(site['turrets'], default=0)
     if kind == 'terminal':
         if site['size'] is None:
@@ -6322,7 +6327,8 @@ def rate_site(kind, site):
             return 'red'
         return 'yellow' if top > 1 or len(turrets) > 1 else 'green'
     if kind in ('target', 'generators'):
-        return 'red' if top > 6 else 'yellow' if top > 3 else 'green'
+        woods = site.get('land') in GUILD_WOODS and top > 1
+        return 'red' if top > 6 or woods and top > 3 else 'yellow' if top > 3 or woods else 'green'
     if kind == 'indoors':
         return 'red' if top > 6 or site['open'] > 10 else 'yellow' if top > 1 or site['open'] > 3 else 'green'
     raise ValueError('no such kind of step: %r' % (kind,))
@@ -6335,7 +6341,7 @@ def guild_sites(records):
         if v['kind'] != 'site' or v.get('stance') != 'hostile' or v['body'] != GUILD_BODY:
             continue
         spots = v.get('guard_spots') or {}
-        site = {'name': v['name'], 'size': v.get('size'), 'turrets': list(v.get('turret_sizes') or []),
+        site = {'name': v['name'], 'size': v.get('size'), 'land': v.get('land'), 'turrets': list(v.get('turret_sizes') or []),
                 'generators': v.get('generators') or 0, 'open': spots.get('open') or 0, 'indoors': spots.get('indoors') or 0}
         site['rate'] = {k: rate_site(k, site) for k in GUILD_KINDS}
         out[v['place']] = site
@@ -6347,9 +6353,10 @@ def guild_is(site):
     return '%s %s' % (site['size'] or '?', '+'.join(str(n) for n in site['turrets']) or '-')
 
 
-def check_guild_hand(hand, contracts, by_name):
+def check_guild_hand(hand, contracts, by_name, halls):
     """Raise GuildHandError naming each thing in guild_jobs.hand.json that cannot stand: `contracts` are the names of
-    contracts.json, `by_name` = {name: site} of the hostile sites (a name two sites share is not in it)."""
+    contracts.json, `by_name` = {name: site} of the hostile sites (a name two sites share is not in it), `halls` the names of
+    the guild halls."""
     problems = []
 
     def bad(where, words, *args):
@@ -6392,6 +6399,13 @@ def check_guild_hand(hand, contracts, by_name):
     fire = [hand[k] for k in ('fire_s', 'late_s')]
     if not all(type(n) is int for n in fire) or not 0 < fire[0] < fire[1]:
         bad('fire_s, late_s', 'not two whole numbers of seconds, the first the smaller')
+    flown = []
+    for i, v in enumerate(listed('halls', hand['halls'], 2)):
+        if keys('halls[%d]' % i, v, ('name', 'say'), ('name', 'say')):
+            text('halls[%d].say' % i, v['say'], 'say')
+            flown.append(v['name'])
+            if v['name'] not in halls:
+                bad('halls[%d]' % i, '%r is not the name of a guild hall of %s', v['name'], GUILD_BODY)
     if keys('opening', hand['opening'], ('title', 'lines', 'turrets'), ('title', 'lines', 'turrets')):
         text('opening.title', hand['opening']['title'], 'title')
         for i, v in enumerate(listed('opening.lines', hand['opening']['lines'], GUILD_LINES)):
@@ -6446,9 +6460,16 @@ def check_guild_hand(hand, contracts, by_name):
             text(here + '.rule', step['rule'], 'rule')
             for j, v in enumerate(listed(here + '.plan', step['plan'], GUILD_PLAN)):
                 text('%s.plan[%d]' % (here, j), v, 'plan')
-        if 'board' in job and keys(at + '.board', job['board'], ('go', 'harder', 'leave'), ('go',)):
-            for verdict, v in job['board'].items():
-                here = '%s.board.%s' % (at, verdict)
+        if job.get('regional') not in (None, True):
+            bad(at + '.regional', '%r is not true', job['regional'])
+        boards = [('board', job['board'])] if 'board' in job else []
+        if 'at' in job and keys(at + '.at', job['at'], tuple(flown[1:])):
+            boards += [('at[%s]' % k, v) for k, v in job['at'].items()]
+        for part, board in boards:
+            if not keys('%s.%s' % (at, part), board, ('go', 'harder', 'leave')) or not (board.get('go') or board.get('harder') or bad('%s.%s' % (at, part), 'no %r', 'go')):
+                continue
+            for verdict, v in board.items():
+                here = '%s.%s.%s' % (at, part, verdict)
                 if verdict == 'leave' or verdict == 'go' and isinstance(v, str):
                     text(here, v, 'board')
                     continue
@@ -6475,7 +6496,8 @@ def build_guild_jobs(records, hand, contracts):
     sites = guild_sites(records)
     names = Counter(v['name'] for v in sites.values())
     by_name = {v['name']: v for v in sites.values() if names[v['name']] == 1}
-    check_guild_hand(hand, contracts, by_name)
+    check_guild_hand(hand, contracts, by_name, {n for v in records.values() if v.get('guild_halls') and v['body'] == GUILD_BODY
+                                                for n in (v['name'], v.get('map_name'))})
     left = {}
     for name, v in hand['sites'].items():
         now = guild_is(by_name[name])
@@ -6483,7 +6505,7 @@ def build_guild_jobs(records, hand, contracts):
             by_name[name]['notes'] = v['notes']
         else:
             left[name] = 'written for %s, now %s' % (v['is'], now)
-    doc = {k: hand[k] for k in ('fire_s', 'late_s', 'opening', 'tip', 'drop', 'standing', 'jobs')}
+    doc = {k: hand[k] for k in ('fire_s', 'late_s', 'halls', 'opening', 'tip', 'drop', 'standing', 'jobs')}
     doc['sites'] = sort_map(sites)
     return doc, left
 

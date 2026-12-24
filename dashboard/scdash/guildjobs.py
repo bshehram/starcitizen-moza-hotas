@@ -46,7 +46,9 @@ def clean(data):
     if not jobs:
         return None
     sites = {k: s for k, s in ((k, _site(v)) for k, v in data["sites"].items()) if s}
-    return {"fire_s": fire, "late_s": late, "opening": _opening(data.get("opening")), "tip": _text(data.get("tip")),
+    halls = [{"name": h["name"], "say": _text(h.get("say"))} for h in data.get("halls") or () if isinstance(h, dict) and _text(h.get("name"))] \
+        if isinstance(data.get("halls", []), list) else []
+    return {"fire_s": fire, "late_s": late, "halls": halls, "opening": _opening(data.get("opening")), "tip": _text(data.get("tip")),
             "drop": _text(data.get("drop")), "standing": _text(data.get("standing")), "jobs": jobs, "by_match": by_match, "sites": sites}
 
 
@@ -92,7 +94,9 @@ def _job(x):
     if not isinstance(x, dict) or not all(_text(x.get(k)) for k in ("id", "name")) or x.get("take") not in TAKES \
             or not _texts(x.get("match")) or not _texts(x.get("how", [])) or not isinstance(x.get("steps", []), list):
         return None
-    out = {"id": x["id"], "name": x["name"], "take": x["take"], "how": x.get("how", []), "board": None, "steps": []}
+    out = {"id": x["id"], "name": x["name"], "take": x["take"], "how": x.get("how", []), "board": None, "steps": [],
+           "regional": x.get("regional") is True,
+           "at": {k: b for k, b in ((k, _board(v)) for k, v in x["at"].items() if isinstance(v, dict)) if b} if isinstance(x.get("at"), dict) else {}}
     for k in ("prize", "what", "runs", "why"):
         if x.get(k) is not None and _text(x[k]) is None:
             return None
@@ -127,7 +131,7 @@ def make(ref):
     table = ref.guild_jobs()
     if table is None:
         raise TableError("guild_jobs.json is missing or cannot be used")
-    return encode({k: table[k] for k in ("opening", "standing", "jobs")})
+    return encode({k: table[k] for k in ("halls", "opening", "standing", "jobs")})
 
 
 # ------------------------------------------------------------------------------ the sites of a job
@@ -243,9 +247,14 @@ def _hall(ctx, sites, table, held):
     s = sites.by_place.get(daylight.here(ctx.state, sites)) if ctx.f.on_foot and ctx.state.trespass is None else None
     if s is None or not s.hall:
         return None
+    none, best = {"go": None, "harder": [], "leave": None}, table["halls"][0]["name"] if table["halls"] else s.name
+
+    def board(j):                       # a job's names are the first hall's; another has its own, or is not the place for it
+        if s.name in j["at"]:
+            return j["at"][s.name]
+        return dict(none, leave="Not from here: take it at " + best) if j["regional"] and s.name != best else j["board"] or none
     return {"name": s.name,
-            "jobs": [{"id": j["id"], "name": j["name"], "prize": j["prize"], "what": j["what"],
-                      **(j["board"] or {"go": None, "harder": [], "leave": None})}
+            "jobs": [{"id": j["id"], "name": j["name"], "prize": j["prize"], "what": j["what"], **board(j)}
                      for j in table["jobs"] if j["take"] == "yes" and j["id"] not in held],
             "leave": list(dict.fromkeys(j["name"] for j in table["jobs"] if j["take"] == "leave")), "tip": table["tip"]}
 

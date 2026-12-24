@@ -1755,7 +1755,9 @@ the daylight panel's place. A: a panel of its own over the daylight one, about 6
 (circle with a check), Harder (triangle), Leave (octagon), "?", always a shape and a word (PG-1). No alert box: the clock's place is held
 from the start, so nothing moves when it runs. Ours, open to change: on foot the contract card's record line goes for Vitals before the
 plan's lines, for the real words are longer than the drawing's; under a job's panel the board's names stand as one text; in Now
-at a hall the place's record and the daylight panel go before a job of the list. **The highlights in Contracts, the lead's ruling after
+at a hall the place's record and the daylight panel go before a job of the list. **Where to fly to stands
+first** (the user, Dec 23, 4:22 and 4:25 PM **[told]**: guides "not focused on forest type areas", and "go here to this covalex to get jmissions and it needs to say one of
+these 5 places"): two halls over open ground, the names to take at each, the few to drop; a regional job at any other hall says where to take it. **The highlights in Contracts, the lead's ruling after
 the whole suite (Dec 23, T1135):** in play the tracker's own rows come first, as many as before, and the highlights stand in the open only
 where they fit whole beside them; with no game running, or no row in the tracker, they come first, for that is when they are read.
 Everywhere else they are behind the head's "Guild jobs" button, which takes no height: for it the kinds of the held contracts go on two

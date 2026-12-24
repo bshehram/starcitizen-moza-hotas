@@ -1789,7 +1789,7 @@
     if (!roObj(a) || !Array.isArray(a.jobs)) return null;
     const o = roObj(a.opening) ? a.opening : {}, t = roObj(o.turrets) ? o.turrets : {};
     const jobs = a.jobs.filter((j) => roObj(j) && pkStr(j.name)).slice(0, GJ_LIST);
-    return { rev: pkStr(a.rev), title: pkStr(o.title), lines: gjTexts(o.lines, 8), standing: pkStr(a.standing),
+    return { rev: pkStr(a.rev), halls: (Array.isArray(a.halls) ? a.halls : []).filter((x) => roObj(x) && pkStr(x.name)).slice(0, 2).map((x) => ({ name: x.name, say: pkStr(x.say) })), title: pkStr(o.title), lines: gjTexts(o.lines, 8), standing: pkStr(a.standing),
              sizes: Object.keys(t).filter((k) => /^\d{1,2}$/.test(k) && roObj(t[k]) && pkStr(t[k].do)).sort((x, y) => x - y).slice(0, 8).map((k) => ({ name: "FOS-M" + k, order: t[k].do, reach: pkStr(t[k].reach) })),
              jobs: jobs.filter((j) => j.take === "yes").map((j) => ({ name: j.name, prize: pkStr(j.prize), runs: pkStr(j.runs), board: gjBoard(j.board), how: gjTexts(j.how, 4) })),
              leave: Array.from(new Set(jobs.filter((j) => j.take === "leave").map((j) => j.name))) };
@@ -1808,6 +1808,7 @@
         d.state === "failed" ? dayButton("gj__again", null, "Try again", (e) => { if (e.detail > 1) return; gw.cstate = "none"; gjEnsure(); pkDraw(); }) : null));
     }
     return h("section", "", head,
+      g.halls.length ? h("dl", "gj__to", g.halls.map((x, i) => [h("dt", "", i ? "Dark there" : "Fly to"), h("dd", "", h("b", "", x.name), x.say ? h("span", "", x.say) : null)])) : null,
       g.title && (g.lines.length || g.sizes.length) ? h("section", "gj__open", h("h2", "cap", g.title),
         h("div", "gj__sizes", g.sizes.map((t) => { const bad = t.order === GJ_WORD.red; return h("div", "gj__size" + (bad ? " is-red" : ""), h("p", "gj__sn", t.name), h("p", "gj__sd", bad ? icon("stop") : null, t.order), t.reach ? h("p", "gj__sr", t.reach) : null); })),
         h("ol", "gj__steps", g.lines.map((x) => cut(h("li", "", x), GJ_CUT.open)))) : null,

@@ -443,6 +443,21 @@ class TheClock(unittest.TestCase):
 
 
 class AtAHall(unittest.TestCase):
+    def test_a_regional_job_has_each_halls_own_names(self):
+        table = json.loads(json.dumps(TABLE))
+        w9, other = "Covalex Center W9IG05", {"go": ["A"], "harder": [], "leave": "B"}
+        crash = table["jobs"][2]
+        crash.update(regional=True, board={"go": ["First"], "leave": "Third"})
+        for halls, at, want in (([w9], {}, {"go": ["First"], "harder": [], "leave": "Third"}), ([], {}, {"go": ["First"], "harder": [], "leave": "Third"}),
+                                (["Best"], {}, {"go": None, "harder": [], "leave": "Not from here: take it at Best"}), (["Best", w9], {w9: other}, other)):
+            with self.subTest(halls=halls):
+                crash["at"], table["halls"] = at, [{"name": h, "say": "Desert"} for h in halls]
+                log = Log(ref_of(table))
+                log.on_foot_at(30, td.W9_CODE)
+                got = {j["id"]: {k: j[k] for k in ("go", "harder", "leave")} for j in log.guild(100)["hall"]["jobs"]}
+                self.assertEqual(got["crash-the-party"], want)
+                self.assertEqual(got["chase-down"]["go"], "Nearly any small site", "a job of the whole planet is the same at every hall")
+
     def test_the_jobs_worth_taking(self):
         log = Log()
         log.on_foot_at(30, td.W9_CODE)
@@ -554,11 +569,11 @@ class InTheService(unittest.TestCase):
         status, (data, kind, _) = route(None)
         doc = json.loads(data)
         self.assertEqual((status, kind), (200, "application/json; charset=utf-8"))
-        self.assertEqual(sorted(doc), ["jobs", "opening", "rev", "standing"])
+        self.assertEqual(sorted(doc), ["halls", "jobs", "opening", "rev", "standing"])
         self.assertEqual((doc["opening"], doc["standing"]), (TABLE["opening"], TABLE["standing"]))
         self.assertEqual([j["id"] for j in doc["jobs"]], [j["id"] for j in TABLE["jobs"]])
         want = {k: v for k, v in TABLE["jobs"][0].items() if k != "match"}
-        self.assertEqual(doc["jobs"][0], dict(want, why=None))
+        self.assertEqual(doc["jobs"][0], dict(want, why=None, regional=False, at={}))
         self.assertEqual([j["how"] for j in doc["jobs"][:2]], [["Small first.", "Then large."], []])
         self.assertEqual(guildjobs.make(ref_of(TABLE)), (data, doc["rev"]))
         other = copy.deepcopy(TABLE)

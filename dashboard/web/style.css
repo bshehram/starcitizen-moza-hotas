@@ -4449,6 +4449,10 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .gj__jn { margin: 0; font: 600 var(--t-xl)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
 .gj__job .gj__prize { white-space: normal; }
 .gj__what { margin-top: 2px; color: var(--c-text-2); font-size: var(--t-s); line-height: 1.25; }
+.gj__to { display: grid; grid-template-columns: 5.4em minmax(0, 1fr); align-items: baseline; gap: 2px var(--s-3); margin: var(--s-1) 0 var(--s-2); }
+.gj__to dt { color: var(--c-text-3); font: 600 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__to dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--s-3); min-width: 0; font: 400 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); }
+.gj__to b { font-weight: 600; font-size: var(--t-l); color: var(--c-text); }
 .gj__groups { display: grid; grid-template-columns: 5.4em minmax(0, 1fr); align-items: baseline; align-content: start; }
 .gj__names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s-4); }
 .gj__names, .gj__say { font: 500 var(--t-l)/1.22 var(--f-ui); font-stretch: var(--w-semi); }
