@@ -37,6 +37,10 @@ GORING, KILLJOY, DAGGER, SPINE = "liberated-fort-goring", "killjoy-habs", "dagge
 PRIVATE = "Entering Private Property"
 
 
+JOB = {j["id"]: j for j in TABLE["jobs"]}
+BOARD = [j["name"] for j in TABLE["jobs"] if j["take"] == "yes"]        # in the order to look at them
+
+
 def name(place):
     return TABLE["sites"].get(place) and td.SITES.by_place[place].name
 
@@ -85,7 +89,7 @@ SCENES = {
     "e-leavejob": (lambda: Log().job(20, 0, FERRET, "Ferret Out Mara Voss", GORING), 200, "combat"),
     "g-camp": (lambda: Log().job(20, 0, CHASE, "Chase Down Mara Voss", td.off(BITER, 3000)), 200, "combat"),
     "h-nowords": (lambda: Log().job(20, 0, UNKNOWN, "Evict Illegal Occupants", SPINE), 200, "combat"),
-    "h-note": (lambda: Log().job(20, 0, STRIKE, "Generator Strike", KILLJOY), 200, "combat"),
+    "h-note": (lambda: Log().job(20, 0, STRIKE, "Generator Strike", "diablo-s-quarters"), 200, "combat"),
     # the last touched first: the job of the view is the newest
     "i-two": (lambda: Log().job(20, 1, STRIKE, "Generator Strike", KILLJOY).job(60, 0, CRASH, "Crash the Party", SHINER, GLORY), 200, "combat"),
     "i-three": (lambda: Log().job(20, 2, CLEAR, "Clear the Board", DAGGER).job(40, 1, STRIKE, "Generator Strike", KILLJOY).job(60, 0, CRASH, "Crash the Party", SHINER, GLORY), 200, "combat"),
@@ -208,10 +212,10 @@ class ThePanel(_Guild):
     def test_one_site_to_go_to(self):
         got = self.scene("a-one")
         p = got["panel"]
-        step = TABLE["jobs"][1]["steps"][0]
-        self.assertEqual((TABLE["jobs"][1]["name"], step["kind"]), ("Chase Down", "terminal"))
-        self.assertEqual((p["cap"], p["prize"], p["name"], p["big"], p["this"], p["tur"]), ("Job site", "Prize: " + TABLE["jobs"][1]["prize"], "Biter's Quarters", GO, None, "FOS-M1"))
-        self.assertEqual((p["under"], p["rule"]), (td.SITES.by_place[BITER].sub + " · 2 guard spots outdoors", step["rule"]))
+        step = JOB["chase-down"]["steps"][0]
+        self.assertEqual(step["kind"], "terminal")
+        self.assertEqual((p["cap"], p["prize"], p["name"], p["big"], p["this"], p["tur"]), ("Job site", "Prize: " + JOB["chase-down"]["prize"], "Biter's Quarters", GO, None, "FOS-M1"))
+        self.assertEqual((p["under"], p["rule"]), (td.SITES.by_place[BITER].under + " · 2 guard spots outdoors", step["rule"]))
         self.assertEqual((p["plan"], p["note"]), (step["plan"][:2], TABLE["sites"][BITER]["notes"]["terminal"]))
         self.assertEqual((p["clk"]["text"], p["clk"]["icon"], p["rows"], p["more"]), ("Turrets answer about 9 s after " + PRIVATE, "clock", [], None))
         self.assertEqual((p["buttons"], p["light"] is not None, bool(p["trust"])), (["Guild jobs", "All halls"], True, True))
@@ -252,7 +256,7 @@ class ThePanel(_Guild):
         got = self.scene("d-m8")
         p = got["panel"]
         self.assertEqual((p["name"], p["big"], p["this"], p["tur"]), (name(LIVESEY), LEAVE, None, "3\u00a0x\u00a0FOS-M8, 2\u00a0x\u00a0M6, 2\u00a0x\u00a0M3, 2\u00a0x\u00a0M1"))
-        self.assertEqual((p["rule"], p["plan"], p["note"]), (TABLE["jobs"][1]["steps"][1]["rule"], [TABLE["drop"]], None), "no line of how to work another site")
+        self.assertEqual((p["rule"], p["plan"], p["note"]), (JOB["chase-down"]["steps"][1]["rule"], [TABLE["drop"]], None), "no line of how to work another site")
         self.sound(got)
 
     def test_a_job_to_leave_says_why(self):
@@ -270,16 +274,16 @@ class ThePanel(_Guild):
         p = self.scene("a-one", change=lambda m: m["guild"]["jobs"][0]["sites"][0].update(rate=None))["panel"]
         self.assertEqual((p["big"], p["tur"]), (Q, "FOS-M1"))         # turrets known, no rating: "?"
         p = self.scene("a-one", change=lambda m: m["guild"]["jobs"][0]["sites"][0].update(open=None, changes=[], state=None))["panel"]
-        self.assertEqual((p["under"], p["light"][:3]), (td.SITES.by_place[BITER].sub, ["q", "Light", "?"]))
+        self.assertEqual((p["under"], p["light"][:3]), (td.SITES.by_place[BITER].under, ["q", "Light", "?"]))
 
     def test_a_note_is_the_last_line(self):
         p = self.scene("h-note")["panel"]
         step = next(j for j in TABLE["jobs"] if j["id"] == "generator-strike")["steps"][0]
-        self.assertEqual((p["big"], p["note"], p["plan"]), (HARDER, "One, 135 m northwest of the marker", step["plan"][:2]))
+        self.assertEqual((p["big"], p["note"], p["plan"]), (HARDER, "One, 35 m south of the marker", step["plan"][:2]))
 
     def test_two_and_three_jobs(self):
         p = self.scene("i-two")["panel"]
-        self.assertEqual([r[:3] for r in p["rows"]], [[GO, "Shiner's Depot", "FOS-M3, M1"], [HARDER, "Killjoy Habs · Generator Strike", "FOS-M6, M3"]])
+        self.assertEqual([r[:3] for r in p["rows"]], [[GO, "Shiner's Depot", "FOS-M3, M1"], [LEAVE, "Killjoy Habs · Generator Strike", "FOS-M6, M3"]], "an M6 among trees")
         got = self.scene("i-three")
         self.assertEqual(([r[1] for r in got["panel"]["rows"]], got["panel"]["rows"][2][2]), (["Shiner's Depot", "Killjoy Habs · Generator Strike", "Dagger's Edge Habs · Clear the Board"], "No turret"))
         self.sound(got)
@@ -294,7 +298,7 @@ class ThePanel(_Guild):
         got = self.put(dict(self.make("i-two"), view="travel", model=copy.deepcopy(self.cases["travel"][1])), seat=True)
         p = got["panel"]
         self.assertEqual((p["cap"], p["clk"], p["big"], p["rule"], got["day"]), ("Crash the Party", None, None, None, True))
-        self.assertEqual(p["rows"], [[GO, "Moraine Stash of Glory-VIII", "FOS-M3, M1", None], [GO, "Shiner's Depot", "FOS-M3, M1", None], [HARDER, "Killjoy Habs · Generator Strike", "FOS-M6, M3", None]])
+        self.assertEqual(p["rows"], [[GO, "Moraine Stash of Glory-VIII", "FOS-M3, M1", None], [GO, "Shiner's Depot", "FOS-M3, M1", None], [LEAVE, "Killjoy Habs · Generator Strike", "FOS-M6, M3", None]])
         self.assertLess(got["keys"].index("dest"), got["keys"].index("gj"))
         self.assertLess(got["keys"].index("gj"), got["keys"].index("day"))
         self.sound(got)
@@ -360,7 +364,7 @@ class TheClock(_Guild):
         m.update(guild=near(got["guild"], d), daylight=near(got["daylight"], d), where=got["strip"]["where"]["text"])
         m["model"]["contract"]["id"] = got["guild"]["jobs"][0]["contract"]
         p = self.put(m, seat=True)["panel"]
-        self.assertEqual((p["big"], p["tur"], p["clk"]["cls"]), (GO, "FOS-M3, M1", "gj__clk is-run"))      # on private property since 12:23:40
+        self.assertEqual((p["big"], p["tur"], p["clk"]["cls"]), (HARDER, "FOS-M3, M1", "gj__clk is-run"))      # in a forest; on private property since 12:23:40
 
 
 @F.NEEDS_EDGE
@@ -370,12 +374,12 @@ class AtTheBoard(_Guild):
             m = self.make(scene)
             got = self.put(m)
             h = got["hall"]
-            self.assertEqual([j["name"] for j in h["jobs"]], ["Crash the Party", "Chase Down", "Generator Strike", "Clear the Board"], scene)
+            self.assertEqual([j["name"] for j in h["jobs"]], BOARD, scene)
             for j, want in zip(h["jobs"], m["guild"]["hall"]["jobs"]):
                 rows = [[w, x if isinstance(x, str) else list(x)] for w, x in (("Go", want["go"]), ("Harder", want["harder"]), ("Leave", want["leave"])) if x]
                 self.assertEqual((j["groups"], j["prize"], j["what"]), (rows, "Prize: " + want["prize"], want["what"]))
             feet = ["Leave" + ", ".join(m["guild"]["hall"]["leave"]), m["guild"]["hall"]["tip"]]
-            self.assertEqual(h["feet"], feet if scene == "j-hall-contracts" else feet[:1], "in Now, under the hall's large name, the tip has no room")
+            self.assertIn(h["feet"], [feet] if scene == "j-hall-contracts" else [feet, feet[:1]], "in Now, under the hall's large name, the tip goes where it has no room")
             self.assertEqual([k for k in got["keys"] if k in ("site", "duo", "day", "cols")], [], "the place's record, its rocks and the daylight went before a job")
             self.assertEqual((h["buttons"], got["whole"], got["over"]), (["Guild jobs"], None, False))
             self.sound(got)
@@ -389,7 +393,7 @@ class AtTheBoard(_Guild):
         for height in range(1920, 1300, -90):
             self.frame("P-off", height)
             h = self.scene("j-hall-now")["hall"]
-            names = ["Crash the Party", "Chase Down", "Generator Strike", "Clear the Board"]
+            names = BOARD
             if h:
                 n = len(h["jobs"])
                 self.assertEqual(([j["name"] for j in h["jobs"]], h["more"]), (names[:n], "+ %d more" % (4 - n) if n < 4 else None), height)

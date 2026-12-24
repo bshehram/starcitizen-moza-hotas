@@ -6286,7 +6286,7 @@ class GuildJobs(unittest.TestCase):
                          'a line for every size of turret there is')
         # each hall's names lie in its own region, over open ground, and what a job says to drop is all that is not easy there
         first, second = [h['name'] for h in self.doc['halls']]
-        ground = {v['region']: v['land'] for v in load('locations.json')['locations'].values() if v.get('body') == 'Nyx I' and v.get('land')}
+        ground = {v['region']: v['land'] for v in load('locations.json')['locations'].values() if v.get('body') == 'Nyx I' and v.get('land') and v.get('region')}
         self.assertEqual([ground[self.region(h)] for h in (first, second)], ['desert', 'grass'])
         self.assertEqual({j['id'] for j in self.doc['jobs'] if j.get('regional')}, {'crash-the-party', 'clear-the-board'})
         first_sites = {s['name'] for s in sites if s['size'] in ('XS', 'S') and 'terminal' in s.get('notes', {})}
@@ -6326,7 +6326,7 @@ class GuildJobs(unittest.TestCase):
         self.refused(lambda h, j: h['halls'][0].__setitem__('name', 'Levski'), ('halls[0]', 'not the name of a guild hall'))
         self.refused(lambda h, j: h['halls'].append(h['halls'][0]), ('halls:', 'at most 2'))
         self.refused(lambda h, j: j['crash-the-party']['at'].__setitem__('Covalex Center W9IG05', {'go': 'Any'}), ('.at', 'unknown key'))
-        self.refused(lambda h, j: j['crash-the-party']['at']['Covalex Main Site J6IT41'].__setitem__('go', ["Killjoy Habs"]), ('at[Covalex Main Site J6IT41].go', 'yellow'))
+        self.refused(lambda h, j: j['crash-the-party']['at']['Covalex Main Site J6IT41'].__setitem__('go', ["Killjoy Habs"]), ('at[Covalex Main Site J6IT41].go', 'red'))
         self.refused(lambda h, j: j['generator-strike']['board'].pop('harder'), ('generator-strike', "no 'go'"))
 
     def test_nothing_of_the_player(self):
@@ -6355,11 +6355,11 @@ class GuildJobs(unittest.TestCase):
             'kind': (lambda h, j: j['chase-down']['steps'][1].__setitem__('kind', 'tower'), ('chase-down].steps[1]', "'tower'")),
             'size': (lambda h, j: j['chase-down']['steps'][1].__setitem__('sizes', ['L', 'XXL']), ('chase-down', "'XXL'")),
             'board name': (lambda h, j: j['generator-strike']['board']['harder'].append('Killjoy Hab'), ('generator-strike', "'Killjoy Hab'")),
-            'a friendly site': (lambda h, j: j['chase-down']['board']['harder'].append('Covalex Center W9IG05'),
+            'a friendly site': (lambda h, j: j['chase-down']['board']['go'].append('Covalex Center W9IG05'),
                                 ('chase-down', 'Covalex Center W9IG05')),
             'a site': (lambda h, j: h['sites'].__setitem__('Nowhere', {'is': 'S 1', 'notes': {'terminal': 'x'}}), ('sites[Nowhere]',)),
             'a kind of note': (lambda h, j: h['sites']['Killjoy Habs']['notes'].__setitem__('generator', 'x'), ('Killjoy Habs', "'generator'")),
-            'the rating': (lambda h, j: j['chase-down']['board']['harder'].append('Spinebreak Farm'), ('chase-down', 'Spinebreak Farm', 'green')),
+            'the rating': (lambda h, j: j['generator-strike']['board']['harder'].append('Killjoy Habs'), ('generator-strike', 'Killjoy Habs', 'red')),
             'the rating is the first step\'s': (lambda h, j: j['chase-down']['board'].update(go=['Killjoy Habs']), ('Killjoy Habs', 'red')),
             'go is green': (lambda h, j: j['generator-strike']['board'].update(go=['Killjoy Habs']), ('Killjoy Habs', 'not green')),
             'a verdict': (lambda h, j: j['chase-down']['board'].update(names=[]), ('chase-down', "'names'")),
