@@ -238,8 +238,7 @@ def _missing(table, found):
     level, who = found[0], found[1] or "The target"
     if level == "firm":
         return {"level": level, "say": who + " never spawned", "do": " ".join(["Drop this job."] + ([table["drop"]] if table["drop"] else []))}
-    return {"level": level, "say": "No sign of %s yet" % (found[1] or "the target"),
-            "do": "The server has not made this target. It may still come: wait before you fly."}
+    return {"level": level, "say": "No sign of %s yet: wait before you fly" % (found[1] or "the target"), "do": None}
 
 
 def _judged_at(ctx):

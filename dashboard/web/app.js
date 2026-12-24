@@ -1640,6 +1640,7 @@
      - **What gives way** (GJ_CUT): the readings first, but on foot the card's record line and the plan's lines go for Vitals (freeFit). */
   const GJ_ICON = { green: "ok", yellow: "warn", red: "stop" }, GJ_WORD = { green: "Go", yellow: "Harder", red: "Leave" };
   const GJ_CUT = Object.freeze({ room: 9.5, track: 7.9, standing: 7.8, hallJob: 7.7, plan: 7.2, open: 7.1, whole: 7, site: 6.95, record: 6.85, panel: 6.75, hall: 6.6 });
+  const GJ_WAIT = "Wait";              // the verdict while the service waits for a target that was not made (a job's `missing`, soft)
   const GJ_LINES = 3, GJ_JOBS = 3, GJ_SITES = 4, GJ_LIST = 40;   // the plan's lines drawn at most; what is read of a message, at most
   const GJ_SECONDS = 60;               // the seconds count to here, then the words alone
   const GJ_LONG = 20;                  // a name longer than this takes the whole width of the board's two columns
@@ -1684,8 +1685,8 @@
   }
 
   // ---- the parts
-  function gjRate(cls, rate) {         // the verdict: a shape and a word, always both; not rated: "?"
-    return h("p", "gj__rate " + cls + " is-" + (rate || "q"), rate ? icon(GJ_ICON[rate]) : null, h("b", "", GJ_WORD[rate] || "?"));
+  function gjRate(cls, rate, word) {   // the verdict: a shape and a word, always both; not rated: "?"
+    return h("p", "gj__rate " + cls + " is-" + (rate || "q"), rate ? icon(GJ_ICON[rate]) : null, h("b", "", word || GJ_WORD[rate] || "?"));
   }
   function gjTur(ts) {                 // by the name on the ship's target display, its first part once
     if (!ts) return "Turrets ?";
@@ -1699,7 +1700,7 @@
              h("p", "gj__say1", w.job ? w.job + ": " + w.say : w.say), w.act ? h("p", "gj__act", w.act) : null);
   }
   function gjVerdict(j, s) {           // the largest words of the panel, and the turrets beside them
-    const leave = j.take === "leave", big = !j.take || (!s.rate && !s.turrets) ? null : gjRate("gj__big", leave ? "red" : s.rate);
+    const leave = j.take === "leave", wait = j.take === "wait", big = wait ? gjRate("gj__big", "yellow", GJ_WAIT) : !j.take || (!s.rate && !s.turrets) ? null : gjRate("gj__big", leave ? "red" : s.rate);
     return h("div", "gj__v" + ((s.turrets || []).length > 2 ? " gj__v--many" : ""), leave ? gjRate("gj__big", "red") : big,
              h("div", "", leave ? h("p", "gj__this is-red", "this job") : null, gjTip(h("p", "gj__t" + (s.turrets ? "" : " is-q"), gjTur(s.turrets)))));
   }
@@ -1751,7 +1752,7 @@
   }
 
   // ---- the panel with a job held. Its drawing is this one function and the style sheet's "the job's panel"
-  /* d: { job, prize, take, rule, plan, words (gjWord's), sites (the first is the one at hand), more, day: the daylight's head or null, travel } */
+  /* d: { job, prize, take ("wait": its target is not made yet), still (then no clock of the turrets, till it runs), rule, plan, words (gjWord's), sites (the first is the one at hand), more, day: the daylight's head or null, travel } */
   function gjPanel(d, live) {
     const s = d.sites[0], rest = d.sites.slice(1), words = d.words.map(gjWord);
     if (d.travel) {                    // in a jump: a line a site, no clock and no plan yet
@@ -1768,7 +1769,7 @@
     const room = Math.max(1, GJ_LINES - Math.max(0, rest.length - 1));       // three lines, one less for each site past the second
     return cut(h("section", "", head, words, h("div", "gj__body",
       h("div", "gj__l", h("div", "gj__top", h("div", "gj__site", gjTip(h("p", "gj__n", s.name)), under ? gjTip(h("p", "gj__s", under)) : null, gjVerdict(d, s)),
-                          lead ? h("div", "gj__light", ...lead.node.lastElementChild.childNodes) : h("div", "")), clock.node),
+                          lead ? h("div", "gj__light", ...lead.node.lastElementChild.childNodes) : h("div", "")), d.still ? null : clock.node),
       h("div", "gj__r", gjPlan(d.rule, d.plan.slice(0, s.note ? room - 1 : room), s.note), gjRows(rest, d.more, live, 1)))), GJ_CUT.panel);
   }
 
@@ -1837,10 +1838,10 @@
     if (own) {
       const sites = own.sites.map((s) => [s, own, null]).concat(jobs.filter((j) => j !== own).map((j) => [j.sites[0], j, j.name]));
       gjShown = sites.map(([s]) => s);
-      const leave = own.take === "leave", main = name === "combat" ? out[at("main")] : null;
-      const d = { travel: !inJob, job: own.name, prize: own.prize, take: own.take, rule: leave ? own.why : own.rule, plan: own.plan, more: gjNow.more,
+      const leave = own.take === "leave", wait = !!own.missing && !own.missing.firm, main = name === "combat" ? out[at("main")] : null;
+      const d = { travel: !inJob, job: own.name, prize: own.prize, take: wait ? "wait" : own.take, still: wait && !gjNow.clock, rule: wait ? null : leave ? own.why : own.rule, plan: wait ? [] : own.plan, more: gjNow.more,
                   words: [own].concat(jobs.filter((j) => j !== own)).filter((j) => j.missing).map((j) => Object.assign({ job: j === own ? null : j.name }, j.missing)),
-                  sites: sites.map(([s, j, title]) => ({ name: s.name, sub: s.sub, rate: s.rate, turrets: s.turrets, open: s.open, note: s.note, take: j.take, job: title })),
+                  sites: sites.map(([s, j, title], i) => ({ name: s.name, sub: s.sub, rate: s.rate, turrets: s.turrets, open: s.open, note: wait && !i ? null : s.note, take: j.take, job: title })),
                   day: inJob && dayNow ? { trust: dayNow.trust, ask: dayNow.ask, away: !dayNow.rows.length || dayNow.rows[0].why !== "here", all: dayNow.halls.length > 0 } : null };
       if (main && main.data && main.data.brief) out[at("main")] = Object.assign({}, main, { data: Object.assign({}, main.data, { brief: null }) });   // it says less than the panel
       const day = at("day"), blk = B("gj", "gj frame" + unsure, d, gjPanel);

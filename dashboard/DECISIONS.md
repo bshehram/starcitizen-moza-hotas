@@ -1767,9 +1767,9 @@ the site the view's large line names.
 **PG-41. A kill target the server never made is said in "Job site", in two strengths (Dec 24; T1138).** On Dec 23 the last target of a
 Clear the Board was never made; the user flew there twice, lost 35 minutes and an M80 **[told]**, and the log had shown it. *Who:* the user, Dec 24, to
 the question whether the dashboard should warn of it: "Yes, build it". The panel's first line, never a box, a sound or another panel (PG-40): **soft**,
-amber with a triangle, "No sign of <name> yet", 15 s after a computer named a target whose kill step was not made; **firm**, red with an octagon, "<name>
+amber with a triangle, "No sign of <name> yet: wait before you fly", 15 s after a computer named a target whose kill step was not made; **firm**, red with an octagon, "<name>
 never spawned. Drop this job.", with the table's word on dropping, 10 s after its site was reached with no step. The job's verdict is then
-"Leave this job" and its plan goes, as at a site rated red. Each goes the moment the step comes. *Why these times:* of 18 targets of Dec 22 and 23
+"Leave this job" and its plan goes, as at a site rated red. While it is soft the verdict reads "Wait", and the plan and the turrets' line (till they can shoot) step aside, so that Vitals keeps its place on foot. Each goes the moment the step comes. *Why these times:* of 18 targets of Dec 22 and 23
 the steps came 0.6 to 1.5 s after a computer's word (5 of 5) and 0 to 0.7 s after the arrival (13 of 13) **[seen]**. *Ours, open to change:* the words;
 "spawned", the user's own word for it. *Kept silent on purpose:* what the log cannot settle (`scdash/killtargets.py`), among it a step that was made and
 is not shown on arrival, which was never seen. *Other givers* are left out: of their jobs to kill, board or destroy in 157 logs only CFP's KillShip jobs

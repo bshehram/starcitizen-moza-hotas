@@ -21,7 +21,7 @@ MADE = "Hidden|HiddenInUI|ShowInLog|"                         # the flags of a s
 SHOWN, PHASE = "ShowInLog|", "Hidden|HiddenInUI|SilentUpdates|IgnoredForInheritedVisibility|OverallPhase|"
 COMPUTER = "ShowInLog|DisplayMarkerDistance|AutoAddNewPlayers|"
 ARRIETA, GLIDEWELL = "Rashad Arrieta", "Clement Glidewell"
-SOFT, FIRM = ("soft", "No sign of Rashad Arrieta yet"), ("firm", "Rashad Arrieta never spawned")
+SOFT, FIRM = ("soft", "No sign of Rashad Arrieta yet: wait before you fly"), ("firm", "Rashad Arrieta never spawned")
 
 
 def build(state, now, caught_up=True, game=True):
@@ -143,7 +143,7 @@ class NamedByAComputer(unittest.TestCase):
         log.named(100)
         at = log.state.session["start"]
         self.assertEqual(build(log.state, at + 120)["guild"]["jobs"][0]["missing"],
-                         {"level": "soft", "say": SOFT[1], "do": "The server has not made this target. It may still come: wait before you fly."})
+                         {"level": "soft", "say": SOFT[1], "do": None})
         log.done(200, JOB, "Rashad Arrieta Located at Crashcourse's Growlab", "p1")
         job = build(log.state, at + 211)["guild"]["jobs"][0]
         self.assertEqual(job["missing"], {"level": "firm", "say": FIRM[1], "do": "Drop this job. Dropping costs nothing."})
@@ -179,7 +179,7 @@ class NamedByAComputer(unittest.TestCase):
         log = chain(TRACK)
         self.assertIsNone(log.word(400))                                         # the computer's own site, reached at 40
         log.named(500, "Go to Crashcourse's Growlab", contract=TRACK)
-        self.assertEqual(log.word(520), ("soft", "No sign of the target yet"))
+        self.assertEqual(log.word(520), ("soft", "No sign of the target yet: wait before you fly"))
         log.done(600, JOB, "Go to Crashcourse's Growlab", "p1")
         self.assertEqual(log.word(611), ("firm", "The target never spawned"))
         for record in (CLEAR, "CB_MG_R_Eckhart_LocateChain-KillHVT_M", "CB_MG_G_Eckhart_Locate-KillHVT_Locked_H"):

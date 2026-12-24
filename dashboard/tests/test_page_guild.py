@@ -184,7 +184,7 @@ READ = r"""
   return out;
 })()
 """
-GO, HARDER, LEAVE, Q = ["Go", "ok", "is-green"], ["Harder", "warn", "is-yellow"], ["Leave", "stop", "is-red"], ["?", None, "is-q"]
+GO, WAIT, HARDER, LEAVE, Q = ["Go", "ok", "is-green"], ["Wait", "warn", "is-yellow"], ["Harder", "warn", "is-yellow"], ["Leave", "stop", "is-red"], ["?", None, "is-q"]
 
 
 class _Guild(D._Page):
@@ -326,14 +326,14 @@ class ThePanel(_Guild):
 @F.NEEDS_EDGE
 class ATargetNeverMade(_Guild):
     """T1138: the service's words on it are the panel's first line."""
-    SOFT = ["No sign of Rashad Arrieta yet", "The server has not made this target. It may still come: wait before you fly.", "warn", "is-yellow"]
+    SOFT = ["No sign of Rashad Arrieta yet: wait before you fly", None, "warn", "is-yellow"]
     FIRM = ["Rashad Arrieta never spawned", "Drop this job. " + TABLE["drop"], "stop", "is-red"]
 
     def test_not_yet_sure(self):
         got = self.scene("m-soft")
         p = got["panel"]
-        self.assertEqual((p["words"], p["first"], p["name"], p["big"]), ([self.SOFT], "gj__word", "Shiner's Depot", GO))
-        self.assertEqual((p["rule"], got["free"][:1], got["over"]), (JOB["clear-the-board"]["steps"][1]["rule"], ["Vitals"], False), "the job goes on")
+        self.assertEqual((p["words"], p["first"], p["name"], p["big"]), ([self.SOFT], "gj__word", "Shiner's Depot", WAIT))
+        self.assertEqual((p["rule"], p["plan"], got["free"][:1], got["over"]), (None, [], ["Vitals"], False), "the plan waits with him, and Vitals keeps its place")
         self.sound(got)
         m = self.make("m-soft")
         m["guild"]["jobs"][0]["missing"] = None                       # he came: the next message has no word
