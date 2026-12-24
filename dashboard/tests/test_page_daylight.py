@@ -456,7 +456,9 @@ class Time(_Page):
             self.assertEqual((got["panel"], [r["h"] for r in got["rows"] + got["halls"]]), (first["panel"], [r["h"] for r in first["rows"] + first["halls"]]), m)
         self.assertEqual(len(bars), 15, "the bar moves with the minute")
         self.assertNotEqual([r["name"] for r in got["halls"]], [r["name"] for r in first["halls"]], "the halls did change under it")
-        self.js("window.__cells = document.querySelector('.day__bar').childNodes[0]; window.__day.go(%d)" % (n + 70 * MIN + 1700))
+        whole = (n // MIN + 71) * MIN                                    # a whole minute: a second later is the same one at any time of day
+        self.js("window.__day.go(%d)" % (whole + 700))
+        self.js("window.__cells = document.querySelector('.day__bar').childNodes[0]; window.__day.go(%d)" % (whole + 1700))
         self.assertTrue(self.js("window.__cells === document.querySelector('.day__bar').childNodes[0]"), "within a minute it is not drawn again")
 
 
