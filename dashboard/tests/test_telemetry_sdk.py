@@ -566,9 +566,10 @@ class Check(Base):
                 r, _bad, good, clock = self.crashed_out([CONNECTED, {"sleep": 1.0}, {"exit": 101}])
                 self.assertTrue(wait_for(lambda: r.connected))
                 clock.t += lasts                   # the run goes on for this long
-                seen = []
-                self.assertTrue(wait_for(lambda: seen.append(self.state(r)) or not r.connected))
-                self.assertTrue(wait_for(lambda: seen.append(self.state(r)) or after in seen, 3), (after, set(seen)))
+                seen, put = [], r._set              # each state as it is set: "restarting" stands 10 ms here, and a busy PC looks past it
+                r._set = lambda **kw: (put(**kw), seen.append((kw["state"], kw["reason"])) if kw.get("state") not in (None, "streaming") else None)
+                self.assertTrue(wait_for(lambda: seen))
+                self.assertEqual(seen[0], after, "the first state after the run")
                 r.stop()
                 self.assertTrue(r.join(8))
 
