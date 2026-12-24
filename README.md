@@ -37,7 +37,7 @@ This profile is tuned to one specific rig. To **use it as-is** you need:
 | --- | --- | --- |
 | 🪟 | **Windows** | Star Citizen is Windows-only, and the profile binds devices by their **DirectInput GUIDs**. No macOS/Linux. |
 | 🕹️ | **MOZA MHG grip + MOZA AB6 FFB base + MOZA MTQ Throttle Panel** | Every binding maps to these exact devices. On different hardware the device GUIDs won't match and the bindings land nowhere. |
-| 🚀 | **Star Citizen** (validated against **Alpha 5.0**, build `5.0.205.33738`) | Action names (`v_*`) are CIG's; a major patch can rename or remove some. |
+| 🚀 | **Star Citizen** (validated against **Alpha 5.0**, build `5.0.205.51942`) | Action names (`v_*`) are CIG's; a major patch can rename or remove some. |
 | ⚙️ | **MOZA Cockpit** configurator | A few device-side settings are assumed: the MTQ's throttle lever calibrated **between its two detents** with the throttle detent mode set to **Disabled** (so the forward throttle reads zero with the lever resting in the idle detent and full at the forward detent; nothing is bound outside them), the MTQ **Flaps and Speedbrake levers set to output their axis**, and the MHG's top **mini-stick in Button Mapping mode** with *Press stick to switch mode* off (so it emits buttons 25–29). The MHG and MTQ have no presets in current MOZA Cockpit, so re-check these after a MOZA update. |
 
 > **Don't have this exact rig?** You can still read the bindings as a starting point and rebind
@@ -416,8 +416,8 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   seat is in flight, mining, or salvage mode. The AB6 base wings are a power panel that works the
   same in every mode.
 - **Validated against the Alpha 5.0 game data.** Every action name and actionmap in the
-  profile was checked against the game's own `defaultProfile.xml` for build `5.0.205.33738` on
-  December 18 (`python tools/gamedata.py check`): no unknown actions, none in a wrong actionmap. The action
+  profile was checked against the game's own `defaultProfile.xml` for build `5.0.205.51942` on
+  December 24 (`python tools/gamedata.py check`): no unknown actions, none in a wrong actionmap. The action
   catalog in [`reference/`](reference/README.md) is generated from the same file.
 - **In-game testing.** A binding is only *confirmed* once it has worked in a ship, by my own
   report or by the dashboard's session recording showing the press and the game's reading change

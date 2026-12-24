@@ -4,7 +4,7 @@ This folder holds a custom Star Citizen control-mapping profile for a **MOZA** f
 This document explains, in detail, **what every bound control does**, **how the XML profile format works**, and **how to keep the keybind reference database up to date**.
 
 - **Profile file:** [`MOZA.xml`](MOZA.xml) - the actual bindings loaded by the game.
-- **Master action catalog:** [`reference/SC_KEYBINDS_DATABASE_v5.0.md`](reference/SC_KEYBINDS_DATABASE_v5.0.md) - every action the installed game build defines (1,096 entries across 50 actionmaps), grouped by its **true actionmap**, with the in-game label, description and the game's default keyboard/joystick/gamepad bindings. Read straight out of the game's own `Data.p4k`. Versioned to the SC patch it was read from (**5.0** - build `5.0.205.33738`, change 13468618, on LIVE since 2026-12-18).
+- **Master action catalog:** [`reference/SC_KEYBINDS_DATABASE_v5.0.md`](reference/SC_KEYBINDS_DATABASE_v5.0.md) - every action the installed game build defines (1,096 entries across 50 actionmaps), grouped by its **true actionmap**, with the in-game label, description and the game's default keyboard/joystick/gamepad bindings. Read straight out of the game's own `Data.p4k`. Versioned to the SC patch it was read from (**5.0** - build `5.0.205.51942`, change 13486822, a hotfix on LIVE since 2026-12-23; 5.0 itself since 2026-12-18).
 - **Game-data tool:** [`tools/gamedata.py`](tools/gamedata.py) - `check` pre-flights `MOZA.xml` against the installed build (unknown actions, wrong actionmaps, un-overridden game defaults); `catalog` regenerates the catalog above. `actions` writes the dashboard's list of the game's actions (every one with a menu name, and those without one that touch the stick: 764 of 1,096 in 5.0), each marked bound or not (`dashboard/data/rig/actions.json`, git-ignored; the dashboard's service rebuilds it at start-up when its inputs changed). See [Refreshing the keybind database](#7-refreshing-the-keybind-database) and [§10](#10-authoritative-actionmaps---local-sources--validation).
 - **Fleet:** the ships this profile is tuned for, and which controls matter on each, are in [§11](#11-fleet---what-each-ship-uses).
 - **Issue log:** [`reference/ISSUES.md`](reference/ISSUES.md) - every finding and change to the profile, dated and numbered, with its reason; the ones still open are listed in [§6](#6-issues--recommendations-found-in-mozaxml).
@@ -20,7 +20,7 @@ This document explains, in detail, **what every bound control does**, **how the 
 - **Trade reader:** [`tools/trade.py`](tools/trade.py) with the package `tools/sctrade/` (since 2026-12-16) - trade prices at a place (`prices`), the best buyers or sellers of a commodity (`find`) and routes for a ship (`routes`), worked out from open community data: sc-trade.tools' open player reports, UEX's open API and SC CargoDeck's player reports, fetched politely into a git-ignored cache (`guide/data/ref/trade/`), each figure printed with its source and age. Standard library only, no browser; it never calls sc-trade.tools' licensed token endpoints. The test data in `tools/trade_fixture/` is invented, because the sites' terms forbid reproducing their data. Commands, rules and tests are in [`tools/CLAUDE.md`](tools/CLAUDE.md). Since 2026-12-17 SC CargoDeck's own MCP server is the primary trade source (the user's word): Claude's sessions call it as `sc-cargodeck`, registered for this folder ([`prompts/CLAUDE.md`](prompts/CLAUDE.md)), and `routes` prints its route finder's ranking first, checked row by row against the reader's own figures, which stay the fallback (plan T938).
 - **Crew prompts:** [`prompts/`](prompts/CLAUDE.md) - the four role prompts a session's sub-agents run on ([`SCBOT-ARCHITECT.md`](prompts/SCBOT-ARCHITECT.md), [`SCBOT-DESIGNER.md`](prompts/SCBOT-DESIGNER.md), [`SCBOT-WORKER.md`](prompts/SCBOT-WORKER.md) and [`SCBOT-REVIEWER.md`](prompts/SCBOT-REVIEWER.md), all four on Opus 5.6 at xhigh since 2026-12-21 (the Architect on Fable 5.2 and the other three on Opus 5.5 from 2026-12-04), with another model for a role only when the user asks for it for a task; and [`SCBOT-DASHBOARD.md`](prompts/SCBOT-DASHBOARD.md), the brief the dashboard's terminal session starts with), the sources of their sub-agent definitions and of the Claude Code settings behind the context limits, and the user's own guide to the setup. [`tools/scbot.py`](tools/scbot.py) is the guard the hooks run, the work queue and the installer; nothing is live until it is installed.
 
-> Every action name, actionmap and in-game label below was re-checked against the game's own `defaultProfile.xml` / `global.ini` for build `5.0.205.33738` (2026-12-18, `gamedata.py check` and the catalog compared with 4.10's: every label the same); the "what it does" text is from earlier starbinder-era descriptions plus community references. Where the inline comments in `MOZA.xml` are imprecise or wrong, this file says so in a **⚠ Note**.
+> Every action name, actionmap and in-game label below was re-checked against the game's own `defaultProfile.xml` / `global.ini` for build `5.0.205.33738` (2026-12-18, `gamedata.py check` and the catalog compared with 4.10's: every label the same) and again for `5.0.205.51942` (2026-12-24: the catalog the same but for its build line); the "what it does" text is from earlier starbinder-era descriptions plus community references. Where the inline comments in `MOZA.xml` are imprecise or wrong, this file says so in a **⚠ Note**.
 
 ### Folder layout
 
@@ -838,7 +838,7 @@ order, and `patch --online` the fetches ([`tools/CLAUDE.md`](tools/CLAUDE.md), `
 2. **Version.** Read from `…\LIVE\build_manifest.id` (JSON: `Branch`, `Version`,
    `RequestedP4ChangeNum`, `BuildDateStamp`). The manifest does **not** contain the marketing patch
    number - build `4.10.201.48085` on branch `sc-alpha-4.10.0` was what the launcher called Alpha 4.10.3;
-   build `5.0.205.33738` is on branch `sc-alpha-5.0.0`.
+   builds `5.0.205.33738` and `5.0.205.51942` are on branch `sc-alpha-5.0.0`.
 3. **Render.** One Markdown table per actionmap, in the game's own order.
 4. **Other useful entries in the same archive** (not used by the tool, handy for research):
    `Data\Libs\Config\Mappings\layout_*.xml` are CIG's stock device layouts in the same format as
@@ -1479,6 +1479,14 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > MTQ as 1 **[seen]**. On that flight (the Origin M60, Levski to Nyx I and back) neither toggle A nor
 > any of the twelve but the camera-cycle press was used **[seen, the dashboard's recording]**; the
 > NAV key and *Set Power Off* `agreed`, and nothing `differed`.
+>
+> **State on 2026-12-24, the hotfix `5.0.205.51942` (change 13486822, on LIVE since the evening of
+> 2026-12-23):** nothing in the profile changed. Step 1, game closed (7:03 AM, and again at 7:20 AM):
+> 144 OK, 0 unknown, 0 wrong-map, 0 multi-bind, exit 0, and the catalog the same but for its build line
+> **[seen]**. Step 2 against the saved profile of the 8:20 PM quit on 2026-12-23, the first session on
+> this build: 133 OK, 0 mismatch, 0 input-diff, 0 leftover, the usual 11 `NOT-IN-EXPORT`, exit 0, and
+> "The game holds exactly what MOZA.xml declares." **[seen]**. The log lists the AB6 as joystick 1 and
+> the MTQ as 2 in the dashboard's count, as usual **[seen]**.
 
 ---
 
@@ -1637,4 +1645,4 @@ commit `451396d`; the Prospector's, commit `7ea496a`; the C1 Spirit's, commit `0
 
 ---
 
-*Last reviewed for Star Citizen Alpha 5.0 - build `5.0.205.33738` (2026-12-18). Update the version stamp and the catalog file when you refresh the database.*
+*Last reviewed for Star Citizen Alpha 5.0 - build `5.0.205.51942` (2026-12-24). Update the version stamp and the catalog file when you refresh the database.*

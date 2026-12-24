@@ -1,8 +1,8 @@
 {
   "_meta": {
-    "build": "5.0.205.33738",
-    "change": "13468618",
-    "generated": "2026-12-19",
+    "build": "5.0.205.51942",
+    "change": "13486822",
+    "generated": "2026-12-24",
     "generator": "343dd62704a3",
     "inputs": "5d8505814eaa",
     "generated_by": "tools/guide_catalog.py dashboard (do not edit by hand)",

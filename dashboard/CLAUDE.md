@@ -13,7 +13,8 @@ correcting the part a new fact touches; `git log` has the order things happened 
 - **Still owed from stage 5:** as chances come, the contract and law lines not yet seen in the user's
   logs (a hauling contract, a salvage contract, a bounty, a contract allowed to fail; *Only the user
   can check*).
-- **Star Citizen 5.0 is LIVE since 2026-12-18** (build 5.0.205.33738): the tables, the actions list and
+- **Star Citizen 5.0 is LIVE since 2026-12-18** (build 5.0.205.33738; the hotfix 5.0.205.51942 since
+  2026-12-23 changed nothing in the tables but their build stamps): the tables, the actions list and
   the rig data are 5.0's. What is still open is in *Known limits and open points*, under "Star Citizen 5.0".
 - **Everything 5.0's telemetry offers goes on the dashboard** (the user, Dec 19: "i want you to add
   everything the 5.0 telemetry now offers"; plan T1049, `.claude/scbot/notes/T1049/PLAN.md`, git-ignored,

@@ -3,7 +3,7 @@
 > Every action the installed game build defines, grouped by its **actionmap** - the name that goes in
 > `<actionmap name="...">` in a profile XML. An action placed in any other actionmap is silently dropped.
 > **Source:** the game's own `Data\Libs\Config\defaultProfile.xml` + English `global.ini`, read from `Data.p4k`.
-> **Game build:** Star Citizen Alpha **5.0** (build 5.0.205.33738, branch sc-alpha-5.0.0, change 13468618, built Fri Dec 18 2026).
+> **Game build:** Star Citizen Alpha **5.0** (build 5.0.205.51942, branch sc-alpha-5.0.0, change 13486822, built Tue Dec 22 2026).
 > **Actions:** 1096 entries across 50 actionmaps.
 >
 > `Action` is the internal name for `<action name="...">`. The default columns are what the game binds

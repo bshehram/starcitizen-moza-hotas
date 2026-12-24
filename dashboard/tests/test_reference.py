@@ -37,7 +37,7 @@ PRICES = REF.parent / 'data' / 'reference' / 'prices.json'
 CARDS = ROOT / 'tools' / 'regen_cards.py'
 TABLES = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops', 'briefs',
           'law', 'mining', 'ship_weapons', 'daylight', 'guild_jobs')
-BUILD = ('5.0.205.33738', '13468618')      # the build the pinned counts below were read from (4.10.201.48085 until 2026-12-18)
+BUILD = ('5.0.205.51942', '13486822')      # the build the pinned counts below hold for (read from 5.0.205.33738; the hotfix of 2026-12-23 changed none)
 VIEWS = ('combat', 'cargo', 'salvage', 'mining', 'mission')
 SETTINGS = ('foot', 'ship', 'vehicle', None)
 SRC = {'game', 'ref', 'seen', 'user'}

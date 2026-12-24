@@ -1546,7 +1546,7 @@ class RealTable(unittest.TestCase):
             tally[word] = tally.get(word, 0) + 1
             at_sum += at
         self.assertLess(len(data), CATALOG_BOUND, "ruling U38 point 7: the bound")
-        if self.raw["_meta"]["build"] != "5.0.205.33738":
+        if self.raw["_meta"]["build"] not in ("5.0.205.33738", "5.0.205.51942"):
             return
         # [game, build 5.0.205.33738, 2026-12-18] the three scales null together on 584 rows, rated 1 to 7 together on the rest
         scales = [(r.get("mental"), r.get("risk"), r.get("skill")) for r in self.raw["contracts"].values()]
@@ -2104,7 +2104,7 @@ class RealTableCards(unittest.TestCase):
                     self.assertRegex(card["offered"], r"; \+\d+ more$", key)
                 else:                                     # 5.0's Covalex family: seven short pieces, all drawn
                     self.assertEqual(card["offered"], "; ".join(offered), key)
-        if self.raw["_meta"]["build"] in ("4.10.201.48085", "5.0.205.33738"):
+        if self.raw["_meta"]["build"] in ("4.10.201.48085", "5.0.205.33738", "5.0.205.51942"):
             self.assertGreaterEqual(seven, 1, "[seen 2026-12-08, 2026-12-18] a family offered in 7 pieces")
 
 
