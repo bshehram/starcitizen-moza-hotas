@@ -460,7 +460,7 @@ PADS_WORDS = {'S': 'small', 'M': 'medium', 'L': 'large', 'XL': 'extra large'}
 @custom('site_facts', [SITE + k for k in (
     'use', 'map_name', 'map_guess', 'land', 'size', 'run_by', 'stance', 'armistice', 'pos', 'lat', 'lon', 'altitude', 'radius', 'pads.S', 'pads.M', 'pads.L',
     'pads.XL', 'pads.100 m', 'pads.140 m',
-    'freight', 'guild_halls', 'med_beds', 'turrets', 'guard_spots.open', 'guard_spots.indoors', 'sites', 'towns', 'friendly', 'hostile')])
+    'freight', 'guild_halls', 'med_beds', 'turrets', 'turret_sizes', 'generators', 'guard_spots.open', 'guard_spots.indoors', 'sites', 'towns', 'friendly', 'hostile')])
 def site_facts(table, node, ctx):
     """What stands at a site of a planet laid out site by site (surface_sites), a town's or a region's sums included."""
     s = node.data.get('surface_sites') or {}
@@ -469,6 +469,8 @@ def site_facts(table, node, ctx):
     pads = ', '.join('%s x %s' % (n, PADS_WORDS.get(k, k)) for k, n in (s.get('pads') or {}).items()) or None
     spots = s.get('guard_spots') or {}
     pos = s.get('pos')
+    sizes = s.get('turret_sizes') or []         # one entry a turret; the HUD names a size FOS-M<size>
+    guns = ', '.join('%d x M%s' % (sizes.count(n), n) for n in sorted(set(sizes))) or None
     return stats_block('On the ground', [
         ('Site', [('What it is', s.get('use'), None),
                   ('On the star map', '%s%s' % (s['map_name'], ' (a guess: its largest site)' if s.get('map_guess') else '')
@@ -477,7 +479,8 @@ def site_facts(table, node, ctx):
                   ('Weapons', 'off' if s.get('armistice') else 'on', None)]),
         ('Services', [('Guild halls', fmt(s.get('guild_halls')), None), ('Landing pads', pads, None),
                       ('Freight elevators', fmt(s.get('freight')), None), ('Medical beds', fmt(s.get('med_beds')), None)]),
-        ('Defenses', [('Security turrets', fmt(s.get('turrets')), None),
+        ('Defenses', [('Security turrets', fmt(s.get('turrets')), None), ('Their sizes', guns, None),
+                      ('Power generators', fmt(s.get('generators')), None),
                       ('Spots people come out, in the open', fmt(spots.get('open')), None),
                       ('Spots people come out, indoors', fmt(spots.get('indoors')), None)]),
         ('Named sites in it', [('Towns', fmt(s.get('towns')), None), ('Sites', fmt(s.get('sites')), None),
