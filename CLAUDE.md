@@ -472,7 +472,7 @@ Flight Ready is in `spaceship_general`. MTQ toggle A's six door and port actions
 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
-| `js1_button7` | MHG left hat ↑ | `v_weapon_countermeasure_decoy_launch` → *Decoy - Launch Burst (tap), Set and Launch Burst (hold)* | Flares - lure **seeker-guided** (IR/cross-section) missiles. Burst them as a missile closes. **Confirmed in a ship by the dashboard's recordings of 2026-12-08, 12-13 and 12-14** (3 presses `agreed`, the decoy count down by one after each, none `differed`; `reference/ISSUES.md` item 36). |
+| `js1_button7` | MHG left hat ↑ | `v_weapon_countermeasure_decoy_launch` → *Decoy - Launch Burst (tap), Set and Launch Burst (hold)* | Flares - lure **seeker-guided** (IR/cross-section) missiles. Burst them as a missile closes. **Confirmed in a ship by the dashboard's recordings of 2026-12-08, 12-13 and 12-14** (3 presses `agreed`, the decoy count down by one after each, none `differed`; `reference/ISSUES.md` item 36). **In SCM only, most likely:** in NAV six presses of decoy and 19 of noise left both counts as they were on 2026-12-23 **[seen]** (item 36). |
 | `js1_button9` | MHG left hat ↓ | `v_weapon_countermeasure_noise_launch` → *Noise - Deploy (Tap)* | Chaff - a sensor-interference cloud that breaks **radar/scan locks**. **Confirmed in a ship by the dashboard's recordings of 2026-12-13 and 12-14** (3 presses `agreed`, the noise count down by one after each, none `differed`; `reference/ISSUES.md` item 36). |
 | `js2_button56` | MTQ "WPN" hat ↑ | `v_shield_raise_level_forward` → *Shield raise level front* | Raise the **front** shield face. **Works in the Corsair** (the user, 2026-11-28), see the note below. |
 | `js2_button55` | MTQ "WPN" hat ↓ | `v_shield_raise_level_back` → *Shield raise level back* | Raise the **rear** face. |
@@ -1481,7 +1481,7 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > NAV key and *Set Power Off* `agreed`, and nothing `differed`.
 >
 > **State on 2026-12-24, the hotfix `5.0.205.51942` (change 13486822, on LIVE since the evening of
-> 2026-12-23):** nothing in the profile changed. Step 1, game closed (7:03 AM, and again at 7:20 AM):
+> 2026-12-23):** nothing in the profile changed. Step 1, game closed (7:03 AM, and again at 7:10 AM):
 > 144 OK, 0 unknown, 0 wrong-map, 0 multi-bind, exit 0, and the catalog the same but for its build line
 > **[seen]**. Step 2 against the saved profile of the 8:20 PM quit on 2026-12-23, the first session on
 > this build: 133 OK, 0 mismatch, 0 input-diff, 0 leftover, the usual 11 `NOT-IN-EXPORT`, exit 0, and
