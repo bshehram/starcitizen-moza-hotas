@@ -1492,7 +1492,10 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 
 ## 11. Fleet - what each ship uses
 
-The profile is tuned for this fleet. Current lineup **2026-12-22** (seven ships): the six of 2026-12-13
+The profile is tuned for this fleet. Current lineup **2026-12-24** (eight): the seven of
+2026-12-22 and the **Mirai Pulse**, a one-seat gravlev bike, pledged with store credit on 2026-12-24 for the ride from
+the landing spot to the guild sites on Nyx I, to be carried in the C8R Pisces or the M80 if it fits (the user's word; not
+tried yet). The lineup of **2026-12-22** (seven ships): the six of 2026-12-13
 and the **Origin 135c**, pledged on 2026-12-22 for the guild jobs on Nyx I: chosen for its size (the
 landing patches there barely took the C8R Pisces) and for a bed to log out in (the user's word). The lineup of **2026-12-21** (six ships): the six of
 2026-12-13 again. The **Crusader C1 Spirit**, pledged with store credit on 2026-12-20 for the CFP supply runs in Pyro that
@@ -1538,6 +1541,7 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **Drake Golem OX** | Light cargo runs. | Golem airframe with a cargo grid, a deployable turret and a *salvage* controller instead of the mining arm **[game]**; the turret carries a tractor beam **[ref]**. **VTOL**. |
 | **Anvil C8R Pisces Rescue** | Medical and courier - the fleet's flying med bed. | Single seat. **T3** med bed, 2x S1 gimballed guns, 2x S1 missile racks, 1x S1 shield (*Bubble*), no VTOL thrusters, no cargo grid (~0.8 SCU internal storage), quantum drive **[ref]**. |
 | **Origin 135c** | Guild jobs on Nyx I: a small ship with a bed to log out in. Pledged 2026-12-22, with the Slate Camo paint to match the M80. | Single seat, one bed. 2x S3 gimbal mounts, 1 rack of 2x S2 missiles, 1x S1 shield (*Bubble*), 6 SCU behind a rear ramp, 12 x 19 x 5 m **[game, build 5.0.205.33738]**. |
+| **Mirai Pulse** | The ride to the guild sites on Nyx I. Pledged 2026-12-24. | A gravlev bike the game files as a ship: single seat, one S2 laser gatling the driver fires, no shield, no missiles, no quantum drive, no cargo **[game, build 5.0.205.51942]**; 1.5 x 3.5 x 2.5 m at most **[game]**. |
 | **RSI Salvation** | Salvage. Back in the fleet since 2026-12-13 (bought in game). | Single seat. Two salvage arms plus a disintegration field, 2x S1 guns, 2x S1 shields, no missile racks, no VTOL **[game]**. Two Abrade scraper modules since 2026-12-13 (bought **[seen]**, fitted by the user's word). |
 
 ### 11.1 How the controls line up
@@ -1558,9 +1562,11 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
 | 135c | - | yes | yes | - | - | - | 6 SCU | - |
+| Pulse | - | yes | - | - | - | - | - | - |
 | Salvation | - | yes | - | - | yes | - | 6 SCU | - |
 
-**On every ship:** the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
+**On every ship** (what of it reaches the Pulse was not checked): the AB6-wing power panel, countermeasures, targeting,
+doors, lights, gear.
 Cargo figures are the Wiki API's `cargo_capacity` **[ref]**.
 
 Per-ship notes:
