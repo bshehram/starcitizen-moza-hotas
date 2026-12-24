@@ -580,7 +580,8 @@ A hall is `{"place", "name", "sub", "state", "next", "next_ms", "then", "then_ms
 (two jobs at one site share a row), and a job view finds its row by it. `state`: `day`, `dusk`, `dark` or `dawn`, null when the place's position is not known. The changes are
 `sunrise` and `sunset` (the sun at the horizon), `light` and `dark` (12 degrees under it). `changes` is the next one of each,
 `[["sunset", ms], ...]`, in order; one that does not happen at the place is left out. `next` and `then` are its first two. At
-the very ms of a change the state is the new one. `sub` is the place's town, or its region. `here` is the place itself, else
+the very ms of a change the state is the new one. `sub` is the place's town, or its region, then the ground there by the game's
+word for the place ("Liar's Ford · Desert"; Alpine, Arctic, Beach, Desert, Forest, Grass, Mountains, Swamp). `here` is the place itself, else
 the town the user is in or toward ("Near ...", with or without a name on the star map), else the region; the planet alone
 gives no row. A region's middle is up to 6 minutes of sun from its sites, so there nothing is asked, LAMP tells nothing and
 `sun saw` asks where. `job` is the contract's title

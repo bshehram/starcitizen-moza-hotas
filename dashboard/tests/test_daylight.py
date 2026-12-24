@@ -382,7 +382,7 @@ class TheJobs(unittest.TestCase):
         log.camp(JOB_A, pos)
         r = log.day(60)["rows"][0]
         self.assertEqual({k: r[k] for k in ("place", "name", "sub", "why", "job", "contract", "contracts")},
-                         {"place": None, "name": "Near Spinebreak Farm", "sub": "2.4 km, Keern Region", "why": "job",
+                         {"place": None, "name": "Near Spinebreak Farm", "sub": "2.4 km, Keern Region · Forest", "why": "job",
                           "job": "Missing: A Miner", "contract": JOB_A, "contracts": [JOB_A]})
         lon, lat = daylight.lonlat(pos)
         want = daylight.light(NYX_I, spot(NYX_I, lon, lat), log.now)[0]
@@ -504,6 +504,18 @@ class TheJobs(unittest.TestCase):
 
 
 class TheBoard(unittest.TestCase):
+    def test_every_hall_says_its_ground(self):
+        """The user, Dec 23: the forest hides the turrets of Keern Region; the ground stands beside each hall's town."""
+        rows, _ = daylight.halls(SITES, "nyx-i", 1.7e9, 0.0)
+        said = {r["name"]: r["sub"] for r in rows}
+        self.assertEqual((len(said), {x.rsplit(" · ", 1)[1].lower() for x in said.values()}), (25, daylight.LANDS))
+        self.assertEqual((said["Burchard's Main Site"], said["Covalex Center W9IG05"]), ("Liar's Ford · Desert", "Prosperous Mission · Forest"))
+        s = daylight.Site()
+        s.sub, s.land = None, None
+        self.assertIsNone(s.under)
+        s.land = "swamp"
+        self.assertEqual(s.under, "Swamp")
+
     def test_nothing_at_levski_and_the_site_when_heading_there(self):
         log = Log()
         log.move(10, tp.LEVSKI)
@@ -511,7 +523,7 @@ class TheBoard(unittest.TestCase):
         log.to(30, W9_CODE)
         got = log.day(40)
         self.assertEqual([(r["place"], r["why"], r["name"], r["sub"], r["job"], r["contract"]) for r in got["rows"]],
-                         [(W9, "heading", "Covalex Center W9IG05", "Prosperous Mission", None, None)])
+                         [(W9, "heading", "Covalex Center W9IG05", "Prosperous Mission · Forest", None, None)])
         self.assertEqual((got["body"], got["turn_min"], got["ask"]), ("Nyx I", 148.8, None))
         self.assertEqual(got["trust"], {"state": "unchecked", "text": "Not checked since the patch", "err_min": 30})
         r, now_ms = got["rows"][0], log.now * 1000
@@ -1042,7 +1054,7 @@ class TheCommand(unittest.TestCase):
 
     def test_one_place(self):
         got = self.run_it("Covalex Center W9IG05")
-        self.assertRegex(got[0], r"^Covalex Center W9IG05 \(Prosperous Mission\): dark, light \d+:\d\d [AP]M \(14 min\), "
+        self.assertRegex(got[0], r"^Covalex Center W9IG05 \(Prosperous Mission · Forest\): dark, light \d+:\d\d [AP]M \(14 min\), "
                                  r"sunrise \d+:\d\d [AP]M \(22 min\)$")
         self.assertEqual(got[1], "Worked out, right to about 8 min.")
         self.assertEqual(self.run_it("covalex", "center", "w9ig05"), got)
@@ -1053,7 +1065,7 @@ class TheCommand(unittest.TestCase):
         local = datetime.fromtimestamp(SUNRISE)
         day, at = local.strftime("%Y-%m-%d"), local.strftime("%I:%M %p")
         got = self.run_it("Covalex Center W9IG05", "--time", (local + timedelta(minutes=2)).strftime("%H:%M"), "--date", day)
-        self.assertRegex(got[0], r"^At \w+ \d+, \d+:\d\d [AP]M: Covalex Center W9IG05 \(Prosperous Mission\): light, sunset ")
+        self.assertRegex(got[0], r"^At \w+ \d+, \d+:\d\d [AP]M: Covalex Center W9IG05 \(Prosperous Mission · Forest\): light, sunset ")
         got = self.run_it("Covalex Center W9IG05", "--time", (local - timedelta(minutes=4)).strftime("%H:%M"))
         self.assertIn(": getting light, sunrise ", got[0], "today's, though it is still to come")
         for change, days, state_then in (("light", 0, "getting light"), ("sunset", 30, "getting dark")):
@@ -1078,7 +1090,7 @@ class TheCommand(unittest.TestCase):
         log.storage(10, "nyx1")
         with mock.patch.object(daylight, "here", return_value="keern-region"):
             self.msg = {"state": {"session": {"build": BUILD}}, "board": {"daylight": log.day(100)}}
-        self.assertTrue(self.run_it()[1].startswith("  Keern Region, here: "), "the row itself stays")
+        self.assertTrue(self.run_it()[1].startswith("  Keern Region (Forest), here: "), "the row itself stays")
         with self.assertRaisesRegex(SystemExit, "only the region you are in, Keern Region"):
             self.run_it("saw", "dark")
         self.assertEqual(self.lines(), [])
@@ -1089,7 +1101,7 @@ class TheCommand(unittest.TestCase):
         log = farmland()
         log.camp(JOB_A, off(FARM, 2380))
         self.msg = {"state": {"session": {"build": BUILD}}, "board": {"daylight": log.day(100)}}
-        self.assertTrue(self.run_it()[1].startswith("  Near Spinebreak Farm (2.4 km, Keern Region), job Missing: A Miner: "), self.run_it()[1])
+        self.assertTrue(self.run_it()[1].startswith("  Near Spinebreak Farm (2.4 km, Keern Region · Forest), job Missing: A Miner: "), self.run_it()[1])
 
     def test_saw_with_no_service_needs_the_place(self):
         with self.assertRaisesRegex(SystemExit, "--at"):
@@ -1122,7 +1134,7 @@ class TheCommand(unittest.TestCase):
         self.msg = {"state": {"session": {"build": "77"}}, "board": {"daylight": log.day(100)}}
         got = self.run_it()
         self.assertEqual(got[0], "Nyx I, one turn in 148.8 min. Not checked since the patch.")
-        self.assertTrue(got[1].startswith("  Covalex Center W9IG05 (Prosperous Mission), here: dark, light "), got[1])
+        self.assertTrue(got[1].startswith("  Covalex Center W9IG05 (Prosperous Mission · Forest), here: dark, light "), got[1])
         self.assertEqual((got[2], len(got)), ("The guild halls:", 28))
         self.run_it("saw", "dark")
         self.assertEqual(self.lines(), [seen("dark", MORNING, change="77")])

@@ -215,7 +215,7 @@ def _light(ctx, sites, s, hint):
 def _site_out(table, job, c, s, at):
     row = table["sites"].get(s.place)
     step = _step(job, row, c)
-    out = {"place": s.place, "name": s.name, "sub": s.sub, "at": at, "rate": None, "turrets": None, "generators": None,
+    out = {"place": s.place, "name": s.name, "sub": s.under, "at": at, "rate": None, "turrets": None, "generators": None,
            "open": None, "note": None}
     if row:
         sizes = row["turrets"]

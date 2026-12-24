@@ -135,9 +135,17 @@ def light(body, site, now, shift=0.0):
 
 # ------------------------------------------------------------------------------ the places
 
+LANDS = frozenset(("alpine", "arctic", "beach", "desert", "forest", "grass", "mountains", "swamp"))   # the table's `land` words
+
+
 class Site:
     """A place of the table; or a marker's spot away from all of them, with `place` None (`Sites.spot`)."""
-    __slots__ = ("place", "name", "sub", "kind", "body", "town", "region", "hall", "at", "lon", "lat", "angles")
+    __slots__ = ("place", "name", "sub", "kind", "body", "town", "region", "hall", "land", "at", "lon", "lat", "angles")
+
+    @property
+    def under(self):
+        """The line under the name: the town or the region, then the ground ("Liar's Ford · Desert")."""
+        return " · ".join(x for x in (self.sub, self.land and self.land.capitalize()) if x) or None
 
 
 def _fold(text):
@@ -165,6 +173,7 @@ class Sites:
                 (x for x in (e.get("town"), e.get("region")) if isinstance(x, str) and x), None)
             s.kind, s.region = e.get("kind"), e["region"] if isinstance(e.get("region"), str) else None
             s.hall = s.kind == "outpost" and e.get("guild_hall") is True
+            s.land = e["land"] if isinstance(e.get("land"), str) and e["land"] in LANDS else None
             at = lonlat(e.get("local"))
             s.at = tuple(float(v) for v in e["local"]) if at else None
             s.lon, s.lat = at or (None, None)
@@ -225,6 +234,7 @@ class Sites:
         s = Site()
         s.place, s.kind, s.body, s.town, s.region, s.hall, s.at = None, "spot", key, None, next_to.region, False, pos
         s.name, s.sub = "Near " + next_to.name, ", ".join(x for x in (far, s.region) if x)
+        s.land = next_to.land
         s.lon, s.lat = lonlat(pos)
         s.angles = angles(self.bodies[key], s.lat)
         return s
@@ -444,7 +454,7 @@ def row(sites, place, now, shift):
 
 def _row(sites, s, now, shift):
     lit, until = light(sites.bodies[s.body], s, now, shift)
-    return dict({"place": s.place, "name": s.name, "sub": s.sub}, **lit), until
+    return dict({"place": s.place, "name": s.name, "sub": s.under}, **lit), until
 
 
 def halls(sites, key, now, shift):
