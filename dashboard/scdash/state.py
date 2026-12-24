@@ -45,6 +45,7 @@ from bisect import bisect_left, bisect_right
 from collections import deque
 
 from . import config
+from . import killtargets
 from . import law
 from . import refdata
 from .names import AT_KINDS, GROUND_SITE, KEPT_NUMBER_RE, UNNAMED, KeptPlaces, LocationNames, marker_vehicle, norm
@@ -1115,8 +1116,15 @@ class State:
         """Out of the world: "Monitored Space Down" was about where the user was. Without a
         "Restored" notice it would stay down for good (stage 3 review)."""
         self.trespass = None                          # plan T1127: so was the private property
+        self._cut_targets(t)
         if self.zone.get("monitored_down"):
             self.zone.update(monitored_down=None, t=t)
+
+    def _cut_targets(self, t):
+        """T1138: the server is left: the kill targets still being waited for would have come from it."""
+        for c in self.contracts.values():
+            if c["_kill"] is not None:
+                c["_kill"].cut(t)
 
     def _on_join_server(self, ev):
         self._close_jump(ev.t, "joined a server")
@@ -1204,6 +1212,7 @@ class State:
         self._close_incident(ev.t)
         self.held = None                              # T787: the session's end holds nothing
         self.trespass = None                          # plan T1127: ... and is on nobody's land
+        self._cut_targets(ev.t)
         self.session["game"] = "ended"
         self.session["ended"] = {"t": ev.t, "how": "quit", "cause": ev.cause, "reason": ev.reason}
         return MAJOR, "Quit the game"
@@ -2401,7 +2410,9 @@ class State:
                  "_push_ids": {"in_progress": set(), "completed": set()},
                  # T1119: where its markers stand on a planet, the newest last (never output, `marker_spot`), each with
                  # `open`, is its objective still to be done, and `done`, when that was completed (plan T1127)
-                 "_spots": []}
+                 "_spots": [],
+                 # T1138: the targets of a guild's kill job, was each made? (`killtargets.Targets`, never output), once its marker came
+                 "_kill": None}
             self.contracts[key] = c
             self._trim_contracts(key)
             self._classify(c)
@@ -2538,6 +2549,13 @@ class State:
         objs = c["objectives"]
         o = (next((o for o in objs if ev.objective_id and o["id"] == ev.objective_id), None)
              or next((o for o in objs if o["text"] == text), None))
+        if o is not None and state == "active" and ev.objective_id and o["id"] != ev.objective_id and \
+                (o["state"] != "active" or any(s["id"] == ev.objective_id for s in c["_spots"])):
+            # T1138: the same words and another objective: a job's second computer, or a place named again after a respawn, whose
+            # marker is new too. It was not done yet, and its pushes and its marker have its own id [seen: Dec 23, 2026]. When the
+            # one before was done is kept for `guildjobs.job_sites` (never output).
+            o.update(id=ev.objective_id, done=None,
+                     _before=((o.get("_before") or []) + ([o["done"]] if o["done"] is not None else []))[-config.MAX_OBJECTIVES:])
         if o is None:
             o = {"id": ev.objective_id, "text": text, "optional": optional, "state": state, "t": ev.t,
                  "done": None, "stop": None}
@@ -2547,6 +2565,8 @@ class State:
             o["stop"] = _stop(text, ev.objective_id or o["id"])
         o.update(text=text, state=state)
         self._spot_state(c, ev.objective_id, state, ev.t)
+        if c["_kill"] is not None:
+            c["_kill"].told(state, ev.text, ev.objective_id, ev.t)
         if player is None:
             # not placed yet: the text as read, for when its title or marker comes (_look_again)
             raw = [pair for pair in c.get("_raw") or () if pair[0] is not o and any(x is pair[0] for x in objs)]
@@ -2590,6 +2610,8 @@ class State:
         else:
             self._unknown_state(ev.state)              # nothing else happens
             return None
+        if c["_kill"] is not None:
+            c["_kill"].pushed(ev.objective_id, ev.flags, ev.created, which == "completed", ev.t)
         ids = c["_push_ids"][which]
         if ev.objective_id not in ids and len(ids) < MAX_PUSH_IDS:
             ids.add(ev.objective_id)
@@ -2734,6 +2756,8 @@ class State:
         if (c["giver"], c["internal"]) != (ev.giver, ev.contract):
             c["giver"], c["internal"] = ev.giver, ev.contract
             self._classify(c)
+            since = self.session["in_game_since"]
+            c["_kill"] = killtargets.of(ev.contract, since is None or ev.t - since < killtargets.KEPT_S)
         self._touch(c, ev.t)
         # T1119: the marker's place, kept when the log has named its zone's number as a planet's (at sign-in, minutes
         # before the first one [seen: 6 of 6 logs of build 13468618 with one on Nyx I]). Near a town the same place

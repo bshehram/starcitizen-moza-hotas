@@ -327,13 +327,14 @@ class MissionEnded(Event):          # `<EndMission> ... MissionId[..] ... Comple
 
 
 # Stage FW4: the two push lines of the game's mission service [seen: 4.10.3 logs,
-# 2026-12-05]. Only the fields below are read; `created` and every other part of the line are not.
+# 2026-12-05]. Only the fields below are read.
 @_event("objective_upserted")
-class ObjectiveUpserted(Event):     # `<ObjectiveUpserted> ... mission_id <id> - objective_id <id> - state <WORD> - ... flags=A|B|`
+class ObjectiveUpserted(Event):     # `<ObjectiveUpserted> ... mission_id <id> - objective_id <id> - state <WORD> - created <0 or 1> - flags=A|B|`
     mission_id: str
     objective_id: str
     state: str                      # as printed: MISSION_OBJECTIVE_STATE_INPROGRESS, ..._COMPLETED [seen]
     flags: tuple = ()               # the words of `flags=`, at most 8, each at most 40 characters
+    created: Optional[bool] = None  # T1138: is it new with this line (`created 1`)? None where the line does not say
 
 
 @_event("mission_ended_push")
@@ -1185,7 +1186,7 @@ def _h_end_mission(rec, base):
 # upper case and underscores. Neither pattern reads anything else of the line.
 OBJECTIVE_PUSH_RE = re.compile(
     r"^Received ObjectiveUpserted push message for: mission_id ([0-9A-Fa-f-]{1,40}) - "
-    r"objective_id (\S{1,200}) - state ([A-Z0-9_]{1,80})\b(?: - .{0,300}?\bflags=(\S{0,800}))?")
+    r"objective_id (\S{1,200}) - state ([A-Z0-9_]{1,80})\b(?: - created ([01])\b)?(?: - .{0,300}?\bflags=(\S{0,800}))?")
 MISSION_PUSH_RE = re.compile(
     r"^Received MissionEnded push message for: mission_id ([0-9A-Fa-f-]{1,40}) - mission_state ([A-Z0-9_]{1,80})\b")
 MAX_FLAGS = 8               # flag words kept from one line (the most seen is 5)
@@ -1196,8 +1197,8 @@ def _h_objective_push(rec, base):
     m = OBJECTIVE_PUSH_RE.match(rec.text)
     if not m:
         raise ValueError("objective push of another shape")     # unreadable, counted
-    words = [w[:MAX_FLAG] for w in (m.group(4) or "").split("|") if w][:MAX_FLAGS]
-    return ObjectiveUpserted(*base, m.group(1), m.group(2), m.group(3), tuple(words))
+    words = [w[:MAX_FLAG] for w in (m.group(5) or "").split("|") if w][:MAX_FLAGS]
+    return ObjectiveUpserted(*base, m.group(1), m.group(2), m.group(3), tuple(words), None if m.group(4) is None else m.group(4) == "1")
 
 
 def _h_mission_push(rec, base):

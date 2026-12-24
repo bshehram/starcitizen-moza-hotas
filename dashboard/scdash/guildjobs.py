@@ -15,6 +15,7 @@ Pure: it reads no clock and no file.
 import math
 
 from . import daylight
+from . import killtargets
 from .catalog import TableError, encode
 
 PREFIX = "CB_MG_"                                            # how a guild job's record name starts
@@ -166,8 +167,8 @@ def _site_of(sites, c, o):
 
 def job_sites(sites, c, large=None):
     """[(a site, is the user's work there now)] of a contract, at most MAX_SITES (R2). Its sites are its map markers' (all of
-    them are written when the job is taken), then those its objectives name. Its own objective, "Go to ...", opens a
-    site and is complete on arrival; each other objective done ends the work at the site reached last before it. First
+    them are written when the job is taken), then those its objectives name. Its own objective, "Go to ..." or "<name> Located
+    at ...", opens a site and is complete on arrival; each other objective done ends the work at the site reached last before it. First
     the sites reached, the last one first, then the open ones in the markers' order, the one the view's large line names
     before them (`large`, that objective: by its marker, else by its words); with none of either the last one."""
     found = []
@@ -183,8 +184,8 @@ def job_sites(sites, c, large=None):
         s = _told(sites, o)
         if s is not None and all(x.site is not s for x in found):
             found.append(_At(s, o["state"] == "active", reached))
-        if reached is not None and not text.casefold().startswith(TRAVEL):
-            worked.append(reached)
+        if not text.casefold().startswith(TRAVEL) and not killtargets.LOCATED_RE.match(text):
+            worked += (o.get("_before") or []) + ([reached] if reached is not None else [])
     for t in sorted(worked):
         last = max((x for x in found if x.reached is not None and not x.over and x.reached <= t), key=lambda x: x.reached, default=None)
         if last is not None:
@@ -230,15 +231,35 @@ def _site_out(table, job, c, s, at):
     return out, step
 
 
-def _job_out(table, job, c, on, named):
+def _missing(table, found):
+    """The words on a target the server did not make (T1138), from `killtargets.Targets.missing`: {"level", "say", "do"}, or None."""
+    if found is None:
+        return None
+    level, who = found[0], found[1] or "The target"
+    if level == "firm":
+        return {"level": level, "say": who + " never spawned", "do": " ".join(["Drop this job."] + ([table["drop"]] if table["drop"] else []))}
+    return {"level": level, "say": "No sign of %s yet" % (found[1] or "the target"),
+            "do": "The server has not made this target. It may still come: wait before you fly."}
+
+
+def _judged_at(ctx):
+    """The time a wait is judged at (T1138): now while the game runs and its log is read to the end, else its last line's, so
+    that no wait runs out in a log half read or after a crash."""
+    return ctx.now if ctx.f.live and ctx.caught_up else min(ctx.now, ctx.state.session["last_t"] or ctx.now)
+
+
+def _job_out(table, job, c, on, named, missing=None):
     rows = [_site_out(table, job, c, s, at) for s, at in on]
     first, step = rows[0]
-    plan, (cid, title) = step["plan"] if step else [], named(c)
+    plan, rule, (cid, title) = step["plan"] if step else [], step and step["rule"], named(c)
+    take, why = job and job["take"], job and job["why"]
     if first["rate"] == "red":                               # a site to leave: how to work the job's other sites is no help there
         plan, first["note"] = [table["drop"]] if table["drop"] else [], None
-    return {"contract": cid, "id": job and job["id"], "name": job["name"] if job else title, "take": job and job["take"],
-            "prize": job and job["prize"], "why": job and job["why"], "step": step and step["kind"],
-            "rule": step and step["rule"], "plan": plan, "sites": [r for r, _ in rows]}
+    if missing and missing["level"] == "firm":               # nothing is left to do at any site; `missing` has the word on dropping
+        take, why, rule, plan, first["note"] = "leave", None, None, [], None
+    return {"contract": cid, "id": job and job["id"], "name": job["name"] if job else title, "take": take,
+            "prize": job and job["prize"], "why": why, "step": step and step["kind"],
+            "rule": rule, "plan": plan, "missing": missing, "sites": [r for r, _ in rows]}
 
 
 def _hall(ctx, sites, table, held):
@@ -288,7 +309,13 @@ def block(ctx, hint, named, large):
     hall = _hall(ctx, sites, table, {job["id"] for _, job in mine if job})
     if not jobs and hall is None:
         return None, None
-    out, until = [_job_out(table, job, c, on, named) for c, job, on in jobs[:MAX_JOBS]], []
+    out, until, at = [], [], _judged_at(ctx)
+    for c, job, on in jobs[:MAX_JOBS]:
+        kill = c["_kill"]
+        out.append(_job_out(table, job, c, on, named, _missing(table, kill and kill.missing(at))))
+        due = kill and kill.due(at)
+        if due and at == ctx.now:                            # with the clock held a wait ends at the log's next line
+            until.append(math.ceil(due * 1000))
     for x, (_, _, on) in zip(out, jobs):
         for r, (s, _) in zip(x["sites"], on):
             lit, holds = _light(ctx, sites, s, hint if isinstance(hint, dict) else {})

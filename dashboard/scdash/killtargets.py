@@ -1,0 +1,184 @@
+"""Was the target of a guild's kill job ever made? (task T1138)
+
+On Dec 23, 2026 the server never made the last target of a Clear the Board; the user flew there twice, lost 35 minutes and a
+ship, and nothing on any screen said so [told]. The log had it. A target is a *step* of the job, an objective of its own,
+"Neutralize <name>", in the lines of that day and the one before [seen: 18 targets of 16 jobs, build 13468618]:
+
+- **It is made hidden.** `ObjectiveUpserted ... created 1 - flags=Hidden|HiddenInUI|ShowInLog|` comes when the server makes the target.
+  Where a computer names the target, the job goes into a new phase, a second push with the flag `OverallPhase`, and the notice
+  "<name> Located at <site>" (or "Go to <site>") comes in the same hundredth of a second; the step 0.6 to 1.5 s later, 5 of 5. Where the
+  accept names it, 0.3 s to 7 minutes later: there the step's absence says nothing before the user is at the site.
+- **It is shown on arrival.** With the notice that the place is reached, "Objective Complete: ...", comes the step without
+  `Hidden`, and "New Objective: Neutralize <name>": 0 to 0.7 s later, 13 of 13 targets reached.
+
+The one that was never made had neither, through two arrivals. So two answers, each gone the moment the step comes:
+
+- `soft`: a computer named the target SOFT_S ago and no step was made;
+- `firm`: the user reached its site FIRM_S ago and there is no step.
+
+**What the log cannot settle has no answer:** a step that was made and is not shown (never seen; the target is there); "Go to ..." in
+a job whose record says a computer must find the target, for that may be the computer's own site; a target named in a log
+before this one (a job kept through a crash), for its step may have been made there; a server left while the time ran.
+
+`Targets` follows one contract and is fed by the state (`c["_kill"]`), in the log's own times. It reads no clock: `missing(now)` and
+`due(now)` are asked by `guildjobs.block`.
+"""
+import re
+
+SOFT_S = 15.0        # after a computer named it: the steps came in 0.6 to 1.5 s [seen: 5 of 5, Dec 22 and 23, 2026]
+FIRM_S = 10.0        # after its site was reached: they came in 0 to 0.7 s [seen: 13 of 13, the same days]
+PHASE_S = 1.0        # a place named this soon after a new phase was named by the computer: 0.01 s at most [seen: 5 of 5]
+KEPT_S = 5.0         # a job announced this soon after the user came into the world was taken before: 0.5 s [seen: 2 of 2, Dec 9 and 10,
+                     # 2026]; the soonest one taken by hand came after 30 s [seen: 157 logs]
+MAX_TARGETS = 8      # remembered per contract; the most seen is 2
+MAX_IDS = 256        # objectives' ids remembered per contract; the most seen is 16
+
+RECORD_RE = re.compile(r"CB_MG_[A-Z]_[A-Za-z]+_([A-Za-z_-]*KillHVT[A-Za-z_]*)_[A-Z]{1,2}")     # the 16 records [game, 5.0.205.33738]
+LOCATED_RE = re.compile(r"(.{1,80}?) located at .", re.I)      # "Clement Glidewell Located at Moraine Farm of Dedication"
+KILL_RE = re.compile(r"neutralize (.{1,80})", re.I)
+GO_TO = "go to "
+ONE_COMPUTER = "Locate-KillHVT"      # one computer, then the target: after its phase "Go to ..." is the target's site [seen: Track Down]
+PHASE, HIDDEN, LOGGED = "OverallPhase", "Hidden", "ShowInLog"
+ACTIVE, COMPLETE = "active", "complete"
+
+
+def of(record, kept=False):
+    """A `Targets` for a contract's record name, or None where it is no guild job with a target to kill. `kept`: the job was
+    taken in another log."""
+    m = RECORD_RE.fullmatch(record or "")
+    return Targets(m.group(1), kept) if m else None
+
+
+class Target:
+    """One place where a target is said to be. `ids`: its objective's, a new one after each respawn. `asked`: when a computer named it,
+    in this log. `at`: when the user reached it. `step`: the id of its kill step, once there is one. `here`: was it named in this log?"""
+    __slots__ = ("ids", "text", "name", "asked", "at", "step", "here")
+
+    def __init__(self, text, name, asked, here):
+        self.ids, self.text, self.name, self.asked, self.here = set(), text, name, asked, here
+        self.at = self.step = None
+
+
+class Targets:
+    __slots__ = ("shape", "kept", "rows", "steps", "hidden", "others", "phase")
+
+    def __init__(self, shape, kept=False):
+        self.shape, self.kept, self.rows = shape, kept, []
+        self.steps = {}              # each kill step's id: is it shown?
+        self.hidden = set()          # those that were made hidden, as no other objective is [seen]: they are steps whatever their words
+        self.others = set()          # objectives a notice gave other words: a computer's is pushed as a shown step is
+        self.phase = None            # when the job last went into a new phase, in this log
+
+    # ---------------------------------------------------------------- what the log says
+
+    def pushed(self, objective_id, flags, created, done, t):
+        """An `ObjectiveUpserted` line; `done`: it says completed."""
+        if PHASE in flags:
+            if created and not done:
+                self.phase = t
+        elif done:
+            if self._row_of(objective_id):
+                self._step(objective_id, True)
+            elif self.steps.pop(objective_id, None) is not None:
+                self.others.add(objective_id)            # over, and nobody knows whose: it speaks for no other target
+        elif LOGGED in flags and objective_id not in self.others and (objective_id in self.steps or len(self.steps) < MAX_IDS):
+            if HIDDEN in flags:
+                self.hidden.add(objective_id)
+            self._step(objective_id, HIDDEN not in flags)
+
+    def told(self, state, text, objective_id, t):
+        """An objective's notice: `state` as the contract keeps it (active, complete, failed, withdrawn)."""
+        text, objective_id = text.strip(), objective_id or None
+        kill = KILL_RE.fullmatch(text)
+        if kill or objective_id in self.hidden:
+            if state in (ACTIVE, COMPLETE) and objective_id and (objective_id in self.steps or len(self.steps) < MAX_IDS):
+                self._step(objective_id, True, kill and kill.group(1))
+            return
+        located = LOCATED_RE.match(text)
+        if not located and not self._goes_to_target(text):
+            if len(self.others) < MAX_IDS:
+                self.others.add(objective_id)
+            self.steps.pop(objective_id, None)
+            row = self._row_of(objective_id)
+            if row:
+                row.step = None
+            return
+        row = next((r for r in self.rows if objective_id in r.ids or r.text == text), None)
+        if state not in (ACTIVE, COMPLETE):              # someone else did it, or the game took it back
+            if row:
+                self.rows.remove(row)
+                self.steps.pop(row.step, None)
+            return
+        if row is None:
+            named = state == ACTIVE and self.phase is not None and 0 <= t - self.phase <= PHASE_S
+            row = Target(text, located and located.group(1), t if named else None, named or not (self.kept or located))
+            self.rows.append(row)
+            del self.rows[:-MAX_TARGETS]
+        if objective_id and len(row.ids) < MAX_IDS:
+            row.ids.add(objective_id)
+        if state == ACTIVE:
+            if row.at is not None and t < row.at + FIRM_S:
+                row.at = None                            # to be reached again, before its time was up
+        elif row.at is None:
+            row.at = t
+            if row.step is None:                         # its step can be shown a few ms before this [seen: Dec 23, 5:20 PM]
+                row.step = next((i for i, shown in self.steps.items() if shown and not self._row_of(i)), None)
+
+    def cut(self, t):
+        """The user left the server at `t`: what was still being waited for would have come from there."""
+        for r in self.rows:
+            if r.at is not None and t < r.at + FIRM_S:
+                r.at = None
+            if r.asked is not None and t < r.asked + SOFT_S:
+                r.asked = None
+
+    def _goes_to_target(self, text):
+        if not text.casefold().startswith(GO_TO):
+            return False
+        return "Locate" not in self.shape or (self.shape == ONE_COMPUTER and self.phase is not None)
+
+    def _row_of(self, step):
+        return next((r for r in self.rows if step is not None and r.step == step), None)
+
+    def _step(self, step, shown, name=None):
+        """A kill step was made or shown: whose? The one of its name; else the one it already is of; else a shown one is of the
+        site reached last, or of the only target there is, and a hidden one of the target a computer named last."""
+        self.steps[step] = shown = shown or self.steps.get(step, False)
+        row = self._row_of(step)
+        named = next((r for r in self.rows if r.name and r.name.casefold() == name.casefold()), None) if name else None
+        if named is not None and named is not row:
+            if row:
+                row.step = None
+            row = named
+        if row is None:
+            free = [r for r in self.rows if r.step is None]
+            if shown:
+                there = [r for r in free if r.at is not None]
+                row = max(there, key=lambda r: r.at) if there else free[0] if len(self.rows) == 1 and free else None
+            else:
+                row = next((r for r in reversed(free) if r.asked is not None), None)
+        if row is not None:
+            row.step = step
+
+    # ---------------------------------------------------------------- what follows from it
+
+    def missing(self, now):
+        """("firm" or "soft", the target's name or None) of a target that was not made, at `now`; None with none, or where the log
+        does not settle it. A step nobody owns yet may be the one of a target whose site was not reached."""
+        waiting, soft = [r for r in self.rows if r.step is None], None
+        spare = sum(1 for i in self.steps if not self._row_of(i))
+        for r in waiting:
+            if not r.here:
+                continue
+            if r.at is not None and now >= r.at + FIRM_S:
+                if spare <= sum(1 for o in waiting if o.at is None):
+                    return "firm", r.name
+            elif r.asked is not None and now >= r.asked + SOFT_S and not spare:
+                soft = "soft", r.name
+        return soft
+
+    def due(self, now):
+        """When `missing` may next answer something else with no new line in the log, or None."""
+        ends = [x for r in self.rows if r.step is None and r.here
+                for x in (r.at is not None and r.at + FIRM_S, r.asked is not None and r.asked + SOFT_S) if x and x > now]
+        return min(ends, default=None)

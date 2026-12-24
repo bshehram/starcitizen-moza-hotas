@@ -128,7 +128,9 @@ class TheTwoEvents(unittest.TestCase):
         self.assertEqual((ev.mission_id, ev.objective_id, ev.state, ev.flags),
                          (MID, OBJ, "MISSION_OBJECTIVE_STATE_INPROGRESS", ("Hidden", "HiddenInUI", "SilentUpdates")))
         self.assertEqual({f.name for f in fields(ev)}, {"session", "offset", "t", "mission_id", "objective_id",
-                                                        "state", "flags"})
+                                                        "state", "flags", "created"})
+        self.assertEqual([self.parse(line.replace("created 0", x))[0].created for line in [push(10, "MISSION_OBJECTIVE_STATE_INPROGRESS")]
+                          for x in ("created 0", "created 1", "created x")], [False, True, None])
 
     def test_flags_bounded(self):
         many = "|".join("Flag%02d" % i for i in range(12)) + "|" + "X" * 70 + "||"

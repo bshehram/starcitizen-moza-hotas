@@ -169,7 +169,7 @@ class TheSitesOfAJob(unittest.TestCase):
         self.assertEqual(got, {
             "jobs": [{"contract": "e0000001-0000-4000-8000-000000000001", "id": "crash-the-party", "name": "Crash the Party",
                       "take": "yes", "prize": "Demeco LMG", "why": None, "step": "target", "rule": "Rule of target",
-                      "plan": ["target 1", "target 2", "target 3", "target 4"],
+                      "plan": ["target 1", "target 2", "target 3", "target 4"], "missing": None,
                       "sites": [{"place": place, "name": name, "sub": "Last County · Forest", "at": False, "rate": "green",
                                  "turrets": [["FOS-M3", 1], ["FOS-M1", 1]], "generators": 0, "open": n, "note": None,
                                  **lit(place, utc("23T20:13:39"))}

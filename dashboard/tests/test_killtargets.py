@@ -1,0 +1,363 @@
+"""T1138: the dashboard says it when a guild's kill target was never made (`scdash/killtargets.py`, a job's `missing`).
+
+`samples/guild/never_made.log` is one Clear the Board of Dec 23, 2026 (build 13486822), cut with `sanitize.py`: Clement Glidewell, who
+was there, and Rashad Arrieta, whom the server never made; every id in it is invented. The other lines are invented, in the real
+lines' shape. The times are the log's, in UTC. Run:
+    python -m unittest discover -s dashboard/tests -p "test_killtargets.py"
+"""
+import json
+import unittest
+
+import test_guildjobs as G
+import test_place_numbers as tp
+from scdash import board, killtargets
+from scdash.state import State
+
+td, JOB, OTHER = G.td, G.JOBS[0], G.JOBS[1]
+STOP, CRASH = "CB_MG_R_Eckhart_KillHVT_M", "CB_MG_R_Eckhart_MultiKillHVT_M"
+TRACK, CLEAR = "CB_MG_L_Eckhart_Locate-KillHVT_E", "CB_MG_R_Eckhart_LocateMultiChain-KillHVT_Multi_M"
+FORT, DEPOT, LAB, DIG = "liberated-fort-elias", "moraine-depot-of-dedication-vi", "crashcourse-s-growlab", "moraine-dig-site-of-loyalty-ix"
+MADE = "Hidden|HiddenInUI|ShowInLog|"                         # the flags of a step as it is made, shown, and of a phase, as logged
+SHOWN, PHASE = "ShowInLog|", "Hidden|HiddenInUI|SilentUpdates|IgnoredForInheritedVisibility|OverallPhase|"
+COMPUTER = "ShowInLog|DisplayMarkerDistance|AutoAddNewPlayers|"
+ARRIETA, GLIDEWELL = "Rashad Arrieta", "Clement Glidewell"
+SOFT, FIRM = ("soft", "No sign of Rashad Arrieta yet"), ("firm", "Rashad Arrieta never spawned")
+
+
+def build(state, now, caught_up=True, game=True):
+    got = board.build(state, None, None, now, game, td.PST, hints={"caught_up": caught_up})
+    assert not got["problems"], got["problems"]
+    return got
+
+
+def word(got, job=0):
+    """(level, say) of a job in a payload, or None."""
+    g = got["guild"]
+    m = g["jobs"][job]["missing"] if g and len(g["jobs"]) > job else None
+    return m and (m["level"], m["say"])
+
+
+def replay(name, after=3600.0):
+    """[(the time, the word)] at each change of a sample's word, as the service sees it: the board is built after each line, and
+    with no new line only when `next_change_ms` says so; `after`: for how long past the last line."""
+    s, state, out, was = G.Sample(name), State(names=tp.NAMES, ref=G.REF), [], None
+    for i, ev in enumerate(s.events):
+        state.apply(ev)
+        t, end = ev.t, s.events[i + 1].t if i + 1 < len(s.events) else ev.t + after
+        while t < end or t == ev.t:
+            got = build(state, t)
+            if word(got) != was:
+                was = word(got)
+                out.append((round(t, 2), was))
+            t = max(got["next_change_ms"] / 1000.0, t + 0.001)
+    return out
+
+
+class Log(G.Log):
+    """A job whose lines this file writes. Every method takes the second in the session; `word` builds the board there."""
+
+    def push(self, t, objective, flags, created=0, state="INPROGRESS", mission=JOB):
+        return self.line(t, "[Notice] <ObjectiveUpserted> Received ObjectiveUpserted push message for: mission_id %s - objective_id %s - state "
+                            "MISSION_OBJECTIVE_STATE_%s - created %d - flags=%s [Team_GameServices][Missions]" % (mission, objective, state, created, flags))
+
+    def new(self, t, text, objective, mission=JOB):
+        return self.notice(t, "New Objective: " + text, mission, objective)
+
+    def named(self, t, text="Rashad Arrieta Located at Crashcourse's Growlab", objective="p1", place=LAB, contract=CLEAR, n=1, created=1):
+        """What a computer done writes: a new phase, the place's marker, its notice."""
+        self.push(t, "phase_%d" % n, PHASE, created)
+        self.mark(t + .001, JOB, contract, place, objective)
+        return self.new(t + .01, text, objective)
+
+    def word(self, t, job=0, **kw):
+        return word(build(self.state, self.state.session["start"] + t, **kw), job)
+
+    def next(self, t):
+        """The second of the next change with no new line."""
+        return build(self.state, self.state.session["start"] + t)["next_change_ms"] / 1000.0 - self.state.session["start"]
+
+
+def chain(contract=CLEAR):
+    """A job that needs a computer first, its computer's site reached and the computer found."""
+    log = Log()
+    log.take(20, JOB, contract, "Clear the Board", DIG)
+    log.new(21, "Go to " + G.LOYALTY, "o0")
+    log.done(40, JOB, "Go to " + G.LOYALTY, "o0")
+    log.push(40.3, "c1", COMPUTER, 1)
+    log.new(40.31, "Use Computer to Get Intel", "c1")
+    return log
+
+
+def accepted(contract=STOP, *places):
+    """A job whose targets the accept names."""
+    log = Log()
+    log.take(20, JOB, contract, "Put a Stop to A Miner", *(places or (FORT,)))
+    for i, p in enumerate(places or (FORT,)):
+        log.new(21 + i, "Go to " + G.SITES.by_place[p].name, "o%d" % i)
+    return log
+
+
+class TheRealLogs(unittest.TestCase):
+    def test_the_target_that_was_never_made(self):
+        """Dec 23: named at 7:38:11.77 PM, reached at 7:55:09.88, killed there, and again at 8:02:35; never a step."""
+        self.assertEqual(replay("never_made.log"), [(G.utc("24T03:38:26.780"), SOFT), (G.utc("24T03:55:19.880"), FIRM)])
+
+    def test_the_target_that_was_there(self):
+        """The first half of the same job, 7:02 to 7:34 PM: named, made 1.5 s later, reached, dead. No word at any line, nor between them."""
+        self.assertEqual([x for x in replay("never_made.log") if x[0] < G.utc("24T03:38:11")], [])
+        kill = G.Sample("never_made.log").at("24T03:30:00").contracts["e0000001-0000-4000-8000-000000000001"]["_kill"]
+        self.assertEqual([(r.name, r.step in kill.hidden, r.at is not None) for r in kill.rows], [(GLIDEWELL, True, True)])
+
+    def test_the_jobs_of_the_other_samples(self):
+        for name in ("one_target.log", "two_steps.log", "two_targets.log"):
+            with self.subTest(name):
+                self.assertEqual(replay(name), [])
+
+    def test_the_panel_is_at_the_targets_own_site(self):
+        """The game's words put Arrieta at the computer's site; his marker stood 231 km from it. And the first computer's work is
+        over while the second one, with the same words, is not."""
+        s = G.Sample("never_made.log")
+        for at, sites in (("24T03:14:31", [("Moraine Farm of Dedication", True), ("Lulu's Lab", False)]),       # reached: he is there
+                          ("24T03:20:20", [("Lulu's Lab", False)]), ("24T03:36:00", [("Lulu's Lab", True)]),
+                          ("24T03:38:12", [("Warrior's Pride Bunk", False)]), ("24T03:55:20", [("Warrior's Pride Bunk", True)]),
+                          ("24T03:56:00", [("Warrior's Pride Bunk", False)])):                                 # named again after the respawn
+            with self.subTest(at):
+                self.assertEqual([(x["name"], x["at"]) for x in s.guild(at)["jobs"][0]["sites"]], sites)
+
+
+class NamedByAComputer(unittest.TestCase):
+    def test_the_soft_word_comes_by_the_clock_alone_and_goes_with_the_step(self):
+        log = chain()
+        log.named(100)
+        self.assertIsNone(log.word(100.02))
+        due = log.next(100.02)
+        self.assertAlmostEqual(due, 100.01 + killtargets.SOFT_S, delta=.02)
+        self.assertIsNone(log.word(due - .01))
+        self.assertEqual(log.word(due), SOFT)
+        self.assertEqual(log.word(due + 3000), SOFT)
+        log.push(due + 3600, "k1", MADE, 1)
+        self.assertIsNone(log.word(due + 3601))
+
+    def test_the_words(self):
+        log = chain()
+        log.named(100)
+        at = log.state.session["start"]
+        self.assertEqual(build(log.state, at + 120)["guild"]["jobs"][0]["missing"],
+                         {"level": "soft", "say": SOFT[1], "do": "The server has not made this target. It may still come: wait before you fly."})
+        log.done(200, JOB, "Rashad Arrieta Located at Crashcourse's Growlab", "p1")
+        job = build(log.state, at + 211)["guild"]["jobs"][0]
+        self.assertEqual(job["missing"], {"level": "firm", "say": FIRM[1], "do": "Drop this job. Dropping costs nothing."})
+        self.assertEqual((job["take"], job["rule"], job["plan"], job["sites"][0]["note"]), ("leave", None, [], None))
+
+    def test_a_step_made_in_time_and_two_targets_in_turn(self):
+        log = chain()
+        log.named(100, "Clement Glidewell Located at Crashcourse's Growlab")
+        log.push(101.5, "k1", MADE, 1)
+        self.assertIsNone(log.word(200))
+        log.named(300, "Rashad Arrieta Located at " + G.ELIAS, "p2", FORT, n=2)
+        self.assertEqual(log.word(320), SOFT)                                    # the first one's step is not his
+        log.push(321, "k2", MADE, 1)
+        self.assertIsNone(log.word(330))
+
+    def test_only_a_new_phase_is_a_computers_word(self):
+        """The same notice with no phase, or with an old phase pushed again, or long after one: nobody named him now."""
+        for why, kw in (("no phase", None), ("an old one", {"created": 0})):
+            with self.subTest(why):
+                log = chain()
+                if kw is None:
+                    log.mark(100, JOB, CLEAR, LAB, "p1")
+                    log.new(100, "Rashad Arrieta Located at Crashcourse's Growlab", "p1")
+                else:
+                    log.named(100, **kw)
+                self.assertIsNone(log.word(500))
+        log = chain()
+        log.push(100, "phase_1", PHASE, 1)
+        log.new(100 + killtargets.PHASE_S + 1, "Rashad Arrieta Located at Crashcourse's Growlab", "p1")
+        self.assertIsNone(log.word(500))
+
+    def test_go_to_is_the_target_only_after_the_phase_of_a_job_with_one_computer(self):
+        log = chain(TRACK)
+        self.assertIsNone(log.word(400))                                         # the computer's own site, reached at 40
+        log.named(500, "Go to Crashcourse's Growlab", contract=TRACK)
+        self.assertEqual(log.word(520), ("soft", "No sign of the target yet"))
+        log.done(600, JOB, "Go to Crashcourse's Growlab", "p1")
+        self.assertEqual(log.word(611), ("firm", "The target never spawned"))
+        for record in (CLEAR, "CB_MG_R_Eckhart_LocateChain-KillHVT_M", "CB_MG_G_Eckhart_Locate-KillHVT_Locked_H"):
+            with self.subTest(record):                                           # the next computer's site, as far as anyone knows
+                log = chain(record)
+                log.named(500, "Go to Crashcourse's Growlab", contract=record)
+                log.done(600, JOB, "Go to Crashcourse's Growlab", "p1")
+                self.assertIsNone(log.word(700))
+
+
+class NamedAtTheAccept(unittest.TestCase):
+    def test_no_word_before_the_site_is_reached(self):
+        """The step came up to 7 minutes after the accept."""
+        self.assertIsNone(accepted().word(4000))
+
+    def test_the_firm_word_comes_by_the_clock_alone_and_goes_with_the_step(self):
+        for why, late in (("the notice", lambda log, t: log.new(t, "Neutralize A Miner", "k1")),
+                          ("the push", lambda log, t: log.push(t, "k1", SHOWN)), ("made only now", lambda log, t: log.push(t, "k1", MADE, 1))):
+            with self.subTest(why):
+                log = accepted()
+                log.done(100, JOB, "Go to " + G.ELIAS, "o0")
+                due = log.next(100.5)
+                self.assertAlmostEqual(due, 100 + killtargets.FIRM_S, delta=.002)
+                self.assertIsNone(log.word(due - .01))
+                self.assertEqual(log.word(due), ("firm", "The target never spawned"))
+                late(log, due + 60)
+                self.assertIsNone(log.word(due + 61))
+
+    def test_reached_with_the_step(self):
+        """Its push a few ms before the arrival [seen: Dec 23, 5:20 PM], or its notice after it; made before in both."""
+        for before in (True, False):
+            log = accepted()
+            log.push(50, "k1", MADE, 1)
+            if before:
+                log.push(99.99, "k1", SHOWN)
+            log.done(100, JOB, "Go to " + G.ELIAS, "o0")
+            if not before:
+                log.new(100.3, "Neutralize A Miner", "k1")
+            self.assertIsNone(log.word(500))
+
+    def test_a_step_that_was_made_and_not_shown_is_not_settled(self):
+        log = accepted()
+        log.push(50, "k1", MADE, 1)
+        log.done(100, JOB, "Go to " + G.ELIAS, "o0")
+        self.assertIsNone(log.word(500))
+
+    def test_two_targets(self):
+        """One step made: at the first site reached it is not shown, so it is the other's. Two made: not settled."""
+        for made, want in ((1, "firm"), (2, None)):
+            with self.subTest(made=made):
+                log = accepted(CRASH, FORT, DEPOT)
+                for i in range(made):
+                    log.push(50 + i, "k%d" % i, MADE, 1)
+                log.done(100, JOB, "Go to " + G.ELIAS, "o0")
+                self.assertEqual((log.word(120) or [None])[0], want)
+        log = accepted(CRASH, FORT, DEPOT)
+        log.push(50, "k0", MADE, 1)
+        log.done(100, JOB, "Go to " + G.ELIAS, "o0")
+        log.done(300, JOB, "Go to " + G.DEDICATION, "o1")
+        log.new(300.2, "Neutralize The Other", "k0")
+        self.assertEqual(log.word(400)[0], "firm", "the second man is there; the first one never was")
+
+    def test_someone_else_did_it(self):
+        """The game takes the place back [seen: Dec 23, 9:39 AM]; the other man's site is judged for itself."""
+        log = accepted(CRASH, FORT, DEPOT)
+        log.push(50, "k0", MADE, 1)
+        log.push(51, "k1", MADE, 1)
+        log.push(90, "k0", "Hidden|ShowInLog|", state="COMPLETED")
+        log.notice(90, "Objective Withdrawn: Go to " + G.ELIAS, JOB, "o0")
+        self.assertIsNone(log.word(200))
+        log.done(300, JOB, "Go to " + G.DEDICATION, "o1")
+        self.assertIsNone(log.word(400), "his step was made")
+        log = accepted()
+        log.done(100, JOB, "Go to " + G.ELIAS, "o0")
+        log.over(105, JOB, "Complete")
+        self.assertIsNone(log.word(200))
+
+
+class ARespawn(unittest.TestCase):
+    def again(self, log, t, objective="p2"):
+        log.mark(t, JOB, CLEAR, LAB, objective)
+        log.notice(t, "Contract Accepted:  Clear the Board", JOB)
+        log.new(t, "Rashad Arrieta Located at Crashcourse's Growlab", objective)
+
+    def test_a_target_seen_before_it_is_not_missing_after_it(self):
+        log = chain()
+        log.named(100)
+        log.push(101, "k1", MADE, 1)
+        log.done(200, JOB, "Rashad Arrieta Located at Crashcourse's Growlab", "p1")
+        log.new(200.3, "Neutralize Rashad Arrieta", "k1")
+        self.again(log, 300)
+        log.done(400, JOB, "Rashad Arrieta Located at Crashcourse's Growlab", "p2")   # no notice of the step this time
+        self.assertIsNone(log.word(500))
+
+    def test_the_firm_word_stays(self):
+        log = chain()
+        log.named(100)
+        log.done(200, JOB, "Rashad Arrieta Located at Crashcourse's Growlab", "p1")
+        self.assertEqual(log.word(211), FIRM)
+        self.again(log, 300)
+        self.assertEqual(log.word(301), FIRM)
+        log.done(400, JOB, "Rashad Arrieta Located at Crashcourse's Growlab", "p2")
+        self.assertEqual(log.word(401), FIRM)
+
+    def test_a_wait_cut_short_starts_again(self):
+        log = accepted()
+        log.done(100, JOB, "Go to " + G.ELIAS, "o0")
+        log.new(105, "Go to " + G.ELIAS, "o7")
+        self.assertIsNone(log.word(200))
+        log.done(300, JOB, "Go to " + G.ELIAS, "o7")
+        self.assertIsNone(log.word(305))
+        self.assertEqual(log.word(310)[0], "firm")
+
+
+class WhatTheLogCannotSettle(unittest.TestCase):
+    def test_a_job_kept_from_another_log(self):
+        """Announced half a second after the user came into the world. What a computer names from then on is judged."""
+        log = Log()
+        came = log.state.session["in_game_since"] - log.state.session["start"]
+        log.mark(came + .4, JOB, STOP, FORT, "o0")
+        log.notice(came + .5, "Contract Accepted:  Put a Stop to A Miner", JOB)
+        log.new(came + .5, "Go to " + G.ELIAS, "o0")
+        log.done(100, JOB, "Go to " + G.ELIAS, "o0")
+        self.assertIsNone(log.word(200))
+        log = Log()
+        log.mark(came + .4, JOB, CLEAR, FORT, "o0")
+        log.notice(came + .5, "Contract Accepted:  Clear the Board", JOB)
+        log.new(came + .5, "Clement Glidewell Located at " + G.ELIAS, "o0")
+        log.done(100, JOB, "Clement Glidewell Located at " + G.ELIAS, "o0")
+        self.assertIsNone(log.word(200))
+        log.named(300)
+        self.assertEqual(log.word(320), SOFT)
+
+    def test_the_server_left_while_the_time_ran(self):
+        for why, end in (("another server", lambda log: log.line(105, "[Notice] <Join PU> address[0.0.0.0] port[1] shard[x] locationId[1] [Team_X]")),
+                         ("the menu", lambda log: log.line(105, "[Notice] <RequestFrontEnd> x"))):
+            for named in (True, False):
+                with self.subTest(why, named=named):
+                    log = chain() if named else accepted()
+                    if named:
+                        log.named(100)
+                    else:
+                        log.done(100, JOB, "Go to " + G.ELIAS, "o0")
+                    end(log)
+                    if why == "the menu":
+                        log.state._on_front_end(G.types.SimpleNamespace(t=log.state.session["start"] + 105, reason="OnLobbyPostGameUnload"))
+                    self.assertIsNone(log.word(300))
+
+    def test_no_wait_runs_out_in_a_log_half_read_or_after_a_crash(self):
+        """The time is then the last line's."""
+        for kw in ({"caught_up": False}, {"game": False}):
+            with self.subTest(**kw):
+                log = accepted()
+                log.done(100, JOB, "Go to " + G.ELIAS, "o0")
+                self.assertIsNone(log.word(500, **kw))
+                log.notice(130, "Entering Private Property", td.JOB_B)
+                self.assertEqual(log.word(500, **kw)[0], "firm")
+
+    def test_other_jobs(self):
+        for record in ("CFP_Pyro_RegionD_M_KillShip", "CB_MG_G_Hockrow_Sabotage_Generators_Single_H", "CB_MG_L_Eckhart_AttackOnAllFronts_VE", "", None):
+            self.assertIsNone(killtargets.of(record), record)
+        for shape in ("KillHVT", "MultiKillHVT", "Locate-KillHVT", "Locate_Locked-KillHVT", "LocateMultiChain-KillHVT_Multi", "KillHVT_Locked"):
+            self.assertEqual(killtargets.of("CB_MG_G_Eckhart_%s_VH" % shape).shape, shape)
+        table = json.loads((G.HERE.parent / "reference" / "contracts.json").read_text(encoding="utf-8"))
+        records = [r for r in table["contracts"] if "HVT" in r]
+        self.assertGreater(len(records), 10)
+        self.assertEqual([r for r in records if killtargets.of(r) is None], [], "every such record of the game's table")
+
+    def test_a_hostile_log_is_bounded(self):
+        k = killtargets.of(CRASH)
+        for i in range(2000):
+            k.pushed("k%d" % i, ("Hidden", "ShowInLog"), True, False, float(i))
+            k.told("active", "Go to Place %d" % i, "o%d" % i, float(i))
+            k.told("active", "Go to One Place", "x%d" % i, float(i))
+            k.told("active", "Read page %d" % i, "r%d" % i, float(i))
+        self.assertLessEqual(max(len(k.steps), len(k.hidden), len(k.others), *(len(r.ids) for r in k.rows)), killtargets.MAX_IDS)
+        self.assertLessEqual(len(k.rows), killtargets.MAX_TARGETS)
+
+
+if __name__ == "__main__":
+    unittest.main()
