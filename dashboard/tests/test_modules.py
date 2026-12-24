@@ -520,7 +520,8 @@ class Payloads(Case):
 
 
 # ---------------------------------------------------------------------------- the committed table
-OWN_SETS = {"Hephaestanite": ["Focus III", "Focus III"], "Taranite": ["Rieger-C3", "Rieger-C3"]}   # PG-38, Dec 21
+OWN_SETS = {"Hephaestanite": ["Focus III", "Focus III"], "Taranite": ["Rieger-C3", "Rieger-C3"],   # PG-38, Dec 21
+            "Copper": ["Focus III", "Focus III"], "Corundum": ["Focus III", "Focus III"]}          # and Dec 24
 
 class RealTable(unittest.TestCase):
     """`reference/mining.json` as stage R writes it (T544 PLAN 6.3, 5): read through `RefData` as the

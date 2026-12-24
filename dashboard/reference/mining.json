@@ -4,7 +4,7 @@
     "change": "13486822",
     "generated": "2026-12-24",
     "generator": "0c8a7e886351",
-    "inputs": "bda65d90c9ff",
+    "inputs": "1b7bbeafda81",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in mining.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",
@@ -79,7 +79,7 @@
     "default": ["Rieger-C3", "Focus III"],
     "harder": [["Rieger-C3", "Rieger-C3"], ["Overrun", "Deluge"], ["Surge", "Surge"]],
     "trip": {"modules": ["Overrun", "Deluge"], "under": 0.25},
-    "by_ore": {"Hephaestanite": ["Focus III", "Focus III"], "Taranite": ["Rieger-C3", "Rieger-C3"]},
+    "by_ore": {"Copper": ["Focus III", "Focus III"], "Corundum": ["Focus III", "Focus III"], "Hephaestanite": ["Focus III", "Focus III"], "Taranite": ["Rieger-C3", "Rieger-C3"]},
     "gadget": {"name": "Sabir", "record": "Mining_Gadget_SHIN_Sabir", "resistance": -50, "under": 0.25}
   },
   "tools": {
@@ -104,8 +104,8 @@
     "Borase": {"bare_reach": 10476, "computed": {"target_mass": 12000, "modules": ["Rieger-C3", "Focus III"]}, "gadget": null, "harder": [{"modules": ["Rieger-C3", "Rieger-C3"], "ratio": 1.32, "fire": null}, {"modules": ["Surge", "Surge"], "ratio": 2.36, "fire": ["Surge", "Surge"]}], "instability": 65, "mode": "ship", "resistance": 0.37, "rock": "MineableRock_AsteroidRare_Borase", "setup": {"modules": ["Rieger-C3", "Focus III"], "reach": 12440, "reach_active": null, "seconds": 33, "window_pct": 9.8, "fire": null}, "trip": false, "window_pct": 7.0},
     "Carinite": {"gadget": null, "mode": "hand", "modes": ["hand", "vehicle"], "setup": null},
     "Carinite (Pure)": {"gadget": null, "mode": "hand", "modes": ["hand", "ship"], "setup": null},
-    "Copper": {"bare_reach": 19500, "computed": {"target_mass": 12000, "modules": ["Rieger-C3", "Focus III"]}, "gadget": null, "harder": [{"modules": ["Rieger-C3", "Rieger-C3"], "ratio": 1.32, "fire": null}, {"modules": ["Surge", "Surge"], "ratio": 1.89, "fire": ["Surge", "Surge"]}], "instability": 31, "mode": "ship", "resistance": 0.0, "rock": "MineableRock_AsteroidCommon_Copper", "setup": {"modules": ["Rieger-C3", "Focus III"], "reach": 23156, "reach_active": null, "seconds": 33, "window_pct": 19.4, "fire": null}, "trip": false, "window_pct": 14.0},
-    "Corundum": {"bare_reach": 17490, "computed": {"target_mass": 12000, "modules": ["Rieger-C3", "Focus III"]}, "gadget": null, "harder": [{"modules": ["Rieger-C3", "Rieger-C3"], "ratio": 1.32, "fire": null}, {"modules": ["Surge", "Surge"], "ratio": 1.96, "fire": ["Surge", "Surge"]}], "instability": 31, "mode": "ship", "resistance": 0.082, "rock": "MineableRock_AsteroidCommon_Corundum", "setup": {"modules": ["Rieger-C3", "Focus III"], "reach": 20769, "reach_active": null, "seconds": 33, "window_pct": 14.6, "fire": null}, "trip": false, "window_pct": 10.5},
+    "Copper": {"bare_reach": 19500, "computed": {"target_mass": 12000, "modules": ["Focus III", "Focus III"]}, "gadget": null, "harder": [{"modules": ["Rieger-C3", "Rieger-C3"], "ratio": 1.73, "fire": null}, {"modules": ["Surge", "Surge"], "ratio": 2.49, "fire": ["Surge", "Surge"]}], "instability": 31, "mode": "ship", "resistance": 0.0, "rock": "MineableRock_AsteroidCommon_Copper", "setup": {"modules": ["Focus III", "Focus III"], "reach": 17599, "reach_active": null, "seconds": 33, "window_pct": 27.4, "fire": null}, "trip": false, "window_pct": 14.0},
+    "Corundum": {"bare_reach": 17490, "computed": {"target_mass": 12000, "modules": ["Focus III", "Focus III"]}, "gadget": null, "harder": [{"modules": ["Rieger-C3", "Rieger-C3"], "ratio": 1.73, "fire": null}, {"modules": ["Surge", "Surge"], "ratio": 2.57, "fire": ["Surge", "Surge"]}], "instability": 31, "mode": "ship", "resistance": 0.082, "rock": "MineableRock_AsteroidCommon_Corundum", "setup": {"modules": ["Focus III", "Focus III"], "reach": 15785, "reach_active": null, "seconds": 33, "window_pct": 20.6, "fire": null}, "trip": false, "window_pct": 10.5},
     "Dolivine": {"gadget": null, "mode": "hand", "modes": ["hand"], "setup": null},
     "Feynmaline": {"gadget": null, "mode": "vehicle", "modes": ["vehicle"], "setup": null},
     "Glacosite": {"gadget": null, "mode": "vehicle", "modes": ["vehicle"], "setup": null},

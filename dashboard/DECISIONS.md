@@ -1727,6 +1727,7 @@ place and the rungs are measured against it by PG-28's rule (a rung only where i
 
 *Who:* the two sets, the user; the key, its rule against the trip set and the wording, Claude's. *Source:*
 `reference/mining.hand.json`; [`STATE.md`][state], "Mining modules"; `.claude/scbot/notes/T1089/` (git-ignored).
+*Added Dec 24:* **Copper and Corundum get two Focus III too.** *Who:* the user asked for the correct loadout for the two; this is the lead's recommendation **[inferred: the laser model, not yet tried on either]**. Copper's reach with Rieger-C3 + Focus III is the 23,156 that was too strong on Hephaestanite; with two Focus III it is 17,599 and Corundum's 15,785, both past the 13,267 that breaks Taranite, with the widest window. The first flight with them decides.
 
 **PG-39. Is it light on Nyx I: a word in the strip, a panel with a time line, all the halls (Dec 23; plan T1108).** Nyx I turns once in
 148.8 minutes, and the user's jobs there are on foot. *The user's picks, from pictures, Dec 23, 8:43 AM [told]:* the time line (a

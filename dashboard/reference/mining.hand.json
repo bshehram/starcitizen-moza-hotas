@@ -5,7 +5,9 @@
   "Mining_Laser_DRAK_Golem_S1": {"default": ["Rieger-C3", "Focus III"],
                                  "harder": [["Rieger-C3", "Rieger-C3"], ["Overrun", "Deluge"], ["Surge", "Surge"]],
                                  "trip": {"modules": ["Overrun", "Deluge"], "under": 0.25},
-                                 "by_ore": {"Hephaestanite": ["Focus III", "Focus III"],
+                                 "by_ore": {"Copper": ["Focus III", "Focus III"],
+                                            "Corundum": ["Focus III", "Focus III"],
+                                            "Hephaestanite": ["Focus III", "Focus III"],
                                             "Taranite": ["Rieger-C3", "Rieger-C3"]}}
  },
  "gadget": "Sabir",
