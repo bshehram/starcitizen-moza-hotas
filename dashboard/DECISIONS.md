@@ -42,7 +42,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-41
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-42
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-23 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
@@ -1776,6 +1776,18 @@ the steps came 0.6 to 1.5 s after a computer's word (5 of 5) and 0 to 0.7 s afte
 "spawned", the user's own word for it. *Kept silent on purpose:* what the log cannot settle (`scdash/killtargets.py`), among it a step that was made and
 is not shown on arrival, which was never seen. *Other givers* are left out: of their jobs to kill, board or destroy in 157 logs only CFP's KillShip jobs
 push such a hidden step, under other words ("Eliminate Target") **[seen]**; how those go was not looked into.
+
+**PG-42. A guild job goes in by air or on the ground, and its sites are rated by that (Dec 24; T1140, T1141).** *Why:* "the turrets dont
+shoot when you approach from the ground unless you start shooting from the ground vehicle" (the user, Dec 24) **[told]**; that a man on foot is not on a turret's
+radar is **[game]**; for a vehicle their word stands alone, and nothing of the way is flown yet. *What:* Chase Down and Generator Strike go on the ground in an Ursa
+Medivac out of the Liberator, the others stay with the M80, by the short guide (SC Guide, "Mercenary Guild strategy", which the lead had reworked that day). A job
+has a `way`; "Ursa" or "M80" stands small beside its name. On the ground no turret counts, not an M8: more than 10 guard spots outdoors or 4 indoors is "Leave", which keeps the twelve forts
+and the two depots out; a first site is "Go" with at most 3 outdoors, or on open land (desert, grass, mountains), else "Leave" (15 of 24 good); the target's site
+is "Go" on open land and "Harder" elsewhere (two and three); Generator Strike is "Go" at the same five, for one clear line of 150 m is enough there. By air nothing
+changed but the words at an M6: the ground way, or drop. The turrets' clock runs at a ground job only while the user is in a ship (`flying`; the lead, for turrets fire at one there as anywhere; a gravlev bike counts as a ship until it is seen to be spared); on foot and in a ground vehicle in its place stands "On the ground turrets hold fire: never
+shoot from the vehicle". PG-41 is the same at both ways. "Not flown yet" is said once, over the ground way in the highlights. *Ours, open to change:* the words;
+Chase Down's board names the nine sites to leave and not the fifteen to take, as the guide does, for fifteen long names in two columns are taller than the rest of the list's jobs; a red site's own reason (`red`). *Replaced:* PG-40's words for
+those two jobs (three sites from the air, a 3 km hover off the M6). *When the first run is flown:* the hand file's first ground line, and this entry's "not flown".
 
 ## 6. Settings: color, light look, layout
 

@@ -4383,6 +4383,9 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .gj__rate { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font: 600 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
 .gj__rate .i { flex: none; width: 1.05em; height: 1.05em; stroke-width: 2.4; }
 .gj__rate b { align-self: baseline; font-weight: inherit; }
+.gj__way { flex: none; padding: 0 .3em; border: var(--hair-2); color: var(--c-text-2); font: 600 var(--t-s)/1.25 var(--f-ui); font-stretch: var(--w-semi); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+:is(.gj__jn, .gj__open > .cap) > .gj__way { display: inline-block; margin-left: .5em; }
+.gj__jn > .gj__way { vertical-align: .12em; }
 .gj__prize { flex: none; color: var(--c-text-2); font-size: var(--t-s); white-space: nowrap; }
 .gj__prize b { font-weight: 600; color: var(--c-text); }
 .is-given { display: none; }                               /* a plan's line, or a hall's row, that made room for Vitals (freeFit) */
@@ -4450,6 +4453,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 
 /* ---- the board's list: the job on the left, its names by verdict on the right, one look down the jobs and one across */
 .gj__job { display: grid; grid-template-columns: 270px minmax(0, 1fr); column-gap: var(--s-4); padding: var(--s-2) 0; border-top: var(--hair-2); }
+.gj--hall:not(.gj--tight) .gj__job { grid-template-columns: 316px minmax(0, 1fr); }     /* the name in large type and its way on one line */
 .gj__jh { min-width: 0; }
 .gj__jn { margin: 0; font: 600 var(--t-xl)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
 .gj__job .gj__prize { white-space: normal; }
@@ -4470,6 +4474,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .gj__title { margin: 0; font: 600 var(--t-xl)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
 .gj--whole .day__close { margin-left: auto; }
 .gj__open { padding: var(--s-2) 0 var(--s-3); }
+.gj__open + .gj__open { padding-top: 0; }
 .gj__sizes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); margin: var(--s-2) 0; }
 .gj__size { padding: 6px var(--s-3); border: var(--hair-2); border-left: 3px solid var(--c-accent); }
 .gj .gj__size.is-red { border-left-color: var(--c-bad); color: inherit; }
