@@ -24,6 +24,7 @@ import os
 import time
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import browser_gate
@@ -35,6 +36,7 @@ import test_page_status as PS
 import test_views as TV
 import test_views_combat as TVC
 import test_views_tracker as TVT
+from scdash import refdata
 from scdash import views as VW
 
 FRAMES = tuple(BF.FRAMES)
@@ -116,6 +118,9 @@ def made():
     """The design's states: {name: (view, model, seated)}, every model made by `views` from an invented session."""
     undo = []
     holder = types.SimpleNamespace(addCleanup=lambda f, *a, **k: undo.append((f, a, k)))
+    prices = unittest.mock.patch.dict(os.environ, {refdata.PRICES_ENV: str(Path(__file__).with_name("no-prices.json"))})   # never this PC's own table: the pins are made without one
+    prices.start()
+    holder.addCleanup(prices.stop)
     import test_catalogs as TC
     try:
         ref, VR = TVT.tables(holder, pay=TC.PAY), TVT.VR
