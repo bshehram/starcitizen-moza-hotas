@@ -631,7 +631,7 @@ never moves `next_change_ms`; the light at the jobs' sites does, as `daylight`'s
 | `clock` | `{"in_ms", "fire_s", "late_s"}` or null: since when the user is on private property (the time of the game's notice "Entering Private Property"), and between which seconds the first shot came. Only with a job in `jobs`. The page counts by itself |
 | `hall` | `{"name", "jobs", "leave", "tip"}` or null: on foot at a guild hall (never while on private property, for the log can go on naming the hall the user flew from), the jobs worth taking (`take` "yes") in the table's order, less those held, each `{"id", "name", "prize", "what", "go", "harder", "leave"}` (the sites to take at the board: `go` a phrase, a list of names or null; `harder` a list of names; `leave` a phrase or null); the names of the jobs to leave; what to do with a bad site |
 
-A job is `{"contract", "id", "name", "take", "prize", "why", "step", "rule", "plan", "sites"}`. `contract` is the id as the job
+A job is `{"contract", "id", "name", "take", "prize", "why", "step", "rule", "plan", "missing", "sites"}`. `contract` is the id as the job
 views send it (`contract.id`); `id`, `name`, `take` ("yes", "ok" for standing, "leave"), `prize` and `why` (on a job to leave)
 are the table's row for the contract's record name, never for its title: two jobs are titled "Crash the Party". With no row
 `name` is the contract's title and the others are null. `step` is what its first site is for: `terminal`, `target`, `generators`
@@ -639,6 +639,13 @@ or `indoors`; `rule` one line, `plan` up to 5; where that first site is rated "r
 (`drop`) and the site's `note` null. A step is the job's one that takes the site's size; where two do, `terminal` until
 an objective with "Computer" in it is done, then the next. With no row for the job or the site `step` and `rule` are null and
 `plan` is `[]`.
+
+`missing` (T1138): null, or `{"level", "say", "do"}` for a kill target the server did not make, by the job's own lines in the log
+(`scdash/killtargets.py`, fed by the state as `c["_kill"]`, never output): `level` "soft", a computer named the target `SOFT_S` (15 s) ago and its
+kill step was not made; "firm", the user reached its site `FIRM_S` (10 s) ago and there is none. `say` and `do` are the words. With "firm" `take` is
+"leave", `why` and `rule` null, `plan` `[]` and the first site's `note` null, whatever the table says. Null again the moment the step comes, when the job ends,
+and wherever the log does not settle it. The end of a wait moves `next_change_ms`, so the word comes with no new line; while the log is not
+read to the end (`hints["caught_up"]`) or the game does not run, a wait is judged at the last line's time and moves nothing.
 
 A site is `{"place", "name", "sub", "at", "rate", "turrets", "generators", "open", "note"}` and the light there, `state`, `next`,
 `next_ms`, `then`, `then_ms` and `changes`, as a row of `daylight` has them and by the same clock (null, `changes` `[]`, where the
@@ -650,7 +657,7 @@ are null for a site the table does not have, which is not "none": the page says 
 
 **A job's sites:** all its map markers', which the log gives when the job is taken, then those only its objectives' words name
 (`daylight.Sites.told`); two in one place are one site, as the newest marker has it. A site is open until its own objective, "Go
-to ...", is done. Then `at` is true, the work is there, until another objective is done that is no "Go to" or "Return to": each
+to ..." or "<name> Located at ...", is done. Then `at` is true, the work is there, until another objective is done that is none of those and no "Return to": each
 of those ends the work at one site, the one reached last before it. First the sites with `at`, the last one reached at the top, then
 the open ones in the markers' order, but first the one of the objective in the view's large type (`views.current_objective`: by its
 marker, else by its words); at most 4; the ones done are left out, but the last one stays while nothing else is left.

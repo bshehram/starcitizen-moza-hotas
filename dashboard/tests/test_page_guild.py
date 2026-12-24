@@ -74,6 +74,20 @@ def two_steps():
     return log
 
 
+def lost(reached=False, log=None):
+    """T1138, Clear the Board: the computer found, a target named by it and never made; `reached`: his site too."""
+    log = (log or Log()).job(20, 0, CLEAR, "Clear the Board", BITER, done=[0])
+    log.notice(40, "New Objective: Use Computer to Get Intel", IDS[0], "o5")
+    log.done(41, IDS[0], "Use Computer to Get Intel", "o5")
+    log.line(42, "[Notice] <ObjectiveUpserted> Received ObjectiveUpserted push message for: mission_id %s - objective_id phase_1 - state "
+                 "MISSION_OBJECTIVE_STATE_INPROGRESS - created 1 - flags=Hidden|HiddenInUI|SilentUpdates|OverallPhase| [Team_X]" % IDS[0])
+    log.mark(42, IDS[0], CLEAR, SHINER, "o6")
+    log.notice(42, "New Objective: Rashad Arrieta Located at " + name(SHINER), IDS[0], "o6")
+    if reached:
+        log.done(100, IDS[0], "Rashad Arrieta Located at " + name(SHINER), "o6")
+    return log
+
+
 def at_hall(log):
     log.on_foot_at(100, td.W9_CODE)
     return log
@@ -96,6 +110,9 @@ SCENES = {
     "k-held": (lambda: at_hall(Log().job(20, 0, CRASH, "Crash the Party", SHINER, GLORY)), 200, "combat"),
     "j-hall-now": (lambda: at_hall(Log()), 200, "now"),
     "j-hall-contracts": (lambda: at_hall(Log()), 200, "contracts"),
+    "m-soft": (lost, 200, "combat"),
+    "m-firm": (lambda: lost(True), 200, "combat"),
+    "m-other": (lambda: lost(True).job(120, 1, CRASH, "Crash the Party", GLORY), 200, "combat"),
     "long": (lambda: Log().job(20, 1, CLEAR, "Clear the Board", "moraine-survey-site-of-fortitude-viii").job(60, 0, CRASH, "Crash the Party", LIVESEY, "liberated-construction-site-jeremiah"), 200, "combat"),
 }
 
@@ -110,7 +127,7 @@ def near(x, delta):
 def message(log, t, view, now, game=True):
     """{view, model, guild, daylight, where}: the real board's parts for a view, at `t` in the log, moved to the ms `now`."""
     at = log.state.session["start"] + t
-    got = board.build(log.state, None, None, at, game, td.PST)
+    got = board.build(log.state, None, None, at, game, td.PST, hints={"caught_up": True})
     assert not got["problems"], got["problems"]
     m = json.loads(json.dumps(F.VW.model(TVT.ctx_of(log.state, now=at), view, {"name": view}), default=str))
     m["controls"] = None
@@ -132,7 +149,9 @@ READ = r"""
   if (g) {
     const c = g.querySelector(".gj__clk"), l = g.querySelector(".gj__light");
     out.panel = { box: box(g), cap: tx(g.querySelector(".cap")), prize: tx(g.querySelector(".gj__prize")), buttons: all(g, "button").map(tx), trust: tx(g.querySelector(".day__trust")), name: tx(g.querySelector(".gj__n")), under: tx(g.querySelector(".gj__s")),
-      big: rate(g.querySelector(".gj__big")), this: tx(g.querySelector(".gj__this")), tur: tx(g.querySelector(".gj__t")), why: tx(g.querySelector(".gj__why")), rule: tx(g.querySelector(".gj__rule")),
+      big: rate(g.querySelector(".gj__big")), this: tx(g.querySelector(".gj__this")), tur: tx(g.querySelector(".gj__t")), why: tx(g.querySelector(".gj__why")),
+      words: all(g, ".gj__word").map((n) => [tx(n.querySelector(".gj__say1")), tx(n.querySelector(".gj__act")), n.querySelector("use").getAttribute("href").slice(3), n.classList[1]]),
+      first: g.querySelector(".day__h").nextElementSibling.className.split(" ")[0], rule: tx(g.querySelector(".gj__rule")),
       plan: all(g, ".gj__steps > li:not(.is-note)").map(tx), note: tx(g.querySelector(".is-note")), light: vis(l) && l.children.length ? [l.querySelector(".dm").getAttribute("class").slice(7), l.querySelector(".day__w").textContent, l.querySelector(".day__fig b").textContent] : null,
       clk: vis(c) ? { text: c.textContent, cls: c.className, icon: c.querySelector("use").getAttribute("href").slice(3), box: box(c), on: c.querySelectorAll(".gj__cells .is-on").length, cells: c.querySelectorAll(".gj__cells i").length } : null,
       rows: all(g, ".gj__row").map((r) => [rate(r.querySelector(".gj__rate")), tx(r.querySelector(".gj__rn")), tx(r.querySelector(".gj__rt")), tx(r.querySelector(".gj__lit"))]), more: tx(g.querySelector(".day__more")) };
@@ -155,7 +174,7 @@ READ = r"""
     small = Math.min(small, parseFloat(getComputedStyle(n).fontSize));
     if ((n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflowX !== "visible") || (getComputedStyle(n).webkitLineClamp !== "none" && n.scrollHeight > n.clientHeight + 2)) cutText.push(String(n.className || n.parentNode.className).split(" ")[0] + (n.closest("[title]") && n.closest("[title]").title.includes(n.textContent) ? "" : " NO TITLE"));
   }
-  for (const v of document.querySelectorAll(".gj__v, .gj__clk, .gj .day__h, .gj__row, .gj__jh, .gj .day__now, .gj__top, .gj__job, .gj__names, .gj-head")) {
+  for (const v of document.querySelectorAll(".gj__v, .gj__clk, .gj .day__h, .gj__row, .gj__jh, .gj .day__now, .gj__top, .gj__word, .gj__job, .gj__names, .gj-head")) {
     if (!vis(v)) continue;
     const k = Array.from(v.children).filter(vis).map((n) => n.getBoundingClientRect());
     for (let i = 1; i < k.length; i++) if (k[i].left < k[i - 1].right - 1 && k[i].top < k[i - 1].bottom - 2) bad.push("over " + v.textContent.slice(0, 40));
@@ -302,6 +321,58 @@ class ThePanel(_Guild):
         self.assertLess(got["keys"].index("dest"), got["keys"].index("gj"))
         self.assertLess(got["keys"].index("gj"), got["keys"].index("day"))
         self.sound(got)
+
+
+@F.NEEDS_EDGE
+class ATargetNeverMade(_Guild):
+    """T1138: the service's words on it are the panel's first line."""
+    SOFT = ["No sign of Rashad Arrieta yet", "The server has not made this target. It may still come: wait before you fly.", "warn", "is-yellow"]
+    FIRM = ["Rashad Arrieta never spawned", "Drop this job. " + TABLE["drop"], "stop", "is-red"]
+
+    def test_not_yet_sure(self):
+        got = self.scene("m-soft")
+        p = got["panel"]
+        self.assertEqual((p["words"], p["first"], p["name"], p["big"]), ([self.SOFT], "gj__word", "Shiner's Depot", GO))
+        self.assertEqual((p["rule"], got["free"][:1], got["over"]), (JOB["clear-the-board"]["steps"][1]["rule"], ["Vitals"], False), "the job goes on")
+        self.sound(got)
+        m = self.make("m-soft")
+        m["guild"]["jobs"][0]["missing"] = None                       # he came: the next message has no word
+        self.assertEqual((self.put(m, before=False)["panel"]["words"], self.js(READ)["panel"]["first"]), ([], "gj__body"))
+
+    def test_drop_the_job(self):
+        got = self.scene("m-firm")
+        p = got["panel"]
+        self.assertEqual((p["words"], p["first"], p["big"], p["this"]), ([self.FIRM], "gj__word", LEAVE, "this job"))
+        self.assertEqual((p["rule"], p["plan"], p["note"], got["over"]), (None, [], None, False), "nothing of how to work it")
+        self.sound(got)
+
+    def test_in_a_jump(self):
+        for scene, words in (("m-soft", self.SOFT), ("m-firm", self.FIRM)):
+            got = self.put(dict(self.make(scene), view="travel", model=copy.deepcopy(self.cases["travel"][1])), seat=True)
+            self.assertEqual((got["panel"]["words"], got["panel"]["first"], got["panel"]["cap"]), ([words], "gj__word", "Clear the Board"))
+            self.sound(got)
+
+    def test_another_job_than_the_views(self):
+        got = self.scene("m-other")
+        p = got["panel"]
+        self.assertEqual((p["words"], p["name"], p["big"]), ([["Clear the Board: " + self.FIRM[0]] + self.FIRM[1:]], name(GLORY), GO))
+        self.assertEqual([r[:2] for r in p["rows"]], [[LEAVE, "Shiner's Depot · Clear the Board"]])
+        self.sound(got)
+
+    def test_the_other_frames(self):
+        for f in ("P-on", "L-off", "L-on"):
+            self.frame(f)
+            for scene in ("m-soft", "m-firm"):
+                got = self.scene(scene)
+                self.assertEqual((len(got["panel"]["words"]), got["over"], got["bad"], got["small"] >= 18), (1, False, [], True), (f, scene))
+
+    def test_other_shapes_and_names_are_text(self):
+        for x in ("x", 3, [], {}, {"level": "maybe", "say": "x"}, {"level": "firm"}, {"level": "soft", "say": 3}):
+            got = self.scene("a-one", change=lambda m: m["guild"]["jobs"][0].update(missing=x))
+            self.assertEqual((got["panel"]["words"], got["panel"]["big"]), ([], GO), x)
+        got = self.scene("a-one", change=lambda m: m["guild"]["jobs"][0].update(missing={"level": "firm", "say": D.HOSTILE, "do": D.HOSTILE}))
+        self.assertEqual((got["panel"]["words"][0][:2], self.js("window.__pwned || null")), ([D.HOSTILE] * 2, None))
+        self.assertEqual([b for b in got["bad"] if b.startswith("past")], [])
 
 
 @F.NEEDS_EDGE
@@ -679,7 +750,7 @@ class InTheSource(unittest.TestCase):
 
 ALL, P = ("P-off", "P-on", "L-off", "L-on"), ("P-off",)
 VIEWS = [("a-one", ALL), ("b-4s", P), ("b-12s", P), ("b-61s", P), ("b-none", P), ("c-two", ALL), ("d-m8", ALL), ("e-leavejob", P), ("g-camp", P), ("h-nowords", P), ("h-note", P), ("i-two", P), ("i-three", P),
-         ("k-held", P), ("long", ("P-off", "L-off")), ("c-seat", P), ("c-travel", P), ("j-hall-now", ALL), ("j-hall-contracts", P), ("l-whole", ALL), ("l-layer", P)]
+         ("k-held", P), ("long", ("P-off", "L-off")), ("c-seat", P), ("c-travel", P), ("j-hall-now", ALL), ("j-hall-contracts", P), ("m-soft", ALL), ("m-firm", ALL), ("m-other", P), ("l-whole", ALL), ("l-layer", P)]
 
 
 @unittest.skipUnless(os.environ.get("GUILD_CAPTURES"), "set GUILD_CAPTURES to a folder to write the design's pictures")

@@ -1634,6 +1634,7 @@
        (gjWhole), in Contracts with nothing held: in play only whole and beside every row of the tracker's. Else they are a
        layer of the tables' kind ("guild", gjHome) behind the button in that view's head.
      - **The verdict** is one grammar in all three (gjRate): a shape and a word, never a color alone.
+     - **A target the server never made** (T1138, a job's `missing`): the panel's first line under its head (gjWord), the message's words.
      - **Time rebuilds nothing.** The block's data holds what stands still. The clock's line (gjClock), as tall in every state, and
        the light are written live from `gjNow` and `gjShown`.
      - **What gives way** (GJ_CUT): the readings first, but on foot the card's record line and the plan's lines go for Vitals (freeFit). */
@@ -1656,6 +1657,9 @@
     const p = dayPlace(x);
     return p && Object.assign(p, { rate: GJ_WORD[x.rate] ? x.rate : null, turrets: gjTurrets(x.turrets), open: Number.isInteger(x.open) && x.open >= 0 ? x.open : null, note: pkStr(x.note) });
   }
+  function gjMissing(x) {              // a target that was not made: `firm` (drop the job) or not yet sure
+    return roObj(x) && (x.level === "firm" || x.level === "soft") && pkStr(x.say) ? { firm: x.level === "firm", say: x.say, act: pkStr(x.do) } : null;
+  }
   function gjBoard(x) {                // what to take at the board, by verdict: a phrase, names, or null
     const names = (v) => { const xs = gjTexts(v, GJ_LIST); return xs.length ? xs : null; };
     return roObj(x) ? { go: pkStr(x.go) || names(x.go), harder: names(x.harder), leave: pkStr(x.leave) || names(x.leave) } : null;
@@ -1669,7 +1673,7 @@
     const secs = (x) => (num(x) && x >= 1 && x <= 30 ? Math.round(x) : null), fire = secs(c.fire_s) || secs(g.fire_s);
     const jobs = rows(g.jobs).slice(0, GJ_JOBS).map((j) => ({
       contract: pkStr(j.contract), name: pkStr(j.name), take: ["yes", "ok", "leave"].includes(j.take) ? j.take : null, prize: pkStr(j.prize), why: pkStr(j.why),
-      rule: pkStr(j.rule), plan: gjTexts(j.plan, GJ_LINES), sites: rows(j.sites).map(gjSite).filter(Boolean).slice(0, GJ_SITES) })).filter((j) => j.sites.length);
+      rule: pkStr(j.rule), plan: gjTexts(j.plan, GJ_LINES), missing: gjMissing(j.missing), sites: rows(j.sites).map(gjSite).filter(Boolean).slice(0, GJ_SITES) })).filter((j) => j.sites.length);
     const where = roObj(b.strip) && roObj(b.strip.where) ? b.strip.where.text : null;     // the log can go on naming a hall the user left
     gjNow = {
       jobs: jobs, more: num(g.more) && g.more > 0 ? Math.floor(g.more) : 0, fire: fire,
@@ -1690,6 +1694,10 @@
   const gjTip = (n) => { n.title = n.textContent; return n; };
   const gjPrize = (s) => (s ? h("p", "gj__prize", "Prize: ", h("b", "", s)) : null);
   const gjButton = () => dayButton("gj__all pbtn--quiet", null, "Guild jobs", gjOpen);
+  function gjWord(w) {                 // w: a job's `missing`, and `job`, its name where the panel is another job's
+    return h("div", "gj__word " + (w.firm ? "is-red" : "is-yellow"), icon(w.firm ? "stop" : "warn"),
+             h("p", "gj__say1", w.job ? w.job + ": " + w.say : w.say), w.act ? h("p", "gj__act", w.act) : null);
+  }
   function gjVerdict(j, s) {           // the largest words of the panel, and the turrets beside them
     const leave = j.take === "leave", big = !j.take || (!s.rate && !s.turrets) ? null : gjRate("gj__big", leave ? "red" : s.rate);
     return h("div", "gj__v" + ((s.turrets || []).length > 2 ? " gj__v--many" : ""), leave ? gjRate("gj__big", "red") : big,
@@ -1743,11 +1751,11 @@
   }
 
   // ---- the panel with a job held. Its drawing is this one function and the style sheet's "the job's panel"
-  /* d: { job, prize, take, rule, plan, sites (the first is the one at hand), more, day: the daylight's head or null, travel } */
+  /* d: { job, prize, take, rule, plan, words (gjWord's), sites (the first is the one at hand), more, day: the daylight's head or null, travel } */
   function gjPanel(d, live) {
-    const s = d.sites[0], rest = d.sites.slice(1);
+    const s = d.sites[0], rest = d.sites.slice(1), words = d.words.map(gjWord);
     if (d.travel) {                    // in a jump: a line a site, no clock and no plan yet
-      return cut(h("section", "", h("div", "day__h", gjTip(h("h2", "cap gj__cap", d.job)), gjPrize(d.prize), gjButton()),
+      return cut(h("section", "", h("div", "day__h", gjTip(h("h2", "cap gj__cap", d.job)), gjPrize(d.prize), gjButton()), words,
         d.take === "leave" && d.rule ? cut(h("p", "gj__why", d.rule), GJ_CUT.plan) : null, gjRows(d.sites, d.more, null, 0)), GJ_CUT.panel);
     }
     const day = d.day, trust = day ? h("p", "day__trust" + (day.trust.bad ? " day__trust--bad" : ""), day.trust.bad ? icon("warn") : null, h("span", "", day.trust.say)) : null;
@@ -1758,7 +1766,7 @@
     if (lead) live.push((now) => { if (dayNow && gjShown[0]) lead.put(gjShown[0], now, dayNow.turn, dayNow.unsure); });
     live.push(clock.put);
     const room = Math.max(1, GJ_LINES - Math.max(0, rest.length - 1));       // three lines, one less for each site past the second
-    return cut(h("section", "", head, h("div", "gj__body",
+    return cut(h("section", "", head, words, h("div", "gj__body",
       h("div", "gj__l", h("div", "gj__top", h("div", "gj__site", gjTip(h("p", "gj__n", s.name)), under ? gjTip(h("p", "gj__s", under)) : null, gjVerdict(d, s)),
                           lead ? h("div", "gj__light", ...lead.node.lastElementChild.childNodes) : h("div", "")), clock.node),
       h("div", "gj__r", gjPlan(d.rule, d.plan.slice(0, s.note ? room - 1 : room), s.note), gjRows(rest, d.more, live, 1)))), GJ_CUT.panel);
@@ -1831,6 +1839,7 @@
       gjShown = sites.map(([s]) => s);
       const leave = own.take === "leave", main = name === "combat" ? out[at("main")] : null;
       const d = { travel: !inJob, job: own.name, prize: own.prize, take: own.take, rule: leave ? own.why : own.rule, plan: own.plan, more: gjNow.more,
+                  words: [own].concat(jobs.filter((j) => j !== own)).filter((j) => j.missing).map((j) => Object.assign({ job: j === own ? null : j.name }, j.missing)),
                   sites: sites.map(([s, j, title]) => ({ name: s.name, sub: s.sub, rate: s.rate, turrets: s.turrets, open: s.open, note: s.note, take: j.take, job: title })),
                   day: inJob && dayNow ? { trust: dayNow.trust, ask: dayNow.ask, away: !dayNow.rows.length || dayNow.rows[0].why !== "here", all: dayNow.halls.length > 0 } : null };
       if (main && main.data && main.data.brief) out[at("main")] = Object.assign({}, main, { data: Object.assign({}, main.data, { brief: null }) });   // it says less than the panel

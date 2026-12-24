@@ -42,7 +42,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-40
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-41
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-23 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
@@ -1763,6 +1763,17 @@ where they fit whole beside them; with no game running, or no row in the tracker
 Everywhere else they are behind the head's "Guild jobs" button, which takes no height: for it the kinds of the held contracts go on two
 small lines in a narrow region. A site rated red says how to drop the job and nothing on how to work another site; the panel begins with
 the site the view's large line names.
+
+**PG-41. A kill target the server never made is said in "Job site", in two strengths (Dec 24; T1138).** On Dec 23 the last target of a
+Clear the Board was never made; the user flew there twice, lost 35 minutes and an M80 **[told]**, and the log had shown it. *Who:* the user, Dec 24, to
+the question whether the dashboard should warn of it: "Yes, build it". The panel's first line, never a box, a sound or another panel (PG-40): **soft**,
+amber with a triangle, "No sign of <name> yet", 15 s after a computer named a target whose kill step was not made; **firm**, red with an octagon, "<name>
+never spawned. Drop this job.", with the table's word on dropping, 10 s after its site was reached with no step. The job's verdict is then
+"Leave this job" and its plan goes, as at a site rated red. Each goes the moment the step comes. *Why these times:* of 18 targets of Dec 22 and 23
+the steps came 0.6 to 1.5 s after a computer's word (5 of 5) and 0 to 0.7 s after the arrival (13 of 13) **[seen]**. *Ours, open to change:* the words;
+"spawned", the user's own word for it. *Kept silent on purpose:* what the log cannot settle (`scdash/killtargets.py`), among it a step that was made and
+is not shown on arrival, which was never seen. *Other givers* are left out: of their jobs to kill, board or destroy in 157 logs only CFP's KillShip jobs
+push such a hidden step, under other words ("Eliminate Target") **[seen]**; how those go was not looked into.
 
 ## 6. Settings: color, light look, layout
 
