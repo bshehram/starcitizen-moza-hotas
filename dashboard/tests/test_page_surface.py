@@ -2,24 +2,46 @@
 town, Travel's towns for the picked ores.
 
 The models are `views`' own, from `test_surface.py`'s invented log lines and the committed tables; the page and its feed
-are `test_page_free.py`'s. Needs Edge on Windows. Run:
+are `test_page_free.py`'s. The price table is never this PC's own (T1139): a SELL line on each card decides what else stands,
+so the strip is checked with the invented table of the other page tests and with none. Needs Edge on Windows. Run:
     python -m unittest discover -s dashboard/tests -p "test_page_surface.py"
 """
 import copy
 import json
 import unittest
+from pathlib import Path
 
 import browser_gate
 import test_page_free as PF
 import test_surface as TS
 from scdash import views as VW
+from scdash.refdata import RefData
 
+# the price tables: as the service has one (invented figures), and a service without one
+PRICES, NO_PRICES = (RefData(prices=str(Path(__file__).with_name(n))) for n in ("prices_fixture.json", "no-prices.json"))
 # what stands in the view beside the ground strip and the free blocks: each block's height, and every unit the fit dropped
 STANDS = r"""(() => {
   const own = Array.from(document.getElementById('view-host').children).filter((n) => !n.matches('.grnd, .blk--free'));
   return { blocks: own.map((n) => [n.dataset.key, Math.round(n.getBoundingClientRect().height)]),
            cut: own.flatMap((n) => [n, ...n.querySelectorAll('.is-cut')]).filter((n) => n.classList.contains('is-cut')).map((n) => n.textContent.slice(0, 60)) };
 })()"""
+# the height the strip could have: what the view without it leaves, with the 8 px that its bottom padding may give (app.js
+# SNUG_PX) and the pixel overflows() lets pass; and what the strip needs, the gap under it included
+ROOM = r"""(() => {
+  const V = document.getElementById('view'), H = document.getElementById('view-host'), full = %d;
+  const foot = Math.max(...Array.from(H.children).filter((n) => n.getClientRects().length).map((n) => n.getBoundingClientRect().bottom));
+  return V.getBoundingClientRect().bottom - (full - 8) - foot + 1;
+})()"""
+NEEDS = r"""(() => {
+  const g = document.querySelector('.grnd'), was = g.classList.contains('is-cut');
+  g.classList.remove('is-cut');
+  const px = g.nextElementSibling.getBoundingClientRect().top - g.getBoundingClientRect().top;
+  g.classList.toggle('is-cut', was);
+  return px;
+})()"""
+PADDING = "(() => { const v = document.getElementById('view'), was = v.style.paddingBottom; v.style.paddingBottom = ''; const px = parseFloat(getComputedStyle(v).paddingBottom); v.style.paddingBottom = was; return px; })()"
+DRAWN = "!!document.querySelector('.grnd:not(.is-cut)')"
+PICKS = ((), ("Gold",), ("Copper", "Torite"), ("Copper", "Aluminum", "Gold"), ("Copper", "Torite", "Aluminum", "Gold", "Iron"))
 # every text drawn in `sel`: too small, past its box, or past the view's right edge
 BAD = r"""((sel) => {
   const v = document.getElementById('view').getBoundingClientRect(), bad = [];
@@ -53,12 +75,13 @@ class _Ground(PF._Page):
         super().setUpClass()
         cls.logs = logs()
 
-    def model(self, view, log, *ores):
+    def model(self, view, log, *ores, ref=PRICES, controls=False):
+        self.logs[log].state.ref = ref
         m = json.loads(json.dumps(VW.model(TS.context(self.logs[log], ores), view, {"name": view})))
-        return dict(m, controls=None, free=PF.free("flight", "doors"))
+        return dict(m, controls=m["controls"] if controls else None, free=PF.free("flight", "doors"))
 
     def draw(self, view, m):
-        self.show(view, m)
+        self.show(view, m, hands={"context": "none"} if m["controls"] else None)       # the controls drawn, or hidden as the user has them
         self.assertTrue(self.page.wait("document.getElementById('view-host').classList.contains('v--%s')" % view, 10))
         self.assertFalse(self.page.js("document.getElementById('view').classList.contains('is-over')"), "the view fits its region")
 
@@ -69,26 +92,57 @@ class _Ground(PF._Page):
 @PF.NEEDS_EDGE
 @browser_gate.real_browser
 class Mining(_Ground):
+    def two(self, ref, *ores):
+        """The view without the strip's data, then with it: what the rest draws both times, and the room it leaves."""
+        m = self.model("mining", "down", *ores, ref=ref)
+        self.draw("mining", {k: v for k, v in m.items() if k != "ground"})
+        before, room = self.page.js(STANDS), self.page.js(ROOM % self.page.js(PADDING))
+        self.draw("mining", m)
+        self.assertEqual(self.page.js(STANDS), before, "no block of the view's pays, none of its lines")
+        return m, room
+
     def test_the_strip_stands_first_and_costs_nothing(self):
-        for ores in ((), ("Gold",), ("Copper", "Torite"), ("Copper", "Torite", "Aluminum", "Gold", "Iron")):
-            with self.subTest(ores=ores):
-                m = self.model("mining", "down", *ores)
-                self.draw("mining", {k: v for k, v in m.items() if k != "ground"})
-                before = self.page.js(STANDS)
-                self.draw("mining", m)
-                self.assertEqual(self.page.js(STANDS), before, "no block of the view's pays, none of its lines")
-                self.assertEqual(self.page.js("Array.from(document.getElementById('view-host').children).slice(0, 3).map((n) => n.dataset.key)")[1], "ground")
-                # two picks keep their best spots, which stand since a long range wraps in the card (T1081): the strip, before
-                # every line of the cards in the order of giving way, pays for them
-                two = ores == ("Copper", "Torite")
-                self.assertEqual(self.page.js("document.querySelectorAll('.bsl:not(.is-cut)').length") > 0, two or ores == ("Gold",))
-                self.assertEqual(self.page.js("!!document.querySelector('.grnd:not(.is-cut)')"), not two)
-                if two:
-                    continue
-                self.assertIn("Ground near Baltz's Main SiteRocky Hold", self.page.js(TEXT % json.dumps(".grnd:not(.is-cut)")))
-                marked = self.page.js("Array.from(document.querySelectorAll('.grnd .scan__k--target')).map((n) => n.textContent)")
-                self.assertEqual(sorted(marked), sorted(o for o in ores if o not in ("Torite", "Iron")))
-                self.bad(".grnd, .grnd *")
+        """The user's frame. With prices the cards' SELL lines take the strip's room: with none picked, two or five."""
+        for ref, strip, spots in ((NO_PRICES, (1, 1, 0, 0, 1), (0, 1, 1, 0, 0)), (PRICES, (0, 1, 0, 0, 0), (0, 1, 0, 0, 0))):
+            for ores, drawn, listed in zip(PICKS, strip, spots):
+                with self.subTest(prices=ref is PRICES, ores=ores):
+                    m, _ = self.two(ref, *ores)
+                    self.assertEqual(any(o.get("sell") for o in m["ores"]), ref is PRICES, "the table this case is about")
+                    self.assertEqual(self.page.js("Array.from(document.getElementById('view-host').children).slice(0, 3).map((n) => n.dataset.key)")[1], "ground")
+                    self.assertEqual(self.page.js("document.querySelectorAll('.bsl:not(.is-cut)').length > 0"), bool(listed))
+                    self.assertEqual(self.page.js(DRAWN), bool(drawn))
+                    if not drawn:
+                        continue
+                    self.assertIn("Ground near Baltz's Main SiteRocky Hold", self.page.js(TEXT % json.dumps(".grnd:not(.is-cut)")))
+                    marked = self.page.js("Array.from(document.querySelectorAll('.grnd .scan__k--target')).map((n) => n.textContent)")
+                    self.assertEqual(sorted(marked), sorted(o for o in ores if o not in ("Torite", "Iron")))
+                    self.bad(".grnd, .grnd *")
+
+    def test_in_every_frame_it_costs_nothing_and_stands_where_it_fits(self):
+        """T1139: the strip came back before the readings list's foot and before the snug pass's SELL line, in their room."""
+        for frame in PF.FRAMES:
+            self.frame(frame)
+            for ref in (NO_PRICES, PRICES):
+                for ores in PICKS:
+                    with self.subTest(frame=frame, prices=ref is PRICES, ores=ores):
+                        _, room = self.two(ref, *ores)
+                        needs = self.page.js(NEEDS)
+                        if abs(needs - room) > 1:                # nearer than a pixel, the browser's rounding decides
+                            self.assertEqual(self.page.js(DRAWN), needs < room, "%.1f px for the strip, %.1f left" % (needs, room))
+
+    def test_with_the_controls_shown_only_their_text_pays(self):
+        """PG-14: they shrink before anything gives way. The strip takes that much and no more, or it is not drawn."""
+        for frame, ores, drawn in (("P-off", ("Gold",), True), ("P-off", ("Copper", "Torite"), True), ("L-off", ("Gold",), False), ("L-on", ("Copper", "Torite"), False)):
+            with self.subTest(frame=frame, ores=ores):
+                self.frame(frame)
+                m, got = self.model("mining", "down", *ores, controls=True), []
+                for x in ({k: v for k, v in m.items() if k != "ground"}, m):
+                    self.draw("mining", x)
+                    stands = self.page.js(STANDS)
+                    got.append((dict(stands["blocks"]).pop("ctl"), dict(stands, blocks=[b for b in stands["blocks"] if b[0] != "ctl"])))
+                self.assertEqual(got[1][1], got[0][1], "no other block pays, no line")
+                self.assertEqual(self.page.js(DRAWN), drawn)
+                (self.assertLess if drawn else self.assertEqual)(got[1][0], got[0][0], "the controls' height")
 
     def test_over_the_planet_the_long_words_stay_in_the_card(self):
         """The towns behind an ore's ground once ran past the card, and the view gave every other block up for it."""

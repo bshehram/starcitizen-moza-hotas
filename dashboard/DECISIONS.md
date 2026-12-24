@@ -1290,6 +1290,7 @@ the Designer's and the design review's recommendation (tasks T384, T385), open t
 18 px and asked whether that should be the floor everywhere: keep 12 px, the controls block only. With
 `page.controls` on "hide" (ST-11; the page's side, stage DX-P1, `511969a`) the block is not
 drawn at all. *Source:* `design/picks/PICKS.md` S1; tasks T384, T385.
+*Added Dec 24 (T1139):* **Mining's ground strip on Nyx I costs no block and no line; only the controls' text shrinks for it.** At its old level (4.5) it stood in the place of the readings list's foot, or of the cards' SELL line. *Who:* the lead's brief; the shrinking is this entry's rule.
 
 **PG-15. A view's main words are never cut (Dec 6).** When a view's main words (Travel's destination,
 the refinery's station, Now's place, the next step, the current objective) do not fit their line, they

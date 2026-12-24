@@ -38,7 +38,8 @@
   const CTL_KEEP = 6;                  // controls kept in a crowded view (the table's order); the rest go first (Mining: after its cards' lines)
   // The controls block's type steps (DECISIONS PG-14): before
   // anything else gives way the fit steps the block's text down through these sizes, the 12 px floor the
-  // user's; each step is a unit of the fit at CTL_SHRINK, above every data-cut of a view with the block.
+  // user's; each step is a unit of the fit at CTL_SHRINK, above every data-cut of a view with the block
+  // (but Mining's ground strip, SPARE_AT).
   // style.css holds a `.ctl[data-step="N"]` rule for each N, and the static tests hold the two together.
   const CTL_SHRINK = 8;
   const CTL_STEPS = "18 16 14 12";
@@ -96,6 +97,7 @@
     shops: 19.9,                       // before everything it had, the hands block too: first the shop rows, all at once,
     block: 19.8,                       // then the block ("Shops here" with it)
   });
+  const SPARE_AT = 20;                 // a block that costs nothing (spare(), Mining's ground strip): before every other level
   const HANDS_MAX = Object.freeze({ groups: 2, rows: 16 });   // drawn at most, over both groups (KEYS_MAX inside a row)
   const HANDS_GRID = 64;               // the held height's grid: Chromium lays out in 1/64 px (LayoutUnit)
   const HIDE_ALERT_THE_VIEW_SHOWS = true;   // the Preflight view's failure is not repeated as an alert above it
@@ -288,6 +290,11 @@
   function fresh(node, n) {            // a block a view gained from the tables (stage P5): it goes first, and
     node.dataset.fresh = "";           // comes back only when nothing more important stays dropped (fit())
     return cut(node, n);
+  }
+  function spare(node) {               // a block that costs no block and no line (T1139): it goes before everything and is tried
+    node.dataset.spare = "";           // back after everything, in the room the rest leaves (fit()'s last pass)
+    node.__late = true;                // no level of the view's own: the hands block need not go above it
+    return cut(node, SPARE_AT);
   }
   /* A row of a list the fit may drop (an objective, a control past the first six, an ore, another
      contract, a sell line, a note): a "+N more" line in its list then says how many were left out
@@ -1980,7 +1987,9 @@
      are one run, tried back last in the second pass, the smallest first (PG-14). A block of
      the view left with nothing to draw takes no room (hollow()). When something stays dropped, the
      view's bottom padding may give up to SNUG_PX so that a dropped block or line comes back whole, and
-     never gives for nothing (T524). */
+     never gives for nothing (T524). A spare block (spare(): Mining's ground strip) goes before everything and comes back
+     last: every other block and line stands as it does without it, and only the controls' text may be smaller for it, as
+     they shrink before anything gives way (PG-14; T1139). */
   const SNUG_PX = 8;                   // the most the view's bottom padding gives (24 px to 16; the lead, Dec 9)
   function fit() {
     const handsAt = handsBeforeFit();                                  // the hands block's held height, the chips' level
@@ -2080,6 +2089,9 @@
       let kindHeld = false, anyHeld = false;
       const stepHeld = new Set();
       const isFresh = (u) => !isStep(u) && u[0].dataset.fresh !== undefined;
+      // A spare block (`data-spare`, T1139) is left to the last pass: put back here it took the room of a line with a
+      // higher level (the readings list's foot, two picks), or of the SELL line the snug pass puts back (three).
+      const isSpare = (u) => !isStep(u) && u[0].dataset.spare !== undefined;
       const holdUnit = (u) => {
         if (isStep(u)) { stepHeld.add(u[0].block); return; }
         anyHeld = true;
@@ -2091,7 +2103,7 @@
           const u = dropped[i];
           if (gainsOnly && (isStep(u) || !u[0].classList.contains("is-cut"))) continue;
           if (isStep(u) ? stepHeld.has(u[0].block) : isKind(u) ? kindHeld : isHeld(u[0])) continue;
-          if (isFresh(u) && anyHeld) continue;
+          if (isSpare(u) || isFresh(u) && anyHeld) continue;
           markUnit(u, false);
           if (overflows()) {
             markUnit(u, true);
@@ -2111,18 +2123,35 @@
       if (dropped.length && !overflows()) {
         const base = parseFloat(getComputedStyle(ui.view).paddingBottom) || 0;
         const give = Math.min(SNUG_PX, base);
-        const wasCut = cuts.filter((n) => n.classList.contains("is-cut"));
+        const wasCut = cuts.filter((n) => n.classList.contains("is-cut") && n.dataset.spare === undefined);
+        const raise = () => {
+          for (let px = base - give + 1; px <= base; px++) {
+            ui.view.style.paddingBottom = px + "px";
+            if (overflows()) { ui.view.style.paddingBottom = (px - 1) + "px"; break; }
+          }
+          if (parseFloat(ui.view.style.paddingBottom) >= base) ui.view.style.paddingBottom = "";
+        };
         if (give > 0 && wasCut.length) {
           held.clear(); stepHeld.clear(); kindHeld = false; anyHeld = false;
           ui.view.style.paddingBottom = (base - give) + "px";
           putBack(dropped.length - 1, true);
-          if (wasCut.some((n) => !n.classList.contains("is-cut"))) {
-            for (let px = base - give + 1; px <= base; px++) {
-              ui.view.style.paddingBottom = px + "px";
-              if (overflows()) { ui.view.style.paddingBottom = (px - 1) + "px"; break; }
-            }
-            if (parseFloat(ui.view.style.paddingBottom) >= base) ui.view.style.paddingBottom = "";
-          } else ui.view.style.paddingBottom = "";
+          if (wasCut.some((n) => !n.classList.contains("is-cut"))) raise();
+          else ui.view.style.paddingBottom = "";
+        }
+        // The spare blocks (T1139), the rest standing as it will: each in the room left, with the padding's SNUG_PX, then with
+        // the type steps not yet taken, the largest first; where that is not enough all of it is given back.
+        for (const u of dropped.filter(isSpare)) {
+          const pad = ui.view.style.paddingBottom, had = shrinks.map((b) => b.dataset.step);
+          ui.view.style.paddingBottom = (base - give) + "px";
+          markUnit(u, false);
+          for (const x of steps) {
+            if (!overflows()) break;
+            if ((x.block.dataset.step || null) === x.prev) setStep(x, true);      // the next one: those taken are passed by
+          }
+          if (!overflows()) { raise(); continue; }
+          markUnit(u, true);
+          shrinks.forEach((b, i) => { if (had[i] === undefined) delete b.dataset.step; else b.dataset.step = had[i]; });
+          ui.view.style.paddingBottom = pad;
         }
       }
       // a drop can widen a lead's line (a pane gone from beside the contract card): it takes back the
@@ -3244,8 +3273,8 @@
      list (the plan's targets, the place's own ores): full cards, the first MAX_ORES, the rest named
      on "Also:". The line over the cards is the model's `ores_line`, with the switch between the picks
      and the plan beside it while `picks.can_switch` is true. What gives way, the first to go first
-     (`data-cut`): the controls' type steps (CTL_SHRINK, 8), the head's chip 6, the readings list's
-     foot 5, the refine pane 4, the cards' new lines one kind at a time (MOST 2.9, QUALITY 2.8, MODULES
+     (`data-cut`): the ground strip (spare(): only the controls' type steps make room for it), the controls' type
+     steps (CTL_SHRINK, 8), the head's chip 6, the readings list's foot 5, the refine pane 4, the cards' new lines one kind at a time (MOST 2.9, QUALITY 2.8, MODULES
      2.75, FOUND 2.7, CRAFTS 2.6, SELL 2.5: fit() drops and puts back a kind on every card at once), a control past
      the first six 2.45 (after every card line: DECISIONS PG-13, the user's answer of Dec 8; 7 in the
      other views), the compact contract 2.4, the goal pane 2.3, the row that held them 2.2, the
@@ -3326,16 +3355,16 @@
   /* What stands around here (T1075): on a planet whose ores are listed by their ground (Nyx I), each ground near the town
      the log has the user at, by the name the star map shows with its own after it, small (T1081; the model's `ground`,
      STATE.md), its share of the land and the ores that stand on it, the
-     picked ones with the readings list's diamond. It stands right under the head, unframed, and gives way at 4.5: after
-     the readings list's foot (5), before the refine pane (4) and every line of the cards. */
+     picked ones with the readings list's diamond. It stands right under the head, unframed, and costs no block and no line
+     (spare(), T1139; at 4.5, its level until then, it stood in the place of the readings list's foot, 5). */
   function groundBlock(g) {
     const rows = cbList(cbObj(g) && g.rows).filter((r) => cbStr(r.ground)).slice(0, 8);
     if (!rows.length) return null;
-    return B("ground", "grnd", { title: cbStr(g.title), town: cbStr(g.town), rows: rows }, (d) => cut(h("dl", "",
+    return B("ground", "grnd", { title: cbStr(g.title), town: cbStr(g.town), rows: rows }, (d) => spare(h("dl", "",
       d.title ? h("div", "grnd__t", h("dt", "", h("span", "cap", d.title), d.town ? h("span", "site__town", d.town) : null)) : null,
       d.rows.map((r) => h("div", "grnd__i", h("dt", "cap", r.ground, cbStr(r.share) ? [" ", h("b", "num", r.share)] : null),
         h("dd", "", cbList(r.ores).filter((o) => cbStr(o.name)).map((o) => (o.picked === true
-          ? h("span", "scan__k scan__k--target", h("i", "scan__m"), o.name) : h("span", "", o.name))))))), 4.5));
+          ? h("span", "scan__k scan__k--target", h("i", "scan__m"), o.name) : h("span", "", o.name)))))))));
   }
 
   /* The switch over Mining's cards: the other list, while both a plan's targets and
