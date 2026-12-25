@@ -1,30 +1,27 @@
 # Pages for Star Citizen
 
-Four small pages, one question each. A page is one file: a double click opens it in your browser, and
-that is all it takes. No game, no Python, no installation.
+Four small pages, one question each, on the web at **[bshehram.github.io/starcitizen-moza-hotas](https://bshehram.github.io/starcitizen-moza-hotas/)**.
+A page is one file, so it can also be downloaded and opened with a double click. No game, no Python, no installation.
 
 | Page | What it answers |
 | --- | --- |
-| **Daylight** (`daylight/index.html`) | Is it light there now, and until when? Every place on the planets and moons, with its local time and the ground it stands on. |
-| **Ores** (`ores/index.html`) | Where is this ore found, and at what odds? |
-| **Blueprints** (`blueprints/index.html`) | What does this blueprint take to craft, and which jobs give it? |
-| **Contracts** (`contracts/index.html`) | You hold a contract's title: can one player do it, who is hostile there, which rank does it ask, and what does it give? |
-
-`index.html` is the front page, with a link to each.
+| **[Daylight](https://bshehram.github.io/starcitizen-moza-hotas/daylight/)** | Is it light there now, and until when? Every place on the planets and moons, with its local time and the ground it stands on. |
+| **[Ores](https://bshehram.github.io/starcitizen-moza-hotas/ores/)** | Where is this ore found, and at what odds? |
+| **[Blueprints](https://bshehram.github.io/starcitizen-moza-hotas/blueprints/)** | What does this blueprint take to craft, and which jobs give it? |
+| **[Contracts](https://bshehram.github.io/starcitizen-moza-hotas/contracts/)** | You hold a contract's title: can one player do it, who is hostile there, which rank does it ask, and what does it give? |
 
 ## Open one
 
-- **From a copy of this repository:** double click the page's `index.html`.
-- **Just the one page:** open the file above here on GitHub, press *Download raw file*, and double click
+- **On the web:** press its name above. On a phone, *Add to Home Screen* makes it an app of its own; in Edge or Chrome it can be
+  installed as a window. After the first visit it opens without a connection.
+- **From a copy of this repository:** double click `index.html` for the front page, or `daylight/index.html` and so on.
+- **Just the one page:** open `daylight/index.html` (or another) here on GitHub, press *Download raw file*, and double click
   what you got. It can be renamed, moved, and sent to a friend. Only its *More pages* link needs the others beside it.
 - **With the dashboard on this PC:** `python dashboard/scdash.py page daylight` opens the same page from
   the dashboard's own service ([dashboard](../dashboard/README.md)).
 
 It fits the window: a phone, half a screen beside the game, a tall side monitor. Left open for days it
 stays right. What you picked stands in the address (`#hurston`), so a bookmark or a link comes back to it.
-
-From a web address a page can also go on a phone's home screen, or be installed as a window of its own from
-Edge or Chrome, and it opens without a connection after the first visit.
 
 ## What they know, and what they don't
 

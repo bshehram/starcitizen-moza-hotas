@@ -20,10 +20,11 @@ throttle. It is free, my part of it is MIT-licensed, and you can take one piece 
 | 🎮 **[Force feedback](#force-feedback)** | The ship on your stick: boost, guns, hits, gear, touchdown, quantum, jump tunnels, G, the mining laser | A **MOZA AB6** base; the MTQ throttle is optional. Other bases are not tested |
 | 🖥️ **[SC Dashboard](#sc-dashboard)** | A second-screen page that changes by itself as you travel, mine, fight, haul or refine | **Any stick, throttle or gamepad.** No MOZA hardware needed, and no second monitor either |
 | 📖 **[SC Guide](#sc-guide)** | Ships, weapons, armor, blueprints, missions and places, read from the game you have installed | **Any gear** |
+| 🌐 **[The web pages](https://bshehram.github.io/starcitizen-moza-hotas/)** | Daylight, ores, blueprints and contracts, a page each | **A browser,** on a PC or a phone. Nothing to install |
 | 🕹️ **[The bindings](#the-binding-profile)** | Every control of my stick and throttle, with printable cards | The same MOZA set as mine: **MHG grip, AB6 base, MTQ throttle** |
 
-All of it runs on Windows with your own copy of Star Citizen. The [quick start](#quick-start) is
-further down.
+All but the web pages runs on Windows with your own copy of Star Citizen. The
+[quick start](#quick-start) is further down.
 
 ## Force feedback
 
@@ -102,9 +103,16 @@ staged.*
 It fits a portrait or a landscape screen, in the color you give it. Everything about it:
 **[the dashboard guide](dashboard/README.md)**.
 
-**Just one page?** Day and night on every planet and moon is also a file of its own: a double click opens it
-in your browser, on a phone too, with nothing to install. **[The pages](docs/README.md)** says how to get it,
-and which others there are.
+**Just one page?** Four parts of it are on the web by themselves, for a phone or a tab beside the game, with
+nothing to install:
+
+- **[Daylight](https://bshehram.github.io/starcitizen-moza-hotas/daylight/):** where it is light now on every planet and moon, for how long, and on what ground
+- **[Ores](https://bshehram.github.io/starcitizen-moza-hotas/ores/):** where each ore is found and at what odds; type the number on your scanner and it names the ore
+- **[Blueprints](https://bshehram.github.io/starcitizen-moza-hotas/blueprints/):** what each takes to craft, and which jobs give it
+- **[Contracts](https://bshehram.github.io/starcitizen-moza-hotas/contracts/):** type a title from your mobiGlas and read how hard it is, who is there, and what it asks and gives
+
+They send nothing and open without a connection after the first visit. **[About the pages](docs/README.md)** has
+the rest, a download included.
 
 ## SC Guide
 
