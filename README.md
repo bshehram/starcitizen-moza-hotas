@@ -17,7 +17,7 @@ throttle. It is free, my part of it is MIT-licensed, and you can take one piece 
 
 | Part | What it is | What you need |
 | --- | --- | --- |
-| 🎮 **[Force feedback](#force-feedback)** | The ship on your stick: boost, guns, hits, gear, touchdown, quantum, jump tunnels, G, the mining laser | A **MOZA AB6** base. Other bases are not tested |
+| 🎮 **[Force feedback](#force-feedback)** | The ship on your stick: boost, guns, hits, gear, touchdown, quantum, jump tunnels, G, the mining laser | A **MOZA AB6** base and, for now, an MTQ throttle beside it. Other bases are not tested |
 | 🖥️ **[SC Dashboard](#sc-dashboard)** | A second-screen page that changes by itself as you travel, mine, fight, haul or refine | **Any stick, throttle or gamepad.** No MOZA hardware needed, and no second monitor either |
 | 📖 **[SC Guide](#sc-guide)** | Ships, weapons, armor, blueprints, missions and places, read from the game you have installed | **Any gear** |
 | 🕹️ **[The bindings](#the-binding-profile)** | Every control of my stick and throttle, with printable cards | The same MOZA set as mine: **MHG grip, AB6 base, MTQ throttle** |
@@ -197,7 +197,7 @@ python tools/guide_window.py open   # open it in its own window
 1. Put [`MOZA.xml`](MOZA.xml) in `…\StarCitizen\LIVE\user\client\0\controls\mappings\` (the clone above has done that).
 2. Save your present bindings in the game under a name of their own.
 3. *Options → Keybindings → Control Profiles → Load*, pick **MOZA**, and set the dialog's GamePad row to `1: N/A`, which is your controller.
-4. Check three things in MOZA Cockpit: [the settings the profile expects](cockpit/README.md#what-the-profile-expects).
+4. Check a few settings in MOZA Cockpit: [what the profile expects](cockpit/README.md#what-the-profile-expects).
 
 ---
 
