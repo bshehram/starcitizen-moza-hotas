@@ -1787,7 +1787,7 @@ is "Go" on open land and "Harder" elsewhere (two and three); Generator Strike is
 changed but the words at an M6: the ground way, or drop. The turrets' clock runs at a ground job only while the user is in a ship (`flying`; the lead, for turrets fire at one there as anywhere; a gravlev bike counts as a ship until it is seen to be spared); on foot and in a ground vehicle in its place stands "On the ground turrets hold fire: never
 shoot from the vehicle". PG-41 is the same at both ways. "Not flown yet" is said once, over the ground way in the highlights. *Ours, open to change:* the words;
 Chase Down's board names the nine sites to leave and not the fifteen to take, as the guide does, for fifteen long names in two columns are taller than the rest of the list's jobs; a red site's own reason (`red`). *Replaced:* PG-40's words for
-those two jobs (three sites from the air, a 3 km hover off the M6). *When the first run is flown:* the hand file's first ground line, and this entry's "not flown".
+those two jobs (three sites from the air, a 3 km hover off the M6). *Dec 24, evening:* a Generator Strike was done at Diablo's Quarters **[seen]**: a rifle breaks the machine **[told]**, so "not tried yet" is gone there; the prizes are said as sets, for both are wanted whole **[told]**. The turrets were beaten from the ship, over open ground; no vehicle has gone in yet. *When the first run is flown:* the hand file's first ground line, and this entry's "not flown".
 
 ## 6. Settings: color, light look, layout
 
