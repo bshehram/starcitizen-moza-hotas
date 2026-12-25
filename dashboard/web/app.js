@@ -1644,7 +1644,8 @@
      - **A place's light** is dsLight(), from the four times of its body's day; the mark, the bar, the hours and the words are
        the panel's own functions, so a place reads the same here and there.
      - **The order** is worked out at a new minute, at a moved clock and at each choice; not at a minute or a clock while the
-       pointer or the keyboard is in the list (dsHeld): nothing slides away under a click. Texts go on.
+       pointer or the keyboard is at work in the list (dsHeld): nothing slides away under a click. Texts go on. A mouse that
+       was left lying there, or a line the keyboard once stood on, holds it for DS_HAND and no longer.
      - What gives way in a short region is the style sheet's (`.ds`); only the list scrolls.
      - **On a page of its own** (tools/pages.py) the same code runs with another `dsAlone`: what that page does its own way asks it. */
   const dsAlone = null;                // a page of its own does this its own way (web/alone/daylight.js)
@@ -1913,7 +1914,17 @@
   }
 
   // ---- the list
-  const dsHeld = (u) => (dsAlone ? dsAlone.held(u.scroll) : u.scroll.matches(":hover") || !!u.scroll.querySelector(":focus-visible"));
+  const DS_HAND = 20000;
+  const dsHeld = (u) => (dsAlone ? dsAlone.held(u.scroll) : performance.now() - u.hand < DS_HAND && (u.scroll.matches(":hover") || !!u.scroll.querySelector(":focus-visible")));
+  function dsHands(u) {                // u.hand: when a hand was last at work in the list. The browser sends a still pointer's place again when a line moves under it: that is none
+    let at = null;
+    for (const what of ["pointerdown", "wheel", "keydown", "focusin"]) u.scroll.addEventListener(what, () => { u.hand = performance.now(); }, { passive: true });
+    u.scroll.addEventListener("pointermove", (e) => {
+      const now = e.screenX + " " + e.screenY;
+      if (now !== at) u.hand = performance.now();
+      at = now;
+    }, { passive: true });
+  }
   const dsMore = (k) => (ds.more && ds.more[k]) || DS_MOST;
   function dsList(u, body, has, now) {
     const old = new Map(u.rows.map((r) => [r.still, r])), rows = [], one = has.regions ? "region" : "place";
@@ -1990,6 +2001,8 @@
     const u = ds.ui = { keys: {}, rows: [], ownRows: [], bodies: new Map(), room: 400, has: null, what: null, asked: null, at: null, minute: null, clock: null, root: h("div", "ds"), side: h("div", "ds__side"), main: h("section", "ds__main frame"), pick: h("section", "dsp frame"),
       about: h("section", "ds__about frame"), head: h("header", "ds__h"), own: h("div", "ds__own"), bar: h("div", "ds__bar"), list: h("div", "ds__list"), axis: dayAxis(), find: h("input", "") };
     u.scroll = h("div", "ds__scroll", u.list);
+    u.hand = -Infinity;
+    if (!dsAlone) dsHands(u);
     u.ax = h("div", "ds__ax", u.axis.node);
     u.findBox = h("label", "find__box otab__find dsp__find", icon("find"), u.find);
     u.side.append(u.pick, u.about);

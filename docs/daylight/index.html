@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en-US">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hHmvWG8WyxXIw0XGXThKdKEtQpt+CA9NOifu1CI8BBE='; style-src 'sha256-oRJjyVrTJbV5pjy06XS8u2VrXzXhpp4M8e7yOfGkVm0='; img-src 'self' data:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-B1Hu5dv1k+NERZ4DJX51o3E6xurhaiiOWLGJzCXzI1c='; style-src 'sha256-oRJjyVrTJbV5pjy06XS8u2VrXzXhpp4M8e7yOfGkVm0='; img-src 'self' data:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta charset="utf-8">
 <!-- Written by tools/pages.py out of dashboard/web: change it there, then run "python tools/pages.py build". -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -1370,7 +1370,17 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
   }
 
   // ---- the list
-  const dsHeld = (u) => (dsAlone ? dsAlone.held(u.scroll) : u.scroll.matches(":hover") || !!u.scroll.querySelector(":focus-visible"));
+  const DS_HAND = 20000;
+  const dsHeld = (u) => (dsAlone ? dsAlone.held(u.scroll) : performance.now() - u.hand < DS_HAND && (u.scroll.matches(":hover") || !!u.scroll.querySelector(":focus-visible")));
+  function dsHands(u) {                // u.hand: when a hand was last at work in the list. The browser sends a still pointer's place again when a line moves under it: that is none
+    let at = null;
+    for (const what of ["pointerdown", "wheel", "keydown", "focusin"]) u.scroll.addEventListener(what, () => { u.hand = performance.now(); }, { passive: true });
+    u.scroll.addEventListener("pointermove", (e) => {
+      const now = e.screenX + " " + e.screenY;
+      if (now !== at) u.hand = performance.now();
+      at = now;
+    }, { passive: true });
+  }
   const dsMore = (k) => (ds.more && ds.more[k]) || DS_MOST;
   function dsList(u, body, has, now) {
     const old = new Map(u.rows.map((r) => [r.still, r])), rows = [], one = has.regions ? "region" : "place";
@@ -1447,6 +1457,8 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
     const u = ds.ui = { keys: {}, rows: [], ownRows: [], bodies: new Map(), room: 400, has: null, what: null, asked: null, at: null, minute: null, clock: null, root: h("div", "ds"), side: h("div", "ds__side"), main: h("section", "ds__main frame"), pick: h("section", "dsp frame"),
       about: h("section", "ds__about frame"), head: h("header", "ds__h"), own: h("div", "ds__own"), bar: h("div", "ds__bar"), list: h("div", "ds__list"), axis: dayAxis(), find: h("input", "") };
     u.scroll = h("div", "ds__scroll", u.list);
+    u.hand = -Infinity;
+    if (!dsAlone) dsHands(u);
     u.ax = h("div", "ds__ax", u.axis.node);
     u.findBox = h("label", "find__box otab__find dsp__find", icon("find"), u.find);
     u.side.append(u.pick, u.about);

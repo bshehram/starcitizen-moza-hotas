@@ -451,6 +451,20 @@ class Order(_Page):
         self.assertEqual(now, [r["name"] for r in sorted(rows, key=DL._order)], "the pointer gone")
         self.assertNotEqual(now, was)
 
+    def test_a_mouse_left_in_the_list_does_not_hold_it_for_good(self):
+        self.show()
+        was = [r["name"] for r in self.press(".ds__bar .seg__b", "Guild halls", True)["rows"]]
+        self.point(".ds__row")
+        self.assertEqual([r["name"] for r in self.go(40)["rows"]], was, "a hand was in it a moment ago")
+        self.js("performance.now = ((p) => () => p.call(performance) + 21000)(performance.now)")
+        now = [r["name"] for r in self.go()["rows"]]
+        rows = [dict(DL.light(NYX, s, self.t)[0], name=s.name) for s in SPOTS["nyx-i"] if s.hall]
+        self.assertEqual(now, [r["name"] for r in sorted(rows, key=DL._order)], "21 s later, the pointer still there")
+        self.assertNotEqual(now, was)
+        self.page.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": self.page.center(".ds__row")[0] + 9, "y": self.page.center(".ds__row")[1]})
+        time.sleep(0.05)
+        self.assertEqual([r["name"] for r in self.go(40)["rows"]], now, "moved again, it holds again")
+
     def test_one_group_alone(self):
         self.catalog = catalog({"nyx-i": [s for s in SPOTS["nyx-i"] if s.hall and DL.light(NYX, s, T0)[0]["state"] == "dark"][:2]})
         self.assertEqual(self.show()["heads"], [["In light", "none now"], ["Dark", "2 places, the first to get light first"]])
