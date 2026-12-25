@@ -4,8 +4,8 @@
 
    The next line is what tells an open tab of a new version. It holds the hash of all the pages together, so a changed page is a
    changed worker: the browser takes the new one, and the page hears of it (controllerchange). */
-const VERSION = "c8256aea3f09184e0cff991de883bde1abd2df398f65dae26b7a4a25147359bc";
-const PAGES = ["./", "daylight/"];
+const VERSION = "8e66493f0583377e8ddeba4c2f49374bac32ccfe0c8e63bebcff180c93c638fe";
+const PAGES = ["./", "daylight/", "blueprints/"];
 const KEEP = "sc-alone-1";      // other sites of the same owner stand under the same address, and see each other's names
 
 self.addEventListener("install", (e) => {

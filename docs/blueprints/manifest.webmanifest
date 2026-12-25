@@ -1,0 +1,25 @@
+{
+ "name": "Blueprints · Star Citizen",
+ "short_name": "Blueprints",
+ "description": "Every crafting blueprint of Star Citizen: the materials it takes, how long the crafting takes, and which contracts give it.",
+ "lang": "en-US",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#070A0F",
+ "theme_color": "#070A0F",
+ "icons": [
+  {
+   "src": "../icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any maskable"
+  },
+  {
+   "src": "../icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}

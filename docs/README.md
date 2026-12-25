@@ -7,7 +7,7 @@ that is all it takes. No game, no Python, no installation.
 | --- | --- |
 | **Daylight** (`daylight/index.html`) | Is it light there now, and until when? Every place on the planets and moons, with its local time and the ground it stands on. |
 | **Ores** (`ores/index.html`), not built yet | Where is this ore found, and at what odds? |
-| **Blueprints** (`blueprints/index.html`), not built yet | What does this blueprint take to craft, and which jobs give it? |
+| **Blueprints** (`blueprints/index.html`) | What does this blueprint take to craft, and which jobs give it? |
 | **Contracts** (`contracts/index.html`), not built yet | You hold a contract's title: can one player do it, who is hostile there, which rank does it ask, and what does it give? |
 
 `index.html` is the front page, with a link to each.
