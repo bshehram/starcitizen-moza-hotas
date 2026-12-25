@@ -135,6 +135,13 @@
       guarded("tick", () => fn(nowMs()));
     }
 
+    // ---- the last address: an installed page starts with none, and comes back to where it was. Storage refused: it starts anew
+    const KEPT = "sc-alone:" + more.dataset.page;
+    const keep = () => { try { if (location.hash) localStorage.setItem(KEPT, location.hash); else localStorage.removeItem(KEPT); } catch (err) { /* refused, or full */ } };
+    if (!location.hash && window.matchMedia("(display-mode: standalone)").matches) {
+      try { const old = localStorage.getItem(KEPT); if (old && old.startsWith("#")) history.replaceState(history.state, "", old); } catch (err) { /* refused */ }
+    }
+
     // ---- the address: #first&key=value, all in small letters. The browser's history holds how far the page is scrolled beside it
     const plain = (s) => { try { return decodeURIComponent(s).toLowerCase(); } catch (err) { return s.toLowerCase(); } };
     const parts = () => location.hash.slice(1).split("&").filter(Boolean).map((p) => { const i = p.indexOf("="); return i < 0 ? [null, plain(p)] : [plain(p.slice(0, i)), plain(p.slice(i + 1))]; });
@@ -148,15 +155,36 @@
         const out = first === null || first === undefined ? [] : [encodeURIComponent(first)];
         for (const [k, v] of Object.entries(rest || {})) if (v !== null && v !== undefined) out.push(encodeURIComponent(k) + "=" + encodeURIComponent(v));
         const to = out.length ? "#" + out.join("&") : "";
-        if (to !== location.hash) history.replaceState(place(), "", to || location.pathname + location.search);
+        if (to === location.hash) return;
+        history.replaceState(place(), "", to || location.pathname + location.search);
+        keep();
       },
       on: (fn) => { heard.push(fn); },
     };
-    window.addEventListener("hashchange", () => { for (const f of heard) guarded("address", f); });
+    window.addEventListener("hashchange", () => { keep(); for (const f of heard) guarded("address", f); });
     window.addEventListener("scroll", () => { if (!resting) resting = setTimeout(rest, 400); }, { passive: true });
     const y = history.state && history.state.y;
     history.scrollRestoration = "manual";
     if (num(y) && y > 0) document.addEventListener("DOMContentLoaded", () => window.scrollTo(0, y));      // the section stands by then: this script ends before it
+
+    // ---- on the web alone: the home screen, a copy for when there is no network, and the new version in a tab left open
+    function web() {
+      const HOUR = 3600000, REST = 60000, opened = Date.now(), link = (rel, href) => { const n = document.createElement("link"); n.rel = rel; n.href = href; document.head.append(n); };
+      link("manifest", "manifest.webmanifest");
+      link("apple-touch-icon", "../icon-192.png");
+      const sw = navigator.serviceWorker;
+      if (!sw) return;
+      let reg = null, asked = opened, had = !!sw.controller, due = false;
+      const look = () => {                                               // the browser asks for the worker's file; this page asks for nothing
+        const now = Date.now();
+        if (due && (document.visibilityState === "hidden" || Math.abs(now - Math.max(hand, opened)) >= REST)) { due = false; location.reload(); return; }
+        if (reg && Math.abs(now - asked) >= HOUR) { asked = now; reg.update().catch(() => 0); }      // no network: asked again in an hour
+      };
+      sw.addEventListener("controllerchange", () => { due = had; had = true; look(); });      // the first worker of a first visit brings nothing new
+      sw.register("../sw.js").then((r) => { reg = r; }, () => 0);          // refused, as in a private window: the page is whole without it
+      setInterval(look, 5000);                                           // and so at a return after a sleep
+    }
+    if (location.protocol === "https:") web();                           // never from disk, nor from the dashboard's service
 
     return { root: document.getElementById("view-host"), page: other, layout: layout, onLayout: (fn) => { turned.push(fn); }, bar: bar, top: top, hands: hands, copy: copy, tick: tick, address: address };
   })();

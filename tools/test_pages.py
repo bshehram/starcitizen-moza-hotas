@@ -5,7 +5,8 @@ section alone shows is tested in tools/test_pages_<name>.py.
   and what is not. `Styles`: a part whose braces or comments do not close. `Words`: a word that sends or keeps.
 - `Sections`: the files of tools/alone/, each fault of one. `Made`: a page of an invented section. `Refusals`: a fault writes nothing.
 - `Data`, `ThePage`, `Foot`: every section's: its shape, the same bytes each time, nothing opened in dashboard/data/; the policy and its
-  hashes, no word that sends or keeps, nothing from elsewhere. `Docs`: docs/ is current, LF, no .xml.
+  hashes, no word that sends or keeps, nothing from elsewhere. `Beside`: the front page, the manifests, the worker, the icons.
+  `Docs`: docs/ is current, LF, and holds what it should and nothing else.
 
 Run: `python tools/test_pages.py`.
 """
@@ -16,6 +17,7 @@ import html
 import io
 import json
 import re
+import struct
 import sys
 import tempfile
 import unittest
@@ -204,11 +206,12 @@ class Words(unittest.TestCase):
             self.assertEqual(self.says("  a();\n  x.%s y);\n" % word), "dashboard/web/alone/moons.js:11: the page's script may not hold %s" % word)
             self.assertIsNotNone(self.says("  x.%s y);\n" % word, "dashboard/web/app.js"), word)
 
-    def test_host_js_may_hold_the_words_it_needs_and_no_other(self):
-        host = "dashboard/web/alone/host.js"
-        self.assertEqual(pages.HOST_MAY, ("localStorage", "serviceWorker"))
-        for word in pages.NEVER:
-            self.assertEqual(self.says("x.%s y);\n" % word, host) is None, word in pages.HOST_MAY, word)
+    def test_two_files_may_hold_the_words_they_need_and_no_other(self):
+        self.assertEqual(pages.MAY, {"host.js": ("localStorage", "serviceWorker"), "sw.js": ("fetch(", "caches")})
+        for name, may in pages.MAY.items():
+            for word in pages.NEVER:
+                self.assertEqual(self.says("x.%s y);\n" % word, "dashboard/web/alone/" + name) is None, word in may, (name, word))
+                self.assertIsNotNone(self.says("x.%s y);\n" % word, "dashboard/web/" + name), "it is the file's place that counts")
 
     def test_another_host_and_a_style_attribute(self):
         self.assertIn("moons.js:10: the page's script names another host, https://uexcorp.space/x", self.says('f("https://uexcorp.space/x");\n'))
@@ -269,11 +272,29 @@ class Sections(unittest.TestCase):
         self.assertIn("a.py: NAME is missing", err.getvalue())
 
 
+FRAME = ("host.js", "alone.css", "page.html", "front.html", "sw.js")
+
+
+def site(host=lambda s: s, script="  alone.root.append(h('p', 'mx', alone.address.first || 'none'));\n", **names):
+    """{its path in docs/: its bytes} of a whole site of invented sections. `names`: {a section's name: a note in its foot, or
+    None}. `host`: what the test changes in host.js."""
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        for name in FRAME:
+            (d / name).write_text(host(pages.read(pages.ALONE / name)) if name == "host.js" else pages.read(pages.ALONE / name), encoding="utf-8")
+        for n, (name, note) in enumerate(names.items()):
+            (d / (name + ".py")).write_text(section_text(ORDER=str(n), NAME=repr(name.capitalize()), NOTES="(%s)" % (repr(note) + "," if note else "")), encoding="utf-8")
+            (d / (name + ".js")).write_text(script, encoding="utf-8")
+        parts = pages.all_parts()
+        with mock.patch.object(pages, "ALONE", d), mock.patch.object(pages, "all_parts", lambda: parts), mock.patch.object(pages, "SECTIONS", pages.sections(d)):
+            return {p.relative_to(pages.DOCS).as_posix(): data for p, data in pages.pages().items()}
+
+
 def invented(script="  f(DATA.moons);\n", style=None, **over):
     """The page of an invented section, "moons", as text: its files stand in a folder of the test's own."""
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        for name in ("host.js", "alone.css", "page.html"):
+        for name in FRAME:
             (d / name).write_bytes((pages.ALONE / name).read_bytes())
         (d / "moons.py").write_text(section_text(**over), encoding="utf-8")
         if script is not None:
@@ -355,7 +376,7 @@ class Refusals(unittest.TestCase):
 
     def test_with_none_it_writes_every_page(self):
         code, wrote, err = self.build()
-        self.assertEqual((code, sorted(wrote), err), (0, sorted(["docs/.gitattributes", "docs/.nojekyll"] + ["docs/%s/index.html" % n for n in pages.SECTIONS]), ""))
+        self.assertEqual((code, sorted(wrote), err), (0, sorted(["docs/.gitattributes", "docs/.nojekyll", "docs/index.html", "docs/sw.js"] + ["docs/%s/%s" % (n, f) for n in pages.SECTIONS for f in ("index.html", "manifest.webmanifest")]), ""))
 
     def test_each_fault(self):
         one = next(iter(pages.SECTIONS))
@@ -369,6 +390,9 @@ class Refusals(unittest.TestCase):
                 ("index.html", lambda t: t.replace('id="i-find"', 'id="i-seek"'), "no icon find"),
                 (one + ".js", lambda t: t + '  window.fetch("/x");\n', "may not hold fetch("),
                 (one + ".js", lambda t: t + '  localStorage.a = 1;\n', "may not hold localStorage"),
+                ("sw.js", lambda t: re.sub(r"const VERSION.*\n", "", t), 'sw.js: "$hash" stands in it 0 times, not once'),
+                ("sw.js", lambda t: t + "importScripts('x');\n", "sw.js:%d: the page's script may not hold importScripts" % (pages.read(pages.ALONE / "sw.js").count("\n") + 1)),
+                ("sw.js", lambda t: last(t, "}", "async function"), "sw.js"),
                 (one + ".js", lambda t: t + '  f("</script>");\n', "may not hold </script"),
                 ("alone.css", lambda t: "/* </style> */\n" + t, "may not hold </style")):
             with self.subTest(says=says):
@@ -413,15 +437,17 @@ class ThePage(unittest.TestCase):
         sha = lambda s: base64.b64encode(hashlib.sha256(s.encode("utf-8")).digest()).decode("ascii")
         for s, text, script, style in self.each():
             with self.subTest(page=s.key):
-                self.assertIn('<head>\n<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'sha256-%s\'; style-src \'sha256-%s\'; img-src data:; base-uri \'none\'; form-action \'none\'">\n'
+                self.assertIn('<head>\n<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'sha256-%s\'; style-src \'sha256-%s\'; img-src \'self\' data:; worker-src \'self\'; manifest-src \'self\'; base-uri \'none\'; form-action \'none\'">\n'
                               % (sha(script), sha(style)), text)
                 self.assertEqual(text.count("Content-Security-Policy"), 1)
 
     def test_no_word_in_the_script_that_sends_or_keeps(self):
         for s, _, script, _ in self.each():
             with self.subTest(page=s.key):
-                for word in ("fetch(", "EventSource", "XMLHttpRequest", "WebSocket", "sendBeacon", "import(", "cookie", "localStorage", "sessionStorage", "indexedDB", "eval(", "Worker("):
-                    self.assertNotIn(word, script)
+                for word in ("fetch(", "EventSource", "XMLHttpRequest", "WebSocket", "sendBeacon", "import(", "cookie", "localStorage", "sessionStorage", "indexedDB", "caches", "eval(", " Worker("):
+                    (self.assertNotIn if word != "localStorage" else self.assertIn)(word, script)
+                own = script[script.index("return { root: document"):]              # past host.js
+                self.assertNotRegex(own, "localStorage|serviceWorker")
 
     def test_nothing_from_elsewhere_and_no_inline_style_or_handler(self):
         for s, text, script, style in self.each():
@@ -478,6 +504,61 @@ class Foot(unittest.TestCase):
                 self.assertIn("This page sends nothing. What it keeps stays on your device.", words)
 
 
+class Beside(unittest.TestCase):
+    """What stands in docs/ beside the pages."""
+
+    def test_the_front_page_names_every_page_and_promises_none(self):
+        text = pages.front(pages.SECTIONS.values())
+        self.assertEqual([(a, html.unescape(b), html.unescape(c)) for a, b, c in re.findall(r'<li><a class="fr__a frame" href="([^"]*)"><span class="fr__n">([^<]*)</span><span>([^<]*)</span></a></li>', text)],
+                         [(n + "/index.html", s.name, s.line) for n, s in pages.SECTIONS.items()])
+        for name in pages.SECTIONS:
+            self.assertTrue((pages.DOCS / name / "index.html").is_file(), name)
+        self.assertEqual([html.unescape(re.sub(r"<[^>]+>", "", p)) for p in re.findall(r"<p[^>]*>(.*?)</p>", text.split("<footer")[1])],
+                         ["These pages send nothing. What they keep stays on your device.", "The source of these pages", Foot.NOTICE])
+        self.assertNotRegex(text.split("<body")[1], r"(?i)\bsoon\b|\blive\b|\bexact|real time")
+
+    def test_the_front_page_has_no_script_and_asks_for_nothing(self):
+        text = pages.front(pages.SECTIONS.values())
+        style = re.search(r"<style>(.*?)</style>", text, re.S)[1]
+        sha = base64.b64encode(hashlib.sha256(style.encode("utf-8")).digest()).decode("ascii")
+        self.assertIn('<head>\n<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'sha256-%s\'; img-src data:; base-uri \'none\'; form-action \'none\'">\n' % sha, text)
+        self.assertNotRegex(text.replace(style, ""), r"<script|\sstyle=|\son[a-z]+=|<(?:img|iframe|object|embed|form|base)\b")
+        self.assertEqual([u for u in re.findall(r'(?:href|src)="([^"]*)"', text) if not u.startswith("data:")], [n + "/index.html" for n in pages.SECTIONS] + [pages.REPO])
+
+    def test_a_name_and_a_line_cannot_end_their_element(self):
+        one = next(iter(pages.SECTIONS.values()))
+        text = pages.front([one._replace(name="A <b>", line='"C" & <i>')])
+        self.assertIn('<span class="fr__n">A &lt;b&gt;</span><span>&quot;C&quot; &amp; &lt;i&gt;</span>', text)
+
+    def test_a_manifest_each(self):
+        for name, s in pages.SECTIONS.items():
+            with self.subTest(page=name):
+                got = json.loads(pages.manifest(s))
+                self.assertEqual((got["name"], got["short_name"], got["start_url"], got["scope"], got["display"]), (s.name + " \u00b7 Star Citizen", s.name, "./", "./", "standalone"))
+                self.assertNotIn("id", got, 'an id of "./" is the root of the host: every page would be the same app')
+                self.assertEqual(got["background_color"], pages.ground())
+                for icon in got["icons"]:
+                    data = (pages.DOCS / name / icon["src"]).read_bytes()
+                    self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+                    self.assertEqual("%dx%d" % struct.unpack(">II", data[16:24]), icon["sizes"])
+                self.assertEqual([i["sizes"] for i in got["icons"]], ["192x192", "512x512"])
+
+    def test_the_worker_changes_with_every_page(self):
+        made = {"./": b"front", "daylight/": b"one"}
+        text = pages.worker(made)
+        self.assertIn('const PAGES = ["./", "daylight/"];', text)
+        self.assertRegex(text, r'const VERSION = "[0-9a-f]{64}";')
+        self.assertEqual(pages.worker(made), text)
+        others = [pages.worker(m) for m in ({**made, "./": b"fronT"}, {**made, "daylight/": b"two"}, {**made, "ores/": b"x"}, {"./": b"front"})]
+        self.assertEqual(len({text, *others}), 5)
+        real = pages.pages()
+        self.assertIn(json.dumps(["./"] + [n + "/" for n in pages.SECTIONS]), real[pages.DOCS / "sw.js"].decode("utf-8"))
+
+    def test_the_worker_names_no_page_by_hand(self):
+        text = pages.read(pages.ALONE / "sw.js")
+        self.assertEqual([n for n in pages.SECTIONS if n in text], [])
+
+
 class Docs(unittest.TestCase):
     def test_docs_is_current(self):
         self.assertEqual([p.relative_to(pages.ROOT).as_posix() for p in pages.stale(pages.pages())], [], "run python tools/pages.py build and commit docs/")
@@ -486,6 +567,8 @@ class Docs(unittest.TestCase):
         self.assertEqual((pages.DOCS / ".gitattributes").read_bytes(), b"* text eol=lf\n*.png binary\n")
         self.assertEqual((pages.DOCS / ".nojekyll").read_bytes(), b"")
         files = [p for p in pages.DOCS.rglob("*") if p.is_file()]
+        self.assertEqual(sorted(p.relative_to(pages.DOCS).as_posix() for p in files),
+                         sorted([".gitattributes", ".nojekyll", "CLAUDE.md", "README.md", "icon-192.png", "icon-512.png", "index.html", "sw.js"] + ["%s/%s" % (n, f) for n in pages.SECTIONS for f in ("index.html", "manifest.webmanifest")]))
         self.assertEqual([p.name for p in files if p.suffix.lower() == ".xml"], [], "the game lists a profile file wherever it finds one")
         self.assertEqual([p.name for p in files if p.suffix != ".png" and b"\r" in p.read_bytes()], [])
 
@@ -503,9 +586,9 @@ class Docs(unittest.TestCase):
             size = page.stat().st_size
             self.assertEqual(code, 0)
             self.assertIn("%d bytes" % size, says)
-            self.assertEqual([p.name for p in page.parent.iterdir()], ["index.html"], "no temporary file is left")
+            self.assertEqual(sorted(p.name for p in page.parent.iterdir()), ["index.html", "manifest.webmanifest"], "no temporary file is left")
             self.assertEqual(run("check"), (0, "current"))
-            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), sorted([".gitattributes", ".nojekyll", *pages.SECTIONS]))
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), sorted([".gitattributes", ".nojekyll", "index.html", "sw.js", *pages.SECTIONS]))
             was = page.stat().st_mtime_ns
             code, says = run("build")
             self.assertEqual((code, page.stat().st_mtime_ns), (0, was), "one that is current is left alone")

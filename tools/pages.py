@@ -1,6 +1,6 @@
 """The pages that stand alone: one section of the dashboard as one HTML file with everything in it (plan T1160).
 
-    python tools/pages.py build     makes the page of every section and writes docs/<name>/index.html where it differs
+    python tools/pages.py build     makes the page of every section, the front page and what stands beside them, and writes docs/ where it differs
     python tools/pages.py check     writes nothing: exit 0 "current", exit 10 with the pages that would change
 
 Such a page opens from disk by a double click, from any web host and from the dashboard's service. It needs no Python, no
@@ -12,12 +12,17 @@ comment lines of its own, `// [alone: <part>]` and `// [alone: end]` (in the sty
 file's order. Around it stand the files of dashboard/web/alone/: page.html (the frame), host.js before the parts (what every
 page's script may use), the section's own script after them, alone.css after the parts of the style, the section's own last.
 
+**Beside the pages** it makes docs/index.html out of front.html (the front page: every section by its name and its LINE), a
+docs/<name>/manifest.webmanifest each (the page on a home screen) and docs/sw.js out of sw.js (the pages when there is no
+network). The last two are for a web host: host.js asks for them on `https:` alone. sw.js holds the hash of all the pages, which
+is how an open tab learns of a new version. The two icons (docs/icon-192.png, icon-512.png) were drawn once: docs/CLAUDE.md.
+
 **What stops a build** (`Refused`: nothing is written, exit 1, each fault with its file and line):
 - a name the page's script uses, that app.js declares at its top level and this script does not declare where it is used
   (`Script.missing`): it would fail only when that line runs. A name the script declares twice at its top;
 - a mark with no end or no start, a part no section has, a section's part marked in neither file, a part of the style sheet
   whose braces or comments do not close;
-- a word that sends or keeps something (NEVER; host.js alone may hold those of HOST_MAY), another host named in the script,
+- a word that sends or keeps something (NEVER; host.js and sw.js may hold those of MAY), another host named in the script,
   the end of its own element in the script or the style, an icon the sprite has not;
 - a section's file with a field missing or of the wrong kind, and whatever its `data` says is wrong (ValueError).
 
@@ -57,7 +62,8 @@ END = "end"
 MARK = re.compile(r"\s*(?://\s*\[alone: (\S+)\]|/\*\s*\[alone: (\S+)\]\s*\*/)\s*")
 NEVER = ("fetch(", "EventSource", "XMLHttpRequest", "WebSocket", "sendBeacon", "import(", "importScripts", "document.cookie",
          "cookieStore", "localStorage", "sessionStorage", "indexedDB", "caches", "serviceWorker", "Worker(")
-HOST_MAY = ("localStorage", "serviceWorker")                 # host.js alone: the last address of an installed page, its copy for offline
+MAY = {"host.js": ("localStorage", "serviceWorker"),         # the last address of an installed page; asking for the worker
+       "sw.js": ("fetch(", "caches")}                        # the worker: a page of this site, and its copy for when there is no network
 ELSEWHERE = re.compile(r"https?://(?!www\.w3\.org/)[^\s\"'`]*")       # another host in a script; w3.org names SVG, and is never asked
 STYLED = re.compile(r"setAttribute\(\s*[\"'`]style|\bstyle=")          # the page's policy refuses a style attribute
 
@@ -348,7 +354,7 @@ def words_of(pieces):
     """Refuses a word that sends or keeps, another host and a style attribute, with the file and the line of each."""
     faults = []
     for p in pieces:
-        never = [w for w in NEVER if not (w in HOST_MAY and p.path.endswith("/alone/host.js"))]
+        never = [w for w in NEVER if not any(w in may and p.path.endswith("/web/alone/" + name) for name, may in MAY.items())]
         found = [(p.text.index(w), "may not hold %s" % w) for w in never if w in p.text]
         found += [(m.start(), "names another host, %s" % m[0]) for m in ELSEWHERE.finditer(p.text)]
         found += [(m.start(), "sets a style attribute, which the page's policy refuses") for m in STYLED.finditer(p.text)]
@@ -370,16 +376,19 @@ def link(words, to):
     return '<a href="%s" rel="noopener noreferrer">%s</a>' % (html.escape(to), html.escape(words))
 
 
+def feet(lines):
+    """A foot of (class, inner HTML) lines, the notice its last."""
+    return '<footer class="ft">%s</footer>' % "".join("<p%s>%s</p>" % (' class="%s"' % cls if cls else "", inner) for cls, inner in [*lines, ("ft__n", html.escape(NOTICE, quote=False))])
+
+
 def foot(section, build):
     """What a page was worked out for, what it does with the visitor's, whose its facts are, and whose the game is."""
-    line = lambda cls, inner: "<p%s>%s</p>" % (' class="%s"' % cls if cls else "", inner)
     alpha = ".".join(build["version"].split(".")[:2])
-    return '<footer class="ft">%s</footer>' % "".join(
-        [line("ft__b", html.escape("Worked out for Alpha %s, build %s (%s). If your launcher shows a newer build, %s." % (alpha, build["version"], build["change"], section.old)))]
-        + [line("", html.escape(note)) for note in section.notes]
-        + [line("", "This page sends nothing. What it keeps stays on your device.")]
-        + [line("ft__l", html.escape(what) + ": " + link(whose, where)) for what, whose, where in section.credits]
-        + [line("ft__l", link("The source of this page", REPO)), line("ft__n", html.escape(NOTICE, quote=False))])
+    return feet([("ft__b", html.escape("Worked out for Alpha %s, build %s (%s). If your launcher shows a newer build, %s." % (alpha, build["version"], build["change"], section.old)))]
+                + [("", html.escape(note)) for note in section.notes]
+                + [("", "This page sends nothing. What it keeps stays on your device.")]
+                + [("ft__l", html.escape(what) + ": " + link(whose, where)) for what, whose, where in section.credits]
+                + [("ft__l", link("The source of this page", REPO))])
 
 
 def sprite_of(index, icons):
@@ -392,10 +401,12 @@ def sprite_of(index, icons):
     return '<svg class="sprite" width="0" height="0" aria-hidden="true">%s</svg>' % "".join(out)
 
 
-def policy(script, style):
-    """What the page may do: run its own script, wear its own style, draw pictures it holds. Nothing to load, nobody to ask."""
+def policy(style, script=None):
+    """What the page may do: run its own script, wear its own style, draw pictures it holds. Nothing to load, nobody to ask. A
+    page with a script may also have, from its own site, the worker, the manifest and the icon (the browser asks for those)."""
     sha = lambda s: "'sha256-%s'" % base64.b64encode(hashlib.sha256(s.encode("utf-8")).digest()).decode("ascii")
-    return "default-src 'none'; script-src %s; style-src %s; img-src data:; base-uri 'none'; form-action 'none'" % (sha(script), sha(style))
+    own = "script-src %s; style-src %s; img-src 'self' data:; worker-src 'self'; manifest-src 'self'" % (sha(script), sha(style)) if script else "style-src %s; img-src data:" % sha(style)
+    return "default-src 'none'; %s; base-uri 'none'; form-action 'none'" % own
 
 
 def as_json(data):
@@ -403,11 +414,38 @@ def as_json(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
 
 
+def all_parts():
+    return {p for s in SECTIONS.values() for p in s.parts}
+
+
+def cuts(parts):
+    """(app.js as text, its pieces of `parts`, the style sheet's)"""
+    known = all_parts() | set(parts)
+    app, sheet = (read(WEB / n) for n in ("app.js", "style.css"))
+    return (app, *parts_of([cut("dashboard/web/app.js", app, known), cut("dashboard/web/style.css", sheet, known)], parts))
+
+
+def held(text, ends, what):
+    """`text`, when nothing in it ends the element it stands in."""
+    bad = re.findall(ends, text, re.I)
+    if bad:
+        raise Refused("the page's %s may not hold %s" % (what, ", ".join(bad)))
+    return text
+
+
+def style_of(css, last):
+    return held("\n" + "".join([closed(p).text for p in css] + [colors()] + [closed(p).text for p in last]), r"</style", "style")
+
+
+def icon_of(index):
+    m = re.search(r'<link rel="icon"[^>]*href="data:[^>]*>', index)
+    return m[0] if m else ""
+
+
 def render(section, extra=""):
     """The page of a section, as text. `extra`: one more piece of script at the end (the tests')."""
-    known = {p for s in SECTIONS.values() for p in s.parts} | set(section.parts)
-    app, sheet, index = (read(WEB / n) for n in ("app.js", "style.css", "index.html"))
-    js, css = parts_of([cut("dashboard/web/app.js", app, known), cut("dashboard/web/style.css", sheet, known)], section.parts)
+    app, js, css = cuts(section.parts)
+    index = read(WEB / "index.html")
 
     def own(name):
         if not (ALONE / name).is_file():
@@ -415,19 +453,53 @@ def render(section, extra=""):
         return Piece("", "dashboard/web/alone/" + name, 1, read(ALONE / name))
     pieces = [own("host.js"), *js, own(section.key + ".js"), Piece("", "extra", 1, extra)]
     words_of(pieces)
-    script = script_of(pieces, Script(app, whole(app)).top())
-    last = [own("alone.css")] + ([own(section.key + ".css")] if (ALONE / (section.key + ".css")).is_file() else [])
-    style = "\n" + "".join([closed(p).text for p in css] + [colors()] + [closed(p).text for p in last])
-    for text, ends, what in ((script, r"</script|<!--", "script"), (style, r"</style", "style")):
-        bad = re.findall(ends, text, re.I)
-        if bad:
-            raise Refused("the page's %s may not hold %s" % (what, ", ".join(bad)))
-    icon = re.search(r'<link rel="icon"[^>]*href="data:[^>]*>', index)
+    script = held(script_of(pieces, Script(app, whole(app)).top()), r"</script|<!--", "script")
+    style = style_of(css, [own("alone.css")] + ([own(section.key + ".css")] if (ALONE / (section.key + ".css")).is_file() else []))
     data = data_of(section)
     return string.Template(read(ALONE / "page.html")).substitute(
-        policy=policy(script, style), title=html.escape(section.title), description=html.escape(section.description), name=section.key,
+        policy=policy(style, script), title=html.escape(section.title), description=html.escape(section.description), name=section.key,
         head=html.escape(section.name), others=html.escape(", ".join(s.name for k, s in SECTIONS.items() if k != section.key)), pages=" ".join(SECTIONS),
-        icon=icon[0] if icon else "", style=style, sprite=sprite_of(index, section.icons), foot=foot(section, data["build"]), data=as_json(data), script=script)
+        icon=icon_of(index), style=style, sprite=sprite_of(index, section.icons), foot=foot(section, data["build"]), data=as_json(data), script=script)
+
+
+# ---------------------------------------------------------------- beside the pages
+
+def front(sections):
+    """The front page, as text: a link to every page there is, with what it answers. It has no script."""
+    style = style_of(cuts(("kit",))[2], [Piece("", "dashboard/web/alone/alone.css", 1, read(ALONE / "alone.css"))])
+    entry = lambda s: '<li><a class="fr__a frame" href="%s/index.html"><span class="fr__n">%s</span><span>%s</span></a></li>' % (s.key, html.escape(s.name), html.escape(s.line))
+    return string.Template(read(ALONE / "front.html")).substitute(
+        policy=policy(style), icon=icon_of(read(WEB / "index.html")), style=style, entries="\n".join(entry(s) for s in sections),
+        description=html.escape("Pages for players of Star Citizen: %s." % ", ".join(s.name.lower() for s in sections)),
+        foot=feet([("", "These pages send nothing. What they keep stays on your device."), ("ft__l", link("The source of these pages", REPO))]))
+
+
+def manifest(section):
+    """What a phone or a browser reads when the page is put on a home screen. It has no `id`: a browser takes the page's own
+    address then, while an id of "./" is the root of the whole host, the same for all of them (measured in Edge)."""
+    dark = ground()
+    return json.dumps({
+        "name": section.name + " \u00b7 Star Citizen", "short_name": section.name, "description": section.description, "lang": "en-US",
+        "start_url": "./", "scope": "./", "display": "standalone", "background_color": dark, "theme_color": dark,
+        "icons": [{"src": "../icon-%d.png" % n, "sizes": "%dx%d" % (n, n), "type": "image/png", "purpose": "any maskable"} for n in (192, 512)],
+    }, ensure_ascii=False, indent=1) + "\n"
+
+
+def worker(made):
+    """docs/sw.js. `made`: {a page's address beside it: its bytes}. The hash in it is of them all together."""
+    path = "dashboard/web/alone/sw.js"
+    piece = Piece("", path, 1, read(ALONE / "sw.js"))
+    words_of([piece])
+    Script(piece.text, lambda at: "%s:%d" % (path, piece.text.count("\n", 0, at) + 1))      # it closes
+    sha = hashlib.sha256()
+    for name, data in made.items():
+        sha.update(b"%s %d\n" % (name.encode("ascii"), len(data)) + data)
+    text = piece.text
+    for mark, value in (('"$hash"', json.dumps(sha.hexdigest())), ("$pages", json.dumps(list(made)))):
+        if text.count(mark) != 1:
+            raise Refused("%s: %s stands in it %d times, not once" % (path, mark, text.count(mark)))
+        text = text.replace(mark, value)
+    return text
 
 
 def _scdash():
@@ -440,6 +512,13 @@ def colors():
     _scdash()
     from scdash import theme
     return theme.sheet(*(theme.derive(theme.DEFAULT_BASE, look)["tokens"] for look in (theme.DARK, theme.LIGHT)), "system")[1]
+
+
+def ground():
+    """The dark look's own ground: an installed page's window until the page stands, and the icons'."""
+    _scdash()
+    from scdash import theme
+    return theme.derive(theme.DEFAULT_BASE, theme.DARK)["tokens"]["--c-bg"]
 
 
 # ---------------------------------------------------------------- the sections
@@ -504,10 +583,14 @@ except Refused as fault:
 # ---------------------------------------------------------------- the commands
 
 def pages():
-    """{the file: its bytes} of every page and of the two files beside them, made and checked before any is written."""
+    """{the file: its bytes} of every page and of what stands beside them, made and checked before any is written."""
     if BROKEN:
         raise BROKEN
-    return {**{DOCS / name / "index.html": render(s).encode("utf-8") for name, s in SECTIONS.items()},
+    made = {"./": front(SECTIONS.values()), **{name + "/": render(s) for name, s in SECTIONS.items()}}
+    made = {address: page.encode("utf-8") for address, page in made.items()}
+    return {**{DOCS / address / "index.html": page for address, page in made.items()},
+            **{DOCS / name / "manifest.webmanifest": manifest(s).encode("utf-8") for name, s in SECTIONS.items()},
+            DOCS / "sw.js": worker(made).encode("utf-8"),
             **{DOCS / name: data for name, data in BESIDE.items()}}
 
 

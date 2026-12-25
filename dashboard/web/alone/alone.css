@@ -60,6 +60,16 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
 .copy.is-done .i { color: var(--c-ok); stroke-width: 2.4; }
 .copy.is-not .i { color: var(--c-warn); }
 
+/* the front page (front.html): a pane a page, the whole of it the link */
+.fr { flex: 1 0 auto; width: 100%; max-width: 60rem; padding: 0 var(--edge-r) 0 var(--edge-l); }
+.fr__s { padding: var(--s-2) var(--s-5) var(--s-5); color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.fr__l { display: grid; gap: var(--s-3); }
+.fr__a { --fill: var(--c-pane); position: relative; display: grid; gap: var(--s-1); padding: var(--s-4) calc(var(--s-5) + 1.5rem) var(--s-4) var(--s-5); color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); line-height: 1.35; text-decoration: none; }
+.fr__a::after { content: ""; position: absolute; right: var(--s-5); top: 50%; width: 10px; height: 10px; border: solid var(--c-accent); border-width: 2px 2px 0 0; transform: translateY(-50%) rotate(45deg); }
+.fr__a:hover { --b: var(--c-accent); }
+.fr__n { color: var(--c-text); font: 600 var(--t-xl)/1.1 var(--f-ui); font-stretch: var(--w-cond); }
+.is-front > .ft { max-width: 60rem; }
+
 /* ---- a tall screen, read from a seat away: the dashboard's own sizes for a portrait over 1400 px high */
 @media (min-width: 60em) and (min-height: 87.5em) and (max-aspect-ratio: 6/5) {
   :root { --t-cap: 1.25rem; --t-s: 1.3125rem; --t-m: 1.5rem; --t-l: 1.875rem; --t-xl: 2.375rem; --t-2xl: 3.25rem; --ax-h: 2.125rem; --hh-h: 2.375rem; }
@@ -116,8 +126,8 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
   .pg__more { margin-block: -4px; }
   .bar { padding-block: 4px; }
 }
-/* letters twice as large on a phone: the bar on two lines, nothing stays at the top */
-@media (max-width: 20em) {
+/* letters twice as large on a phone: the bar on two lines, nothing stays at the top. Not 20em: that is a phone of 320 px in plain letters */
+@media (max-width: 19.99em) {
   :root { --stick: 0px; }
   .bar { position: relative; grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
   .bar__at { max-width: none; }

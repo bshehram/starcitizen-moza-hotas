@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en-US">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-MerzBzQbVkulRyQ4wnuzMFTixtYeCcntOhrt/c0Rt6U='; style-src 'sha256-VTS7pMnab0ve9wwQ0IhTw0kNbb+NCR/6tAIHeKmJeSI='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-GpE1FohoyKbWeIlQ3+4RmND17Kr2JM4S0OyqGzTHCSk='; style-src 'sha256-4iLQcTYmaiW1hXf8GL7ULHw2wElXgEB6kGnaSQHnaoo='; img-src 'self' data:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta charset="utf-8">
 <!-- Written by tools/pages.py out of dashboard/web: change it there, then run "python tools/pages.py build". -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -429,6 +429,16 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
 .copy.is-done .i { color: var(--c-ok); stroke-width: 2.4; }
 .copy.is-not .i { color: var(--c-warn); }
 
+/* the front page (front.html): a pane a page, the whole of it the link */
+.fr { flex: 1 0 auto; width: 100%; max-width: 60rem; padding: 0 var(--edge-r) 0 var(--edge-l); }
+.fr__s { padding: var(--s-2) var(--s-5) var(--s-5); color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.fr__l { display: grid; gap: var(--s-3); }
+.fr__a { --fill: var(--c-pane); position: relative; display: grid; gap: var(--s-1); padding: var(--s-4) calc(var(--s-5) + 1.5rem) var(--s-4) var(--s-5); color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); line-height: 1.35; text-decoration: none; }
+.fr__a::after { content: ""; position: absolute; right: var(--s-5); top: 50%; width: 10px; height: 10px; border: solid var(--c-accent); border-width: 2px 2px 0 0; transform: translateY(-50%) rotate(45deg); }
+.fr__a:hover { --b: var(--c-accent); }
+.fr__n { color: var(--c-text); font: 600 var(--t-xl)/1.1 var(--f-ui); font-stretch: var(--w-cond); }
+.is-front > .ft { max-width: 60rem; }
+
 /* ---- a tall screen, read from a seat away: the dashboard's own sizes for a portrait over 1400 px high */
 @media (min-width: 60em) and (min-height: 87.5em) and (max-aspect-ratio: 6/5) {
   :root { --t-cap: 1.25rem; --t-s: 1.3125rem; --t-m: 1.5rem; --t-l: 1.875rem; --t-xl: 2.375rem; --t-2xl: 3.25rem; --ax-h: 2.125rem; --hh-h: 2.375rem; }
@@ -485,8 +495,8 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
   .pg__more { margin-block: -4px; }
   .bar { padding-block: 4px; }
 }
-/* letters twice as large on a phone: the bar on two lines, nothing stays at the top */
-@media (max-width: 20em) {
+/* letters twice as large on a phone: the bar on two lines, nothing stays at the top. Not 20em: that is a phone of 320 px in plain letters */
+@media (max-width: 19.99em) {
   :root { --stick: 0px; }
   .bar { position: relative; grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
   .bar__at { max-width: none; }
@@ -515,7 +525,7 @@ body:not(.is-front) > .ft { position: static; width: auto; }      /* no left col
 </head>
 <body>
 <svg class="sprite" width="0" height="0" aria-hidden="true"><symbol id="i-copy" viewBox="0 0 24 24"><path d="M8.5 8.5h11v12h-11zM15.5 8.5v-5h-11v12h4"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5.5 9 6.5 6.5L18.5 9"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5.5 5.5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol></svg>
-<header class="pg"><h1 class="pg__t">Daylight</h1><p class="pg__of">Star Citizen</p><a class="pg__more" id="more-pages" href="../" title="" data-pages="daylight">More pages</a></header>
+<header class="pg"><h1 class="pg__t">Daylight</h1><p class="pg__of">Star Citizen</p><a class="pg__more" id="more-pages" href="../" title="" data-page="daylight" data-pages="daylight">More pages</a></header>
 <main class="view" id="view"><div class="v v--daylight" id="view-host"></div></main>
 <noscript><p class="pg__no">This page works everything out in your browser, so it needs JavaScript.</p></noscript>
 <footer class="ft"><p class="ft__b">Worked out for Alpha 5.0, build 5.0.205.51942 (13486822). If your launcher shows a newer build, times may be up to 30 min off until this page is updated.</p><p>This page sends nothing. What it keeps stays on your device.</p><p class="ft__l">Start angles: <a href="https://github.com/dydrmr/VerseTime" rel="noopener noreferrer">VerseTime by dydrmr</a></p><p class="ft__l"><a href="https://github.com/bshehram/starcitizen-moza-hotas" rel="noopener noreferrer">The source of this page</a></p><p class="ft__n">This is an unofficial fansite. It is not affiliated with, endorsed by or supported by Cloud Imperium Games or Roberts Space Industries. Star Citizen is a trademark of Cloud Imperium Games; the game's names, texts and figures are theirs.</p></footer>
@@ -660,6 +670,13 @@ body:not(.is-front) > .ft { position: static; width: auto; }      /* no left col
       guarded("tick", () => fn(nowMs()));
     }
 
+    // ---- the last address: an installed page starts with none, and comes back to where it was. Storage refused: it starts anew
+    const KEPT = "sc-alone:" + more.dataset.page;
+    const keep = () => { try { if (location.hash) localStorage.setItem(KEPT, location.hash); else localStorage.removeItem(KEPT); } catch (err) { /* refused, or full */ } };
+    if (!location.hash && window.matchMedia("(display-mode: standalone)").matches) {
+      try { const old = localStorage.getItem(KEPT); if (old && old.startsWith("#")) history.replaceState(history.state, "", old); } catch (err) { /* refused */ }
+    }
+
     // ---- the address: #first&key=value, all in small letters. The browser's history holds how far the page is scrolled beside it
     const plain = (s) => { try { return decodeURIComponent(s).toLowerCase(); } catch (err) { return s.toLowerCase(); } };
     const parts = () => location.hash.slice(1).split("&").filter(Boolean).map((p) => { const i = p.indexOf("="); return i < 0 ? [null, plain(p)] : [plain(p.slice(0, i)), plain(p.slice(i + 1))]; });
@@ -673,15 +690,36 @@ body:not(.is-front) > .ft { position: static; width: auto; }      /* no left col
         const out = first === null || first === undefined ? [] : [encodeURIComponent(first)];
         for (const [k, v] of Object.entries(rest || {})) if (v !== null && v !== undefined) out.push(encodeURIComponent(k) + "=" + encodeURIComponent(v));
         const to = out.length ? "#" + out.join("&") : "";
-        if (to !== location.hash) history.replaceState(place(), "", to || location.pathname + location.search);
+        if (to === location.hash) return;
+        history.replaceState(place(), "", to || location.pathname + location.search);
+        keep();
       },
       on: (fn) => { heard.push(fn); },
     };
-    window.addEventListener("hashchange", () => { for (const f of heard) guarded("address", f); });
+    window.addEventListener("hashchange", () => { keep(); for (const f of heard) guarded("address", f); });
     window.addEventListener("scroll", () => { if (!resting) resting = setTimeout(rest, 400); }, { passive: true });
     const y = history.state && history.state.y;
     history.scrollRestoration = "manual";
     if (num(y) && y > 0) document.addEventListener("DOMContentLoaded", () => window.scrollTo(0, y));      // the section stands by then: this script ends before it
+
+    // ---- on the web alone: the home screen, a copy for when there is no network, and the new version in a tab left open
+    function web() {
+      const HOUR = 3600000, REST = 60000, opened = Date.now(), link = (rel, href) => { const n = document.createElement("link"); n.rel = rel; n.href = href; document.head.append(n); };
+      link("manifest", "manifest.webmanifest");
+      link("apple-touch-icon", "../icon-192.png");
+      const sw = navigator.serviceWorker;
+      if (!sw) return;
+      let reg = null, asked = opened, had = !!sw.controller, due = false;
+      const look = () => {                                               // the browser asks for the worker's file; this page asks for nothing
+        const now = Date.now();
+        if (due && (document.visibilityState === "hidden" || Math.abs(now - Math.max(hand, opened)) >= REST)) { due = false; location.reload(); return; }
+        if (reg && Math.abs(now - asked) >= HOUR) { asked = now; reg.update().catch(() => 0); }      // no network: asked again in an hour
+      };
+      sw.addEventListener("controllerchange", () => { due = had; had = true; look(); });      // the first worker of a first visit brings nothing new
+      sw.register("../sw.js").then((r) => { reg = r; }, () => 0);          // refused, as in a private window: the page is whole without it
+      setInterval(look, 5000);                                           // and so at a return after a sleep
+    }
+    if (location.protocol === "https:") web();                           // never from disk, nor from the dashboard's service
 
     return { root: document.getElementById("view-host"), page: other, layout: layout, onLayout: (fn) => { turned.push(fn); }, bar: bar, top: top, hands: hands, copy: copy, tick: tick, address: address };
   })();

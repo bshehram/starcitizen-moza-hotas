@@ -7,10 +7,16 @@ is one section's own is in test_page_alone_<name>.py; the base class in alone_pa
   cannot ask for anything.
 - `Layouts`, `Bar`, `Copy`, `Clock`, `Address`: `alone`, each of its functions.
 
+- `Front`: the front page, with the entries there are and with four. `Web`: on a web host (a server of the test's own, with the
+  worker let in there): the first visit, no network, a new version in an open tab, the home screen. `NotOnTheWeb`: from disk and
+  from another server than a web host nothing of it. `Installed`: the last address.
+
 Skipped without Edge. Run: `python -m unittest discover -s dashboard/tests -p "test_page_alone*.py"`.
 """
+import http.server
 import json
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -37,44 +43,46 @@ class Opens(_Every):
                 self.assertEqual(self.js("document.title"), pages.SECTIONS[name].title)
 
 
-class Fits(_Every):
-    # what is wrong with the page as it stands; "press" and "text" are a phone's alone
-    LOOK = r"""((phone) => {
-      const W = document.documentElement.clientWidth, out = [], vis = (n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden", say = (what, n) => out.push(what + ": " + (n.className.baseVal || n.className || n.tagName) + " " + n.textContent.trim().slice(0, 40));
-      const own = (n) => Array.from(n.childNodes).some((c) => c.nodeType === 3 && c.data.trim());
-      if (document.documentElement.scrollWidth > innerWidth) out.push("the page is " + document.documentElement.scrollWidth + " px wide");
-      const texts = Array.from(document.body.querySelectorAll("*")).filter((n) => !n.closest("script, svg, noscript") && own(n) && vis(n));
-      if (phone) {
-        for (const n of texts) if (parseFloat(getComputedStyle(n).fontSize) < 13.99) say("text", n);
-        // what stands in a line that is itself pressed (its pointer says so) needs no 44 px of its own
-        for (const n of document.querySelectorAll("button, a, input:not([type=radio], [type=checkbox]), label")) {
-          if (!vis(n)) continue;
-          let p = n;
-          while (p && !(["pointer", "text", "default"].includes(getComputedStyle(p).cursor) || p === n) || p && p.getBoundingClientRect().height < 43.5) p = p.parentElement;
-          if (!p || (p !== n && !n.closest("label") && getComputedStyle(p).cursor === "auto")) say("press", n);
-        }
-      }
-      const head = document.querySelector(".pg"), foot = document.querySelector(".ft"), rect = (n) => n.getBoundingClientRect();
-      const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
-      for (const box of [head, foot]) {
-        const kids = Array.from(box.children).filter(vis);
-        for (const n of kids) if (rect(n).left < -1 || rect(n).right > W + 1 || n.scrollWidth > n.clientWidth + 1) say("cut", n);
-        if (box === head) kids.forEach((n, i) => { for (const m of kids.slice(0, i)) if (over(rect(n), rect(m))) say("over", n); });
-      }
-      for (const y of [0, 1e6]) {
-        scrollTo(0, y);
-        for (const n of texts) if (n.closest("main")) for (const m of foot.children) if (over(rect(n), rect(m))) say("the foot over", n);
-      }
-      if (rect(foot).bottom > innerHeight + 1) out.push("the foot cannot be reached");
-      scrollTo(0, 0);
-      return Array.from(new Set(out));
-    })(%s)"""
+# what is wrong with a page as it stands; "press" and "text" are a phone's alone
+LOOK = r"""((phone) => {
+  const W = document.documentElement.clientWidth, out = [], vis = (n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden", say = (what, n) => out.push(what + ": " + (n.className.baseVal || n.className || n.tagName) + " " + n.textContent.trim().slice(0, 40));
+  const own = (n) => Array.from(n.childNodes).some((c) => c.nodeType === 3 && c.data.trim());
+  if (document.documentElement.scrollWidth > innerWidth) out.push("the page is " + document.documentElement.scrollWidth + " px wide");
+  const texts = Array.from(document.body.querySelectorAll("*")).filter((n) => !n.closest("script, svg, noscript") && own(n) && vis(n));
+  if (phone) {
+    for (const n of texts) if (parseFloat(getComputedStyle(n).fontSize) < 13.99) say("text", n);
+    // what stands in a line that is itself pressed (its pointer says so) needs no 44 px of its own
+    for (const n of document.querySelectorAll("button, a, input:not([type=radio], [type=checkbox]), label")) {
+      if (!vis(n)) continue;
+      let p = n;
+      while (p && !(["pointer", "text", "default"].includes(getComputedStyle(p).cursor) || p === n) || p && p.getBoundingClientRect().height < 43.5) p = p.parentElement;
+      if (!p || (p !== n && !n.closest("label") && getComputedStyle(p).cursor === "auto")) say("press", n);
+    }
+  }
+  const head = document.querySelector(".pg"), foot = document.querySelector(".ft"), rect = (n) => n.getBoundingClientRect();
+  const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  for (const box of [head, foot]) {
+    const kids = Array.from(box.children).filter(vis);
+    for (const n of kids) if (rect(n).left < -1 || rect(n).right > W + 1 || n.scrollWidth > n.clientWidth + 1) say("cut", n);
+    if (box === head) kids.forEach((n, i) => { for (const m of kids.slice(0, i)) if (over(rect(n), rect(m))) say("over", n); });
+  }
+  for (const y of [0, 1e6]) {
+    scrollTo(0, y);
+    for (const n of texts) if (n.closest("main")) for (const m of foot.children) if (over(rect(n), rect(m))) say("the foot over", n);
+  }
+  if (rect(foot).bottom > innerHeight + 1) out.push("the foot cannot be reached");
+  scrollTo(0, 0);
+  return Array.from(new Set(out));
+})(%s)"""
 
+
+class Fits(_Every):
     def test_at_every_size_light_and_dark(self):
         for name in self.each():
             for at in self.sizes():
                 with self.subTest(page=name, size=at):
-                    self.assertEqual(self.js(self.LOOK % json.dumps(at[:2] in A.PHONES)), [])
+                    self.assertEqual(self.js(LOOK % json.dumps(at[:2] in A.PHONES)), [])
+                    self.assertEqual(self.js("parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0"), {390: 52, 844: 60, 640: 60}[at[1]] if at[:2] in A.PHONES else 0, "how much stays at the top: on every phone the bar")
                     self.assertEqual(self.js("[document.querySelector('.pg__t').textContent, document.querySelector('.ft__n').textContent, document.querySelector('.pg__more').getAttribute('href')]"), [pages.SECTIONS[name].name, pages.NOTICE, "../index.html"])
 
 
@@ -182,6 +190,17 @@ class Bar(_Moons):
         self.assertEqual(self.js(self.AT)[2:], ["false", False, True], "elsewhere it is always there")
         self.page.size(390, 844)
         self.assertEqual(self.js(self.AT)[2:], ["false", False, False])
+        self.page.size(1280, 900)
+
+    def test_it_stays_at_the_top_of_every_phone(self):
+        """Of one of 320 px too; with letters twice as large the page is half as wide in them, and nothing stays."""
+        self.open()
+        top = "(() => { scrollTo(0, 900); return [Math.round(document.querySelector('.bar').getBoundingClientRect().top), document.querySelector('.bar__at').getBoundingClientRect().top === document.querySelector('.bar__find').getBoundingClientRect().top]; })()"
+        for w, h in A.PHONES:
+            self.page.size(w, h)
+            self.assertEqual(self.js(top), [0, True], (w, h))
+        self.page.size(195, 422)                                     # 390x844 zoomed to 200 %: what the page is told then
+        self.assertLess(self.js(top)[0], -500)
         self.page.size(1280, 900)
 
     def test_the_search(self):
@@ -312,6 +331,325 @@ class Address(_Moons):
 
 
 del _Moons
+
+
+class Front(A.Page):
+    drawn = ".fr__a"
+
+    def looks(self, want):
+        self.open()
+        self.assertEqual(self.js("document.scripts.length"), 0)
+        self.assertEqual(self.js("Array.from(document.querySelectorAll('.fr__a'), (a) => [a.firstChild.textContent, a.lastChild.textContent, a.getAttribute('href')])"), want)
+        for at in self.sizes():
+            with self.subTest(size=at):
+                self.assertEqual(self.js(LOOK % json.dumps(at[:2] in A.PHONES)), [])
+                self.assertEqual(self.js("document.querySelector('.ft__n').textContent"), pages.NOTICE)
+                self.assertGreaterEqual(self.js("Math.min(...Array.from(document.querySelectorAll('.fr__a'), (a) => a.getBoundingClientRect().height))"), 44)
+
+    def test_every_page_there_is(self):
+        self.file = pages.DOCS / "index.html"
+        self.looks([[s.name, s.line, name + "/index.html"] for name, s in pages.SECTIONS.items()])
+        self.assertEqual(self.asked(0.3), [self.address])
+        for name in pages.SECTIONS:                                  # each link leads there from disk, and back again
+            self.open()
+            self.js("document.querySelector('.fr__a[href^=\"%s/\"]').click()" % name)
+            self.assertTrue(self.page.wait("!!document.querySelector('#view-host > *')", 10), name)
+            self.js("document.querySelector('.pg__more').click()")
+            self.assertTrue(self.page.wait("!!document.querySelector('.fr__a')", 10), name)
+
+    def test_with_one_entry_and_with_four(self):
+        words = "Every job, what it asks, where it goes and which blueprints it can give."
+        with tempfile.TemporaryDirectory() as d:
+            self.file = Path(d).resolve() / "index.html"
+            for n in (1, 4):
+                names = ["moons", "ores", "blueprints", "contracts"][:n]
+                one = next(iter(pages.SECTIONS.values()))
+                self.file.write_bytes(pages.front([one._replace(key=name, name=name.capitalize(), line=words) for name in names]).encode("utf-8"))
+                self.looks([[name.capitalize(), words, name + "/index.html"] for name in names])
+
+
+class Host:
+    """A web host of the test's own: `files` ({path: bytes}) under /repo/, each good for ten minutes, as GitHub sends them."""
+    TYPES = {"html": "text/html; charset=utf-8", "js": "text/javascript", "webmanifest": "application/manifest+json", "png": "image/png"}
+
+    def __init__(self, files):
+        self.files, self.asked, self.port, self.up = files, [], 0, None
+        self.start()
+
+    def start(self):
+        host = self
+
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                path = self.path.partition("?")[0].removeprefix("/repo/")
+                host.asked.append(path)
+                name = path + "index.html" if path.endswith("/") or not path else path
+                body = host.files.get(name)
+                self.send_response(404 if body is None else 200)
+                self.send_header("Content-Type", Host.TYPES.get(name.rpartition(".")[2], "text/html"))
+                self.send_header("Cache-Control", "max-age=600")
+                self.send_header("Content-Length", str(len(body or b"")))
+                self.end_headers()
+                self.wfile.write(body or b"")
+
+            def log_message(self, *a):
+                pass
+        self.up = http.server.ThreadingHTTPServer(("127.0.0.1", self.port), Answer)
+        self.up.daemon_threads = True
+        self.port = self.up.server_port
+        threading.Thread(target=self.up.serve_forever, args=(0.05,), daemon=True).start()
+
+    def stop(self):
+        if self.up:
+            self.up.shutdown()
+            self.up.server_close()
+            self.up = None
+
+
+def as_web(host_js):
+    """host.js that takes this PC's own server for a web host, and looks more often than every 5 s."""
+    for old, new in (('location.protocol === "https:"', 'location.protocol === "http:"'), ("setInterval(look, 5000)", "setInterval(look, 100)")):
+        assert host_js.count(old) == 1, old
+        host_js = host_js.replace(old, new)
+    return host_js
+
+
+class _Site(A.Page):
+    now = 1798219080
+    where = "moons/"
+    let_in = staticmethod(as_web)
+
+    def setUp(self):
+        self.page.call("Page.navigate", {"url": "about:blank"})
+        self.host = Host(self.made(moons="One.", suns=None))
+        self.addCleanup(self.host.stop)
+
+    def made(self, **names):
+        icons = {p.name: p.read_bytes() for p in pages.DOCS.glob("*.png")}
+        return {**P.site(self.let_in, **names), **icons}
+
+    @property
+    def address(self):
+        return "http://127.0.0.1:%d/repo/%s" % (self.host.port, self.where)
+
+    def controlled(self):
+        self.assertTrue(self.page.wait("!!navigator.serviceWorker.controller", 10), "the worker took the page")
+
+    def quiet(self):
+        """What the browser itself says of a server that does not answer is no fault of the page."""
+        self.page.pump(0.1)
+        self.assertEqual([t for t in (e["params"]["entry"]["text"] for e in self.page.take_events("Log.entryAdded")) if "ERR_CONNECTION_REFUSED" not in t and "status of 404" not in t], [])
+
+    def opens(self, where, note=None):
+        """`where` opens and shows its page, and `note` in its foot."""
+        self.where = where
+        self.open()
+        if note:
+            self.assertIn(note, self.js("document.querySelector('.ft').textContent"))
+
+    def later(self, seconds):
+        self.js("window.__at += %d" % (seconds * 1000))
+        time.sleep(0.4)
+
+    def key(self):
+        self.page.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": "a", "code": "KeyA"})
+
+
+class Web(_Site):
+    drawn = "#view-host > *, .fr__a"
+
+    def new_version(self, note):
+        """The host has another page, the tab asks for the worker an hour on, under a hand, and the new one takes the page."""
+        self.host.files = self.made(moons=note, suns=None)
+        self.js("window.__worker = navigator.serviceWorker.controller; window.__old = 1; window.__at += 3601000; dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))")
+        self.assertTrue(self.page.wait("navigator.serviceWorker.controller !== window.__worker", 10), "the new worker took the page")
+
+    def anew(self):
+        """How often the page was loaded since `new_version`: seen by what a load takes away."""
+        return self.js("window.__old") is None
+
+    def test_a_first_visit(self):
+        self.open()
+        self.controlled()
+        self.js("window.__old = 1")
+        self.assertEqual(set(self.host.asked) - {"moons/manifest.webmanifest", "icon-192.png"}, {"", "moons/", "suns/", "sw.js"}, "the worker keeps every page")
+        self.later(120)
+        self.later(120)
+        self.assertFalse(self.anew(), "the first worker is no new version")
+        self.assertEqual(self.js("fetch('../suns/').then(() => 'answered', () => 'refused')"), "refused", "the page itself may ask for nothing, the worker there or not")
+        self.assertEqual(self.js("window.__errs"), ["policy: connect-src"])
+        self.js("window.__errs = []")
+        self.page.pump(0.2)
+        self.page.take_events("Log.entryAdded")
+
+    def test_without_a_network_every_page_still_opens(self):
+        self.open()
+        self.controlled()
+        self.host.stop()
+        for where in ("moons/", "suns/", "suns/index.html", "suns/?from=somewhere", "", "index.html"):
+            with self.subTest(where=where):
+                self.opens(where)
+                self.assertEqual(self.js("document.querySelector('.pg__t').textContent"), {"m": "Moons", "s": "Suns"}.get(where[:1], "Pages for Star Citizen"))
+        self.where = "nowhere/"
+        with self.assertRaises(AssertionError):
+            self.open()
+        self.quiet()
+        self.page.call("Page.navigate", {"url": "about:blank"})
+        self.assertTrue(self.page.wait("location.href === 'about:blank'", 5))
+
+    def test_the_network_comes_first_and_what_came_is_kept(self):
+        self.open()
+        self.controlled()
+        files = self.made(moons="Two.", suns=None)
+        self.host.files["moons/index.html"] = files["moons/index.html"]      # the page alone: the worker is the old one
+        self.opens("moons/", "Two.")
+        self.host.files["moons/index.html"] = None                          # gone: the host's own answer is shown, and not kept
+        self.page.call("Page.navigate", {"url": self.address})
+        self.assertTrue(self.page.wait("document.readyState === 'complete' && !document.querySelector('.pg')", 5))
+        self.quiet()
+        self.host.stop()
+        self.opens("moons/index.html", "Two.")
+        self.quiet()
+
+    def test_a_new_version_in_an_open_tab_waits_until_nobody_touches_it(self):
+        self.open("#aa")
+        self.controlled()
+        self.open("#aa")
+        self.new_version("Two.")
+        for _ in range(4):
+            self.later(40)
+            self.assertFalse(self.anew(), "not under a hand")
+            self.key()
+        self.later(61)
+        self.assertTrue(self.page.wait("window.__old === undefined && !!document.querySelector('#view-host > *')", 10), "at rest it takes the new one")
+        self.assertIn("Two.", self.js("document.querySelector('.ft').textContent"))
+        self.assertEqual(self.js("location.hash"), "#aa")
+        self.js("window.__old = 1")
+        self.later(200)
+        self.later(3601)
+        self.later(200)
+        self.assertFalse(self.anew(), "once")
+
+    def test_one_that_was_opened_for_the_first_time_and_one_nobody_sees(self):
+        """A tab of a first visit learns of a new version too. A hidden one takes it at once."""
+        self.open()
+        self.controlled()
+        self.new_version("Two.")
+        self.later(1)
+        self.assertFalse(self.anew())
+        self.js("Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })")
+        self.assertTrue(self.page.wait("window.__old === undefined && document.querySelector('.ft').textContent.includes('Two.')", 10))
+
+    def test_asked_once_an_hour_and_no_network_is_no_fault(self):
+        self.open()
+        self.controlled()
+        n = self.host.asked.count("sw.js")
+        self.later(3500)
+        self.assertEqual(self.host.asked.count("sw.js"), n)
+        self.later(101)
+        self.assertTrue(self.page.wait("true", 1))
+        self.assertEqual(self.host.asked.count("sw.js"), n + 1)
+        self.later(1800)
+        self.assertEqual(self.host.asked.count("sw.js"), n + 1)
+        self.host.stop()
+        self.js("window.__old = 1")
+        self.later(1801)
+        self.host.start()
+        self.later(60)
+        self.assertEqual(self.host.asked.count("sw.js"), n + 1, "not again at once")
+        self.later(3601)
+        self.assertEqual(self.host.asked.count("sw.js"), n + 2)
+        self.assertFalse(self.anew())
+        self.quiet()
+
+    def test_the_home_screen(self):
+        self.open()
+        got = self.page.call("Page.getAppManifest")
+        self.assertEqual((got["url"], got["errors"]), (self.address + "manifest.webmanifest", []))
+        ids = []
+        for self.where in ("moons/", "suns/"):
+            self.open()
+            ids.append(self.page.call("Page.getAppId")["appId"])
+            self.assertEqual(self.page.call("Page.getInstallabilityErrors")["installabilityErrors"], [])
+        self.assertEqual(ids, [self.address.replace("suns/", w) for w in ("moons/", "suns/")], "two pages are two apps")
+        self.assertEqual(self.js("(async () => { const i = new Image(); i.src = document.querySelector('link[rel=apple-touch-icon]').href; await i.decode(); return i.naturalWidth; })()"), 192)
+
+
+class NotOnTheWeb(_Site):
+    let_in = staticmethod(lambda s: s)
+    NOTHING = "(async () => [(await navigator.serviceWorker.getRegistrations()).length, (await caches.keys()).length, document.querySelectorAll('link[rel=manifest], link[rel=apple-touch-icon]').length])()"
+
+    def test_the_dashboards_service_and_a_disk(self):
+        """The page as it is, from this PC's server, with a slash at the end of its address and without; then as a file."""
+        self.host.files["moons"] = self.host.files["moons/index.html"]
+        for where in ("moons/", "moons"):
+            self.opens(where)
+            self.assertEqual(self.js(self.NOTHING), [0, 0, 0])
+            self.assertEqual(self.js("document.querySelector('.pg__more').href"), self.address[:self.address.index("moons")] if where == "moons/" else self.address[:self.address.index("repo/")], where)
+        self.assertNotIn("sw.js", self.host.asked)
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d).resolve() / "index.html"
+            f.write_bytes(self.host.files["moons/index.html"])
+            self.page.call("Page.navigate", {"url": f.as_uri()})
+            self.assertTrue(self.page.wait("location.protocol === 'file:' && !!document.querySelector('.mx')", 10))
+            self.assertEqual(self.js("document.querySelectorAll('link[rel=manifest], link[rel=apple-touch-icon]').length"), 0)
+
+
+class Installed(_Site):
+    """`sc-alone:<name>` in the browser's storage: the last address, for a page that starts with none."""
+    let_in = staticmethod(lambda s: s.replace("    return { root:", "    window.address = address;\n    return { root:"))
+    READ = "[document.querySelector('.mx').textContent, location.hash, localStorage.getItem('sc-alone:moons')]"
+
+    def setUp(self):
+        super().setUp()
+        self.open()
+        self.js("localStorage.clear()")
+
+    def before(self, source):
+        """`source` runs before the page's own script from the next load on. -> takes it away again"""
+        n = [self.page.call("Page.addScriptToEvaluateOnNewDocument", {"source": source})["identifier"]]
+        gone = lambda: n and self.page.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": n.pop()})
+        self.addCleanup(gone)
+        return gone
+
+    def app(self):
+        """As an installed app: Edge's own emulation of media has no display-mode, so the page is told here."""
+        return self.before("(() => { const real = window.matchMedia.bind(window); window.matchMedia = (q) => (/display-mode/.test(q) ? { matches: q === '(display-mode: standalone)' } : real(q)); })()")
+
+    def test_the_last_address(self):
+        tab = self.app()
+        self.open()
+        self.assertEqual(self.js(self.READ), ["none", "", None], "the first start is the section's own")
+        self.js("address.set('Bb', { show: 'halls' })")
+        self.open()
+        self.assertEqual(self.js(self.READ), ["bb", "#Bb&show=halls", "#Bb&show=halls"])
+        self.js("location.hash = '#cc'")
+        self.assertTrue(self.page.wait("localStorage.getItem('sc-alone:moons') === '#cc'", 2), "one changed by hand too")
+        self.open("#dd")
+        self.assertEqual(self.js(self.READ), ["dd", "#dd", "#cc"], "an address of its own comes first, and opening writes nothing")
+        self.where = "suns/"
+        self.open()
+        self.assertEqual(self.js("document.querySelector('.mx').textContent"), "none", "each page has its own")
+        self.where = "moons/"
+        tab()
+        self.open()
+        self.assertEqual(self.js(self.READ), ["none", "", "#cc"], "in a tab the address is the visitor's")
+        self.js("address.set('ee'); address.set(null)")
+        self.assertEqual(self.js(self.READ)[2], None)
+
+    def test_broken_or_refused(self):
+        self.app()
+        for bad in ("x", "https://example.org/#aa", "", "javascript:1"):
+            self.js("localStorage.setItem('sc-alone:moons', %s)" % json.dumps(bad))
+            self.open()
+            self.assertEqual(self.js("[document.querySelector('.mx').textContent, location.href]"), ["none", self.address])
+        self.before("Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('no', 'SecurityError'); } })")
+        self.open()
+        self.js("address.set('bb')")
+        self.assertEqual(self.js("[document.querySelector('.mx').textContent, location.hash]"), ["none", "#bb"])
+
+
+del _Site
 
 
 if __name__ == "__main__":
