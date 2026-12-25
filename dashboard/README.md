@@ -1,26 +1,30 @@
 # SC Dashboard
 
-SC Dashboard is a page for a second monitor that keeps up with Star Citizen while you play. It
-follows the game's own log file, works out what you are doing, and shows the view that fits the
-moment: the place you are traveling to, the rocks you are scanning for, the refinery order you are
-waiting on, the contract you are flying, with the alerts that need you and your timers above it.
+A page for a second monitor that keeps up with Star Citizen while you play. It follows the game's own
+log file, works out what you are doing, and shows the view that fits: the place you are traveling to,
+the rocks you are scanning for, the refinery order you are waiting on, the contract you are flying. The
+alerts that need you and your timers stand above it. You don't operate it; you look at it.
+
+**It works with any stick, throttle or gamepad.** You need Windows, Python and the game. MOZA hardware, a
+second monitor, the game's telemetry and Claude Code are all optional.
 
 <a href="screenshots/hero-mining-portrait.png"><img src="screenshots/hero-mining-portrait.png" width="400" alt="SC Dashboard in portrait: the Mining view, the ship band under the status strip, and the Claude panel at the bottom"></a>
 
 *Mining, from a real session with an example plan. The ship band (optional telemetry), its MODE
 word and the Claude panel are staged.*
 
-- **It only reads.** It reads the game's log and, when the game serves it, the game's own local
-  data stream. It sends nothing to the game and changes nothing in it.
+- **It only reads.** It reads the game's log and, when you switch it on, the game's own local data
+  stream. It presses nothing in the game and changes nothing in it.
 - **It stays on your PC.** It listens on 127.0.0.1 alone, so only programs on your own PC can reach
-  the page, and nothing goes online.
-- **The log is enough.** Everything else is optional: the ship band (the game's telemetry stream),
-  the rig reader (the MOZA throttle and stick), the session recorder, the Claude terminal (Claude
-  Code), and a plan file.
+  the page. Its trade desk goes online, and only when you press its button.
+- **The log is enough.** Everything else is an extra: the ship band (the game's telemetry stream),
+  the rig reader (the MOZA throttle and stick), the session recorder, the frame rate and system stats,
+  the [force feedback](../ffb/README.md) switch, the Claude terminal, and a plan file.
 
-The author runs it full screen in portrait on a 1080 x 1920 side monitor, with a MOZA stick and
-throttle; that setup is the worked example below. It works for any player on Windows, MOZA rig or
-not.
+I run it full screen in portrait on a 1080 x 1920 side monitor, with a MOZA stick and throttle; that
+setup is the worked example below.
+
+**In a hurry?** With [steps 1 to 4](#install) done: `python dashboard/scdash.py open`.
 
 **Contents:**
 [What you need](#what-you-need) ·
@@ -98,17 +102,17 @@ cd starcitizen-moza-hotas
 (`gh repo clone bshehram/starcitizen-moza-hotas` does the same if you use the GitHub CLI. Use the
 HTTPS address: an SSH one needs a key set up with GitHub.)
 
-**With the MOZA rig** you can instead clone it *as* the game's mappings folder, so the game loads
-the profile `MOZA.xml` from it and the dashboard finds the game by itself (the project README's
-*Installing*, Option B):
+**The way with the fewest steps** is to clone it *as* the game's mappings folder: the dashboard, the
+force feedback and SC Guide then find the game by themselves, and with the same MOZA rig as mine the
+game can load the profile `MOZA.xml` from it. It changes none of your bindings:
 
 ```powershell
 cd "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\user\client\0\controls"
 git clone https://github.com/bshehram/starcitizen-moza-hotas.git mappings
 ```
 
-The clone refuses a `mappings` folder that already holds files: move them out first. Never put a
-copy of `MOZA.xml` back anywhere inside it: the game lists every profile file it finds in the
+The clone refuses a `mappings` folder that already holds files, such as your own saved control
+profiles: move them out first, and back in afterwards. Only never put a second copy of `MOZA.xml` in it: the game lists every profile file it finds in the
 mappings folder, subfolders included, and shows a copy as a second "MOZA (1)".
 
 *Check:* `git status` in the repo says "On branch main". *Again:* the clone refuses the folder once
@@ -133,8 +137,14 @@ needed). *Again:* pip says "Requirement already satisfied".
 ### 4. Tell it where the game is
 
 Skip this step when the repo *is* the game's `controls\mappings` folder (step 2's second way): the
-dashboard then finds the `LIVE` folder from its own place. Anywhere else, give it the `LIVE` folder
-in its settings file:
+dashboard then finds the `LIVE` folder from its own place. Anywhere else, name the folder once, with
+your own path, and open a new PowerShell:
+
+```powershell
+setx SCDASH_LIVE "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE"
+```
+
+Or give it in the dashboard's settings file, which wins over that variable:
 
 ```powershell
 New-Item -ItemType Directory -Force dashboard\data | Out-Null
@@ -235,7 +245,7 @@ game ([With the game and the launcher](#with-the-game-and-the-launcher)).
 
 Start the game from the launcher. The window opens on the side monitor (with step 8), or open it
 with the shortcut. At the main menu the dashboard shows Preflight, with the joystick check; once
-you are in the game world it follows you. With hardware other than the author's MOZA pair, set up
+you are in the game world it follows you. With hardware other than my MOZA pair, set up
 [the joystick check](#the-joystick-check) first, or Preflight stays red. `status` shows every part
 at work:
 
@@ -330,11 +340,10 @@ destination holds of them, Refinery and Selling list them with this station's bo
 gives a digest of the place, and Idle lists your picks. While a plan run gives Mining its targets, a
 switch over the cards shows your picks instead.
 
-**The control blocks are the author's MOZA bindings.** Travel, Mining, Salvage, Combat and Cargo
-list the controls for the job in hand, and Travel's arrival steps can say, for example, "Turn the
-mode knob to Mining (knob detent 4)". Those controls are this repo's MOZA profile (`MOZA.xml`), the
-same on every PC, whatever hardware and bindings you fly with: on other hardware, read them as the author's, not yours, or hide them: **Rig controls**, Hide, in the
-settings pop-up leaves them off those views, and their other blocks get the room.
+**The control blocks are my MOZA bindings, and hidden at first.** With **Rig controls** on Show in
+the settings pop-up, Travel, Mining, Salvage, Combat and Cargo list the controls for the job in hand,
+and Travel's arrival steps can say, for example, "Turn the mode knob to Mining (knob detent 4)". Those
+controls are this repo's MOZA profile (`MOZA.xml`), so leave them hidden on other hardware.
 
 You can always pick a view by hand ([The desk panel](#the-desk-panel-and-hand-picks)), and one
 view, **Crafting**, is never chosen by a rule, nor are **Daylight** and the three status pages, **Ship**, **Me** and **Game**:
@@ -374,7 +383,7 @@ The times are worked out from the game's own files and are not shown by the game
 planet's name says how far to trust them: "Not checked" is a planet nobody has compared with the sky yet, up to 30 minutes off. When
 the sun rises or sets where you stand, buttons such as **Sun is up** set that planet's clock right. In play the same light is said
 over the place's name at the top of the page, and on Nyx I in a **Daylight** panel in Travel, Now and the views of a job, whose button
-**All halls** opens this view on the guild halls. They are new in December 2026.
+**All halls** opens this view on the guild halls.
 
 **Mining**, at a mining spot or in a mining ship: your plan's targets, or your picked ores as cards
 with their best spots and MODULES line (*Without a plan*, above), and the scan readings the
@@ -479,7 +488,7 @@ game's telemetry sends. Ship has the flight figures, the doors, the power, the w
 weapon and the ship's settings; Me your vitals, the air and gravity around you, and your seat; Game the frame times, the network
 and the server. They show what the game says once a second, and "?" for a reading it does not send. A window too small for
 all of it drops the least important sections and names them at the foot. Where a live view leaves its lower part empty, the same
-readings stand there: flight and doors in a ship (weapons and warning lamps first on Combat), vitals and surroundings on foot. They are new on December 19, 2026.
+readings stand there: flight and doors in a ship (weapons and warning lamps first on Combat), vitals and surroundings on foot.
 
 **Now**, everywhere else: your plan's next step, the materials it needs, what the plan says to do
 here, and the soonest timer. Without a plan it shows where you are, your latest contract and your
@@ -491,8 +500,8 @@ blueprints you picked get a line each with what they need ("+N more" past two).
 contracts done, aUEC from sales, deaths). With [the session recorder](#optional-the-session-recorder)
 on, a **Last known** block gives your balance and the ship you last sat in, with its fuel, each
 with the time it was last read. A fleet block says where each ship of the fleet was last seen in
-the log: retrieved, destroyed, or the place you left its seat, with the time. The fleet is the
-author's, the `fleet` list in `dashboard/reference/ships.hand.json`.
+the log: retrieved, destroyed, or the place you left its seat, with the time. The fleet is
+mine, the `fleet` list in `dashboard/reference/ships.hand.json`; there is no setting for yours yet.
 
 <a href="screenshots/view-idle-portrait.png"><img src="screenshots/view-idle-portrait.png" width="360" alt="The Idle view with the last session's summary"></a>
 
@@ -518,7 +527,7 @@ With [the telemetry stream](#optional-the-telemetry-stream) on, the game's own r
 too, for as long as they last: low blood oxygen, low health, hunger, thirst, a body too cold or too hot,
 radiation, intoxication, and low hydrogen fuel (each amber, then red), low quantum fuel (amber), and an
 incoming missile (red). Each waits three seconds before it shows. The missile does not wait, and stands
-first among them, but it can still light up to a second after the game's own warning. They are new on December 19, 2026; thirst is the first that has come up in play.
+first among them, but it can still light up to a second after the game's own warning.
 `"alerts": {"stream": false}` in `data/config.json` (then `stop` and `start`) leaves them out.
 
 **The x.** An alert, the plan's note and a pop-up message each carry a small gray **x**: a click
@@ -595,7 +604,7 @@ control's job in every mode. The mode filter (All, Flight, Mining, Salvage) open
 dashboard thinks you are in: under Mining or Salvage the controls that change their job are drawn
 in the accent color (blue by default; it follows the base color) and the ones that do nothing there are gray. The reference stays open until you click **Live**.
 
-It shows the author's MOZA rig and profile. With other hardware, leave it closed: nothing else
+It shows my MOZA rig and profile. With other hardware, leave it closed: nothing else
 depends on it.
 
 <a href="screenshots/rig-find-portrait.png"><img src="screenshots/rig-find-portrait.png" width="360" alt="Find with a search typed, listing the matching controls"></a>
@@ -643,8 +652,6 @@ order:
 - **No new readings**, with a triangle, at the end when the stream has gone quiet (the band then
   dims, and goes after 10 seconds).
 
-The Doors and G-SAFE rows are new on December 19, 2026, and have not been seen in play yet.
-
 **The MODE cell** shows the ship's master mode and, with [the rig reader](#optional-the-rig-reader-moza-only),
 the seat's operator mode: "SCM" or "NAV" alone until a mode control is pressed after you take the
 seat; "SCM/GUN", "SCM/MSL", "SCM/SCN", "NAV/GUN" and so on with both; "MINING" or "SALVAGE" in
@@ -659,7 +666,7 @@ against the modes each ship's pilot seat has in the game's files. Before 5.0 bot
 compared with the cockpit in one ship, the operator part with the MTQ's mode knob and the master
 part with switches between SCM and NAV. The stick's missile toggle has not been compared yet, and
 in one long run of many knob and toggle presses the cell at some point did not match the game, a
-case not yet pinned down: treat the cell as a guide, not a certainty. (The hero picture's
+case not yet pinned down: treat the cell as a guide, not a certainty. (The first picture's
 "FRACTURE" is a word the cell will show once the mining laser's state is tracked; today Mining reads "MINING".)
 
 Long values make the band wrap onto a second line rather than cut a reading. The band is not
@@ -669,17 +676,29 @@ drawn at the main menu, on foot, or with no game running.
 
 ### The settings pop-up
 
-<a href="screenshots/settings-portrait.png"><img src="screenshots/settings-portrait.png" width="380" alt="The settings pop-up with its five settings"></a>
+<a href="screenshots/settings-portrait.png"><img src="screenshots/settings-portrait.png" width="380" alt="The settings pop-up"></a>
 
 The **gear** at the end of the status strip (and the Settings button of the note beside a layout
-drawn smaller) opens a pop-up with five settings: the base color (type it and press Apply or
-Enter), Dark, Light or System, Follow the window, Landscape or Portrait, Rig controls Hide or Show
-(Hide leaves the stick and throttle controls off Travel, Mining, Salvage, Combat and Cargo, and their
-other blocks get the room; the rig reference keeps them all), and the Claude terminal Off or On. Each choice goes to the dashboard's service, which writes that one key into
+drawn smaller) opens a pop-up with these settings (the picture is from before the last three and
+Force feedback were added):
+
+| Setting | What it does |
+| --- | --- |
+| **Force feedback** | Switches the AB6 force feedback, and opens its *Strength and effects* window. Shown only once [that service](#optional-force-feedback) has run here. |
+| **Base color** | The page's color: type it and press Apply or Enter ([below](#the-base-color)). |
+| **Appearance** | Dark, Light or System. |
+| **Layout** | Follow the window, Landscape or Portrait. |
+| **Rig controls** | Hide (the default) or Show my stick and throttle controls on Travel, Mining, Salvage, Combat and Cargo. The rig reference keeps them all. |
+| **Claude terminal** | [Off or On](#optional-the-claude-terminal). |
+| **Frame rate capture** | [Off or On](#optional-the-frame-rate-capture). |
+| **System stats** | [Off or On](#optional-the-stats-panel), with the numbers that turn a value amber or red under **Stats colors**. |
+| **Trade desk** | On (the default): Cargo and Trade have a button that asks open community price sites for the best trades. Nothing is asked until you press it. |
+
+Each choice goes to the dashboard's service, which writes that one key into
 `data/config.json` (making the file if there is none) and reads it back; every open dashboard
 window then follows. Nothing on the page changes until the service has it, and a choice it refuses
-is put back, with the reason under it. These five are taken while the service runs; every other
-setting is read when it starts, so run `stop` and `start` after changing one by hand.
+is put back, with the reason under it. These are taken while the service runs; every other setting is
+read when it starts, so run `stop` and `start` after changing one by hand.
 
 ### The base color
 
@@ -760,7 +779,7 @@ until you restart the game, so the check catches it before you fly. A different 
 is only a quiet note.
 
 The devices it expects are a setting, `joysticks.expected` in `data/config.json`. Its default is
-the author's MOZA pair, the AB6 stick base and the MTQ throttle (leaving the key out keeps it), so
+my MOZA pair, the AB6 stick base and the MTQ throttle (leaving the key out keeps it), so
 with any other hardware Preflight stays red until you change it. You can:
 
 - **List your own devices.** To see their names, run `python dashboard/scdash.py timeline` after
@@ -827,7 +846,7 @@ player usually changes:
 The other keys of `config.example.json` are for tuning, and its own text explains each: the game's
 program name (`game_process`), how often the log is read, the game looked for and the state saved,
 the size of `data/service.log`, how many session summaries are kept (`sessions_keep`), and the
-Claude terminal's other settings. Only the five settings of the pop-up and `record.enabled` are
+Claude terminal's other settings. Only the pop-up's settings and `record.enabled` are
 taken while the service runs; for every other one, run `stop` and `start`
 after the change.
 
@@ -1038,14 +1057,12 @@ with what it decided last.
 Since Star Citizen 5.0 the game has an official, documented telemetry service: a data stream on your
 own PC with your aUEC balance, your health and surroundings, and, in a ship's seat, its fuel, speed, gear,
 shields, doors, power and much more. The dashboard shows it in the ship band, the alerts, the quantum part
-of Travel, the place and law on Now, and the contract you track in the game; pages for the rest of it are
-being built. It reads the stream through one small program, the *bridge*, built on Cloud
-Imperium Games' (CIG's) own Star Citizen SDK ([`../scsdk/README.md`](../scsdk/README.md)). The author runs
-with it on. To switch it on:
+of Travel, the place and law on Now, the contract you track in the game, and three pages of their own
+(Ship, Me and Game). It reads the stream through one small program, the *bridge*, built on Cloud
+Imperium Games' (CIG's) own Star Citizen SDK. I run with it on. To switch it on:
 
-1. Build the bridge, once, with the game closed. It needs [Rust](https://rustup.rs) (on Windows with
-   Microsoft's C++ build tools, which its installer asks for) and
-   [`protoc`](https://github.com/protocolbuffers/protobuf/releases) on your PATH:
+1. Build the bridge, once, with the game closed. It needs Rust, Microsoft's C++ build tools and
+   `protoc`: [three installs](../scsdk/README.md#build-the-bridge). Then:
 
    ```powershell
    python tools/scsdk.py build
@@ -1063,10 +1080,6 @@ with it on. To switch it on:
 Know what it means: while the game runs, a program on your PC that has the passphrase can read the
 stream, not only the dashboard, and CIG say the service may change between releases.
 The dashboard works fully without it.
-
-Before 5.0 the stream was undocumented and needed the environment variable
-`GRPC_CLIENT_SERVER_ENABLED` for the RSI Launcher. 5.0 does not ask for it; if you set it then, it
-does no harm. To remove it, run `reg delete HKCU\Environment /v GRPC_CLIENT_SERVER_ENABLED`.
 
 `"telemetry": {"enabled": false}` in `data/config.json` (then `stop` and `start`) makes the
 dashboard leave the stream alone whatever the game does; a `telemetry` value there that cannot be
@@ -1243,10 +1256,10 @@ sign-in is kept; choosing On again changes nothing.
   other settings (the program, its arguments, the brief) are read when the service starts, so change
   those with `stop` and `start`.
 - **The brief.** Claude starts with a session brief: by default `prompts/SCBOT-DASHBOARD.md`, the
-  one the author's own sessions use. `"brief": null` gives none, or name a file of your own inside
-  the repo (a path relative to the repo's root). **Unless you are the author, set `"brief": null`
+  one my own sessions use. `"brief": null` gives none, or name a file of your own inside
+  the repo (a path relative to the repo's root). **Set `"brief": null`
   (or your own file) in the `"terminal"` block of `data/config.json` before you turn the panel
-  on:** the default brief points Claude at the author's own SC Guide store and memory files, which your
+  on:** the default brief points Claude at my own SC Guide record and memory files, which your
   copy does not have.
 - **Only in the dashboard's own window** (the one the shortcut opens, or the one that opens with the
   game). A plain browser tab still shows every view, and its terminal region says where the
@@ -1389,7 +1402,7 @@ service writes in its log.
 | What you see | Why | What to do |
 | --- | --- | --- |
 | A red "no connection" banner across the top of the page | The page has lost the service (stopped, restarting, or busy) | `python dashboard/scdash.py status`; if it is not running, `start` it, or open the shortcut. The page reconnects by itself and reloads after a restart. |
-| Preflight red, "Preflight failed" | A joystick the check expects was not connected when the game started (a force-feedback base that is powered off or still starting is not listed), or your devices are not the ones the check expects (by default the author's MOZA pair) | Power the device and let it finish starting, then restart the game. With other hardware, list your devices or empty the list ([The joystick check](#the-joystick-check)). |
+| Preflight red, "Preflight failed" | A joystick the check expects was not connected when the game started (a force-feedback base that is powered off or still starting is not listed), or your devices are not the ones the check expects (by default my MOZA pair) | Power the device and let it finish starting, then restart the game. With other hardware, list your devices or empty the list ([The joystick check](#the-joystick-check)). |
 | The window opens on the wrong screen | The dashboard's browser was already running, so the window opened where that browser put it | Close the dashboard window and open it again with the shortcut. `--main` keeps it on the main screen. |
 | `status`'s `Autostart` line says the task points at a Python that is no longer there | Python was upgraded or moved | `python dashboard/scdash.py install` again. Make the shortcut again too (`shortcut --desktop`). |
 | Find's *Actions* list says it could not be built | No `zstandard` package (Python older than 3.14), or the game's folder was not found | `python -m pip install -r tools/requirements.txt`; set `live` (step 4); then `stop` and `start`. |
