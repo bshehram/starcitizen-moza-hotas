@@ -397,7 +397,7 @@ looked up at a glance: each ore's rocks at each cluster size, with your targets 
 cockpit and find it in the list. The rig's mining controls are listed beside it.
 
 <a href="screenshots/view-mining-portrait.png"><img src="screenshots/view-mining-portrait.png" width="360" alt="The Mining view in portrait with its scan readings"></a>
-<a href="screenshots/view-mining-landscape.png"><img src="screenshots/view-mining-landscape.png" width="640" alt="The Mining view in landscape, with three columns of controls"></a>
+<a href="screenshots/view-mining-landscape.png"><img src="screenshots/view-mining-landscape.png" width="640" alt="The Mining view in landscape: the ore's readings, its best spots, and every reading the place can give"></a>
 
 *From a real session with an example plan, in portrait and in landscape.*
 
@@ -549,7 +549,7 @@ earliest such first; a timer still counting down stays as it is.
 
 ## The desk panel and hand picks
 
-<a href="screenshots/desk-panel-portrait.png"><img src="screenshots/desk-panel-portrait.png" width="380" alt="The desk panel open, with the thirteen views and a quick timer"></a>
+<a href="screenshots/desk-panel-portrait.png"><img src="screenshots/desk-panel-portrait.png" width="380" alt="The desk panel open, with the views to choose from, a quick timer and what is picked"></a>
 
 *From a real session; the quick timer was added for the picture.*
 
