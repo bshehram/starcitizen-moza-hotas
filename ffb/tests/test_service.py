@@ -1532,7 +1532,7 @@ class StreamWhy(Base):
         self.assertEqual(st["state"], "idle")
         self.assertIsNone(st["sources"]["stream_why"])
 
-    def test_status_command_prints_the_word_beside_the_stream_lines(self):
+    def test_status_json_prints_the_word_beside_the_stream_lines(self):
         import argparse
         import contextlib
         import io
@@ -1542,7 +1542,7 @@ class StreamWhy(Base):
         self.addCleanup(service.release_lock, fh)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = service.cmd_status(argparse.Namespace(data=h.tmp))
+            code = service.cmd_status(argparse.Namespace(data=h.tmp, json=True))
         self.assertEqual(code, service.EXIT_OK)
         lines = out.getvalue().splitlines()
         i = next(n for n, line in enumerate(lines) if '"stream_age_ms"' in line)

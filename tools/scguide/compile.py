@@ -178,6 +178,25 @@ def read_json(path, missing_ok=False):
     return doc
 
 
+def has_game_tables(game_dir):
+    """True when `kb build` has written at least one game table into the folder."""
+    return any(Path(game_dir).glob('*.json'))
+
+
+def missing_line(run):
+    """[] when every table `kb build` writes is there, else [the line that names the ones that are not]: a
+    link into one of them fails with words about a record, which says nothing of the cause (T1158)."""
+    gone = sorted(t for t in set(sections.TABLES) - set(ids.REUSED) if not (run.game / ('%s.json' % t)).is_file())
+    return ['%d game table(s) are not there: %s. %s' % (len(gone), ', '.join(gone), first_step(run.channel))] if gone else []
+
+
+def first_step(channel):
+    """What to run when it has not, for `build`, `check` and `guide.py status`. The command stands last, with
+    no period, so that it can be copied."""
+    return ('The game\'s own tables come first, with the game closed: python tools/guide.py kb build%s'
+            % ('' if channel == 'live' else ' --channel %s' % channel))
+
+
 def load_tables(game_dir, ref_dir):
     """({table: doc} in compile order, {file name: doc} of the reused files, [missing reused tables])."""
     tables, missing = {}, []
@@ -774,6 +793,9 @@ def stale_files(app_dir, named):
 
 def cmd_build(args, store=None, out=print):
     run = Run(args, store)
+    if not has_game_tables(run.game):               # before the lock: nothing at all is written
+        out('build: there are no game tables yet, so nothing was written. %s' % first_step(run.channel))
+        return 2
     lock = common.Lock(run.data, wait=args.lock_wait)
     try:
         with lock:
@@ -781,7 +803,8 @@ def cmd_build(args, store=None, out=print):
             try:
                 app, manifest, index, st = run.make(out)
             except (BuildError, ids.IdError) as e:
-                out('build: FAILED, nothing written: %s' % e)
+                for line in ['build: FAILED, nothing written: %s' % e] + missing_line(run):
+                    out(line)
                 write_file(run.status, status_bytes(e, 1))
                 return 2
             if st and st[0]:
@@ -832,11 +855,15 @@ def cmd_build(args, store=None, out=print):
 
 def cmd_check(args, store=None, out=print):
     run = Run(args, store)
+    if not has_game_tables(run.game):
+        out('check: there are no game tables yet. %s' % first_step(run.channel))
+        return 1
     probs = []
     try:
         app, manifest, index, st = run.make(out)
     except (BuildError, ids.IdError) as e:
-        out('check: FAILED: %s' % e)
+        for line in ['check: FAILED: %s' % e] + missing_line(run):
+            out(line)
         return 1
     if st and st[0]:
         probs += ['STORE  %s' % f for f in st[0]]

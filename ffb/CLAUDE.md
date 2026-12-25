@@ -420,6 +420,15 @@ The repo was posted publicly that day, and two things stopped a stranger without
   all is there. The folder and the bridge's file are looked at when the service starts, the game running or
   not (`sources.setup_missing`; again every `RETRY_S` only while one is missing), and `status` prints those
   two when no service runs. `sources.mtq` says whether the MTQ is read. Words only: no gate reads them.
+- **`run` and `status` speak to a person** (T1158, the same day). `run` prints two lines before the console
+  goes to the null device (`service.RUN_LINES`: it runs, what ends it, where to ask), flushed first, since a
+  live run's console ends in `make_service`; with `--background` (the logon task) nothing, as before.
+  `status` prints the state in a sentence (`service.SAYS`, one for each pair of the dashboard's `ROWS`, whose
+  facts they are: `test_stranger.PlainWords` compares the pairs, so a new state needs both), its raw words in
+  brackets (the ones the README's table lists), then that it is switched off when the state stands before that
+  one (`idle`, `waiting`), then the `notes`. **`status --json` is the status file as `status` printed it until
+  then**: nothing in the repo parsed it but three tests, and anything that will takes `--json`. The dashboard
+  reads the file itself. Words only: no strength, gate, effect or timing changed.
 
 ## Module map
 

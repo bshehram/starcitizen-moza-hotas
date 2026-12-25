@@ -53,6 +53,9 @@ USAGE (from the project root; any OS with Python 3.8+, no extra packages):
     python tools/validate_actionmaps.py
     python tools/validate_actionmaps.py --profile /path/to/actionmaps.xml
 
+The export: --profile, else under the LIVE folder the SCDASH_LIVE variable names, else in the game this
+repo sits in (tools/gamedata.py, "where the game is": the one rule of these tools).
+
 Results count one per action, whichever slots it has; the order of the devices inside an <action>
 does not matter. A rebind in the export whose prefix is none of js, gp, kb or mo is counted on an
 information line (the guard for the game writing a gamepad rebind back in another form).
@@ -65,8 +68,9 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import gamedata                                         # where the game is: the one rule of the tools here
+
 ROOT = Path(__file__).resolve().parent.parent           # ...\controls\mappings
-CLIENT0 = ROOT.parent.parent                            # ...\user\client\0 when run in the game folder
 JOYSTICK = re.compile(r'^js\d+_')
 SLOT = re.compile(r'^(js|gp|kb)\d+_')                    # the slots this tool reads; the keyboard's, see wanted_keys()
 KNOWN = re.compile(r'^(js|gp|kb|mo)\d+_')                 # the prefixes of tools/gamedata.py device_of()
@@ -162,15 +166,16 @@ def main():
     ap.add_argument('--mapping', type=Path, default=ROOT / 'MOZA.xml',
                     help='profile to validate (default: MOZA.xml next to tools/)')
     ap.add_argument('--profile', type=Path,
-                    default=CLIENT0 / 'Profiles' / 'default' / 'actionmaps.xml',
-                    help="the game's export (default: <client\\0>/Profiles/default/actionmaps.xml)")
+                    default=gamedata.saved_profile(),
+                    help="the game's export (default: user/client/0/Profiles/default/actionmaps.xml in the LIVE "
+                         'folder SCDASH_LIVE names, else in this install)')
     args = ap.parse_args()
 
     if not args.mapping.exists():
         sys.exit('MOZA mapping not found: %s' % args.mapping)
-    if not args.profile.exists():
-        sys.exit('Game export not found: %s\n  Load the profile in-game first (it writes this file), '
-                 'or pass --profile <path>.' % args.profile)
+    if args.profile is None or not args.profile.exists():
+        sys.exit('%s\n  The game writes this file once the profile has been loaded in it.'
+                 % gamedata.not_found(args.profile, '--profile <path to actionmaps.xml>', 'The game\'s export'))
 
     moza = bindings(args.mapping)
     game = wanted_keys(bindings(args.profile), moza)

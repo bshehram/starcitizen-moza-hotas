@@ -9,12 +9,14 @@ Usage (from the project root):
         (a missing table would change)
     python tools/guide.py status [--channel live|ptu] [--p4k PATH]
         the installed build, each table's build, date and whether its code moved since, the store's
-        `updated`, and what is stale; reads build_manifest.id and the tables' heads, never the archive
+        `updated`, and what is stale; reads build_manifest.id and the tables' heads, never the archive.
+        With no table yet, its last two lines say what to run
     python tools/guide.py build [--channel live|ptu] [--ref DIR] [--plan-out PATH | --no-plan]
         compile the game tables, the reused tables, the ref layers and the store into the app data,
         guide/data/app/<channel>/, then run `check` (stage C1; tools/scguide/compile.py has the rules).
         Light: JSON only, no archive, may run while the game runs. Exit 0 done, 1 the store has a fault
-        or the check found a problem, 2 a link to no record or another fault of the tables, 4 the lock
+        or the check found a problem, 2 a link to no record or another fault of the tables, 4 the lock.
+        With no game table yet (`kb build` never run) it says so and stops, exit 2, nothing written
     python tools/guide.py check [same options]
         change nothing: exit 0 when the app data is current against its inputs, 1 with a line per problem
         (`build` and `check` with --channel ptu leave the store out: it is checked against live only, R-T2,
@@ -30,6 +32,9 @@ Usage (from the project root):
         a dated community snapshot into guide/data/ref/, online, only on command (scguide/ref.py)
     python tools/guide.py user relink [--changes DIR] [--dry-run]
         rewrite every store link the newest live diff's rename map names, and nothing else (scguide/relink.py)
+
+Data.p4k: --p4k, else in the LIVE folder the SCDASH_LIVE variable names, else in the game this repo sits
+in (tools/gamedata.py, "where the game is": the one rule of the tools here).
 
 Options for the tests: --data DIR (instead of guide/data), --fixture DIR (invented records instead of the
 game: every DIR/game/*.json merged into one FixtureSource, one file per stage, and DIR/reference/ in place
@@ -74,6 +79,7 @@ from scguide import compile as gcompile  # noqa: E402
 from scguide import diff as gdiff  # noqa: E402
 from scguide import patch as gpatch  # noqa: E402
 from scguide import ref as gref  # noqa: E402
+import gamedata              # noqa: E402
 import guide_catalog as gc   # noqa: E402
 
 KB_DIR = HERE / 'scguide' / 'kb'
@@ -147,7 +153,7 @@ def open_fixture(folder):
 
 
 def p4k_of(args):
-    return Path(args.p4k) if args.p4k else gc.default_p4k()
+    return Path(args.p4k) if args.p4k else gamedata.data_p4k()
 
 
 def open_source(args):
@@ -156,7 +162,7 @@ def open_source(args):
         return open_fixture(args.fixture), Path(args.fixture) / 'reference'
     p4k = p4k_of(args)
     if not p4k or not Path(p4k).is_file():
-        raise common.TableError('Data.p4k not found%s: pass --p4k <path>' % (' at %s' % p4k if p4k else ''))
+        raise common.TableError(gamedata.not_found(p4k, gamedata.P4K_FLAG))
     gc.lower_priority()
     return gc.GameSource(p4k), REF_DIR
 
@@ -298,13 +304,18 @@ def installed_build(p4k):
 def cmd_status(args, extractors=None):
     p4k = p4k_of(args)
     inst = installed_build(p4k)
-    print('Installed build: %s' % ('%s (change %s, branch %s)' % (inst['version'], inst['change'], inst['branch'])
-                                   if inst else 'not known (no readable build_manifest.id beside %s)' % p4k))
+    if inst:
+        said = '%s (change %s, branch %s)' % (inst['version'], inst['change'], inst['branch'])
+    elif p4k and p4k.is_file():
+        said = 'not known (no readable build_manifest.id beside %s)' % p4k
+    else:
+        said = 'not known. ' + gamedata.not_found(p4k, gamedata.P4K_FLAG)
+    print('Installed build: %s' % said)
     data = Path(args.data)
     out_dir = data / 'game' / args.channel
     print('Tables (%s):' % out_dir)
-    stale = []
-    for table, mod, _fn in table_list(extractors if extractors is not None else discover()):
+    stale, tables = [], table_list(extractors if extractors is not None else discover())
+    for table, mod, _fn in tables:
         meta = common.read_meta(out_dir / ('%s.json' % table))
         if meta is None:
             stale.append(table)
@@ -328,7 +339,11 @@ def cmd_status(args, extractors=None):
         print('Store: none yet (%s)' % state)
     except (ValueError, AttributeError):
         print('Store: %s is not readable JSON' % state)
-    print('Stale: %s' % (', '.join(stale) if stale else 'nothing'))
+    if tables and not gcompile.has_game_tables(out_dir):
+        print('Not built yet. %s\nThen: python tools/guide.py build%s' % (
+            gcompile.first_step(args.channel), '' if args.channel == 'live' else ' --channel %s' % args.channel))
+    else:
+        print('Stale: %s' % (', '.join(stale) if stale else 'nothing'))
     return 0
 
 
@@ -339,7 +354,8 @@ def parse_args(argv=None):
 
     def common_opts(p):
         p.add_argument('--channel', choices=common.CHANNELS, default='live')
-        p.add_argument('--p4k', help='Data.p4k elsewhere (a clone outside the game folder, the PTU)')
+        p.add_argument('--p4k', help='Data.p4k elsewhere (default: in the LIVE folder SCDASH_LIVE names, else this '
+                                     'install; the PTU needs it)')
         p.add_argument('--data', default=str(common.DATA), help='the data folder (the tests use a temporary one)')
 
     kb = sub.add_parser('kb', help='the game tables')

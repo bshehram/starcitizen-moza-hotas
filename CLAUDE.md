@@ -820,7 +820,7 @@ inside one patch line overwrite the same file. **After it runs, update the versi
 top of this `CLAUDE.md`, in the folder-layout block, in §9, in `README.md` and in the two `reference/`
 docs** if the name changed.
 
-Requires Python 3 and a zstd decoder - built into Python 3.14+, otherwise `python -m pip install zstandard` (it's in `tools/requirements.txt`). Run from a clone outside the game folder (e.g. on a Mac), the tool can't find `Data.p4k` by itself; pass `--p4k <path>`.
+Requires Python 3 and a zstd decoder - built into Python 3.14+, otherwise `python -m pip install zstandard` (it's in `tools/requirements.txt`). Run from a clone outside the game folder (e.g. on a Mac), the tool can't find `Data.p4k` by itself; set `SCDASH_LIVE` to the game's LIVE folder (one rule for every tool in `tools/`, `gamedata.live_folder`, since 2026-12-25) or pass `--p4k <path>`.
 
 **The dashboard's game tables follow the same patch**, with the game closed:
 `python dashboard/reference/build_reference.py` first (its `--check` says whether a table is stale),

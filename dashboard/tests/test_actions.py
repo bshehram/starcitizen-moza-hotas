@@ -1812,7 +1812,8 @@ class ReviewT792(unittest.TestCase):
             out = Path(d) / "rig" / "actions.json"
             r = subprocess.run([sys.executable, str(tools / "gamedata.py"), "actions", "--p4k", str(p4k), "--mapping",
                                 str(mapping), "--rig", str(rig), "--out", str(out)],          # no --saved: the default
-                               capture_output=True, encoding="utf-8", errors="replace", timeout=60, cwd=d)
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=60, cwd=d,
+                               env={k: v for k, v in os.environ.items() if k != "SCDASH_LIVE"})   # it names another game (T1158)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             doc = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(doc["_meta"]["saved"]["read"], True)

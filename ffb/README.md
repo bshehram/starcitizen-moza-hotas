@@ -69,7 +69,7 @@ About half an hour, most of it installers. Commands are for PowerShell.
 
    ```powershell
    python ffb/scffb.py run --dry
-   python ffb/scffb.py status       # in the second window: "state": "active" when effects would play
+   python ffb/scffb.py status       # in the second window: "Effects would play now" once you sit in a ship
    python ffb/scffb.py stop
    ```
 
@@ -80,7 +80,7 @@ About half an hour, most of it installers. Commands are for PowerShell.
    python ffb/scffb.py run
    ```
 
-   It prints nothing while it runs. Ctrl+C, or `stop` in another window, ends it. Boost, or lower the
+   It says in two lines that it runs, then stays quiet. Ctrl+C, or `stop` in another window, ends it. Boost, or lower the
    gear: you should feel it. `set master 100` gives the full size.
 
 8. **Start it by itself.** Once you like it:
@@ -95,18 +95,19 @@ About half an hour, most of it installers. Commands are for PowerShell.
 
 ## When you feel nothing
 
-`python ffb/scffb.py status` prints what the service is doing. Read `state` and `why` at the top:
+`python ffb/scffb.py status` says in a sentence what the service is doing, and below it what is missing and
+what to do. The words in brackets at the end of that sentence are the ones in this table:
 
 | `state` | `why` | What it means | What to do |
 | --- | --- | --- | --- |
 | *(no service is running)* | | It is not started. | `run`, or `schtasks /Run /TN scffb` once it is installed. |
 | `idle` | | The game is not running. | Start the game. |
-| `waiting` | `stream` | No telemetry from the game. Look at `stream_why`, a few lines down: | |
+| `waiting` | `stream` | No telemetry from the game. A third word in the brackets says why: | |
 | | with `no bridge` | The bridge is not built, failed its check, or keeps exiting. | Step 4. |
 | | with `no game folder` | The game's folder was not found. | Step 1's last line. |
 | | with `off in game` | *Game Telemetry* is off. | Step 3. |
 | | with `refused` | The game refused the passphrase, or none was found. | Check that *Game Telemetry* is on (step 3), then restart the game. If it stays, set it to No and back to Yes. |
-| | with `null` | Nothing is sent yet, which is normal in the menus. | Wait until you are in the game world. |
+| | with no third word | Nothing is sent yet, which is normal in the menus. | Wait until you are in the game world. |
 | `waiting` | `rig` | Windows' game controllers could not be read. | It tries again every ten seconds. If it stays, restart the PC. |
 | `waiting` | `cockpit` | MOZA's device service is not running. | Start MOZA Cockpit. |
 | `waiting` | `base` | MOZA's SDK lists no flight base, or it could not be opened. | Check the base in MOZA Cockpit, and that no other force feedback program holds it. |
@@ -119,7 +120,7 @@ About half an hour, most of it installers. Commands are for PowerShell.
 | `off` | | You switched it off. | `python ffb/scffb.py set enabled true` |
 | `fault` | `base faults`, `sdk file changed` | It stopped itself. | `set enabled false`, wait a few seconds, `set enabled true`. For the file, first `sdk verify` and `sdk fetch`. |
 
-At the end of the output, `notes` says in plain words what is missing and what to do.
+`status --json` prints every reading.
 
 With SC Dashboard running, the same answer stands in its ship band, on the `FFB` row. The service's
 log is in `ffb/data/log/`.

@@ -42,6 +42,9 @@ Usage (from the project root):
                                      [--time-limit <s>]
     python tools/gamedata.py check --p4k "D:\\...\\LIVE\\Data.p4k" --mapping MOZA.xml
 
+Data.p4k: --p4k, else in the LIVE folder the SCDASH_LIVE variable names, else in the game this repo
+sits in (the one rule of these tools: "where the game is", below).
+
 Requires Python 3 and a zstd decoder: Python 3.14+ has one built in; on older Pythons run
     python -m pip install zstandard
 """
@@ -61,13 +64,70 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent          # ...\controls\mappings
-# ...\StarCitizen\LIVE when the repo sits in the game's mappings folder. A clone elsewhere (e.g. on
-# a Mac, with no game installed) may not have that many parents; then --p4k must be given.
-LIVE = ROOT.parents[4] if len(ROOT.parents) > 4 else None
-# The game's saved profile: <...>\user\client\0\Profiles\default\actionmaps.xml, beside the controls folder this repo
-# is in; None when the repo is not in a controls folder (a clone or a worktree elsewhere: pass --saved).
-SAVED = (ROOT.parents[1] / 'Profiles' / 'default' / 'actionmaps.xml'
-         if len(ROOT.parents) > 1 and ROOT.parent.name.lower() == 'controls' else None)
+
+
+# --------------------------------------------------------------------------- where the game is
+# The one rule of every tool in this folder (T1158, Dec 25, 2026), here and not in a module of its own because
+# this file has to run alone (the dashboard's tests copy it so). In this order:
+#   1. the tool's own flag (--p4k; --saved here, --profile in validate_actionmaps.py), which the tool reads itself;
+#   2. the SCDASH_LIVE environment variable, the game's LIVE folder: the dashboard and the force feedback service
+#      read the same one, so a copy of the repo kept anywhere is told once;
+#   3. the repo's own place, when it is the game's mappings folder: <LIVE>/user/client/0/controls/mappings.
+# The variable is taken as it is given, also when no such folder exists: not_found() then says whose path it was.
+# The place is told by the names of the folders above the repo, so a clone or a worktree anywhere else finds
+# nothing, where until then a Data.p4k five folders up was named. The dashboard's own rule (`live_folder` in
+# dashboard/scdash/config.py) reads `live` in its config.json first, then the same two.
+LIVE_ENV = 'SCDASH_LIVE'
+PLACE = ('controls', '0', 'client', 'user')            # the folders above the repo in the game, nearest first
+SAVED_FILE = Path('Profiles', 'default', 'actionmaps.xml')      # the game's saved profile, under user/client/0
+P4K_FLAG = '--p4k <path to Data.p4k>'
+
+
+def repo_live(root=None):
+    """The game's LIVE folder by the repo's own place, or None when the repo is not in a game."""
+    up = list((ROOT if root is None else Path(root)).parents)
+    return up[4] if len(up) > 4 and tuple(p.name.lower() for p in up[:4]) == PLACE else None
+
+
+def live_folder():
+    """The game's LIVE folder: SCDASH_LIVE, else the repo's place, else None."""
+    named = os.environ.get(LIVE_ENV)
+    return Path(named) if named else repo_live()
+
+
+def data_p4k():
+    """The installed game's Data.p4k (it may not exist), or None when no LIVE folder is known."""
+    live = live_folder()
+    return live / 'Data.p4k' if live else None
+
+
+def saved_profile():
+    """The game's saved profile, <LIVE>/user/client/0/Profiles/default/actionmaps.xml (it may not
+    exist), or None when no LIVE folder is known."""
+    named = os.environ.get(LIVE_ENV)
+    if named:
+        return Path(named) / 'user' / 'client' / '0' / SAVED_FILE
+    return ROOT.parents[1] / SAVED_FILE if repo_live() else None
+
+
+def not_found(path, flag, what='Data.p4k'):
+    """What to print when a file of the game is not there: what was looked for and where from, then
+    both ways to name it. `path`: where the tool looked, None when nothing named a LIVE folder;
+    `flag`: the tool's own flag with its value, as P4K_FLAG."""
+    named = os.environ.get(LIVE_ENV)
+    if path is None:
+        why = ('%s not found: this copy of the repo is not in the game\'s mappings folder, and nothing says where '
+               'the game is.' % what)
+    elif named and Path(named) in Path(path).parents:
+        why = '%s not found: %s (%s names that LIVE folder).' % (what, path, LIVE_ENV)
+    else:
+        why = '%s not found: %s.' % (what, path)
+    return ('%s Pass %s, or set %s to the game\'s LIVE folder once for every tool (in PowerShell: '
+            'setx %s "<your LIVE folder>", then open a new window).' % (why, flag, LIVE_ENV, LIVE_ENV))
+
+
+LIVE = live_folder()                                   # None in a clone elsewhere with the variable not set
+SAVED = saved_profile()
 PROFILE_ENTRY = 'Data\\Libs\\Config\\defaultProfile.xml'
 LABELS_ENTRY = 'Data\\Localization\\english\\global.ini'
 ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'
@@ -445,10 +505,9 @@ def read_game_entries(f):
 
 def load_game_data(p4k):
     if p4k is None:
-        raise GameDataError('Data.p4k location unknown: this copy of the repo is not inside a game install.  '
-                            'Pass --p4k <path to Data.p4k>.', EXIT_NO_GAME)
+        raise GameDataError(not_found(None, P4K_FLAG), EXIT_NO_GAME)
     if not p4k.exists():
-        raise GameDataError('Data.p4k not found: %s  (pass --p4k)' % p4k, EXIT_NO_GAME)
+        raise GameDataError(not_found(p4k, P4K_FLAG), EXIT_NO_GAME)
     try:
         f = open_archive(p4k)
     except OSError as e:
@@ -2383,8 +2442,9 @@ def seconds(text):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('command', choices=('catalog', 'check', 'actions'))
-    ap.add_argument('--p4k', type=Path, default=LIVE / 'Data.p4k' if LIVE else None,
-                    help='path to Data.p4k (default: this install)')
+    installed = LIVE / 'Data.p4k' if LIVE else None
+    ap.add_argument('--p4k', type=Path, default=installed,
+                    help='path to Data.p4k (default: in the LIVE folder SCDASH_LIVE names, else this install)')
     ap.add_argument('--mapping', type=Path, default=ROOT / 'MOZA.xml', help='profile to check (default: MOZA.xml)')
     ap.add_argument('--rig', type=Path, default=ROOT / 'dashboard' / 'web' / 'rig' / 'rig.json',
                     help='actions: the rig data (default: dashboard/web/rig/rig.json)')
@@ -2392,7 +2452,7 @@ def main(argv=None):
                     help='actions: the list to write (default: dashboard/data/rig/actions.json)')
     ap.add_argument('--saved', type=Path, default=SAVED,
                     help="actions: the game's saved profile, for the keyboard, mouse and gamepad bindings the user "
-                         'changed (default: Profiles/default/actionmaps.xml beside the controls folder)')
+                         'changed (default: Profiles/default/actionmaps.xml of the same install)')
     ap.add_argument('--lists', type=Path, default=HAND,
                     help='actions: the hand table of the keyboard-only, ground and tool lists (default: '
                          'dashboard/reference/keys.hand.json)')
@@ -2401,7 +2461,10 @@ def main(argv=None):
                     help='actions: end with exit 17 when this much time has passed (0: no limit)')
     args = ap.parse_args(argv)
     if args.command == 'actions':
-        return cmd_actions(args)
+        code = cmd_actions(args)
+        if code == EXIT_NO_GAME and args.p4k is installed:   # said here: the section above is hashed (builder_code_hash)
+            print(not_found(installed, P4K_FLAG), file=sys.stderr)
+        return code
     try:
         return cmd_catalog(args) if args.command == 'catalog' else cmd_check(args)
     except GameDataError as e:                           # as the sys.exit("text") it replaced: text, exit 1

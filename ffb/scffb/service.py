@@ -2,7 +2,8 @@
 commands (plan T693 sections 5.2, 5.6 and 5.7; R6 to R12, R17, R20, R29 to R33, R41).
 
     python ffb/scffb.py run [--dry] [--trace] [--background] [--data DIR]
-    python ffb/scffb.py status | stop [--data DIR]
+    python ffb/scffb.py status [--json] [--data DIR]   the state in a sentence, then what is missing
+    python ffb/scffb.py stop [--data DIR]
     python ffb/scffb.py set KEY VALUE [--data DIR]     enabled, master, <effect>.on, <effect>.strength
     python ffb/scffb.py replay FILE [--data DIR]       a trace of ours
 
@@ -56,6 +57,13 @@ while the game runs, which is not waited for (`sources.mtq` false; the sentence 
 need it). `status` prints the two about the setup when no service runs, too. A stream made with no
 folder is made again when a later look finds it, so `live` can be set with the service running.
 Words only, as above.
+
+**What `run` and `status` print** (T1158, Dec 25, 2026): `run` prints two lines (RUN_LINES) before the
+console goes quiet: that it runs, what ends it, and that `status` says what it does; with `--background`
+nothing. `status` prints the state in a sentence (SAYS, `spoken`: the facts of the dashboard's
+words for the same states, `dashboard/scdash/ffb.py` ROWS, in this module's own words), its raw words
+in brackets, then `notes`, a line each. The status file as JSON, all this command printed until then, is
+`status --json`.
 
 **The stream's reader** is CIG's client, run as the bridge (`sources.Stream`, plan T1009; the one
 reader since its stage S7, Dec 19, 2026): status.json's `sources.stream_source` is always `sdk`. A
@@ -176,6 +184,37 @@ NOTES = {
             "pitch, and in a seat where the game gives no operator mode, such as a turret's view, the mining and "
             "salvage effects stay silent.",
 }
+# What `status` says for each (state, why), with the service running (T1158). `active`, `off` / `settings`
+# and `idle` are finished in `spoken`; a test holds the pairs to the dashboard's ROWS, whose facts these are.
+SAYS = {
+    ("ready", "not seated"): "Ready: effects play once you sit in a ship's pilot or crew seat.",
+    ("ready", "not pilot"): "Ready: effects play only from a pilot or crew seat.",
+    ("ready", "not a spaceship"): "Ready: effects play only in a spaceship.",
+    ("ready", "game not in front"): "Ready: effects play while the game's window is in front.",
+    ("ready", "no fresh data"): "Nothing plays: the game's readings have stopped.",
+    ("ready", "internal error"): "The service's own code failed, and nothing plays while that lasts.",
+    ("waiting", "stream"): "Waiting for the game's telemetry.",
+    ("waiting", "rig"): "Waiting for Windows' game controllers.",
+    ("waiting", "sdk file"): "Waiting for MOZA's SDK file.",
+    ("waiting", "cockpit"): "Waiting for MOZA Cockpit's device service.",
+    ("waiting", "base"): "Waiting for the AB6 base.",
+    ("waiting", "base mode"): "Waiting for the base to be in a force feedback mode that takes effects.",
+    ("fault", "sdk file changed"): "Stopped: MOZA's SDK file is not the pinned one. Fetch it (python ffb/scffb.py sdk "
+                                   "fetch), then switch the service off and on (python ffb/scffb.py set enabled false, "
+                                   "a few seconds, then the same with true).",
+    ("fault", "base faults"): "Stopped after repeated faults of the base. Off and on starts it again (python "
+                              "ffb/scffb.py set enabled false, a few seconds, then the same with true).",
+    ("idle", ""): "The game is not: effects start with it.",
+    ("active", ""): "Effects play now.",
+    ("off", "settings"): "Switched off (python ffb/scffb.py set enabled true switches it on).",
+}
+ACTIVE_DRY = "Effects would play now."
+OFF_TOO = "And it is switched off, so nothing will play (python ffb/scffb.py set enabled true switches it on)."
+OFF_INVALID = "Off: the settings file could not be read (deleting it gives the defaults)."
+STATUS_OLD_S = 10.0             # a status last written longer ago than this is not the service's word any more
+RUN_LINES = ("scffb: running%s. Ctrl+C here ends it, or in another window: python ffb/scffb.py stop",
+             "scffb: this window stays quiet. What it is doing: python ffb/scffb.py status, in another window")
+DRY_WORDS = " dry (nothing is sent to the base)"
 TRACE_RE = re.compile(r"trace-(\d{8})-(\d{6})\.jsonl")   # the trace's name; nothing else is trimmed
 # A trace line's `load` is rounded to this many places (3 until T852, Dec 15): at 3 a line at a
 # floor (thrust's 0.275) was 0.2745 to 0.2755, either side of it, and the flight reader read a
@@ -1322,9 +1361,10 @@ def cmd_run(args):
             print("scffb: another instance is running")
         return EXIT_LOCKED
     try:
+        if not args.background:                  # before make_service: a live run's console ends there
+            print(RUN_LINES[0] % (DRY_WORDS if args.dry else ""))
+            print(RUN_LINES[1], flush=True)
         svc = make_service(data, dry=args.dry, trace=args.trace)
-        if args.dry and not args.background:
-            print("scffb: running dry; stop it with: python ffb/scffb.py stop")
         svc.run()
     finally:
         release_lock(lock)
@@ -1341,6 +1381,36 @@ def task_word():
         return "not known"
 
 
+def spoken(obj, wall, enabled=None):
+    """The lines `status` prints for a status.json object: the state in a sentence, its words in
+    brackets, how old it is when it is not fresh, that it is switched off when another state stands
+    before that one (`enabled` is the settings file's; `idle` and `waiting` do), then `notes`. A state or
+    a word SAYS does not know (a status of another version) is given as the words alone; nothing but
+    fixed words, `_word`s and the file's own `notes` is printed."""
+    def text(value):
+        return _word(value) if isinstance(value, str) else ""
+    state, why = text(obj.get("state")), text(obj.get("why"))
+    parts = obj.get("sources") if isinstance(obj.get("sources"), dict) else {}
+    words = [w for w in (state, why, text(parts.get("stream_why"))) if w] or ["not known"]
+    say = SAYS.get((state, why), "Its state is not one this command knows.")
+    if (state, why) == ("off", "settings") and obj.get("settings") == "invalid":
+        say = OFF_INVALID
+    if (state, why) == ("active", "") and obj.get("dry") is True:
+        say = ACTIVE_DRY
+    lines = ["the service is running%s. %s (%s)" % (DRY_WORDS if obj.get("dry") is True else "", say, ", ".join(words))]
+    try:
+        age = wall - datetime.strptime(obj["written"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except (KeyError, TypeError, ValueError):
+        age = None
+    if age is None or age > STATUS_OLD_S:
+        lines.append("that is its last word, %s: it may be stuck. Stop it, then start it again."
+                     % ("of %d seconds ago" % age if age is not None else "of a time not known"))
+    if enabled is False and state != "off":
+        lines.append(OFF_TOO)
+    notes = obj.get("notes")
+    return lines + [n for n in (notes if isinstance(notes, list) else ()) if isinstance(n, str)]
+
+
 def cmd_status(args):
     data = _data(args)
     if not lock_held(data / LOCK):
@@ -1355,7 +1425,12 @@ def cmd_status(args):
     except (OSError, ValueError):
         print("scffb: the status file is not readable")
         return EXIT_FAILED
-    print(json.dumps(obj, indent=1))
+    if getattr(args, "json", False) or not isinstance(obj, dict):
+        print(json.dumps(obj, indent=1))
+        return EXIT_OK
+    for line in spoken(obj, time.time(), settings_mod.load(data / SETTINGS)[0].enabled):
+        print("scffb: %s" % line)
+    print("scffb: every reading: python ffb/scffb.py status --json")
     return EXIT_OK
 
 
@@ -1443,10 +1518,11 @@ def register(subparsers):
     p = subparsers.add_parser("run", help="run the service")
     p.add_argument("--dry", action="store_true", help="a FakeBase: no SDK, nothing sent")
     p.add_argument("--trace", action="store_true", help="write the model's Inputs to data/trace/")
-    p.add_argument("--background", action="store_true", help="print nothing (the logon task)")
+    p.add_argument("--background", action="store_true", help="print nothing, not even that it runs (the logon task)")
     data_arg(p)
     p.set_defaults(func=cmd_run)
-    p = subparsers.add_parser("status", help="print the service's status")
+    p = subparsers.add_parser("status", help="say what the service is doing, and what is missing")
+    p.add_argument("--json", action="store_true", help="the whole status file, as JSON")
     data_arg(p)
     p.set_defaults(func=cmd_status)
     p = subparsers.add_parser("stop", help="ask the running service to stop")

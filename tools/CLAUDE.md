@@ -59,8 +59,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     update the version stamp in [`../CLAUDE.md`](../CLAUDE.md).
   - Needs `zstandard` on Python < 3.14 (installed with `--user` into the system Python 3.12 on
     2026-11-23). The user has cleared installing packages like this as needed.
-  - Finds `Data.p4k` by walking up from the repo (`LIVE` = four folders above the root). In a
-    clone outside the game install that path doesn't exist, so `--p4k` is required there.
+  - Finds `Data.p4k` by the one rule of the tools here (*Where the game is*, before `guide.py`'s entry).
   - **The activation mode is read in any letter case** (`activation()`): the game's file writes
     `activationMode`, `ActivationMode` (21 actions) and `activationmode` (1). Until 2026-11-28 it
     read the first spelling only, so those 22 had a blank *Activation* cell in the catalog and
@@ -899,10 +898,29 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - Tests: `python -B -m unittest discover -s tools -p "test_guide_app.py"` (39 tests, about 146 s, 2026-12-15);
     T900's eleven hand mutations caught (`.claude/scbot/notes/T900/` names them; the script was in the T900
     scratchpad), and before them six of the frame (the script is `.claude/scbot/notes/T890/mut.py`, git-ignored). Captures of every state: `.claude/scbot/notes/T890/capture.py`.
+- **Where the game is: one rule for every tool here**, `gamedata.live_folder()` (T1158, Dec 25, 2026): the tool's own
+  flag (`--p4k`, `--saved`, the validator's `--profile`), else the `SCDASH_LIVE` variable (the game's LIVE
+  folder, the one the dashboard and `ffb/` read too), else the repo's own place, told by the names of the
+  folders above it (`user/client/0/controls`), so a clone or a worktree elsewhere finds nothing instead of a
+  `Data.p4k` five folders up. It stands in `gamedata.py`, not in a module of its own, because that file has to
+  run alone (`dashboard/tests/test_actions.py` copies it so). `guide.py` (with `kb build`) and
+  `validate_actionmaps.py` take it from there; `guide_catalog.py` and the dashboard's `build_reference.py`
+  through `gamedata.LIVE`; `guide_window.py` through the dashboard's `config.live_folder()` (the variable,
+  then the place). `config.json`'s `live` is the dashboard's and `ffb/`'s alone. `not_found()` is the one
+  sentence for a file that is not there, with both ways out. A new tool takes its path from it
+  (`test_no_other_tool_works_the_folder_out`).
+  - Two places keep a sentence of their own, on purpose: `guide_catalog.py` (its bytes are the `generator` of
+    `crafting.json`, `blueprints.json` and three Guide tables: give it `gamedata.not_found` the next time it
+    changes for another reason), and `gamedata.py`'s actions section (`builder_code_hash`: `main` adds the
+    sentence after it, only when no `--p4k` was given, so the dashboard's own run reads as before).
+  - Tests: `python tools/test_gamefolder.py` (16, invented installs in a temporary folder; about 3 s).
 - **`guide.py` and `scguide/`: SC Guide's pipeline** (plan `.claude/scbot/notes/T854/PLAN.md`, stage K1,
   T856, 2026-12-15). `python tools/guide.py kb build [--channel live|ptu] [--only ...] [--check]` writes the
   game tables into `guide/data/game/<channel>/` (git-ignored); `status` reads only `build_manifest.id`
-  and the tables' headers. Exit 0 done, 1 `--check` found a table that would change, 2 a table failed or
+  and the tables' headers. Before the first `kb build`, `build` (exit 2), `check` (exit 1) and `status` say that
+  it comes first and write nothing (T1158; until then `build` stopped at a link of the reused tables, "the
+  link guild goes to 'Academy of Science'"); with some tables there and others not, the fault is followed by
+  a line naming those that are missing. Exit 0 done, 1 `--check` found a table that would change, 2 a table failed or
   a usage error, 3 the game is running (checked before anything is opened), 4 another run holds the
   lock. Extractors are the modules of `scguide/kb/` (each exposes `TABLES` and `DECL`; a new stage adds
   a file and edits none); `scguide/kb/common.py` holds the table writer, the census (a table whose

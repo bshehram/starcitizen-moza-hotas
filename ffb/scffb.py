@@ -37,7 +37,7 @@ COMMANDS = {
     "probe": ("scffb.probe", "read the SDK's devices, the base's settings and the rig's HID state once"),
     "bench": ("scffb.bench", "the hands-off bench runs"),
     "run": ("scffb.service", "run the service"),
-    "status": ("scffb.service", "print the service's status"),
+    "status": ("scffb.service", "say what the service is doing, and what is missing"),
     "stop": ("scffb.service", "ask the running service to stop"),
     "set": ("scffb.service", "change a setting"),
     "replay": ("scffb.service", "replay a recorded stream through the effects"),

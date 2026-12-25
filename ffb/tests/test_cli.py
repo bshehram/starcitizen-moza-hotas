@@ -82,6 +82,30 @@ class Commands(unittest.TestCase):
                 if c.method != "open"]
         self.assertEqual(out.stdout.splitlines(), want)
 
+    def test_a_run_in_a_window_says_that_it_runs_and_nothing_more(self):
+        """T1158: two lines at once, there while it runs, then silence until it is stopped. Its output
+        goes to a file, so a run that says nothing fails here and holds up nothing."""
+        said = os.path.join(self.tmp, "said.txt")
+        with open(said, "w", encoding="utf-8") as fh:
+            first = subprocess.Popen([sys.executable, SCRIPT, "run", "--dry", "--data", self.tmp],
+                                     stdout=fh, stderr=subprocess.STDOUT)
+        self.addCleanup(lambda: first.poll() is None and first.kill())
+        end = time.monotonic() + 30
+        while not os.path.exists(os.path.join(self.tmp, "status.json")) and time.monotonic() < end:
+            time.sleep(0.1)
+        self.assertIsNone(first.poll())
+        with open(said, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertEqual(cli("stop", "--data", self.tmp).stdout.strip(), "scffb: stopped")
+        self.assertEqual(first.wait(10), 0)
+        lines = text.splitlines()
+        self.assertEqual(len(lines), 2, text)
+        self.assertIn("running dry", lines[0])
+        for part, line in (("Ctrl+C", 0), ("scffb.py stop", 0), ("scffb.py status", 1)):
+            self.assertIn(part, lines[line])
+        with open(said, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), text)
+
     def test_R10_one_instance_idle_status_and_stop_within_2_s(self):
         """Done when 2 under the fence: a dry run goes to idle and writes status.json; a second
         run exits 3 and loads nothing; `stop` ends it within 2 s."""
@@ -99,9 +123,13 @@ class Commands(unittest.TestCase):
         second = cli("run", "--dry", "--data", self.tmp, timeout=30)
         self.assertEqual(second.returncode, 3)
         self.assertEqual(second.stdout.strip(), "scffb: another instance is running")
-        out = cli("status", "--data", self.tmp)
+        out = cli("status", "--json", "--data", self.tmp)
         self.assertEqual(out.returncode, 0)
         self.assertEqual(json.loads(out.stdout)["state"], "idle")
+        out = cli("status", "--data", self.tmp)
+        self.assertEqual((out.returncode, out.stdout.splitlines()[0]),
+                         (0, "scffb: the service is running dry (nothing is sent to the base). The game is not: "
+                             "effects start with it. (idle)"))
         began = time.monotonic()
         out = cli("stop", "--data", self.tmp)
         self.assertEqual((out.returncode, out.stdout.strip()), (0, "scffb: stopped"))

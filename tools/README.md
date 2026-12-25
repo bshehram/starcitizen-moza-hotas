@@ -85,9 +85,10 @@ alone.
 - **The cards need Chrome, Edge or Chromium,** which draws them without opening a window
   (`CARD_BROWSER=<path>` picks one), but not the game: they can be made on a Mac or on Linux too. There
   the font is Arial, a little wider, so look for cut-off words.
-- **With the repo outside the game's folder,** say where the game is: `--p4k <path to Data.p4k>` for
-  `gamedata.py` and `guide.py kb build`, and `--profile <path to actionmaps.xml>` for
-  `validate_actionmaps.py`.
+- **With the repo outside the game's folder,** say once where the game is, for every tool:
+  `setx SCDASH_LIVE "<your LIVE folder>"`, then open a new PowerShell. For a single run, name the file
+  instead: `--p4k <path to Data.p4k>` for `gamedata.py` and `guide.py`, `--profile <path to actionmaps.xml>`
+  for `validate_actionmaps.py`.
 - **After a patch,** `python tools/guide.py patch` runs the binding check, the list of actions, the
   dashboard's tables and the guide's in one go, with the game closed. It changes tracked files in your
   clone: it is my own patch day.

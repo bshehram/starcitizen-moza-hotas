@@ -9,6 +9,7 @@ import json
 import os
 import random
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -354,6 +355,119 @@ class Notes(Base):
             h = harness(tempfile.mkdtemp(dir=self.tmp), table=table, info=info)
             steps(h, 3.0)
             self.assertEqual((h.svc.why, status(h)["notes"]), (want, [service.NOTES[want]]))
+
+
+class PlainWords(Base):
+    """What `run` and `status` print to a person (T1158): that it runs, then the state in a sentence and
+    what is missing; the status file whole only with --json."""
+
+    WALL = 1.8e9
+
+    def obj(self, state, why, **more):
+        return dict({"schema": 1, "written": service._iso(self.WALL), "state": state, "why": why, "dry": False,
+                     "settings": "ok", "sources": {"stream_why": None}, "notes": []}, **more)
+
+    def ask(self, obj, json_too=False, raw=None):
+        """(exit code, output) of the command with a service running on a stand-in status file."""
+        with open(os.path.join(self.tmp, service.STATUS), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(obj, separators=(",", ":")) if raw is None else raw)
+        lock, out = service.take_lock(os.path.join(self.tmp, service.LOCK)), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), mock.patch.object(service.time, "time", lambda: self.WALL + 1.0):
+                code = service.cmd_status(SimpleNamespace(data=self.tmp, json=json_too))
+        finally:
+            service.release_lock(lock)
+        return code, out.getvalue()
+
+    def test_every_state_the_dashboard_has_words_for_has_a_sentence_here(self):
+        from scdash import ffb
+        self.assertEqual(set(ffb.ROWS) | {("active", ""), ("off", "settings")}, set(service.SAYS))
+        for (state, why), say in service.SAYS.items():
+            code, text = self.ask(self.obj(state, why))
+            words = ", ".join(w for w in (state, why) if w)
+            self.assertEqual((code, text.splitlines()),
+                             (0, ["scffb: the service is running. %s (%s)" % (say, words),
+                                  "scffb: every reading: python ffb/scffb.py status --json"]))
+            self.assertTrue(say.endswith("."), say)
+
+    def test_what_is_missing_follows_the_sentence(self):
+        notes = [service.NOTES[sources.NO_BRIDGE], service.NOTES["no mtq"]]
+        _code, text = self.ask(self.obj("waiting", "stream", sources={"stream_why": "no bridge"}, notes=notes))
+        lines = text.splitlines()
+        self.assertTrue(lines[0].endswith("telemetry. (waiting, stream, no bridge)"), lines[0])
+        self.assertEqual(lines[1:3], ["scffb: " + n for n in notes])
+        self.assertEqual(len(lines), 4)
+
+    def test_dry_a_damaged_settings_file_and_an_old_status_are_said(self):
+        self.assertIn("running dry (nothing is sent to the base). Effects would play now. (active)",
+                      self.ask(self.obj("active", "", dry=True))[1])
+        self.assertIn("deleting it gives the defaults", self.ask(self.obj("off", "settings", settings="invalid"))[1])
+        self.assertIn("set enabled true", self.ask(self.obj("off", "settings"))[1])
+        self.assertNotIn("last word", self.ask(self.obj("active", "", written=service._iso(self.WALL - 8)))[1])
+        old = self.ask(self.obj("active", "", written=service._iso(self.WALL - 299)))[1].splitlines()
+        self.assertIn("last word, of 300 seconds ago", old[1])
+
+    def test_switched_off_is_said_in_a_state_that_stands_before_it(self):
+        """`idle` and `waiting` come before `off`, so the state alone would promise effects."""
+        path = os.path.join(self.tmp, service.SETTINGS)
+        for enabled in (True, False):
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"enabled": enabled}, fh)
+            for state, why, too in (("idle", "", True), ("waiting", "cockpit", True), ("off", "settings", False)):
+                lines = self.ask(self.obj(state, why))[1].splitlines()
+                self.assertEqual("scffb: " + service.OFF_TOO in lines, too and not enabled, (enabled, state))
+
+    def test_a_status_it_does_not_know_is_given_as_its_words(self):
+        for obj in ({}, self.obj("napping", "tea time"), self.obj(7, None, sources=3, notes="x", written=9)):
+            code, text = self.ask(obj)
+            self.assertEqual(code, 0)
+            self.assertIn("not one this command knows", text)
+        self.assertIn("(napping, tea time)", self.ask(self.obj("napping", "tea time"))[1])
+
+    def test_json_is_the_whole_file_as_it_was_printed_until_then(self):
+        obj = self.obj("idle", "", effects={"boost": {"on": True}})
+        self.assertEqual(self.ask(obj, json_too=True), (0, json.dumps(obj, indent=1) + "\n"))
+        self.assertEqual(self.ask(obj, raw="{half")[0], service.EXIT_FAILED)
+
+    def test_the_real_status_file_reads_so_too(self):
+        h = harness(tempfile.mkdtemp(dir=self.tmp), masks={"ab6": 0}, snap=fx.snapshot(boost_engaged=True))
+        steps(h, 3.0)
+        lines = service.spoken(status(h), h.svc.wall())
+        self.assertEqual(lines[0], "the service is running dry (nothing is sent to the base). Effects would play "
+                                   "now. (active)")
+        self.assertEqual(lines[1:], [service.NOTES["no mtq"]])
+
+    def test_run_speaks_before_the_console_goes_quiet_and_never_in_the_background(self):
+        for dry in (False, True):
+            for background in (False, True):
+                out, seen = io.StringIO(), []
+
+                def made(data, dry=False, trace=False):
+                    seen.append(out.getvalue())              # what stood there when a live console goes null
+                    return SimpleNamespace(run=lambda: None)
+                with contextlib.redirect_stdout(out), mock.patch.object(service, "make_service", made):
+                    service.cmd_run(SimpleNamespace(data=self.tmp, dry=dry, trace=False, background=background))
+                self.assertEqual(seen, [out.getvalue()])
+                lines = out.getvalue().splitlines()
+                if background:
+                    self.assertEqual(lines, [])
+                    continue
+                self.assertEqual(len(lines), 2)
+                self.assertEqual("nothing is sent to the base" in lines[0], dry)
+                for part, line in (("running", 0), ("Ctrl+C", 0), ("scffb.py stop", 0), ("scffb.py status", 1)):
+                    self.assertIn(part, lines[line])
+
+    def test_a_live_run_s_two_lines_come_out_whole_and_nothing_after_them(self):
+        """Through the real console_to_null, in a process of its own over a FakeBase: no SDK, no device."""
+        code = ("import sys; sys.path.insert(0, %r)\n"
+                "from types import SimpleNamespace as N\n"
+                "from scffb import base, service\n"
+                "service.live_base = lambda: base.FakeBase(service.time.monotonic)\n"
+                "service.Service.run = lambda self: print('NOT TO BE SEEN', flush=True)\n"
+                "service.cmd_run(N(data=%r, dry=False, trace=False, background=False))\n" % (str(tl.FFB), self.tmp))
+        done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(done.stdout.splitlines(), [service.RUN_LINES[0] % "", service.RUN_LINES[1]])
 
 
 if __name__ == "__main__":

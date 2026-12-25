@@ -47,8 +47,8 @@ python tools/guide_window.py open   # open it in a window of its own
 ```
 
 `kb build` reads the game's `Data.p4k` and changes nothing in it; it refuses to run while the game does.
-With the repo outside the game's folder, tell it where that file is:
-`python tools/guide.py kb build --p4k "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Data.p4k"`.
+With the repo outside the game's folder, say once where the game is, then open a new PowerShell:
+`setx SCDASH_LIVE "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE"`.
 Both commands print notes as they go (`UNJOINED ... kept as words`): those are normal. The last line should
 read `check: app data current`.
 
