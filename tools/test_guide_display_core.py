@@ -54,6 +54,26 @@ class Declared(unittest.TestCase):
                     self.assertGreaterEqual(len(why.split()), 5, (t, k, p))
 
 
+class ContractTitles(unittest.TestCase):
+    """contracts.json's `filled`: the titles as the mobiGlas shows them (T1173)."""
+
+    def made(self, **row):
+        doc = {'contracts': {'Exmp_Job': dict({'title': '~mission(Contractor|ExmpTitle)', 'giver': 'Sample Firm'}, **row)}}
+        return next(ids.contracts('contracts', doc, {}))
+
+    def test_a_contract_is_named_and_found_by_the_titles_the_mobiglas_shows(self):
+        n = self.made(filled=['Fetch the Sample', 'Sample ~mission(Location) Run'])
+        self.assertEqual((n.name, n.words), ('Fetch the Sample', ['Sample Firm', 'Exmp_Job', 'Sample ~mission(Location) Run']))
+        n = self.made()
+        self.assertEqual((n.name, n.words), ('~mission(Contractor|ExmpTitle)', ['Sample Firm', 'Exmp_Job']))
+
+    def test_more_than_one_title_is_listed_and_one_is_the_pages_name_already(self):
+        block = K.contract_titles('contracts', self.made(filled=['Fetch the Sample', 'Sample ~mission(Location) Run']), ctx({}))
+        self.assertEqual((block['cap'], block['rows']), ('Titles in the mobiGlas', [['Fetch the Sample'], ['Sample [Location] Run']]))
+        self.assertIsNone(K.contract_titles('contracts', self.made(filled=['Fetch the Sample']), ctx({})))
+        self.assertIsNone(K.contract_titles('contracts', self.made(), ctx({})))
+
+
 class Blueprint(unittest.TestCase):
     BP = {'category': 'FPSWeapons', 'class': 'player', 'source': 'contract', 'obtain': 'pool',
           'item': {'name': 'Sample Rifle', 'entity': 'exmp_rifle', 'manufacturer': {'code': 'EXMP', 'name': 'Example Works'},

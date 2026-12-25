@@ -380,6 +380,13 @@ hide awards[].variants | an empty variant list on awards that have none
 
 
 # ------------------------------------------------------------------------------------------------ contracts
+@custom('contract_titles', ['filled'])
+def contract_titles(table, node, ctx):
+    """The titles one contract is posted under, when the mobiGlas can show more than one: the page's name is the first."""
+    titles = value_at(node.data, 'filled') or []
+    return table_block('Titles in the mobiGlas', ['Title'], [[fmt(D.mission_title(t))] for t in titles]) if len(titles) > 1 else None
+
+
 D.decl('contracts', 'contract', '''
 head giver | Giver
 head type | Mission type
@@ -388,6 +395,7 @@ head view | Dashboard view
 head legacy | Older mission system
 head sub_of | Part of
 head subs | Sub-contracts
+custom contract_titles
 table also[] | Also logged as | generator:Generator, kind:Kind, view:Dashboard view
 consume title
 consume kind

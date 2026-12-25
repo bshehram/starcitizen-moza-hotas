@@ -323,7 +323,8 @@ def contracts(table, doc, tables):
             ladders.setdefault(r['scope'], []).append(key)
     for raw, v in (doc.get('contracts') or {}).items():
         b = bc.get(raw) or {}
-        n = Node('contract', raw, v.get('title'), table, v, words=[v.get('giver'), raw])
+        shown = v.get('filled') or [v.get('title')]          # its title as the mobiGlas shows it, where the table has one
+        n = Node('contract', raw, shown[0], table, v, words=[v.get('giver'), raw] + shown[1:])
         n.link('set', 'set', b.get('family'))
         n.link_name('giver', ['giver', 'org'], v.get('giver'))
         lad = (fams.get(b.get('family')) or {}).get('ladder') if b.get('family') else None
