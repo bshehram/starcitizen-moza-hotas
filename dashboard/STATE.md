@@ -2559,6 +2559,9 @@ object names a key twice, at any depth (400 `a field is named twice`; stage FW1)
 | --- | --- | --- |
 | `GET /`, `/app.js`, `/style.css` | - | The page; the HTML carries the token and the Content-Security-Policy below. |
 | `GET /daylight`, `/daylight/` | - | A page that stands alone (`server.PAGES`, plan T1160): Daylight by itself, one HTML file with everything in it, `docs/daylight/index.html`, made by `tools/pages.py`. The bytes are the file's own: nothing is filled in, so no token is in it. Every check `/` has holds here too, and nothing below the address answers. Its `Content-Security-Policy` is `connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`; the page's own `<meta>` adds the rest with the hashes of its script and style. Read from disk at each request, in a replay too; a **404** when it is not built, over 2 MiB, or when `docs/`, a folder on the way or the file is a junction, a link or a hard link. `python dashboard/scdash.py page daylight` opens it: this address when the service answers, else the file. |
+| `GET /ores`, `/ores/` | - | The same rule for the ores by themselves, `docs/ores/index.html`. |
+| `GET /blueprints`, `/blueprints/` | - | The same for the blueprints, `docs/blueprints/index.html`. |
+| `GET /contracts`, `/contracts/` | - | The same for the contracts, `docs/contracts/index.html`. |
 | `GET /theme.css` | - | The base color's 13 derived tokens of both looks as one rule, `text/css; charset=utf-8`: `:root{--theme-rev:<rev>;color-scheme:<scheme>;--c-bg:light-dark(#EFF4FC,#070A0F);...}` and a line feed (`theme.sheet(dark, light, appearance)`; `<scheme>` is `dark`, `light` or `light dark`). `--theme-rev` equals the message's `service.theme.rev`. A query string changes nothing (`?v=<rev>` is only the page's way to name a new sheet). |
 | `GET /rig/rig.json` | - | The rig reference's data (`application/json`), written by `tools/regen_cards.py`. |
 | `GET /rig/<name>.png` | - | A diagram, for each view's `image` in `rig.json`. Take the names from `rig.json`; do not write them into the page. |
@@ -3016,7 +3019,8 @@ Stage AC1 (rulings U119 to U121). **The table** is `reference/blueprints.json`
 the SCMDB extract, nothing private; `--check` answers 1 when it would change). Not SC Guide's git-ignored
 `guide/data/game/live/blueprints.json` (`python tools/guide.py kb build`, the whole catalog). One row per blueprint of
 class player, sorted by key (lower case first), each `{"key", "name", "name_src", "kind", "slot", "size",
-"time_s", "needs", "stats", "pools"}`; a need is `{"resource", "ore", "amount", "unit", "min_quality",
+"time_s", "needs", "stats", "pools", "start"}` (`start` true for the ones every player has from the start; the
+dashboard does not read it, the page `/blueprints` does); a need is `{"resource", "ore", "amount", "unit", "min_quality",
 "slot", "alt"}`, `alt` true where the recipe lets the crafter choose (never worded as needed whole). Its
 `_meta.lookup` says every field. Build 4.10.201.48085: 1,627 rows, about 1.0 MB.
 

@@ -14,13 +14,14 @@ unchanged (STEPS, in the order of root CLAUDE.md section 7 and plan 4.8):
    8 tools/guide.py kb diff
    9 tools/guide.py build
   10 tools/guide.py check
+  11 tools/pages.py build               the pages that stand alone (docs/), from the tables of steps 3 to 5
 With --online, after those (ONLINE): build_reference.py --fetch (UEX's commodity prices),
 build_reference.py --fetch-pay (SCMDB's pay estimates) and guide.py ref fetch uex-items.
 
 One line per step; at the first step that exits non-zero (step 1 aside) the run prints that command's own
 output and stops, naming `--from N` to go on after the fix. Refused while StarCitizen.exe runs, before
-any step (exit 3, R-K8). `patch` writes nothing itself: what the steps write under dashboard/ they write
-as they always do (R-D2). At the end it lists the tracked files whose content the run changed, for the
+any step (exit 3, R-K8). `patch` writes nothing itself: what the steps write under dashboard/ and docs/
+they write as they always do (R-D2). At the end it lists the tracked files whose content the run changed, for the
 lead to read and commit.
 
 Exit codes: 0 every step passed (step 1 may have reported), 1 a step failed, 2 a usage error, 3 the game runs.
@@ -44,6 +45,7 @@ STEPS = [
     (['tools/guide.py', 'kb', 'diff'], True),
     (['tools/guide.py', 'build'], True),
     (['tools/guide.py', 'check'], True),
+    (['tools/pages.py', 'build'], True),
 ]
 ONLINE = [
     (['dashboard/reference/build_reference.py', '--fetch'], True),

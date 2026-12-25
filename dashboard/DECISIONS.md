@@ -1819,6 +1819,21 @@ the user picks by. "Scattered trees" (models that stand there) and "trees can gr
 opens in the order it stands in. The frame keeps its height while the places are read or could not be. *Cut:* only the town, a long job's title and one very long name, whole in their titles. *Gone with this plan:* a press of LAMP no longer counts as "it is dark" ("me pressing lamp was just messing around", the user, Dec 24
 **[told]**), and with it the clock's state "doubtful". How it is built: `CLAUDE.md`, "The Daylight section".
 
+**PG-45. Single sections as pages that stand alone (Dec 25; plans T1160, T1165).** *Why:* somebody asked for the daylight section by itself, in a
+browser, on issue #2 of the repo, and the user: "ok go ahead with all four pages" **[told]**: Daylight, Ores, Blueprints, Contracts. One HTML file a page, made by
+`tools/pages.py` out of this page's own code, so the two cannot drift apart. *The user's:* the four, that all four are done before the web address is given out, and each page's look, from pictures.
+*Decided with the plan:*
+- **one file with everything in it.** It opens from disk, it can be sent, and its policy can forbid every request: nothing is asked, sent or counted;
+- **the same bytes everywhere:** a double click, a web host, the service's `/daylight`;
+- **`docs/` is tracked,** as the reference cards are: a download works without Python, and what is published is what was committed and seen;
+- **no price and no pay on a page,** nothing of `data/`: tracked tables alone. The clock of the user's own sightings moves this page's and not that one's;
+- **the window decides the layout,** phone, portrait or landscape: no switch, nothing to set;
+- **on the web alone** a page can go on a home screen and opens without a network. It asks the network first, always, so nobody stays on an old page; an open tab takes a new version
+  by itself, once nobody has touched it for a minute.
+
+*Turned down:* the whole page in a "daylight only" mode (it cannot leave the PC, and takes six times the memory), `app.js` whole with a feigned service behind it, a second page written by hand,
+and an Android app (the installed page is one, to its visitor). How it is built: `../docs/CLAUDE.md`, and "The pages that stand alone" in `CLAUDE.md`.
+
 ## 6. Settings: color, light look, layout
 
 **ST-1. One base color, as MOZA Cockpit sets an LED.** `theme.base`, default `0,0,255`, so the screen

@@ -90,7 +90,7 @@ alone.
   instead: `--p4k <path to Data.p4k>` for `gamedata.py` and `guide.py`, `--profile <path to actionmaps.xml>`
   for `validate_actionmaps.py`.
 - **After a patch,** `python tools/guide.py patch` runs the binding check, the list of actions, the
-  dashboard's tables and the guide's in one go, with the game closed. It changes tracked files in your
+  dashboard's tables, the guide's and the single pages in one go, with the game closed. It changes tracked files in your
   clone: it is my own patch day.
 
 ## Behind the scenes
@@ -98,6 +98,7 @@ alone.
 | File | What it is |
 | --- | --- |
 | `guide_catalog.py` | Makes the dashboard's crafting and blueprint tables from the installed game. |
+| `pages.py`, `alone/` | Makes the [pages that open by themselves](../docs/README.md) out of the dashboard's sections. |
 | `scguide/`, `sctrade/` | The code behind `guide.py` and `trade.py`. |
 | `headless.py` | The one place where a browser is started without a window, for the cards and the tests. It starts none if that could disturb your Windows sign-in; `status` says how it stands. |
 | `scbot.py` | Not about the game: the guard and the work queue for the way Claude sessions are run in this repo. [`prompts/`](../prompts/README.md) has the guide. |

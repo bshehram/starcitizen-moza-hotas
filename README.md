@@ -102,6 +102,10 @@ staged.*
 It fits a portrait or a landscape screen, in the color you give it. Everything about it:
 **[the dashboard guide](dashboard/README.md)**.
 
+**Just one page?** Day and night on every planet and moon is also a file of its own: a double click opens it
+in your browser, on a phone too, with nothing to install. **[The pages](docs/README.md)** says how to get it,
+and which others there are.
+
 ## SC Guide
 
 The whole game in one searchable window: ships and their parts, weapons, armor and clothing,
@@ -232,6 +236,7 @@ python tools/guide_window.py open   # open it in its own window
 | [`ffb/`](ffb/README.md) | Force feedback for the AB6 |
 | [`dashboard/`](dashboard/README.md) | SC Dashboard |
 | [`guide/`](guide/README.md) | SC Guide |
+| [`docs/`](docs/README.md) | Single pages that open by themselves, with nothing to install |
 | [`cards/`](cards/README.md), [`diagrams/`](diagrams/README.md) | The printable cards, and MOZA's button-number drawings they are made from |
 | [`reference/`](reference/README.md) | The profile in detail, and every action of the game with its defaults |
 | [`cockpit/`](cockpit/README.md) | The MOZA Cockpit settings: what the profile expects, and my AB6 preset |

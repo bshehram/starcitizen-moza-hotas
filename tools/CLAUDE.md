@@ -756,6 +756,16 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - **Tests:** `python -m unittest discover -s tools -p "test_guide_catalog.py"` (100 tests, about a
     second; counted on 2026-12-10) on the invented `guide_catalog_fixture/` (no real item, place, contract or player: keep it
     that way). Each rule was taken out once: the review's 49 mutations plus 25 of the fix round: all caught but one equivalent; T121's 20 (the location requirement, the `scmdb` comparison's unreleased set, the sweep): 20 of 20 caught (2026-11-30).
+- **`pages.py` makes the pages that stand alone** (plan T1160, since 2026-12-25): one section of the dashboard as one HTML
+  file, `docs/<name>/index.html`, cut from `dashboard/web/app.js` and `style.css` between comment marks (`// [alone: <part>]`,
+  `// [alone: end]`), and beside them the front page, a manifest each and the worker for a day without a network
+  ([`../docs/CLAUDE.md`](../docs/CLAUDE.md)). `python tools/pages.py build` after any change to a marked part, to
+  `dashboard/web/alone/`, to `alone/` or to a table a page shows, and commit `docs/`; `check` writes nothing (exit 10 when it
+  would change). A build stops at a name used from outside the marks and at a word that sends or keeps something.
+  **A section is one file in `alone/`** (`alone/daylight.py`): its words, the marks it takes and its `data`. The file's
+  opening text and `docs/CLAUDE.md`, *A new page*, have the rest. Tests: `python tools/test_pages.py` and
+  `test_pages_<name>.py`, no browser; in one, `python -m unittest discover -s dashboard/tests -p "test_page_alone*.py"`,
+  which also fail when a style rule that dresses the section stands outside the marks.
 - **`guide_window.py` opens SC Guide (`guide/app/index.html`) in an Edge app window of its own**
   (plan T854, stage S5, 2026-12-15; made from the retired window tool (plan T627, stage B2, 2026-12-11;
   its plan is `.claude/scbot/notes/T627/PLAN.md`, sections 4.1 and 4.4, requirements G-R1 to G-R9),
@@ -909,10 +919,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   then the place). `config.json`'s `live` is the dashboard's and `ffb/`'s alone. `not_found()` is the one
   sentence for a file that is not there, with both ways out. A new tool takes its path from it
   (`test_no_other_tool_works_the_folder_out`).
-  - Two places keep a sentence of their own, on purpose: `guide_catalog.py` (its bytes are the `generator` of
-    `crafting.json`, `blueprints.json` and three Guide tables: give it `gamedata.not_found` the next time it
-    changes for another reason), and `gamedata.py`'s actions section (`builder_code_hash`: `main` adds the
-    sentence after it, only when no `--p4k` was given, so the dashboard's own run reads as before).
+  - One place keeps a sentence of its own, on purpose: `gamedata.py`'s actions section (`builder_code_hash`: `main`
+    adds the sentence after it, only when no `--p4k` was given, so the dashboard's own run reads as before).
   - Tests: `python tools/test_gamefolder.py` (16, invented installs in a temporary folder; about 3 s).
 - **`guide.py` and `scguide/`: SC Guide's pipeline** (plan `.claude/scbot/notes/T854/PLAN.md`, stage K1,
   T856, 2026-12-15). `python tools/guide.py kb build [--channel live|ptu] [--only ...] [--check]` writes the
@@ -1140,13 +1148,13 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `report.md` under `guide/data/changes/<from>__<to>/`. `kb build` copies a live table of another build to
   `game/prev/` before writing it. `--channel ptu` writes only `game/ptu/` and `app/ptu/` and builds with no store
   (R-T1, R-T2). `guide.py patch [--from N] [--online]` runs root `CLAUDE.md` section 7's commands as child processes
-  in order (steps 4 and 5 are `tools/guide_catalog.py dashboard` and `blueprints`), one line each, stops at the first failure with its output (step 1, `gamedata.py check`, only
+  in order (steps 4 and 5 are `tools/guide_catalog.py dashboard` and `blueprints`, the last `tools/pages.py build`), one line each, stops at the first failure with its output (step 1, `gamedata.py check`, only
   reported), exits 3 while the game runs, and lists the files git reports changed. `ref fetch uex-items` saves
   UEX's `items_prices_all` (no token needed on 2026-12-15 [ref]; their API page allows use in any project; kept
   git-ignored) as `guide/data/ref/uex_items.<kind>.json` layers. `user relink` rewrites only the store links a
   live diff's rename map names, imports user.py and text.py, and refuses a diff that ends in ptu. Everything `guide.py`
   prints is UTF-8, errors replaced (`printable_stdout`, T909: a redirected stdout on Windows is cp1252). Tests:
-  `python -B -m unittest discover -s tools -p "test_guide_patch.py"` (33, with fakes for every child command) on
+  `python -B -m unittest discover -s tools -p "test_guide_patch.py"` (32, with fakes for every child command) on
   `scguide_fixture/patch/`.
 
 - **`scguide/display.py`: what the app shows of each record** (plan T854 stage C3 part A, T888, 2026-12-15; shapes in

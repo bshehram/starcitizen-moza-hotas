@@ -700,7 +700,7 @@ order, one line per step, and stops at the first step that fails with that step'
 check`, `catalog`), the dashboard's game tables (`dashboard/reference/build_reference.py`, then
 `tools/guide_catalog.py dashboard` and `blueprints`, then `site_places.py --check`), the Guide's
 game tables and what the patch changed (`guide.py kb build`, `kb diff`), then `guide.py build` and
-`check`. `python tools/guide.py patch --online` follows for the community layers (UEX prices,
+`check`, and last the pages that stand alone (`tools/pages.py build`; commit `docs/`). `python tools/guide.py patch --online` follows for the community layers (UEX prices,
 SCMDB's pay estimates). `CLAUDE.md` §7 lists the version stamps to update and says what each step
 writes; the tracked files the run changed are listed at its end for you to read and commit. Tell me
 what the patch changed for me: the Guide's Changes section has "touches you".

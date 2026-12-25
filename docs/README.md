@@ -16,7 +16,7 @@ that is all it takes. No game, no Python, no installation.
 
 - **From a copy of this repository:** double click the page's `index.html`.
 - **Just the one page:** open the file above here on GitHub, press *Download raw file*, and double click
-  what you got. It can be renamed, moved, and sent to a friend.
+  what you got. It can be renamed, moved, and sent to a friend. Only its *More pages* link needs the others beside it.
 - **With the dashboard on this PC:** `python dashboard/scdash.py page daylight` opens the same page from
   the dashboard's own service ([dashboard](../dashboard/README.md)).
 

@@ -26,6 +26,10 @@ setup is the worked example below.
 
 **In a hurry?** With [steps 1 to 4](#install) done: `python dashboard/scdash.py open`.
 
+**Just one page?** Some of its sections are also a page of their own: one file each, opened by a double click,
+with no Python and no dashboard behind it. With the repo here, `python dashboard/scdash.py page` lists them and
+`python dashboard/scdash.py page daylight` opens one. [The pages](../docs/README.md) says how to get only the file.
+
 **Contents:**
 [What you need](#what-you-need) ·
 [Install](#install) ·

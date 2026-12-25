@@ -1112,7 +1112,7 @@ python dashboard/scdash.py run              # foreground until Ctrl+C, logging t
 python dashboard/scdash.py replay "26 Nov 26 (15 11 12)" [--minutes 1.5 | --speed 40] [--terminal]
 python dashboard/scdash.py replay <log> --plan dashboard/plan.example.json   # with a plan of its own
 python dashboard/scdash.py open [--portrait | --landscape] [--main] [--browser <program>]   # the window (stage 4)
-python dashboard/scdash.py page [daylight]              # a page that stands alone (T1160): the service's address when it answers, else the file; no name: the list
+python dashboard/scdash.py page [<name>]                # a page that stands alone (T1160): the service's address when it answers, else the file; no name: the list
 python dashboard/scdash.py shortcut [--desktop] [--folder <dir>]   # SC Dashboard.lnk, running `open` via pythonw
 python dashboard/scdash.py install [--print]  # the logon task (a Windows setting: only with the user's OK)
 python dashboard/scdash.py uninstall          # removes it; a running service keeps running
@@ -1432,7 +1432,7 @@ what is left of the 5 s (a watcher thread cuts it). A failed front-end turn is l
 WARNING: the first in full, then at most one line a minute with a count. The `requests` and
 `refused` counters are bumped under a lock.
 
-Endpoints: `GET /` (`/app.js`, `/style.css`), `GET /theme.css` (the base color), `GET /daylight` and `/daylight/` (`server.PAGES`: a page that stands alone, `docs/daylight/index.html` byte for byte, no token in it, its own policy; `config.PAGES_DIR`, T1160; tests `test_pages_route.py`), `GET
+Endpoints: `GET /` (`/app.js`, `/style.css`), `GET /theme.css` (the base color), `GET /daylight`, `/ores`, `/blueprints` and `/contracts`, each with a slash at its end too (`server.PAGES`: a page that stands alone, `docs/<name>/index.html` byte for byte, a 404 until it is built, no token in it, its own policy; `config.PAGES_DIR`, T1160; tests `test_pages_route.py`), `GET
 /rig/rig.json` and `/rig/<name>.png` (stage 3), `GET /rig/actions.json` (the actions list, from the
 data folder: "The actions list's start-up step" below), `GET /api/health`, `GET /api/status`, `GET /api/state` (the last payload), `GET /api/stream`,
 `POST /api/shutdown`, stage 3's four `CHANGE` routes `POST /api/view`, `/api/view/live`,
@@ -3348,6 +3348,24 @@ Nyx I"; the look is DECISIONS PG-40 (way B, one panel "Job site", the user's pic
   board from invented lines, stage S's samples and the real table. `GUILD_CAPTURES=<folder>` writes the design's pictures by its names,
   the light look too. The design's state f (a site not known yet) has no message: the service leaves such a job out. **Not seen on the
   side monitor, nor in play.**
+
+### The pages that stand alone (plan T1160, 2026-12-25)
+
+Some sections are also a page of their own: one HTML file with everything in it, `docs/<name>/index.html`, which opens from
+disk, from a web host and at this service's `/<name>`. Which ones there are, how one is made and how one is added:
+[`../docs/CLAUDE.md`](../docs/CLAUDE.md). What it means for whoever edits this page:
+
+- **The marks.** What stands between `// [alone: <part>]` and `// [alone: end]` in `web/app.js` (in `web/style.css` the same
+  words in `/* */`) is also cut into those pages. The code there may use nothing from outside the marks but what
+  `web/alone/host.js` gives; the build names each fault with its file and line. A rule for a section goes inside its marks too.
+- **After a change inside the marks,** in `web/alone/`, in `tools/alone/`, in the default color or in a table a page shows, run
+  `python tools/pages.py build` and commit `docs/`. `tools/test_pages.py` fails until then.
+- **Where a page must do otherwise than this one,** `app.js` has a hook outside the marks (`const dsAlone = null;`), the cut code
+  asks it (`dsAlone ? dsAlone.x() : ...`), and the page's own script gives it. This page draws what it drew.
+- `web/alone/` holds the frame (`page.html`, `host.js`, `alone.css`), the front page (`front.html`), the worker for a day without
+  a network (`sw.js`) and each section's own script and style. The service serves none of it, only the finished page.
+- **Tests,** in a browser: `test_page_alone.py` goes over every page and the frame, `test_page_alone_<name>.py` holds a section's
+  own, `alone_page.py` is their base class; `test_pages_route.py` is the service's side.
 
 ### Measured (the page, 2026-11-28) [seen]
 
