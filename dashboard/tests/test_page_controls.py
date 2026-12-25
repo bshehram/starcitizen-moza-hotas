@@ -38,6 +38,8 @@ RENDERER_OF = {"travel": "vTravel", "mining": "vMining", "salvage": "vSalvage", 
 WORD_VAR = "ctlWord"                       # the page's one variable for the word (DX-R33)
 HELP = {"show": "The stick and throttle controls for the mode are listed on Travel, Mining, Salvage, Combat and Cargo.",
         "hide": "Not listed on the views; their other blocks get the room. The rig reference still has every control."}
+# Travel's arrival list: the knob step in the words of views._arrive_list, and one a plan wrote itself
+ARRIVE = ["Turn the mode knob to Mining (knob detent 4).", "Tungsten reads 11,610.", "Turn the mode knob back when done"]
 KEYS_LINE = [{"where": "MTQ A1", "what": "Jettison cargo (hold)"}]   # Cargo's "At a stop" line, written into its model
 
 
@@ -77,13 +79,22 @@ class Static(unittest.TestCase):
         sets = [w for w, txt in where if re.match(r"%s\s*=[^=]" % WORD_VAR, txt)]
         self.assertEqual(sets, [None, "applyPage"], "assigned at its declaration and in applyPage only")
         reads = [w for w, txt in where if not re.match(r"%s\s*=[^=]" % WORD_VAR, txt)]
-        self.assertEqual(reads, ["controlsBlock", "handsHere", "handsSig"], "read only where the rig controls and the hands block are drawn (ST-11, KY-V16)")
+        self.assertEqual(reads, ["rigHidden", "controlsBlock", "handsHere", "handsSig"], "read only where the rig controls, the two single rig lines and the hands block are drawn (ST-11, KY-V16)")
         renderers = re.findall(r":\s*(v\w+)", re.search(r"const RENDERERS = \{(.*?)\};", self.js, re.S).group(1))
         self.assertIn("vMining", renderers)
         for name in renderers:
             self.assertNotIn(WORD_VAR, self.body(name), name)
             self.assertNotIn("page.controls", self.body(name), name)
             self.assertNotIn(".controls ===", self.body(name), name)
+
+    def test_the_knob_step_is_the_services_own_sentence(self):
+        rx = re.search(r"const KNOB_STEP = /(.+)/;", self.js).group(1)
+        said = (lib.DASHBOARD / "scdash" / "views.py").read_text(encoding="utf-8")
+        self.assertIn('"Turn the mode knob to %s (%s)." % (view.capitalize(), c["knob"])', said)
+        for view in ("Mining", "Salvage", "Combat"):
+            self.assertRegex("Turn the mode knob to %s (knob detent 4)." % view, rx)
+        for own in ("Turn the mode knob back when done", "Turn the mode knob to Mining", "Then turn the mode knob to Mining (x)."):
+            self.assertNotRegex(own, rx)
 
     def test_dx_r33_only_the_text_show_shows_and_it_is_read_before_the_layout_returns(self):
         """Since Dec 12 (ST-11, task T673) a missing or other word hides the block, as the service's own
@@ -148,7 +159,7 @@ class Static(unittest.TestCase):
 CTL_HOOK = r"""
 (() => {
   const Real = window.EventSource;
-  const c = window.__ctl = { word: null, keys: null, older: false, n: 0, log: [] };
+  const c = window.__ctl = { word: null, keys: null, arrive: null, older: false, n: 0, log: [] };
   const W = function (url) {
     const es = new Real(url);
     const add = es.addEventListener.bind(es);
@@ -164,6 +175,7 @@ CTL_HOOK = r"""
       }
       if (bd && bd.view) bd.view.picked = false;          // drawn as if the view came by itself: no hand-pick bar
       if (c.keys && m && m.view === "cargo") m.keys = JSON.parse(JSON.stringify(c.keys));
+      if (c.arrive && m && m.view === "travel") { m.arrive_from = "plan"; m.arrive = c.arrive.slice(); }
       if (c.older && m && Array.isArray(m.ores)) for (const o of m.ores) if (o && typeof o === "object") { delete o.best_spots; delete o.modules; }
       fn({ data: JSON.stringify(p) });
       const host = document.getElementById("view-host");
@@ -604,7 +616,8 @@ class SwitchInTheBrowser(unittest.TestCase):
               {"%dx%d %s" % k: (g["h"], g["scrolls"], g["out"]) for k, g in got.items()}, file=sys.stderr)
 
     # --- DX-R36
-    def test_dx_r36_the_rig_reference_is_the_same_and_the_keys_line_stays(self):
+    def test_dx_r36_the_rig_reference_is_the_same_and_the_keys_line_goes_too(self):
+        """Cargo's "At a stop" line stayed until Dec 25 (the user: hidden with the rest)."""
         self.view("reference")
         rows = "(() => { const r = document.querySelector('#view-host .rig'); return r && !r.querySelector('.rig__wait') ? " \
                "[r.textContent, r.querySelectorAll('*').length] : null; })()"
@@ -617,11 +630,22 @@ class SwitchInTheBrowser(unittest.TestCase):
         self.assertGreater(shown[1], 100, "the reference's rows are there")
         self.page.js("window.__ctl.keys = %s" % json.dumps(KEYS_LINE))
         self.view("cargo")
+        line = "(() => { const k = document.querySelector('#view-host > [data-key=keys]'); return k && !k.closest('.is-cut') " \
+               "&& k.getClientRects().length > 0 ? k.textContent : null; })()"
         last = self.message("hide")
-        self.assertEqual(last["ctl"], 0)
-        line = self.page.js("(() => { const k = document.querySelector('#view-host > [data-key=keys]'); return k && !k.closest('.is-cut') "
-                            "&& k.getClientRects().length > 0 ? k.textContent : null; })()")
-        self.assertEqual(line, "At a stop" + KEYS_LINE[0]["where"] + KEYS_LINE[0]["what"])
+        self.assertEqual((last["ctl"], self.page.js(line)), (0, None))
+        self.message("show")
+        self.assertEqual(self.page.js(line), "At a stop" + KEYS_LINE[0]["where"] + KEYS_LINE[0]["what"])
+
+    def test_the_knob_step_on_arrival_goes_with_the_rest_and_the_plans_own_words_stay(self):
+        self.page.js("window.__ctl.arrive = %s" % json.dumps(ARRIVE))
+        self.addCleanup(self.page.js, "window.__ctl.arrive = null")
+        self.view("travel")
+        lines = "Array.from(document.querySelectorAll('#view-host .arrive li')).map((x) => x.textContent)"
+        self.message("hide")
+        self.assertEqual(self.page.js(lines), ARRIVE[1:])
+        self.message("show")
+        self.assertEqual(self.page.js(lines), ARRIVE)
 
 
 if __name__ == "__main__":

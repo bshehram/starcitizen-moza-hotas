@@ -2306,8 +2306,9 @@ there before the layout's early returns (only the text `"show"` shows, since Dec
 without `service.page` or without `controls` hides the block, the service's default since then), and `controlsBlock()` returns null while it is
 `"hide"`, so no call site changes and a renderer added later follows by itself: `drawBlocks` drops the
 block and `fit()` gives its room to the view in the render of the message that carries the word (no
-reload; `applyPage` runs before `renderView`). Cargo's "At a stop" line (`m.keys`) is its own block and
-stays; the rig reference is not touched. Tests: `tests/test_page_controls.py` (`Static`: DX-R33 and the
+reload; `applyPage` runs before `renderView`). The two single lines about the rig go with it since Dec 25 (the user's yes),
+through `rigHidden()`: Cargo's "At a stop" line (`m.keys`, a block of its own) and Travel's step "Turn the mode knob to ..."
+(`KNOB_STEP`, the exact sentence of `views._arrive_list`: change both together); the rig reference is not touched. Tests: `tests/test_page_controls.py` (`Static`: DX-R33 and the
 part's markup; `SwitchInTheBrowser`: DX-R30 to R32 and R34 to R36, one real service, a hook that
 writes the word into each message). Run alone with
 `python -m unittest discover -s dashboard/tests -p "test_page_controls.py"` (about 125 s).

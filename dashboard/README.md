@@ -341,10 +341,10 @@ gives a digest of the place, and Idle lists your picks. While a plan run gives M
 switch over the cards shows your picks instead.
 
 **The control blocks are my MOZA bindings, and hidden at first.** With **Rig controls** on Show in
-the settings pop-up, Travel, Mining, Salvage, Combat and Cargo list the controls for the job in hand.
-Those controls are this repo's MOZA profile (`MOZA.xml`), so leave them hidden on other hardware. Two
-short lines about my throttle stay either way: Travel's arrival step, such as "Turn the mode knob to Mining
-(knob detent 4)", and Cargo's "ALT key: Request landing" at a stop. On other hardware, pass over them.
+the settings pop-up, Travel, Mining, Salvage, Combat and Cargo list the controls for the job in hand,
+Travel's arrival steps can say "Turn the mode knob to Mining (knob detent 4)", and Cargo names the key that
+requests a landing. Those controls are this repo's MOZA profile (`MOZA.xml`), so leave them hidden on other
+hardware.
 
 You can always pick a view by hand ([The desk panel](#the-desk-panel-and-hand-picks)), and one
 view, **Crafting**, is never chosen by a rule, nor are **Daylight** and the three status pages, **Ship**, **Me** and **Game**:

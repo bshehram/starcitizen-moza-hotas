@@ -488,12 +488,15 @@
      measures on the screen by drawnScale(). Nothing here runs on the tick. */
   const ORIENTS = new Set(["auto", "landscape", "portrait"]);
   /* page.controls (plan DX §5.8, stage DX-P1): the controls block on Travel, Mining, Salvage, Combat
-     and Cargo hidden or shown. The page's one copy of the word: set only in applyPage, read only in
-     controlsBlock, which returns no block while it is "hide", so the views' other blocks get the room
+     and Cargo hidden or shown. The page's one copy of the word: set only in applyPage, read in
+     controlsBlock, which returns no block while it is "hide", and in rigHidden (the two single lines about
+     the rig: Travel's knob step on arrival, Cargo's "At a stop"), so the views' other blocks get the room
      in the render that carries the change (applyPage runs before renderView; no reload). Only the
      text "show" shows it; a message without `service.page` or without the key hides it, as the
      service's own default does since Dec 12 (DECISIONS ST-11; until then any other value showed it). */
   let ctlWord = "hide";
+  function rigHidden() { return ctlWord === "hide"; }
+  const KNOB_STEP = /^Turn the mode knob to [A-Z][a-z]+ \(.+\)\.$/;   // views._arrive_list's sentence, and no other
   function applyPage(pg) {
     ctlWord = pg && typeof pg === "object" && pg.controls === "show" ? "show" : "hide";   // before the layout's early returns
     const want = pg && typeof pg === "object" ? pg.orientation : null;
@@ -3588,7 +3591,7 @@
     // stage P5: a list built from the destination (`arrive_from` "place") is the small block "On arrival",
     // before anything the view drew before (7.5: over a control past the sixth, under the controls' steps)
     const fromPlace = m.arrive_from === "place";
-    const legs = m.legs || [], arrive = fromPlace ? [] : (m.arrive || []);
+    const legs = m.legs || [], arrive = fromPlace ? [] : (m.arrive || []).filter((x) => !(rigHidden() && KNOB_STEP.test(x)));
     const placeLines = fromPlace ? strList(m.arrive).slice(0, ARRIVE_MAX) : [];
     if (legs.length || arrive.length) {
       out.push(B("body", "travel__body", { legs: legs, arrive: arrive, run: m.run }, (d) => {
@@ -5215,7 +5218,7 @@
         return n;
       }));
     }
-    if (m.keys && m.keys.length) {
+    if (m.keys && m.keys.length && !rigHidden()) {
       out.push(B("keys", "act__next", m.keys, (d) => cut(h("p", "", h("span", "cap", "At a stop"),
         h("span", "keys", d.map((k) => h("span", "key", t("kbd", "", k.where), t("span", "", k.what))))), 4)));
     }

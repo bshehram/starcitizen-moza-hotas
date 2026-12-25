@@ -1901,7 +1901,9 @@ changes nothing, as for the layout. *Why:* the user's request: a show/hide toggl
 controls, "similar to how we have the toggle for the claude terminal". *Who:* the user, Dec 9, about
 7:18 AM: the controls block on each activity view, not the rig reference. *Claude's design, open to
 the user's change:* Travel's block is hidden with the other four; Cargo's "At a stop" line stays;
-the part's words ("Rig controls", "Hide", "Show"). *Turned down:* hiding the rig reference section
+the part's words ("Rig controls", "Hide", "Show"). **Since Dec 25** (the user's yes, about 9:03 AM) "Hide" also takes away
+the two single lines about the rig: Cargo's "At a stop" line and Travel's step "Turn the mode knob to ...";
+a step the plan itself wrote stays. *Turned down:* hiding the rig reference section
 (the user's answer); by the design, a setting for each view, and hiding the block in the service's
 models. *Built:* the setting in the service, stage DX-S (on `main` Dec 9, `8403657`: read
 live, written by `POST /api/settings`, sent as `service.page.controls`); the pop-up's part and the
