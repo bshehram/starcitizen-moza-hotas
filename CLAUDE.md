@@ -53,7 +53,7 @@ mappings/
 ├─ reference/                ← bulk reference material
 │   └─ SC_KEYBINDS_DATABASE_v5.0.md · MOZA_BINDINGS.html · ISSUES.md (the dated issue log) · PERFORMANCE.md (frame-rate tools) · README.md · CLAUDE.md
 └─ tools/                    ← regeneration + validation scripts (run from the project root)
-    └─ gamedata.py · validate_actionmaps.py · test_validate_actionmaps.py · cockpit_preset.py · test_cockpit_preset.py · cockpit_preset_fixture/ · regen_cards.py · headless.py · test_headless.py · test_headless_scan.py · scbot.py · test_scbot.py · guide.py · scguide/ · scguide_fixture/ · guide_catalog.py · test_guide_catalog.py · guide_catalog_fixture/ · guide_window.py · test_guide_window.py · test_guide_*.py · trade.py · sctrade/ · test_trade_*.py · trade_fixture/ · scsdk.py · test_scsdk.py · scsdk_fixture/ · requirements.txt · README.md · CLAUDE.md
+    └─ gamedata.py · validate_actionmaps.py · test_validate_actionmaps.py · cockpit_preset.py · test_cockpit_preset.py · cockpit_preset_fixture/ · regen_cards.py · headless.py · test_headless.py · test_headless_scan.py · scbot.py · test_scbot.py · guide.py · scguide/ · scguide_fixture/ · guide_catalog.py · test_guide_catalog.py · guide_catalog_fixture/ · guide_window.py · test_guide_window.py · test_guide_*.py · trade.py · sctrade/ · test_trade_*.py · trade_fixture/ · hud_hints.py · test_hud_hints.py · scsdk.py · test_scsdk.py · scsdk_fixture/ · requirements.txt · README.md · CLAUDE.md
 ```
 
 > **Docs convention.** Every folder has a `README.md` (human-facing) and a `CLAUDE.md` (working
@@ -800,7 +800,7 @@ internet.
 
 ### Easy way (two commands)
 
-`python tools/guide.py patch` runs both, and everything below, in order; the two commands are its first steps.
+`python tools/guide.py patch` runs both, and everything below, in order; the two commands are its first steps. Its last step, `python tools/hud_hints.py refresh`, makes the changed copy of the game's language file anew (since 2026-12-24, at the user's word: the ship HUD's hints carry their keyboard shortcut in their words, "Activate Jump Point [Left Mouse]", because the game draws a stick button as a bare circled number and has no setting for it; two files in `LIVE`, `data/Localization/english/global.ini` and `user.cfg`; `remove` takes both out; [`tools/CLAUDE.md`](tools/CLAUDE.md)).
 
 From the project root:
 

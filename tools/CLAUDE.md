@@ -757,6 +757,19 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - **Tests:** `python -m unittest discover -s tools -p "test_guide_catalog.py"` (100 tests, about a
     second; counted on 2026-12-10) on the invented `guide_catalog_fixture/` (no real item, place, contract or player: keep it
     that way). Each rule was taken out once: the review's 49 mutations plus 25 of the fix round: all caught but one equivalent; T121's 20 (the location requirement, the `scmdb` comparison's unreleased set, the sweep): 20 of 20 caught (2026-11-30).
+- **`hud_hints.py` puts the keyboard shortcut into the ship HUD's control hints** (2026-12-24, the user's word; its
+  docstring is the reference). The HUD draws a stick button as a picture, a circled number
+  (`Data\Libs\Config\keybinding_localization.xml` gives `iconName` `Joystick_9`, the picture is
+  `Data\UI\ButtonLibrary\Joystick_9.dds`) **[game]**; a button with no `iconName` is drawn by its text **[seen, a
+  capture of 2026-12-24: the pad's X as a picture, "Right Trigger" as text]**. So the words of the hint are changed, not
+  the button's: 41 `ui_controlhint_*` lines of `global.ini`, in a whole copy of the file that the game reads because
+  `user.cfg` says `g_language = english` [ref: community packs do the same]. **It writes into the game's folder:** the
+  two files are there with the user's OK of 2026-12-24; nothing else of the game's is touched, and `remove` takes both
+  out. Commands `show`, `install`, `refresh` (the patch day's last step: only when installed), `check` (0, 10 not
+  current, 11 not installed), `remove`; 3 while the game runs; 4 refused (a `global.ini` or a language that is not
+  ours). **Run `refresh` after a change of `MOZA.xml` that binds or frees an action**, since only hints with a rig button
+  get a key. About 8 s (it unpacks `Game2.dcb`). Not seen in the game yet **[verify]**. Tests: `python
+  tools/test_hud_hints.py` (16, under a second, invented files in a temporary folder).
 - **`guide_window.py` opens SC Guide (`guide/app/index.html`) in an Edge app window of its own**
   (plan T854, stage S5, 2026-12-15; made from the retired window tool (plan T627, stage B2, 2026-12-11;
   its plan is `.claude/scbot/notes/T627/PLAN.md`, sections 4.1 and 4.4, requirements G-R1 to G-R9),
