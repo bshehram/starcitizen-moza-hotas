@@ -129,7 +129,7 @@ class Fits(_Day):
         self.press(".ds__gf .seg__b", "No trees")
         has = lambda at: (at["body"], at["chips"], at["grounds"], len(at["rows"]), self.bad(at))
         want = has(self.read())
-        for w, h, wide in ((844, 390, False), (859, 900, False), (860, 900, False), (1199, 900, False), (1280, 900, True), (1280, 1067, False), (1791, 1000, True), (1920, 1080, True), (1080, 1920, False), (960, 1040, False), (390, 844, False)):
+        for w, h, wide in ((844, 390, False), (859, 900, False), (860, 900, False), (1279, 900, False), (1280, 900, True), (1280, 1067, False), (1791, 1000, True), (1920, 1080, True), (1080, 1920, False), (960, 1040, False), (390, 844, False)):
             self.page.size(w, h)
             at = self.read()
             self.assertEqual((has(at), at["wide"]), (want, wide), (w, h))

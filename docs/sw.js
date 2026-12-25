@@ -4,7 +4,7 @@
 
    The next line is what tells an open tab of a new version. It holds the hash of all the pages together, so a changed page is a
    changed worker: the browser takes the new one, and the page hears of it (controllerchange). */
-const VERSION = "424f1454946405ede1b9dc67efad141675c9b447e57159e2fe60623c8aafb2ea";
+const VERSION = "bd6985c091709f99af065ba8b5f7bea8e92d5e56e12629c3a7dcd27cdb3d8c5a";
 const PAGES = ["./", "daylight/", "blueprints/"];
 const KEEP = "sc-alone-1";      // other sites of the same owner stand under the same address, and see each other's names
 
