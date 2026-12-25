@@ -427,14 +427,13 @@ class Patch(unittest.TestCase):
             ['tools/gamedata.py', 'check'], ['tools/gamedata.py', 'catalog'], ['dashboard/reference/build_reference.py'],
             ['tools/guide_catalog.py', 'dashboard'], ['tools/guide_catalog.py', 'blueprints'],
             ['dashboard/reference/site_places.py', '--check'], ['tools/guide.py', 'kb', 'build'],
-            ['tools/guide.py', 'kb', 'diff'], ['tools/guide.py', 'build'], ['tools/guide.py', 'check'],
-            ['tools/hud_hints.py', 'refresh']])
+            ['tools/guide.py', 'kb', 'diff'], ['tools/guide.py', 'build'], ['tools/guide.py', 'check']])
         code, out, calls = self.go(['--online'])
         self.assertEqual(code, 0)
         self.assertEqual(calls[-3:], [['dashboard/reference/build_reference.py', '--fetch'],
                                       ['dashboard/reference/build_reference.py', '--fetch-pay'],
                                       ['tools/guide.py', 'ref', 'fetch', 'uex-items']])
-        self.assertEqual(len(out.strip().split('\n')), 16)       # one line a step, the files line, done
+        self.assertEqual(len(out.strip().split('\n')), 15)       # one line a step, the files line, done
 
     def test_stops_at_the_first_failing_step_with_its_output(self):
         code, out, calls = self.go([], fail=3)
@@ -447,13 +446,13 @@ class Patch(unittest.TestCase):
         code, _out, calls = self.go(['--from', '3'])
         self.assertEqual(code, 0)
         self.assertEqual(calls[0], ['dashboard/reference/build_reference.py'])
-        self.assertEqual(len(calls), 9)
-        code, out, calls = self.go(['--from', '12'])
+        self.assertEqual(len(calls), 8)
+        code, out, calls = self.go(['--from', '11'])
         self.assertEqual((code, calls), (2, []))
 
     def test_step_one_is_reported_and_the_run_goes_on(self):
         code, out, calls = self.go([], fail=1)
-        self.assertEqual((code, len(calls)), (0, 11))
+        self.assertEqual((code, len(calls)), (0, 10))
         self.assertIn('reported, the run goes on', out)
 
     def test_names_the_files_the_run_changed(self):
