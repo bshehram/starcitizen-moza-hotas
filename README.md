@@ -1,37 +1,67 @@
-# MOZA HOTAS — Star Citizen Binding Profile
+# Star Citizen on a MOZA rig: force feedback, a side-screen dashboard, a player's guide and the bindings
 
-[![XML parsing](https://img.shields.io/badge/XML_parsing-passing-brightgreen)](MOZA.xml)
-[![Validated](https://img.shields.io/badge/validated-against_4.10_game_data-brightgreen)](#status)
 [![Star Citizen](https://img.shields.io/badge/Star_Citizen-Alpha_5.0-1f6fb2)](https://robertsspaceindustries.com/)
-[![Bindings](https://img.shields.io/badge/bindings-124_%2B_16_clears_%2B_7_pad-informational)](MOZA.xml)
+[![Force feedback](https://img.shields.io/badge/force_feedback-33_effects_on_the_AB6-e4572e)](ffb/README.md)
+[![Dashboard](https://img.shields.io/badge/dashboard-any_Star_Citizen_player-brightgreen)](dashboard/README.md)
+[![Bindings](https://img.shields.io/badge/bindings-124_%2B_16_clears_%2B_4_pad-informational)](MOZA.xml)
 [![Devices](https://img.shields.io/badge/devices-MHG_%C2%B7_AB6_%C2%B7_MTQ-orange)](#requirements)
-[![Platform](https://img.shields.io/badge/platform-Windows_%7C_DirectInput-lightgrey)](#requirements)
+[![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-success)](LICENSE)
 
-This is my hand-tuned Star Citizen control-mapping profile for a **MOZA flight setup**: an MHG
-grip on an AB6 FFB base, plus an MTQ throttle quadrant. The whole rig drives flight, combat,
-mining, and salvage from physical controls, and I've documented and verified every binding
-in-game.
+This started as my binding profile. It is now everything I fly Star Citizen with: **working force
+feedback on a MOZA AB6**, a **dashboard for the second monitor** that follows what I'm doing, a
+**guide to the game built from the game's own files**, and the documented profile for my MOZA
+stick and throttle. Take the parts you want: each one works without the others, except where the
+table says so.
 
-> **All you actually need from this repo is [`MOZA.xml`](MOZA.xml).** Everything else is
-> documentation, reference art, and the scripts that regenerate it. Jump to
-> [Installing](#installing) for the two ways to put it in place.
+| | What it is | What you need |
+| --- | --- | --- |
+| 🎮 **[Force feedback](#force-feedback)** | 33 effects on the stick: boost, gunfire, hits, gear, touchdown, quantum, jump tunnels, G load, the mining laser and more | A MOZA AB6 base (the only one it is tested on), Windows, Python, MOZA Cockpit, the game's telemetry switched on, and a small [bridge program](scsdk/README.md) you build once |
+| 🖥️ **[SC Dashboard](#sc-dashboard)** | A second-monitor page that switches views by itself as you travel, mine, fight, haul or refine | Windows and Python. **No MOZA hardware** |
+| 📖 **[SC Guide](#sc-guide)** | Ships, weapons, armor, blueprints, missions and places, read from your own installed game | Windows, Python and the game. **No MOZA hardware** |
+| 🕹️ **[The binding profile](#requirements)** | Every control of an MHG grip, AB6 base and MTQ throttle, for flight, combat, mining and salvage, with printable [reference cards](#reference-cards) | That exact MOZA rig. All you need for it is [`MOZA.xml`](MOZA.xml): see [Installing](#installing) |
 
-**Folder docs** — each subfolder has its own README with the detail for what lives there:
-[`diagrams/`](diagrams/README.md) · [`cards/`](cards/README.md) ·
-[`reference/`](reference/README.md) · [`tools/`](tools/README.md) ·
-[`prompts/`](prompts/README.md) · [`dashboard/`](dashboard/README.md) ·
-[`cockpit/`](cockpit/README.md) · [`ffb/`](ffb/README.md) (optional force feedback for the AB6).
+## Force feedback
 
-The repo also holds **SC Dashboard**, a side-screen companion for any Star Citizen player on
-Windows, MOZA rig or not: see [SC Dashboard](#sc-dashboard) below, and
-[the dashboard's own guide](dashboard/README.md) for every detail. It is not needed to use the profile.
+On its own, in Star Citizen, the AB6 centers the stick with its spring and does little else. This
+service reads the game's own telemetry while you fly, works out what is happening to the ship, and
+plays it on the stick through MOZA's Flight SDK.
+
+- **Flight:** a buzz that builds with G, a rumble in boost, the stick stiffening in hard turns, a
+  shake in fast flight through thick air, a thunk as the gear moves, a bump at touchdown.
+- **Combat:** a beat while the guns fire, a knock when you are hit, a kick at each missile and
+  countermeasure, a warning beat while a missile is on you, a heavy knock when the shields go down.
+- **Travel:** the quantum drive's spool and thump, and a jump point's slam, turbulence and exit.
+- **Mining and salvage:** a hum that follows the laser's power, a zap as a module fires, the scraping beam.
+
+Every effect has its own on / off and strength, in the dashboard or from a command. No effect, and
+no sum of effects, can ask for more than 30 % of the base's torque, and each command ends by itself
+within half a second, so a crash can't leave the stick pushing. Your base's own spring and MOZA
+Cockpit settings are never changed.
+
+It is tested on one base, the AB6, and flown on mine. A few effects follow the rig's own buttons
+(gunfire is one), so those assume the binding profile here. **Set-up, all 33 effects and the
+limits: [`ffb/`](ffb/README.md).**
+
+## SC Guide
+
+A guide to the whole game, built on your PC from the game you have installed, so it matches your
+patch: ships and components, weapons, armor, blueprints and what they need, missions and what they
+give, loot, reputation and places. It opens in a window of its own and also keeps a player's
+record: journal, plans, ships and what is stored where. None of the game's data is in this repo;
+you build it with the game closed, and what changed after a patch gets a page of its own. The
+commands are in [`tools/`](tools/README.md).
+
+**Folder docs:** [`ffb/`](ffb/README.md) · [`dashboard/`](dashboard/README.md) ·
+[`tools/`](tools/README.md) · [`cards/`](cards/README.md) · [`diagrams/`](diagrams/README.md) ·
+[`reference/`](reference/README.md) · [`cockpit/`](cockpit/README.md) ·
+[`scsdk/`](scsdk/README.md) · [`prompts/`](prompts/README.md)
 
 ---
 
 ## Requirements
 
-This profile is tuned to one specific rig. To **use it as-is** you need:
+The binding profile is tuned to one specific rig. To **use it as-is** you need:
 
 | | Requirement | Why |
 | --- | --- | --- |
