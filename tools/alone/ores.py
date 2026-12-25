@@ -3,9 +3,8 @@
 Its table is the dashboard's own, cut from app.js and style.css; its data is the dashboard's catalog of ores, made here from
 the tracked tables alone. Three things of the catalog stay out: a price (they are UEX's, not ours to publish: one that comes in
 stops the build), the mining modules (one player's laser and habit) and Nyx I's towns and regions (`ground`, for the
-dashboard's place chooser alone). The refinery yields stay, with their credit. An ore that is there is never said to be at "0%":
-a share that rounds to nothing reads "<1%". One thing is more: `scan`, the numbers an ore reads on a ship's scanner, for the
-search (`readings`).
+dashboard's place chooser alone). The refinery yields stay, with their credit. One thing is more: `scan`, the numbers an ore reads on a ship's scanner, for the search
+(`readings`).
 Tests: tools/test_pages_ores.py, dashboard/tests/test_page_alone_ores.py.
 """
 import json
@@ -20,7 +19,6 @@ PARTS = ("kit", "table", "ores")
 ICONS = ("down", "find", "x")
 OLD = "ores and odds may have changed until this page is updated"
 NOTES = ()
-NOTHING, LITTLE = "0%", "<1%"
 CREDITS = (("Refinery yields", "players' reports at UEX", "https://uexcorp.space"),)
 
 
@@ -45,13 +43,6 @@ def data(ref, names):
     for r in doc["ores"]:
         del r["modules"]
         r["scan"] = readings(ref, r["ore"], [x["spot"] for x in spots])
-        for at in r["at"].values():
-            if at["share"] > 0 and at["text"] == NOTHING:
-                at["text"] = LITTLE
-        for best in (r["best_spots"] or {}).values():
-            for s in best["spots"] if best else ():
-                if s["share"] == NOTHING:
-                    s["share"] = LITTLE
     for spot in spots:
         spot.pop("ground", None)
     meta = json.loads((ref.folder / "ores.json").read_text(encoding="utf-8"))["_meta"]

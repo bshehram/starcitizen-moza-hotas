@@ -6882,7 +6882,7 @@ class GuildJobs(unittest.TestCase):
     def test_the_jobs(self):
         jobs = {j['id']: j for j in self.doc['jobs']}
         self.assertEqual([(j['id'], j['take']) for j in self.doc['jobs']], [
-            ('crash-the-party', 'yes'), ('clear-the-board', 'yes'), ('generator-strike', 'yes'), ('chase-down', 'yes'),
+            ('clear-the-board', 'yes'), ('generator-strike', 'yes'), ('chase-down', 'yes'), ('crash-the-party', 'yes'),
             ('generator-demolition', 'ok'), ('put-a-stop-to', 'ok'), ('cease-and-desist', 'ok'), ('recover-data', 'leave'),
             ('return-stolen-goods', 'leave'), ('install-server-killer', 'leave'), ('ferret-out', 'leave')])
         by_name = {s['name']: s for s in self.sites.values()}

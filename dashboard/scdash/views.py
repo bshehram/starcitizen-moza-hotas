@@ -2391,7 +2391,7 @@ def mining_view(ctx):
         else:
             for i, r in enumerate(o.get("reads") or []):
                 reads.append({"rocks": r["rocks"], "rocks_text": _rocks_text(r["rocks"]), "scan": number(r["scan"]),
-                              "chance": r["chance"], "chance_text": "%d%%" % round((r["chance"] or 0) * 100),
+                              "chance": r["chance"], "chance_text": catalog.share_text(r["chance"] or 0),
                               "top": i == 0})
                 for a in r["alike_here"]:
                     alike.append({"ore": o["ore"], "alike": a["ore"], "scan": number(a["scan"]), "rocks": r["rocks"]})

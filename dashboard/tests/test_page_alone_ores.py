@@ -72,8 +72,7 @@ class Table(_Ores):
             want = self.order(spot)
             with self.subTest(spot=spot):
                 got = self.js(READ)
-                text = lambda r: "<1%" if r["at"][spot]["text"] == "0%" else r["at"][spot]["text"]          # there, so never "0%"
-                self.assertEqual([(r["ore"], r["here"]) for r in got], [(r["ore"], (text(r) if spot in r["at"] else "") if spot else None) for r in want])
+                self.assertEqual([(r["ore"], r["here"]) for r in got], [(r["ore"], (r["at"][spot]["text"] if spot in r["at"] else "") if spot else None) for r in want])
                 here = [r for r in want if spot in r["at"]] if spot else want
                 self.assertEqual(self.counts(), ["All%d" % len(here)] + ["%s%d" % (m, sum(r["mode"] == m for r in here)) for m in ("Ship", "ROC", "Hand")])
                 self.assertTrue(here)
@@ -114,11 +113,11 @@ class Table(_Ores):
             self.at(spot)                                       # what is open stays open, with the new place's own spots
             if not any(r["open"] and r["ore"] == ore for r in self.js(READ)):
                 self.tap(ore)
-            lists, little = by[ore]["best_spots"], lambda s: "<1%" if s == "0%" else s
+            lists = by[ore]["best_spots"]
             want = lists.get(self.spots[spot]["system"] if spot else "", lists[""])
             with self.subTest(spot=spot, ore=ore):
                 self.assertEqual([(r["ore"], [tuple(s) for s in r["spots"]]) for r in self.js(READ) if r["open"] or r["spots"]],
-                                 [(ore, [(s["name"], little(s["share"])) for s in want["spots"]])], "its own, and no other row's")
+                                 [(ore, [(s["name"], s["share"]) for s in want["spots"]])], "its own, and no other row's")
                 rest = {k: v for k, v in by[ore]["at"].items() if k not in {s["spot"] for s in want["spots"]}}
                 n = self.js("(() => { const r = document.querySelector('.orow--open .osp'); return r && [r.querySelector('.cap').textContent, r.querySelector('.osp__l').innerText.replace(/\\s+/g, ' ')]; })()")
                 if not rest:
@@ -128,7 +127,7 @@ class Table(_Ores):
                 for k, v in rest.items():                       # each stands there: its name, or what follows the part it shares with its neighbors
                     self.assertIn(self.spots[k]["name"].split(" ")[-1], n[1])
                 if len({v["text"] for v in rest.values()}) > 1:
-                    self.assertEqual({t for t in re.findall(r"<?\d+%", n[1])}, {little(v["text"]) for v in rest.values()})
+                    self.assertEqual({t for t in re.findall(r"<?\d+%", n[1])}, {v["text"] for v in rest.values()})
         self.tap("Hadanite")
         self.assertEqual([r for r in self.js(READ) if r["open"] or r["spots"]], [], "a second press closes it")
         self.js("document.querySelector('.orow[data-id=\"Vlk Limpet\"] .orow__ore').click()")

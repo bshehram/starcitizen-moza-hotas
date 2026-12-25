@@ -322,7 +322,7 @@ class ThePanel(_Guild):
             if view == "combat":
                 self.assertEqual(self.js("document.querySelector('#view-host .obj--now .obj__t').textContent"), "Go to " + p["name"], "the site of the large line leads")
             self.assertRegex(p["rows"][0][3], r"^(Light|Dark|Getting)")
-            self.assertEqual(p["rule"], TABLE["jobs"][0]["steps"][0]["rule"])
+            self.assertEqual(p["rule"], JOB["crash-the-party"]["steps"][0]["rule"])
             self.sound(got)
 
     def test_a_site_for_the_ground(self):
@@ -559,8 +559,8 @@ class TheHighlights(_Guild):
             yes = [j for j in TABLE["jobs"] if j["take"] == "yes"]
             self.assertEqual([(j["name"], j["prize"], j["what"]) for j in w["jobs"]], [(j["name"], j["prize"], j["runs"]) for j in yes])
             self.assertEqual([dict(j["groups"]).get("How") for j in w["jobs"]], [j["how"] for j in yes], "every line of it in the user's frame")
-            self.assertEqual(dict(w["jobs"][2]["groups"])["By air, harder"], ", ".join(yes[2]["board"]["harder"]) + yes[2]["board"]["why"]["harder"])
-            self.assertEqual(dict(w["jobs"][2]["groups"])["On the ground"], ", ".join(yes[2]["board"]["ground"]) + yes[2]["board"]["why"]["ground"])
+            self.assertEqual(dict(w["jobs"][1]["groups"])["By air, harder"], ", ".join(yes[1]["board"]["harder"]) + yes[1]["board"]["why"]["harder"])
+            self.assertEqual(dict(w["jobs"][1]["groups"])["On the ground"], ", ".join(yes[1]["board"]["ground"]) + yes[1]["board"]["why"]["ground"])
             self.assertEqual(w["feet"], ["For standing" + TABLE["standing"], "LeaveRecover Data From Multiple Locations, Return Stolen Goods to Owner, Install Server Killer, Ferret Out",
                                          "The full guide is in SC Guide: Plans, Mercenary Guild strategy"])
             self.assertEqual((got["over"], got["layer"]), (False, None))

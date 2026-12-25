@@ -224,9 +224,9 @@ class WordedKeys(unittest.TestCase):
             self.assertIsNone(catalog.day(bad), repr(bad))
 
     def test_share_text_is_rounded(self):
-        """0.348 is '35%', not cut to '34%' (T326 M36)."""
-        self.assertEqual([catalog.share_text(x) for x in (0.348, 0.285, 0.05, 1, 0, 0.004, 0.996)],
-                         ["35%", "28%", "5%", "100%", "0%", "0%", "100%"])
+        """0.348 is '35%', not cut to '34%' (T326 M36); an ore that is there is never '0%'."""
+        self.assertEqual([catalog.share_text(x) for x in (0.348, 0.285, 0.05, 1, 0, 0.004, 0.005, 0.00001, 0.996)],
+                         ["35%", "28%", "5%", "100%", "0%", "<1%", "<1%", "<1%", "100%"])
 
     def test_crafts_cell(self):
         cell = catalog.crafts_cell
@@ -1233,7 +1233,7 @@ class RealTable(unittest.TestCase):
             if r["rock"] is not None:
                 self.assertRegex(r["rock"], figure)
             for spot, at in r["at"].items():
-                self.assertRegex(at["text"], r"^\d{1,3}%$")
+                self.assertRegex(at["text"], r"^(<1|[1-9]\d{0,2})%$", "there, so never 0%")
             if r["refine"]:
                 self.assertRegex(r["refine"]["bonus"], r"^([+-]\d+|0)%$")
                 self.assertRegex(r["refine"]["date"], date)

@@ -119,8 +119,10 @@ def crafts_cell(crafts):
 
 
 def share_text(share):
-    """A share of the rocks at a spot, worded: 0.285 -> '28%', 0.348 -> '35%' (rounded, not cut)."""
-    return "%d%%" % round(share * 100)
+    """A share of the rocks at a spot, worded: 0.285 -> '28%', 0.348 -> '35%' (rounded, not cut); an ore that is there
+    never reads '0%': '<1%'."""
+    whole = round(share * 100)
+    return "<1%" if share > 0 and not whole else "%d%%" % whole
 
 
 def place_text(names, place, fallback=None):

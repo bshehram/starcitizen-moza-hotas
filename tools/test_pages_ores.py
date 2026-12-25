@@ -1,9 +1,9 @@
 """tools/alone/ores.py: what the page /ores holds (plan T1160). No browser: that is dashboard/tests/test_page_alone_ores.py.
 What is true of every page is tools/test_pages.py's.
 
-- `Data`: the files it is made from; the dashboard's catalog as it stands, less the mining modules and Nyx I's towns, "<1%" for a
-  share it words "0%", and with each ore's numbers on the scanner; a price stops the build; no text of it names a price or a
-  player's ship; it has yields, so the section credits them.
+- `Data`: the files it is made from; the dashboard's catalog as it stands, less the mining modules and Nyx I's towns, and with each
+  ore's numbers on the scanner; a price stops the build; no text of it names a price or a player's ship; it has yields, so the
+  section credits them; an ore that is there is never at "0%".
 
 Run: `python tools/test_pages_ores.py`.
 """
@@ -46,15 +46,10 @@ class Data(unittest.TestCase):
         self.assertEqual(self.data["build"], {"version": meta["build"], "change": meta["change"]})
         want = self.build(*pages.sources())
         self.assertTrue(any(r["modules"] for r in want["ores"]), "the dashboard's has them")
-        little = []
+        said = lambda r: {at.get("text", at["share"]) for at in [*r["at"].values(), *(s for b in (r["best_spots"] or {}).values() if b for s in b["spots"])]}
         for r in want["ores"]:
             del r["modules"]
-            for at in [*r["at"].values(), *(s for b in (r["best_spots"] or {}).values() if b for s in b["spots"])]:
-                k = "text" if "text" in at else "share"
-                if at[k] == "0%":
-                    little.append(r["ore"])
-                    at[k] = "<1%"
-        self.assertEqual(set(little), {"Carinite (Pure)"}, "what is there is never at 0%")
+        self.assertEqual([[r["ore"] for r in want["ores"] if x in said(r)] for x in ("<1%", "0%")], [["Carinite (Pure)"], []], "what is there is never at 0%")
         self.assertTrue([s.pop("ground") for p in want["places"] for g in p["groups"] for s in g["spots"] if "ground" in s], "the dashboard's has them")
         scan = {r["ore"]: r.pop("scan") for r in self.data["catalog"]["ores"]}
         self.addCleanup(lambda: [r.update(scan=scan[r["ore"]]) for r in self.data["catalog"]["ores"]])
