@@ -868,7 +868,8 @@ class PageInTheBrowser(unittest.TestCase):
                # block of a service with no blueprint table (c6)
                "crafting": ".otab, .bpcs, .empty",
                "trade": ".td, .empty",   # plan T998 MG4: the desk frame, or "No trade desk"
-               "ship": ".sx-head", "me": ".sx-head", "game": ".sx-head"}      # plan T1049 EP1: the status pages
+               "ship": ".sx-head", "me": ".sx-head", "game": ".sx-head",      # plan T1049 EP1: the status pages
+               "daylight": ".ds"}      # plan T1144 stage C
         for name in view_names():
             self.pick(name)
             self.assertTrue(self.page.wait("!!document.querySelector('#view-host > %s')" % own[name].replace(", ", ", #view-host > "), 5),
@@ -2073,6 +2074,13 @@ class LightLookInTheBrowser(unittest.TestCase):
         elif extra == "offline":
             p.js("document.body.classList.remove('is-offline'); document.getElementById('offline').hidden = true")
 
+    @staticmethod
+    def moves(view, path):
+        """The Daylight section's rows follow the real sun: between the two walks, minutes apart, a bar gets another tick or
+        slope and a row another place. So these are not matched one by one with the dark look's; each is still judged by
+        what the light look asks of it alone."""
+        return view == "daylight" and (".ds__" in path or ".day__" in path)        # a path is an element and its three nearest parents
+
     def walk_both_looks(self, scenes, failing, surfaces):
         """{(look, size, view, extra): the walk} for each scene in the dark and the light look."""
         p, walks = self.page, {}
@@ -2150,8 +2158,11 @@ class LightLookInTheBrowser(unittest.TestCase):
                 continue
             where = "%s: %s%s %dx%d" % (where_from, view, " " + extra if extra else "", size[0], size[1])
             d = walks[(where_from, "dark", size, view, extra)]
+            sun = [e for e in w if self.moves(view, e["p"])]
+            self.assertFalse([e["p"] for e in sun if e["s"]], "%s: a signal surface in a row that moves is matched with nothing" % where)
+            d, w = ([e for e in x if not self.moves(view, e["p"])] for x in (d, w))
             self.assertEqual([e["p"] for e in w], [e["p"] for e in d], "%s: the looks drew other elements" % where)
-            for a, b in zip(d, w):
+            for a, b in list(zip(d, w)) + [(e, e) for e in sun]:
                 if b["s"]:
                     inside += 1
                     diff = [k for k in WALK_COLORS if a.get(k) != b.get(k)]

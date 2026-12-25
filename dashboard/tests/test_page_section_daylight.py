@@ -40,7 +40,7 @@ TRUST = D.TRUST
 # ------------------------------------------------------------------------------------------ the catalog
 def spot(body, name, lon, lat=5.0, kind="outpost", hall=False, hostile=False, town=None, ground=None, region=None, **more):
     return SimpleNamespace(place=name.lower().replace(" ", "-"), name=name, sub=town, kind=kind, hall=hall, hostile=hostile, ground=ground, region=region, lon=lon, lat=lat,
-                           angles=DL.angles(body, lat), more=more)
+                           trees=0, mixed=False, angles=DL.angles(body, lat), more=more)
 
 
 def entry(body, s):
@@ -335,7 +335,7 @@ class Light(_Page):
         some = _some()
         self.assertEqual(sum(map(len, some.values())), 44)
         self.assertEqual({sum(a is None for a in s.angles.values()) for v in some.values() for s in v}, {0, 2, 4}, "gaps, and one light for good")
-        self.catalog = catalog({k: [SimpleNamespace(**dict({n: getattr(s, n) for n in ("place", "name", "sub", "kind", "hall", "hostile", "ground", "region", "lon", "lat", "angles")}, more={})) for s in v] for k, v in some.items()})
+        self.catalog = catalog({k: [SimpleNamespace(**dict({n: getattr(s, n) for n in ("place", "name", "sub", "kind", "hall", "hostile", "ground", "region", "trees", "mixed", "lon", "lat", "angles")}, more={})) for s in v] for k, v in some.items()})
         n, seen = 0, set()
         for shift, trust in ((0.0, "worked_out"), (-12.0, "checked"), (7.3, "unchecked")):
             self.show(model(trust=trust, shift=shift, keys=some))
@@ -352,7 +352,7 @@ class Light(_Page):
     def test_a_night_that_never_gets_fully_dark(self):
         """HDSF-Ishmael on Hurston: "Getting dark, about 24 min" stood beside its sunrise."""
         s, m = REAL["hurston", "HDSF-Ishmael"], model(keys=("hurston",))
-        self.catalog = catalog({"hurston": [SimpleNamespace(**dict({k: getattr(s, k) for k in ("place", "name", "sub", "kind", "hall", "hostile", "ground", "region", "lon", "lat", "angles")}, more={}))]})
+        self.catalog = catalog({"hurston": [SimpleNamespace(**dict({k: getattr(s, k) for k in ("place", "name", "sub", "kind", "hall", "hostile", "ground", "region", "trees", "mixed", "lon", "lat", "angles")}, more={}))]})
         self.assertEqual([a is None for a in (s.angles[k] for k in DL.CHANGES)], [True, False, False, True])
         rise = dict(map(tuple, DL.light(HUR, s, T0)[0]["changes"]))["sunrise"]
         set_ = [ms - DL._turn_ms(HUR) if ms > rise else ms for k, ms in DL.light(HUR, s, T0)[0]["changes"] if k == "sunset"][0]
