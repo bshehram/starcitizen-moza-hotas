@@ -16,7 +16,7 @@ table says so.
 
 | | What it is | What you need |
 | --- | --- | --- |
-| 🎮 **[Force feedback](#force-feedback)** | 33 effects on the stick: boost, gunfire, hits, gear, touchdown, quantum, jump tunnels, G load, the mining laser and more | A MOZA AB6 base (the only one it is tested on), Windows, Python, MOZA Cockpit, the game's telemetry switched on, and a small [bridge program](scsdk/README.md) you build once |
+| 🎮 **[Force feedback](#force-feedback)** | 33 effects on the stick: boost, gunfire, hits, gear, touchdown, quantum, jump tunnels, G load, the mining laser and more | A MOZA AB6 base (the only one it is tested on) and, for now, a MOZA MTQ throttle beside it (a fix is on the way), Windows, Python, MOZA Cockpit, the game's telemetry switched on, and a small [bridge program](scsdk/README.md) you build once |
 | 🖥️ **[SC Dashboard](#sc-dashboard)** | A second-monitor page that switches views by itself as you travel, mine, fight, haul or refine | Windows and Python. **No MOZA hardware** |
 | 📖 **[SC Guide](#sc-guide)** | Ships, weapons, armor, blueprints, missions and places, read from your own installed game | Windows, Python and the game. **No MOZA hardware** |
 | 🕹️ **[The binding profile](#requirements)** | Every control of an MHG grip, AB6 base and MTQ throttle, for flight, combat, mining and salvage, with printable [reference cards](#reference-cards) | That exact MOZA rig. All you need for it is [`MOZA.xml`](MOZA.xml): see [Installing](#installing) |
