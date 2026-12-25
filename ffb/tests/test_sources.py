@@ -56,7 +56,7 @@ class RigRead(unittest.TestCase):
     def test_R9_not_readable_and_looked_up_again_every_retry_s(self):
         riginput = sources._riginput()
         rig, backend, clock = self.rig({"mtq": riginput.NOT_YET})
-        self.assertEqual(rig.read(), sources.RigState(None, None, False,
+        self.assertEqual(rig.read(), sources.RigState(None, None, True,        # ready without it: T1155
                                                       sources.RigNow(*(None,) * 7)))
         self.assertEqual(len(backend.found), 2)    # the MTQ held (NOT_YET keeps it), the AB6 not
         backend.found = [f for f in backend.found if f == ("mtq",)]
@@ -172,7 +172,8 @@ class RigNowRead(unittest.TestCase):
             backend.masks["ab6"] = bit(1, 2, 3)
             self.assertEqual(rig.read().now.ab6_pressed, (3,), gone)
 
-    def test_R56_the_ab6_missing_is_never_waiting_and_the_mtq_missing_is(self):
+    def test_R56_neither_device_missing_is_waiting(self):
+        """The MTQ missing was `waiting: rig` until T1155 (test_stranger.NoThrottle has the rest)."""
         rig, backend, clock = self.rig({"mtq": bit(17)})
         state = rig.read()
         self.assertTrue(state.ready)
@@ -180,7 +181,7 @@ class RigNowRead(unittest.TestCase):
                                                    None, None, ()))
         rig, backend, clock = self.rig({"ab6": bit(1)})
         state = rig.read()
-        self.assertFalse(state.ready)
+        self.assertTrue(state.ready)
         self.assertEqual((state.now.ab6_held, state.now.mtq_held), (frozenset({1}), None))
 
     def test_R56_the_stick_and_the_levers_through_axis_value(self):
@@ -523,7 +524,7 @@ AUDIT = textwrap.dedent(r"""
 class FreshProcess(unittest.TestCase):
     def test_R20_the_reader_by_import_loads_no_service_and_writes_nothing_of_the_dashboard(self):
         """The real reader in a child process, the game gate shut: no write under dashboard/data, no
-        socket, no process started. One SdkReader, or a NoBridge where no LIVE folder is known."""
+        socket, no process started. One SdkReader, or a NoFolder where no LIVE folder is found."""
         tmp = tempfile.mkdtemp(prefix="scffb-src-")
         self.addCleanup(shutil.rmtree, tmp, True)
         env = dict(os.environ)
@@ -533,8 +534,8 @@ class FreshProcess(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr[-2000:])
         result = json.loads(out.stdout.strip().splitlines()[-1])
         self.assertEqual(result["hits"], [])
-        self.assertIn(result["kind"], ("SdkReader", "NoBridge"))
-        if result["kind"] == "SdkReader":                   # a NoBridge needs no module
+        self.assertIn(result["kind"], ("SdkReader", "NoFolder"))
+        if result["kind"] == "SdkReader":                   # a NoFolder needs no module
             self.assertIn("scdash.telemetry_sdk", result["modules"])
         self.assertNotIn("scdash.service", result["modules"])
         self.assertNotIn("scdash.server", result["modules"])
@@ -613,11 +614,13 @@ class TheReader(OutsideTheFence):
         s.close()
         self.assertEqual(reader.stopped, 1)
 
-    def test_without_a_live_folder_no_reader_and_it_says_no_bridge(self):
+    def test_without_a_live_folder_no_reader_and_it_says_so(self):
+        """`no bridge` until T1155."""
         s = self.make(live=None)
         self.assertEqual(SdkStandIn.made, [])
-        self.assertIsInstance(s._reader, sources.NoBridge)
-        self.assertEqual((s.latest(), s.why()), ((None, None), "no bridge"))
+        self.assertIsInstance(s._reader, sources.NoFolder)
+        self.assertEqual((s.latest(), s.why(), s.no_folder), ((None, None), "no game folder", True))
+        self.assertIs(self.make().no_folder, False)
         s.set_port(3001)
         s.close()
 
@@ -701,8 +704,8 @@ class Why(unittest.TestCase):
         self.assertEqual(reader.asked, 1)                   # one status() call, never more
         return got
 
-    def test_the_three_words(self):
-        self.assertEqual(sources.WHY_WORDS, ("refused", "off in game", "no bridge"))
+    def test_the_words(self):
+        self.assertEqual(sources.WHY_WORDS, ("refused", "off in game", "no bridge", "no game folder"))
         for word in sources.WHY_WORDS:
             self.assertEqual(self.why({"state": word, "reason": "x"}), word)
 

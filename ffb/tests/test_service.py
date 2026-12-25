@@ -259,10 +259,13 @@ class Waiting(Base):
         of the six can be reached."""
         words = set()
         Missing = type("Missing", (Exception,), {"__module__": "scffb.sdkfile"})
-        cases = [dict(snap=None), dict(masks={}), dict(table=[(100, "StarCitizen.exe")]),
+        no_hid = lambda: sources.Rig(mock.Mock(side_effect=OSError("x")))    # noqa: E731 - no backend (T1155)
+        cases = [dict(snap=None), dict(rig=no_hid), dict(table=[(100, "StarCitizen.exe")]),
                  dict(info=dict(service.DRY_INFO, ffb_on=False)), dict(), dict()]
         for n, kw in enumerate(cases):
+            rig = kw.pop("rig", None)
             h = harness(tempfile.mkdtemp(dir=self.tmp), **kw)
+            h.svc._make_rig = rig or h.svc._make_rig
             if n == 4:
                 h.fake.fail_on("open", base.BaseUnavailable)
             if n == 5:
@@ -347,7 +350,10 @@ class Knob(Base):
         steps(h, 1.0)
         self.assertEqual((h.svc.state, h.svc.why), ("active", ""))
 
-    def test_R9_mtq_not_readable_is_waiting_rig(self):
+    @mock.patch.object(limits, "MUTED_DETENTS", (19, 20, 21))
+    def test_R9_mtq_not_readable_is_waiting_rig_while_a_detent_mutes(self):
+        """R9 as it was written, with the detents that muted then. With none, as shipped, the MTQ is
+        not needed: test_stranger.NoThrottle (T1155)."""
         riginput = sources._riginput()
         for masks in ({}, {"mtq": riginput.NOT_YET}, {"mtq": None}, {"mtq": RuntimeError}):
             h = harness(tempfile.mkdtemp(dir=self.tmp), masks=masks)
@@ -422,13 +428,17 @@ class Errors(Base):
             else:
                 h.fake.fail_on(what, base.BaseFault)
             steps(h, limits.RETRY_S + 2.5)                     # no exception out of step()
+            if what in ("buttons", "find"):                    # the MTQ alone gone: it plays on (T1155)
+                self.assertEqual((h.svc.state, h.seen[-1].knob), ("active", None), what)
+                continue
             self.assertNotEqual(h.svc.state, "active", what)
             self.assertSilent(h)
 
 
 class StatusFile(Base):
     KEYS = {"schema", "version", "written", "state", "why", "dry", "switch", "knob", "muted",
-            "sources", "gate", "cap", "master", "settings", "effects", "counts", "game_ffb_frames"}
+            "sources", "gate", "cap", "master", "settings", "effects", "counts", "game_ffb_frames",
+            "notes"}                                                          # T1155's
 
     def test_R29_shape_and_nothing_personal_in_status_logs_and_trace(self):
         # The snapshot carries plan 13.6's readings and a weapons list with invented words of its
@@ -444,7 +454,7 @@ class StatusFile(Base):
         st = status(h)
         self.addCleanup(h.svc.shutdown)
         self.assertEqual(set(st), self.KEYS)
-        self.assertEqual(set(st["sources"]), {"game", "stream", "stream_age_ms", "rig", "ab6",
+        self.assertEqual(set(st["sources"]), {"game", "stream", "stream_age_ms", "rig", "ab6", "mtq",
                                               "cockpit", "sdk_file", "base", "base_mode",
                                               "stream_why", "stream_source"})    # T981 A5's key, T1009's
         self.assertIs(st["sources"]["ab6"], True)
@@ -1448,8 +1458,8 @@ CANARY = "canary-walnut-harbor"
 
 
 def strip_why(st):
-    """A status with `written` and `sources.stream_why` blanked, to compare the rest."""
-    return dict(st, written=None, sources=dict(st["sources"], stream_why=None))
+    """A status with `written`, `sources.stream_why` and its words in `notes` blanked, to compare the rest."""
+    return dict(st, written=None, notes=None, sources=dict(st["sources"], stream_why=None))
 
 
 class StreamWhy(Base):
@@ -1590,7 +1600,7 @@ class StreamWhy(Base):
 
 # ---------------------------------------------- an old settings.json's stream_source (plan T1009, S7)
 
-MAIN_SOURCES = ["game", "stream", "stream_age_ms", "stream_why", "rig", "ab6", "cockpit", "sdk_file",
+MAIN_SOURCES = ["game", "stream", "stream_age_ms", "stream_why", "rig", "ab6", "mtq", "cockpit", "sdk_file",
                 "base", "base_mode", "stream_source"]                 # status.json's `sources`, in its order
 
 

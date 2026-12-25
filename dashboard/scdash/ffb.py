@@ -89,7 +89,7 @@ ROWS = {
     ("ready", "internal error"): ("Code error", "rest",
                                   "The service's own code failed. Nothing plays while that lasts."),
     ("waiting", "stream"): ("No stream", "rest", "Waiting for the game's telemetry stream."),
-    ("waiting", "rig"): ("No rig", "rest", "Waiting for the throttle to be read."),
+    ("waiting", "rig"): ("No rig", "rest", "Windows' game controllers could not be read."),
     ("waiting", "sdk file"): ("No SDK", "rest", "MOZA's SDK file is missing."),
     ("waiting", "cockpit"): ("No Cockpit", "rest", "Waiting for MOZA Cockpit's device service."),
     ("waiting", "base"): ("No base", "rest", "Waiting for the AB6 base."),
@@ -101,13 +101,15 @@ ROWS = {
     ("idle", ""): ("No game", "rest", "The game is not running."),
 }
 # `waiting` / `stream` by the status's `sources.stream_why` (plan T981 stage A5): the service's reader
-# says why it has no stream when the game refused the passphrase or its telemetry service is off. Any
+# says why it has no stream when the game refused the passphrase, its telemetry service is off, there is
+# no bridge, or (T1155) the game's LIVE folder was not found: the way to set it is in the sentence. Any
 # other value, a `sources` that is not an object, or no such key (a service from before the stage) keeps
 # ROWS' sentence. The word and the kind stay ROWS'.
 STREAM_WHY_TEXTS = {
     "refused": "The game refused the telemetry passphrase.",
     "off in game": "Game Telemetry is off in the game's options.",
     "no bridge": "The telemetry bridge is not built, failed its check, or keeps exiting.",
+    "no game folder": "The game's folder was not found. Set live in dashboard/data/config.json.",
 }
 
 # The effects this module has words for. It decides nothing about which effects exist: a status entry

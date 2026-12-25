@@ -17,7 +17,7 @@ throttle. It is free, my part of it is MIT-licensed, and you can take one piece 
 
 | Part | What it is | What you need |
 | --- | --- | --- |
-| 🎮 **[Force feedback](#force-feedback)** | The ship on your stick: boost, guns, hits, gear, touchdown, quantum, jump tunnels, G, the mining laser | A **MOZA AB6** base and, for now, an MTQ throttle beside it. Other bases are not tested |
+| 🎮 **[Force feedback](#force-feedback)** | The ship on your stick: boost, guns, hits, gear, touchdown, quantum, jump tunnels, G, the mining laser | A **MOZA AB6** base; the MTQ throttle is optional. Other bases are not tested |
 | 🖥️ **[SC Dashboard](#sc-dashboard)** | A second-screen page that changes by itself as you travel, mine, fight, haul or refine | **Any stick, throttle or gamepad.** No MOZA hardware needed, and no second monitor either |
 | 📖 **[SC Guide](#sc-guide)** | Ships, weapons, armor, blueprints, missions and places, read from the game you have installed | **Any gear** |
 | 🕹️ **[The bindings](#the-binding-profile)** | Every control of my stick and throttle, with printable cards | The same MOZA set as mine: **MHG grip, AB6 base, MTQ throttle** |
@@ -54,7 +54,8 @@ you fire.
 30 % of the base's torque. Every command ends by itself within half a second, so a crash can't leave
 the stick pushing. The base's own spring and your MOZA Cockpit settings are never changed.
 
-**What it is tested on:** one AB6, mine, flown since December 2026. For now it also needs an MTQ throttle connected, or it waits and plays nothing.
+**What it is tested on:** one AB6, mine, flown since December 2026. You don't need my throttle: without
+an MTQ only the few effects that follow its controls stay silent.
 Set-up, every effect, and what to do when you feel nothing: **[the force feedback guide](ffb/README.md)**.
 
 ## SC Dashboard

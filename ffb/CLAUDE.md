@@ -352,11 +352,19 @@ flown on the bridge alone.
 
 - **The reader:** `sources.Stream` holds one `SdkReader` of the dashboard's
   (`dashboard/scdash/telemetry_sdk.py`: CIG's client, run as `scsdk/bin/scbridge.exe`, which reads the
-  passphrase itself), made with the LIVE folder `config.live_folder()` gives, `game_running` from `Game`,
+  passphrase itself), made with the LIVE folder `_live_folder()` gives, `game_running` from `Game`,
   `fields=False` and the port rule's port; `latest()` passes through. The bridge is held in a job object, so
   it ends with the service however that ends (`../dashboard/CLAUDE.md`, "A bridge never outlives its
-  service"); a job that fails is one `stream: ...` line in the log. With no LIVE folder known no reader is
-  made: a `sources.NoBridge` stands in (no process, no thread, no reading, state `no bridge`).
+  service"); a job that fails is one `stream: ...` line in the log. With no LIVE folder found no reader is
+  made: a `sources.NoFolder` stands in (no process, no thread, no reading, state `no game folder`; until
+  T1155 a `NoBridge` with the state `no bridge`, which told nobody what was wrong).
+- **The game's folder** (T1155, Dec 25): `sources._live_folder()`, the dashboard's one function
+  `config.live_folder` with the settings of `dashboard/data/config.json`, so in the dashboard's order: `live`
+  there, `SCDASH_LIVE`, the repo's place in the game install (no command of `scffb.py` has `--live`). Until
+  then config.json was not read, so a clone outside the game folder found nothing. A folder that is not
+  there, or holds none of `sources.LIVE_MARKS`, counts as not found: a typo, or `StarCitizen` for
+  `StarCitizen\LIVE`. While it is missing it is looked for every `RETRY_S`, and the stream is made as soon
+  as it is found, with no restart.
 - **The port:** the settings' `stream_port` when set, else the game side's `port` (1024 to 65535,
   from `user.cfg` or the environment `[PTU build 13461600, provisional]`), else 2942. The game's side is
   `telemetry_auth.read_switches(live)` (the switches and the port, never the passphrase), through
@@ -366,14 +374,14 @@ flown on the bridge alone.
 - **`status.json`'s `sources.stream_why`:** `refused`, `off in game` (`sources.STREAM_WHYS`: the game
   refused the passphrase, wants one and none was found, or asked to slow down; its telemetry service is
   off) or `no bridge` (plan R-S11: the bridge is not built, its hash or its SDK pin differs from
-  `scsdk/bin/build.json` and the manifest, its layout fails, or it exits three times in a minute), else
-  null; `sources.WHY_WORDS` is the three. Asked of `Stream.why()` (one `status()` call, never raising) at
-  most every `service.WHY_S` (1 s) and only while the state is `waiting` / `stream`; null in every other
+  `scsdk/bin/build.json` and the manifest, its layout fails, or it exits three times in a minute) or
+  `no game folder` (above), else null; `sources.WHY_WORDS` is the four. Asked of `Stream.why()` (one
+  `status()` call, never raising) at most every `service.WHY_S` (1 s) and only while the state is `waiting` / `stream`; null in every other
   state. A changed word is written at once and logged (`stream why=refused`, `stream why=no_bridge`,
   `stream why=-`). **No new state, no gate, nothing that mutes or scales an effect:** the state stays
   `waiting`, `why` stays `stream`, and force feedback stays on (the user, Dec 14). `python ffb/scffb.py
   status` prints it on the line under `stream_age_ms`. The dashboard (`dashboard/scdash/ffb.py`,
-  `STREAM_WHY_TEXTS`) has a sentence for each of the three, and for null, an unknown value or a status
+  `STREAM_WHY_TEXTS`) has a sentence for each of the four, and for null, an unknown value or a status
   without the key "Waiting for the game's telemetry stream."; the word stays "No stream".
 - **No fallback:** with `no bridge` there is no snapshot, the service waits on `stream` and nothing older
   plays. `python tools/scsdk.py build` makes the bridge (game closed).
@@ -389,6 +397,30 @@ page calls it "Not filled yet" `[ref, read Dec 19]`, and 0 of the 57,253 frames 
 service drives the base; CIG's is looked at for force feedback only where it has something specific to Star
 Citizen (the user, Dec 19, about 6:40 AM) `[told]`.
 
+## A rig or a copy that is not the user's (T1155, Dec 25, 2026)
+
+The repo was posted publicly that day, and two things stopped a stranger without a word of why. Tests:
+`tests/test_stranger.py`.
+
+- **No MTQ is needed.** `Rig.read()`'s `ready` needed the MTQ's knob, from when a detent muted; without
+  the throttle the service said `waiting: rig` for good. Now it needs the knob only while
+  `limits.MUTED_DETENTS` or `limits.SWITCH` is set (neither is), so if a rig mute comes back a knob that
+  cannot be read is again not ready (fail closed). `waiting: rig` is left for a PC whose HID reader cannot
+  be made. The seat's mode comes from the ship's own word (T1082), so what follows the AB6's buttons
+  plays. What needs the MTQ does not: the jettison thump (A1) and the `beam` hum of the left and right
+  salvage heads (A2, A3); the laser's hum keeps `LASER_PERIOD_UNKNOWN_MS` with no lever to read; and with
+  no word from the ship and no knob (a turret's view) no tool is live. Unplugged in flight, a belief that
+  came from an MTQ button ends (`beliefs` rule 3) and the rest plays on; plugged in, it is read within
+  `RETRY_S`. Which buttons an AB6 without the MHG grip, or with another grip, gives is not known.
+- **With both devices there nothing changed.** The six traces of Dec 24 and 25 (396,670 snapshots) through
+  the whole service, before and after: every tick's state, every command and every stop the same **[seen,
+  Dec 25]**; and with the MTQ taken out of them the same 25,004 sends, where the old code waited throughout.
+- **`status` says what is not there and what to do:** `status.json`'s `notes`, a list of the fixed sentences
+  of `service.NOTES` (a word for each thing waited for, and `no mtq`, which nothing waits for), empty when
+  all is there. The folder and the bridge's file are looked at when the service starts, the game running or
+  not (`sources.setup_missing`; again every `RETRY_S` only while one is missing), and `status` prints those
+  two when no service runs. `sources.mtq` says whether the MTQ is read. Words only: no gate reads them.
+
 ## Module map
 
 | File | What it does | Pure? |
@@ -402,9 +434,9 @@ Citizen (the user, Dec 19, about 6:40 AM) `[told]`.
 | `scffb/model.py` | A stream snapshot to the `Inputs` the effects and the gate read. Since stage B2 of plan T1009 (Dec 18) 5.0's own master mode and quantum state decide `master` and `jump` when the stream sends them (`master_field`, `jump_field`; `master_from` and `jump_from` say "stream" or "rule"), the rules when it does not, as in the dashboard (`../dashboard/DECISIONS.md` TM-29). `op_mode` (T1082) is the ship's own operator mode. | yes |
 | `scffb/effects.py` | Inputs, the rig's state and the settings to the wanted commands, one function per effect; the seat's mode (`seat_mode`: the ship's word, else the knob, T1082), the rig stand-ins (gunfire, missile launch, mining and salvage beliefs, the ping), the cues' chooser. Sends nothing, keeps no clock. | yes |
 | `scffb/governor.py` | The gate, the caps, the per-axis stacking by rank, the refresh, the call budget, the fault latch; the only caller of a `Base` (bench aside). | yes |
-| `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of both devices), the telemetry stream (`Stream`: one `SdkReader` over CIG's bridge, the port rule, the word for why it is missing). | no |
+| `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of both devices; the MTQ may be missing), the game's folder, the telemetry stream (`Stream`: one `SdkReader` over CIG's bridge, the port rule, the word for why it is missing). | no |
 | `scffb/settings.py` | `data/settings.json`: defaults, validation, clamping, the whole-file write. | no |
-| `scffb/service.py` | The loop and its states, the lock, `status.json`, the logs, the trace, the replay; `run`, `status`, `stop`, `set`, `replay`. | no |
+| `scffb/service.py` | The loop and its states, the lock, `status.json` (its `notes`: what is not there and what to do), the logs, the trace, the replay; `run`, `status`, `stop`, `set`, `replay`. | no |
 | `scffb/task.py` | The logon task (`install`, `uninstall`), `schtasks` by full path, the account by its SID. | no |
 | `scffb/probe.py` | Reads the SDK's devices, the base's settings and the rig once; refuses while the game runs. | no |
 | `scffb/bench.py` | The bench (`bench --step NAME`, `--from`, `--judge`): hands off, but for `grip`, the one step with the user's hand on the stick (plan §13.22, run only by name, as its hands-off partners `coef` and `offset`, §13.23). | no |

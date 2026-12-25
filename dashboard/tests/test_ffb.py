@@ -67,7 +67,7 @@ ROWS = [  # (state, why, dry, settings word) -> (known, word, kind, text): the b
     (("off", "settings", False, "default"), (True, "Off", "rest", "Off by this switch.")),
     (("off", "settings", False, "invalid"), (True, "Bad settings", "rest", "Off: the settings file could not be read.")),
     (("waiting", "stream", False, "ok"), (True, "No stream", "rest", "Waiting for the game's telemetry stream.")),
-    (("waiting", "rig", False, "ok"), (True, "No rig", "rest", "Waiting for the throttle to be read.")),
+    (("waiting", "rig", False, "ok"), (True, "No rig", "rest", "Windows' game controllers could not be read.")),
     (("waiting", "sdk file", False, "ok"), (True, "No SDK", "rest", "MOZA's SDK file is missing.")),
     (("waiting", "cockpit", False, "ok"), (True, "No Cockpit", "rest", "Waiting for MOZA Cockpit's device service.")),
     (("waiting", "base", False, "ok"), (True, "No base", "rest", "Waiting for the AB6 base.")),
@@ -493,7 +493,7 @@ class StreamWhy(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertLessEqual(len(text), longest)
                 self.assertTrue(ffb.WORDS_RE.fullmatch(text))
-        self.assertEqual(set(ffb.STREAM_WHY_TEXTS), {"refused", "off in game", "no bridge"})
+        self.assertEqual(set(ffb.STREAM_WHY_TEXTS), {"refused", "off in game", "no bridge", "no game folder"})
 
 
 if __name__ == "__main__":

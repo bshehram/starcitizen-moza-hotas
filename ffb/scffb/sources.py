@@ -14,13 +14,17 @@ game, and closes them when the game goes. Nothing here sends anything to a devic
   `axis_value` reads). The MTQ's newest button mask gives `knob`: the frozenset of the mode knob's
   detent buttons held (17 to 21; bit n-1 of the mask is button n), empty between two detents, or
   None when the MTQ's state is not readable (not found, `NOT_YET`, None, a raise). Which detent
-  that is, the governor works out (plan G9). A device not found, or lost, is looked for again every
+  that is, the governor works out (plan G9). `ready` does not need the MTQ since T1155 (Dec 25,
+  2026: a rig without one waited for good): no detent mutes and there is no rig switch, so without
+  it only what follows its controls is missing. Should `limits.MUTED_DETENTS` or `limits.SWITCH`
+  come back, a rig whose knob cannot be read is not ready again (fail closed). A device not found, or lost, is looked for again every
   RETRY_S. Since plan section 13.6 the AB6 is always looked for too, and each read also gives
   `now`, a `RigNow` (R56): the buttons held at the newest mask of each device, the buttons that
   went down since the last read, every press and release since the last read in order (T730),
   the AB6's stick and the MTQ's two levers through `axis_value`. The first read after a device is
   found counts no press, and a device not readable gives None for its fields. The AB6 not readable
-  never makes the rig not `ready`: only the MTQ (and a rig switch's device) does.
+  never makes the rig not `ready`: only a backend that cannot be made does (and, with a muting
+  detent or a rig switch, the MTQ and the switch's device).
   Where the presses come from (T730; plan 13.10.5, "What the beliefs need from the rig's read"):
   the backend's `changes(key)`, asked right after each `buttons(key)`, which with recording on
   gives every button's press and release since the last `buttons(key)`, in the order the device
@@ -42,21 +46,26 @@ game, and closes them when the game goes. Nothing here sends anything to a devic
   once every FG_EVERY_S.
 - `Stream`: one `SdkReader` of the dashboard's (`telemetry_sdk`: CIG's client run as the bridge
   `scsdk/bin/scbridge.exe`; the one reader since plan T1009's stage S7, Dec 19, 2026), made with the
-  LIVE folder `config.live_folder()` gives, `game_running` from `Game` and `fields=False`. The bridge
+  LIVE folder `_live_folder()` gives, `game_running` from `Game` and `fields=False`. The bridge
   reads the game's passphrase itself, and nothing here does. The port: the settings' `stream_port`
   when set, else the game side's `port` (1024 to 65535; `switches_side()`, the dashboard's
   switches-only `telemetry_auth.read_switches`: plan R-P7), else 2942; the game's side is asked for
   it when the stream is made and when the settings are read again (`set_port`), not every tick.
-  `latest()` passes through. With no LIVE folder known no reader is made: a `NoBridge` stands in,
-  which has no process and no thread and whose state is `no bridge`. `why()` is the reader's state
-  when it is one of WHY_WORDS, else None: "refused", "off in game", or "no bridge" (the bridge is not
-  built, fails its check, or exits three times in a minute; plan R-S11): one `status()` call, never
-  raising. There is no fallback: a `no bridge` reader means no stream.
+  `latest()` passes through. With no LIVE folder found no reader is made: a `NoFolder` stands in,
+  which has no process and no thread and whose state is `no game folder` (`no_folder` is then True;
+  the service makes the stream again when the folder is found). `why()` is the reader's state when
+  it is one of WHY_WORDS, else None: "refused", "off in game", "no bridge" (the bridge is not built,
+  fails its check, or exits three times in a minute; plan R-S11) or "no game folder": one `status()`
+  call, never raising. There is no fallback: with no bridge or no folder there is no stream.
+- The game's folder (T1155): the dashboard's one function, `config.live_folder`, with the settings of
+  dashboard/data/config.json, so `live` there, else SCDASH_LIVE, else the repo's place in the game
+  install (no command here has `--live`). A folder that is not there, or holds none of LIVE_MARKS,
+  counts as not found. `setup_missing()` says, with no game running, what the stream will lack.
 
 The fence (R19): with SCFFB_TEST set, `Game` finds no process unless a test hands in a stand-in
 list, and `Rig` and `Stream` refuse to make a real backend or reader (`Fenced`); the dashboard's
 own fence (SCDASH_TEST_NO_GAME) makes its default HID backend one that finds nothing. The dashboard
-modules are imported only when a source is made, and nothing of theirs that writes under
+modules are imported only when a source is made or the setup is looked at, and nothing of theirs that writes under
 dashboard/data/ is called (R20).
 """
 import math
@@ -79,9 +88,12 @@ STREAM_WHYS = ("refused", "off in game")
 # Plan T1009 (R-P9, R-S11): the SDK reader's state when its bridge is not built, fails its check
 # against scsdk/bin/build.json, or exits three times in a minute; also a NoBridge's. WHY_WORDS are
 # the words `Stream.why()` passes on (STREAM_WHYS itself is unchanged, so nothing reading it moves).
+# NO_FOLDER (T1155): the game's LIVE folder was not found, a NoFolder's state; `no bridge` until then.
 NO_BRIDGE = "no bridge"
-WHY_WORDS = STREAM_WHYS + (NO_BRIDGE,)
-NO_LIVE = "no LIVE folder"      # a NoBridge's reason: config.live_folder() knows none
+NO_FOLDER = "no game folder"
+WHY_WORDS = STREAM_WHYS + (NO_BRIDGE, NO_FOLDER)
+# A LIVE folder holds at least one of these; one that holds none is a mistyped or a wrong folder.
+LIVE_MARKS = ("Game.log", "logbackups", "build_manifest.id", "Data.p4k")
 DEVICE_NAMES = {"MTQ": "mtq", "AB6": "ab6"}     # limits.SWITCH's device word -> riginput's name
 MTQ = DEVICE_NAMES["MTQ"]
 AB6 = DEVICE_NAMES["AB6"]
@@ -94,9 +106,9 @@ STICK_AXES = ("X", "Y")         # the AB6: x roll, y pitch (root CLAUDE.md secti
 FLAPS_AXIS, SPEEDBRAKE_AXIS = "SL0", "SL1"
 
 # What the rig read at one look: `knob` (a frozenset of held detent buttons, or None when the MTQ is
-# not readable), `switch` (True down, False up, None: no rig switch or not readable), `ready` (the
-# MTQ readable and, with a rig switch, its device found), `now` (a RigNow, or None when no backend
-# could be made).
+# not readable), `switch` (True down, False up, None: no rig switch or not readable), `ready` (a
+# backend; and, with a muting detent or a rig switch, the MTQ readable and the switch's device found:
+# T1155), `now` (a RigNow, or None when no backend could be made).
 RigState = namedtuple("RigState", "knob switch ready now", defaults=(None,))
 
 # Plan section 13.6 (R56). ab6_held, mtq_held: frozenset of the button numbers held at the newest
@@ -145,8 +157,24 @@ def _telemetry_auth():
 
 
 def _live_folder():
+    """The game's LIVE folder as the dashboard finds it (module text), or None when none is known, or
+    the one named is not there or is not the game's (LIVE_MARKS). Reads, never writes."""
     from scdash import config
-    return config.live_folder()
+    live = config.live_folder(config.load_settings(config.DATA_DIR)[0])
+    try:
+        return live if live is not None and any((live / name).exists() for name in LIVE_MARKS) else None
+    except OSError:
+        return None
+
+
+def setup_missing():
+    """What the stream will lack whatever the game does, as words of WHY_WORDS: NO_FOLDER, and
+    NO_BRIDGE when the bridge's program is not there (its check is the reader's, made when it starts
+    one). () when both are there, and under the fence, where nothing is looked at."""
+    if fenced():
+        return ()
+    folder, program = _live_folder(), _telemetry_sdk().DEFAULT_PROGRAM
+    return (() if folder is not None else (NO_FOLDER,)) + (() if program.is_file() else (NO_BRIDGE,))
 
 
 def switches_side(live):
@@ -463,7 +491,9 @@ class Rig:
         if switch_dev is not None:
             m = newest.get(switch_dev)
             switch = None if m is None else bool((m >> (button - 1)) & 1)
-        ready = knob is not None and (switch_dev is None or self._keys.get(switch_dev) is not None)
+        needs_knob = bool(limits.MUTED_DETENTS) or limits.SWITCH is not None    # T1155: today neither
+        ready = ((knob is not None or not needs_knob)
+                 and (switch_dev is None or self._keys.get(switch_dev) is not None))
         stick = None if ab6 is None else tuple(self._axis(AB6, a) for a in STICK_AXES)
         now_ = RigNow(ab6_held, ab6_pressed, mtq_held, mtq_pressed, stick,
                       None if mtq is None else self._axis(MTQ, FLAPS_AXIS),
@@ -507,9 +537,9 @@ class Rig:
             pass
 
 
-class NoBridge:
-    """The SDK reader's place where no LIVE folder is known (module text): no process, no thread,
-    no reading. Its state is `no bridge`, so there is no stream and `why()` says why."""
+class NoFolder:
+    """The SDK reader's place where the game's LIVE folder was not found (module text): no process, no
+    thread, no reading. Its state is `no game folder`, so there is no stream and `why()` says why."""
 
     def start(self):
         pass
@@ -524,7 +554,7 @@ class NoBridge:
         return None, None
 
     def status(self):
-        return {"state": NO_BRIDGE, "reason": NO_LIVE, "frames": 0, "gap_total": 0}
+        return {"state": NO_FOLDER, "reason": NO_FOLDER, "frames": 0, "gap_total": 0}
 
 
 class Stream:
@@ -542,9 +572,10 @@ class Stream:
         self._side = side
         self._port, self._use = port, self._port_for(port)
         if reader is None:
-            reader = NoBridge() if live is None else _telemetry_sdk().SdkReader(
+            reader = NoFolder() if live is None else _telemetry_sdk().SdkReader(
                 live, game_running=game_running, default_port=self._use, fields=False, say=say)
         self._reader = reader
+        self.no_folder = isinstance(reader, NoFolder)
         reader.start()
 
     def _port_for(self, port):

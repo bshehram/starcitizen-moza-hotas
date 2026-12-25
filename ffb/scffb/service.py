@@ -45,7 +45,17 @@ state, `sources.STREAM_WHYS`, and since plan T1009 stage S4b `no bridge`: `sourc
 status.json's `sources.stream_why`, null in every other state and for every other reader state; a
 change of the word is written at once and logged (`stream why=refused`, `stream why=no_bridge`,
 `stream why=-`). It is words only: no state, gate or effect follows it, and nothing of the game's
-side but the word reaches a file.
+side but the word reaches a file. Since T1155 the game's LIVE folder not being found is a word of its
+own, `no game folder` (`no bridge` until then).
+
+**What is not there, in plain words** (T1155, Dec 25, 2026): status.json's `notes` is a list of fixed
+sentences (NOTES), each what is missing and what to do, empty when nothing is: what the service is
+waiting for, the game's folder and the bridge (`sources.setup_missing`, looked at when the service
+starts and, while either is missing, every RETRY_S, the game running or not), and the MTQ throttle
+while the game runs, which is not waited for (`sources.mtq` false; the sentence says which effects
+need it). `status` prints the two about the setup when no service runs, too. A stream made with no
+folder is made again when a later look finds it, so `live` can be set with the service running.
+Words only, as above.
 
 **The stream's reader** is CIG's client, run as the bridge (`sources.Stream`, plan T1009; the one
 reader since its stage S7, Dec 19, 2026): status.json's `sources.stream_source` is always `sdk`. A
@@ -137,6 +147,35 @@ LOG_DAYS = 14
 LOG_MAX_BYTES = 20 * 1024 * 1024
 TRACE_DAYS = 14                 # trace files of this many UTC days kept (by the date in the name)
 TRACE_MAX_BYTES = 500 * 1024 * 1024   # the trace files in all, the oldest removed first
+# status.json's `notes` (T1155): what is not there and what to do, one fixed sentence or two for each
+# word the service waits on (governor.WAITING_WHYS, and for the stream sources.WHY_WORDS), and NO_MTQ,
+# which nothing waits on. No path of this PC, no id and nothing of the game's is ever in one.
+NO_MTQ = "no mtq"
+NOTES = {
+    "stream": "No telemetry from the game yet. It comes once you are in the world, and only with Game Telemetry "
+              "set to Yes in the game's options (Comms, FOIP, VR & Head Tracking).",
+    "refused": "The game refused the telemetry passphrase, or wants one and none was found. Set Game Telemetry to "
+               "Yes in the game's options (Comms, FOIP, VR & Head Tracking); if it is, restart the game.",
+    "off in game": "The game's telemetry service is off. Set Game Telemetry to Yes in the game's options "
+                   "(Comms, FOIP, VR & Head Tracking).",
+    sources.NO_BRIDGE: "The telemetry bridge is not built, failed its check, or keeps exiting. With the game closed, "
+                       "build it: python tools/scsdk.py build.",
+    sources.NO_FOLDER: "The game's folder was not found, so there is no telemetry. In dashboard/data/config.json "
+                       "(copy dashboard/config.example.json there if you have none), set live to the game's LIVE "
+                       "folder, written with forward slashes: C:/.../StarCitizen/LIVE. The service looks again every "
+                       "10 seconds.",
+    "rig": "Windows' game controllers could not be read. The service tries again every 10 seconds.",
+    "sdk file": "MOZA's SDK file is missing from ffb/sdk. Fetch it: python ffb/scffb.py sdk fetch.",
+    "cockpit": "MOZA's device service is not running. Start MOZA Cockpit.",
+    "base": "The base did not open. Check that it is on, that MOZA Cockpit sees it, and that no other force "
+            "feedback program holds it.",
+    "base mode": "The base takes no effects in its present mode. In MOZA Cockpit set its force feedback mode to "
+                 "Integrated or Telemetry, with force feedback switched on.",
+    NO_MTQ: "No MTQ throttle, and none is needed: the other effects play. What follows its controls does not: the "
+            "jettison thump (A1) and the hum of the left and right salvage beams (A2, A3). The mining hum keeps one "
+            "pitch, and in a seat where the game gives no operator mode, such as a turret's view, the mining and "
+            "salvage effects stay silent.",
+}
 TRACE_RE = re.compile(r"trace-(\d{8})-(\d{6})\.jsonl")   # the trace's name; nothing else is trimmed
 # A trace line's `load` is rounded to this many places (3 until T852, Dec 15): at 3 a line at a
 # floor (thrust's 0.275) was 0.2745 to 0.2755, either side of it, and the flight reader read a
@@ -591,6 +630,7 @@ class Service:
     def __init__(self, data_dir, dry=False, trace=False, clock=time.monotonic, wall=time.time,
                  sleep=time.sleep, cpu=time.process_time, game=None, make_rig=None,
                  make_stream=None, make_base=None):
+        now = clock()
         self.data = Path(data_dir)
         self.dry, self.trace = bool(dry), bool(trace)
         self.clock, self.wall, self.sleep, self.cpu = clock, wall, sleep, cpu
@@ -620,6 +660,7 @@ class Service:
         self.result = None
         self.state, self.why = None, None
         self.stream_why, self._next_why = None, None    # the stream's why while waiting for it (T981 A5)
+        self.setup, self._next_setup = (), now          # what the setup lacks; None: not looked at again (T1155)
         self.looks = {}
         self._error_name = None
         self._called = False
@@ -630,7 +671,6 @@ class Service:
         self._torque = None             # the newest torque reading, (x, y), with --trace
         self._trace_presses = {"ab6": [], "mtq": []}   # presses since the last snapshot line
         self._next_torque = None
-        now = clock()
         self._next_plist = self._next_settings = self._next_status = self._next_stop = now
         self._stop = False
 
@@ -709,6 +749,8 @@ class Service:
         if now >= self._next_settings:
             self._next_settings = now + SETTINGS_S
             self._look_settings()
+        if self._next_setup is not None and now >= self._next_setup:
+            self._look_setup(now)
         if now >= self._next_plist:
             was = self.game.running
             self.game.look()
@@ -764,6 +806,23 @@ class Service:
                 pass
 
     # --- the sources ----------------------------------------------------------------------------
+    def _look_setup(self, now):
+        """What the setup lacks (`sources.setup_missing`), looked at again every RETRY_S only while
+        something is missing. A stream made with no folder is closed once one is found; the tick makes
+        it again (T1155). Words only."""
+        try:
+            found = tuple(sources.setup_missing())
+        except Exception:
+            found = ()
+        if found != self.setup:
+            self.setup = found
+            self.logs.line("setup missing=%s" % (",".join(w.replace(" ", "_") for w in found) or "-"))
+        lost = getattr(self.stream, "no_folder", False) is True
+        if lost and sources.NO_FOLDER not in found:
+            self._close_stream()
+            lost = False
+        self._next_setup = now + limits.RETRY_S if found or lost else None
+
     def _ensure_sources(self, now):
         if self.rig is not None and self.stream is not None:
             return
@@ -774,6 +833,8 @@ class Service:
                 self.rig = self._make_rig()
             if self.stream is None:
                 self.stream = self._make_stream(self.settings.stream_port, self.game.is_running)
+                if getattr(self.stream, "no_folder", False) is True and self._next_setup is None:
+                    self._next_setup = now + limits.RETRY_S     # gone since the start's look
         except Exception as exc:
             self.logs.line("source error %s" % type(exc).__name__)
             self._next_make = now + limits.RETRY_S
@@ -888,6 +949,7 @@ class Service:
         self.looks = {"switch": rig.switch, "knob": rig.knob, "front": front, "waiting": waiting,
                       "rig": rig.ready, "rig_now": now_rig,
                       "ab6": now_rig is not None and now_rig.ab6_held is not None,
+                      "mtq": now_rig is not None and now_rig.mtq_held is not None,
                       "snap": snap, "age": age, "stream": age is not None}
         return self.looks
 
@@ -1098,6 +1160,15 @@ class Service:
         self._playing_cont = set()
 
     # --- status.json (section 5.7, R29) --------------------------------------------------------
+    def notes(self):
+        """The sentences of NOTES for what is not there now (module text, T1155), each once."""
+        words = list(self.setup)
+        if self.state == "waiting":
+            words.append((self.stream_why or self.why) if self.why == "stream" else self.why)
+        if self.looks.get("rig_now") is not None and not self.looks.get("mtq"):
+            words.append(NO_MTQ)
+        return [NOTES[w] for w in dict.fromkeys(words) if w in NOTES]
+
     def status(self):
         r, looks = self.result, self.looks
         gate = dict.fromkeys(("seated", "pilot", "spaceship", "front", "fresh"))
@@ -1135,6 +1206,7 @@ class Service:
                         "stream_why": self.stream_why if (self.state, self.why) == ("waiting", "stream")
                         and self.stream_why in sources.WHY_WORDS else None,
                         "rig": bool(looks.get("rig")), "ab6": bool(looks.get("ab6")),
+                        "mtq": bool(looks.get("mtq")),
                         "cockpit": bool(self.game.cockpit),
                         "sdk_file": self.sdk_word, "base": "open" if self.base_open else "closed",
                         "base_mode": _word(mode) if isinstance(mode, str) and _word(mode) else None},
@@ -1143,7 +1215,7 @@ class Service:
             "effects": effs,
             "counts": {k: int(counts.get(k, 0)) for k in
                        ("commands", "refused", "faults", "lapsed", "errors")},
-            "game_ffb_frames": int(self.model.ffb_frames)}
+            "game_ffb_frames": int(self.model.ffb_frames), "notes": self.notes()}
         st["sources"]["stream_source"] = "sdk"     # the one reader there is (the key stays from when there were two)
         return st
 
@@ -1274,6 +1346,8 @@ def cmd_status(args):
     if not lock_held(data / LOCK):
         print("scffb: no service is running")
         print("scffb: the logon task is %s" % task_word())
+        for word in sources.setup_missing():
+            print("scffb: %s" % NOTES[word])
         return EXIT_OK
     try:
         with open(data / STATUS, "r", encoding="utf-8") as fh:

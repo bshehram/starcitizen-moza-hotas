@@ -23,7 +23,9 @@ feels exactly as it did before.
 | **Another maker's base** | No. The effects go through MOZA's SDK. |
 | **Another grip, or your own bindings** | 24 effects come from the game's telemetry and don't care. The other nine follow buttons of [my binding profile](../README.md#the-binding-profile), because the game does not say when you fire or press a mining module. They are marked in the [list](#all-33-effects); switch off the ones that don't fit. |
 
-For now it also needs a MOZA MTQ throttle connected: without one the service waits (`rig`) and plays nothing.
+**You don't need a MOZA MTQ throttle.** Without one, the jettison thump and the hum of the left and right
+salvage beams never play, the mining laser's hum keeps one pitch, and in a turret's view the mining and
+salvage effects stay silent. Everything else plays, and you can plug the throttle in or out at any time.
 
 It works in ships, from a pilot's or a crew seat: not on foot and not in ground vehicles.
 
@@ -33,7 +35,8 @@ About half an hour, most of it installers. Commands are for PowerShell.
 
 1. **The repo and Python.** Follow [the first step of the quick start](../README.md#first-the-repo-for-everything-but-the-bare-profile):
    Python 3.12 or newer, and this repo cloned as the game's `mappings` folder. The service itself needs no Python packages. Run every command from the repo's folder.
-   If the repo is anywhere else, run `setx SCDASH_LIVE "<your LIVE folder>"` once and open a new PowerShell, or the service can't find the game.
+   If the repo is anywhere else, run `setx SCDASH_LIVE "<your LIVE folder>"` once and open a new PowerShell, or the service can't find the game. (The `live` setting in
+   `dashboard/data/config.json` does the same, and is taken within ten seconds, without a restart.)
 
 2. **MOZA Cockpit.** Have it installed and running, with the base connected. On the AB6, set the
    force feedback mode to **Integrated** (*Telemetry* works too, *DirectInput* does not), leave force
@@ -99,11 +102,12 @@ About half an hour, most of it installers. Commands are for PowerShell.
 | *(no service is running)* | | It is not started. | `run`, or `schtasks /Run /TN scffb` once it is installed. |
 | `idle` | | The game is not running. | Start the game. |
 | `waiting` | `stream` | No telemetry from the game. Look at `stream_why`, a few lines down: | |
-| | with `no bridge` | The bridge is not built, or the game's folder is not known. | Step 4; if the repo is outside the game's folder, also step 1's last line. |
+| | with `no bridge` | The bridge is not built, failed its check, or keeps exiting. | Step 4. |
+| | with `no game folder` | The game's folder was not found. | Step 1's last line. |
 | | with `off in game` | *Game Telemetry* is off. | Step 3. |
-| | with `refused` | The game refused the passphrase. | Restart the game. If it stays, try setting *Game Telemetry* to No and back to Yes. |
+| | with `refused` | The game refused the passphrase, or none was found. | Check that *Game Telemetry* is on (step 3), then restart the game. If it stays, set it to No and back to Yes. |
 | | with `null` | Nothing is sent yet, which is normal in the menus. | Wait until you are in the game world. |
-| `waiting` | `rig` | No MTQ throttle is connected. | See [above](#does-it-work-with-my-base). |
+| `waiting` | `rig` | Windows' game controllers could not be read. | It tries again every ten seconds. If it stays, restart the PC. |
 | `waiting` | `cockpit` | MOZA's device service is not running. | Start MOZA Cockpit. |
 | `waiting` | `base` | MOZA's SDK lists no flight base, or it could not be opened. | Check the base in MOZA Cockpit, and that no other force feedback program holds it. |
 | `waiting` | `base mode` | The base takes no effects in this mode. | Step 2: Integrated, with force feedback on. |
@@ -114,6 +118,8 @@ About half an hour, most of it installers. Commands are for PowerShell.
 | `active` | | Effects may play now. | Raise `master`, and check that the effect is on. |
 | `off` | | You switched it off. | `python ffb/scffb.py set enabled true` |
 | `fault` | `base faults`, `sdk file changed` | It stopped itself. | `set enabled false`, wait a few seconds, `set enabled true`. For the file, first `sdk verify` and `sdk fetch`. |
+
+At the end of the output, `notes` says in plain words what is missing and what to do.
 
 With SC Dashboard running, the same answer stands in its ship band, on the `FFB` row. The service's
 log is in `ffb/data/log/`.

@@ -1002,8 +1002,9 @@ def live_folder(settings=None):
     `settings` is what `load_settings` returned: `--live` reaches it there as an override over
     config.json's `live`, so the flag needs no argument of its own. An empty `live` counts as unset
     (`--live ""` skips config.json's), and so does a missing one: `live_folder()` with no settings
-    is the variable, else the repo's place (the force feedback service calls it so: no `--live` and
-    no config.json there). Nothing else in the dashboard reads the `live` setting,
+    is the variable, else the repo's place. The force feedback service (`ffb/scffb/sources.py`) calls
+    it with config.json's settings since T1155; it has no `--live`. Nothing else in the dashboard
+    reads the `live` setting,
     and the one other caller of `default_live` is screenshots/capture.py's wrapper of the same
     name, which skips config.json on purpose (test_live_folder.OneFunction checks the code for
     both)."""
