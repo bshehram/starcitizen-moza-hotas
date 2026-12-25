@@ -23,7 +23,9 @@ Writes these files next to this script:
                     heads, tractor and towing beams, EMPs, quantum interdiction) -> the name the game shows, the
                     size and the kind. No hand file
   contracts.json    every released contract by its internal name -> mission type, kind, view, on foot
-                    or in a ship, giver, title; per generator; titles; the fallback rules
+                    or in a ship, giver, title (and `filled`, the titles its tokens stand for, where the records
+                    hold the words); `offered`: per contract, where it is offered, in words; per
+                    generator; titles; the fallback rules
   shops.json        every shop name a purchase or sale line prints -> kind, display name, place(s)
   briefs.json       per contract of contracts.json (the same keys) what the game's records say about it: giver
                     and shape (its `family`), rank band and ladder, CrimeStat band, system, the four difficulty
@@ -3511,6 +3513,70 @@ def title_regex(title):
     return '^' + '.+?'.join(re.escape(p) for p in parts) + '$'
 
 
+# The words behind a title's tokens (plan T1170, stage C1): what the mobiGlas shows where a record's title is a token.
+TITLE_TOKEN = re.compile(r'~mission\(([^)|]*)(?:\|([^)]*))?\)')      # its name, and the variant after the bar
+TITLES_MOST = 24         # the most titles one contract's words may give; a contract with more keeps its tokens
+TITLE_DEPTH = 3          # how often a word put in may itself hold a token to fill
+
+
+def title_words(game):
+    """{MissionOrganization record: {tag name: [texts]}}: the strings an organization carries per tag, which a title's
+    `~mission(Contractor|<tag name>)` stands for."""
+    dc = game.dc
+    tags = {r['name']: (dc.record(r, 1) or {}).get('tagName') for r in dc.records if r['struct'] == 'Tag'}
+    out = {}
+    for r in dc.records:
+        if r['struct'] != 'MissionOrganization':
+            continue
+        words = defaultdict(list)
+        for v in ((dc.record(r, 6) or {}).get('stringVariants') or {}).get('variants') or []:
+            t = game.label(v['string']) if v and v.get('string') else None
+            if t and valid_name(t):
+                words[tags.get(v.get('tag'))].append(t)
+        out[r['name']] = dict(words)
+    return out
+
+
+def token_words(game, prop, variant, orgs):
+    """The texts a title's token can stand for, in the record's order: with a `variant` the organizations' strings of
+    that tag, the organizations being the ones `prop` (the property the token names) picks; else the options of a
+    StringHash. [] when the record holds none: the server fills the token (a target's name, a place, a ship)."""
+    value = (prop or {}).get('value') or {}
+    found = []
+    if variant:
+        for m in value.get('matchConditions') or []:
+            for o in (m or {}).get('organizations') or []:
+                if isinstance(o, str):
+                    found += orgs.get(o, {}).get(variant, [])
+    elif value.get('_type') == 'MissionPropertyValue_StringHash':
+        texts = [game.label(o['textId']) for o in value.get('options') or [] if o and o.get('textId')]
+        found = [t for t in texts if t and valid_name(t)]
+    return list(dict.fromkeys(found))
+
+
+def filled_titles(game, title, props, orgs, depth=0):
+    """Every title the record's own words make of `title`, A to Z: each token with words filled, a token without any
+    left as it is. None when no token has a word, or when there would be more than TITLES_MOST."""
+    by = {}
+    for name, p in props.items():
+        for k in (p.get('extendedTextToken'), p.get('missionVariableName'), name):
+            if k:
+                by.setdefault(k.lower(), p)
+    titles, at = [''], 0
+    for m in TITLE_TOKEN.finditer(title):
+        words = token_words(game, by.get(m.group(1).lower()), m.group(2), orgs) or [m.group(0)]
+        titles = [t + title[at:m.start()] + w for t in titles for w in words]
+        at = m.end()
+        if len(titles) > TITLES_MOST:
+            return None
+    out = []
+    for t in (x + title[at:] for x in titles):
+        more = filled_titles(game, t, props, orgs, depth + 1) if t != title and depth < TITLE_DEPTH else None
+        out += more or [t]                  # an organization's string can hold a token of its own
+    out = sorted(set(out))
+    return None if out == [title] or len(out) > TITLES_MOST else out
+
+
 def build_contracts(game, hand, sources=None):
     """Every released contract the game's contract generators define, keyed by its internal name
     (the `contract [...]` in the log's mission marker line), with its mission type, the dashboard's
@@ -3520,6 +3586,11 @@ def build_contracts(game, hand, sources=None):
     `rows` the one each kept name was built from: the handler `h`, the contract entry `c`, the broker entry
     `be` (legacy) or None, the template's name and record, the legacy title key, the entry dict."""
     dc = game.dc
+    orgs = title_words(game)
+
+    def filled(title, *layers):
+        """`filled` for an entry with this title, from its property layers; None when no token of it has a word."""
+        return filled_titles(game, title, _props(*layers), orgs) if title and TITLE_TOKEN.search(title) else None
     type_names = {}
     for r in dc.records:
         if r['struct'] == 'MissionType':
@@ -3532,8 +3603,9 @@ def build_contracts(game, hand, sources=None):
     def template(name):
         if name not in tmpl_cache:
             d = dc.record(name, 12) if name else None
-            info = {'type': None, 'types': set(), 'title': None}
+            info = {'type': None, 'types': set(), 'title': None, 'props': None}
             if d:
+                info['props'] = d.get('contractProperties')
                 info['type'] = (d.get('contractDisplayInfo') or {}).get('type')
                 info['types'] = _types_in(d.get('contractProperties'), set()) | _types_in(d.get('objectiveTokens'), set())
             tmpl_cache[name] = info
@@ -3571,23 +3643,27 @@ def build_contracts(game, hand, sources=None):
                     be = dc.record(c['missionBrokerEntry'], 10) if c.get('missionBrokerEntry') else None
                     tname = short_record(c['template']) if c.get('template') else None
                     if be is not None:
-                        types = _types_in(be.get('properties'), set())
+                        base = be.get('properties')
+                        types = _types_in(base, set())
                         mtype = po.get('missionTypeOverride') or htype or be.get('type')
                         title = _sparam(po, 'Title') or be.get('title')
                         giver = _sparam(po, 'Contractor') or hgiver or be.get('missionGiver')
                     else:
-                        ti = template(c['template']) if c.get('template') else {'type': None, 'types': set()}
+                        ti = template(c['template']) if c.get('template') else {'type': None, 'types': set(), 'props': None}
+                        base = ti['props']
                         types = ti['types'] | _types_in(po.get('propertyOverrides'), set())
                         mtype = po.get('missionTypeOverride') or htype or ti['type']
                         title = _sparam(po, 'Title') or _sparam(hp, 'Title')
                         giver = _sparam(po, 'Contractor') or hgiver
+                    layers = (base, hp.get('propertyOverrides'), po.get('propertyOverrides'))
                     mshort = short_record(mtype) if mtype else None
                     kind, view, setting = classify(hand, mshort, tname, types, (name, gname))
                     e = {'generator': gname, 'type': mshort,
                          'kind': kind, 'view': view, 'setting': setting,
                          'giver': (_text(game, giver) if giver and not TOKEN_RE.search(game.label(giver) or '') else None)
                          or faction_giver(game, h.get('factionReputation')),
-                         'title': _text(game, title), 'template': tname,
+                         'title': _text(game, title), 'filled': filled(_text(game, title), *layers),
+                         'template': tname,
                          'legacy': True if be is not None else None, 'src': 'game'}
                     subs = [s for s in c.get('subContracts') or [] if s]
                     if subs:
@@ -3617,7 +3693,11 @@ def build_contracts(game, hand, sources=None):
                             se['kind'], se['view'], se['setting'] = classify(hand, se['type'], tname, types,
                                                                              (name, gname))
                         if stitle:
+                            se.pop('filled', None)
                             se['title'] = _text(game, stitle)
+                            words = filled(se['title'], *layers, s.get('propertyOverrides'))
+                            if words:
+                                se['filled'] = words
                         se['sub_of'] = name
                         contracts.setdefault('%s_%d' % (name, i), se)
     # per generator: its giver and the views of its contracts
@@ -4780,7 +4860,7 @@ def brief_row(br, row, src):
     return out, info
 
 
-ROW_ONLY = ('ladder', 'offered', 'lawful')     # read per contract, kept on the family only
+ROW_ONLY = ('ladder', 'offered', 'lawful')     # read per contract, kept on the family (`offered` in a list of its own too)
 
 
 def brief_counts(entries):
@@ -4960,7 +5040,7 @@ def family_site(members, sites):
 def build_briefs(game, hand, contracts, sources, resources, locations, ship_codes=()):
     """briefs.json without its `_meta`: per contract of contracts.json (same keys) what the records say about
     it, per family the same summed up, and the shared lists (scales, tiers, shapes, ladders), the sites and the
-    encounters. Returns (doc, counts, localities left out). `sources` is what build_contracts filled; `ship_codes`
+    encounters. Returns (doc, counts, localities left out, where each contract is offered). `sources` is what build_contracts filled; `ship_codes`
     the classes of ships.json, the ones an encounter's `classes` may name."""
     br = BriefReader(game, hand, resources, locations)
     br.sites = SiteReader(game, hand)
@@ -5032,6 +5112,9 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
         f['site'] = family_site(ms, sites)
         f['board'], f['guild'] = family_board(ms)
         families[key] = f
+    # where each contract is offered, for contracts.json: not in the rows, because the dashboard's state takes a row
+    # whole, and not in briefs.json, which has a ceiling for its size
+    offered = {name: b['offered'] for name, b in rows.items() if b['offered']}
     for b in rows.values():
         for k in ROW_ONLY + ('_foot',):
             b.pop(k, None)
@@ -5053,7 +5136,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
     if boards.no_company:
         print('  briefs: career contracts of a company no board lists: %s' % ', '.join(sorted(boards.no_company)))
     doc['shapes'].setdefault('other', 'Other')
-    return doc, counts, sorted(br.left_out)
+    return doc, counts, sorted(br.left_out), offered
 
 
 # =========================================================================== shops
@@ -7565,10 +7648,19 @@ def main(argv=None):
                   'lands on (5) goes to data/unmapped.json. `setting`: foot, ship, vehicle or null (not settled); '
                   'for combat it comes from what the mission spawns (people only: foot; ships only: ship). '
                   '`types` names the game\'s mission types. `rules_check` is how the fallback rules alone do on '
-                  'this build\'s contracts.',
+                  'this build\'s contracts. contracts.<C>.filled: the titles the mobiGlas can show for this contract, A '
+                  'to Z, where the record\'s own words fill at least one token of `title` (which stays as the record '
+                  'has it): ~mission(Contractor|<tag>) is the string of that tag of the organization the contract\'s '
+                  'Contractor property picks, ~mission(<name>) the texts of its StringHash property of that name. A '
+                  'token the server fills (TargetName, Location, Destination, Ship, Objects, ClaimNumber) stays in it; '
+                  'no `filled`: the title has no token with a word in the records. A sub-contract with a title of its '
+                  'own is filled from that one. `offered`.<C>: where the contract is offered, a list of places: its record\'s '
+                  'localities in the words of briefs.hand.json `localities` (a sub-contract\'s are its parent\'s); a contract '
+                  'without one is not in it, '
+                  'and a family\'s `offered` in briefs.json is the sorted union of its contracts\'.',
         'views': list(VIEWS), 'skipped': skipped, 'rules_check': check,
         'counts': {'contracts': len(contracts), 'generators': len(gens), 'titles': len(titles),
-                   'title_patterns': len(title_pats)}}),
+                   'title_patterns': len(title_pats), 'filled': sum('filled' in e for e in contracts.values())}}),
         'types': mtypes, 'generators': gens, 'titles': titles, 'title_patterns': title_pats,
         'rules': hct.get('rules') or [], 'contracts': contracts}
     print('  contracts: %d (%d generators); the fallback rules agree on %d, differ on %d, no rule %d'
@@ -7587,7 +7679,7 @@ def main(argv=None):
     # ---- briefs: what the records say about each contract
     hb = hand['briefs']
     hand_keys['briefs'] = set()
-    bdoc, bcounts, left_out = build_briefs(game, hb, contracts, brief_src, res, loc_entries, set(ships))
+    bdoc, bcounts, left_out, con_doc['offered'] = build_briefs(game, hb, contracts, brief_src, res, loc_entries, set(ships))
     top_level = len(brief_src.get('entries') or [])
     bfails, bnotes = check_brief_counts(bcounts, hb.get('expect'), game.build['version'], top_level)
     brief_doc = {'_meta': meta(game, 'briefs', {

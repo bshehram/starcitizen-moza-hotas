@@ -2055,6 +2055,143 @@ class Contracts(unittest.TestCase):
         self.assertEqual(contract_kind(self.doc, 'Zzz_BountyHuntersGuild_Board', 'Zzz_BHG_Bounty_Easy')[2:],
                          ('combat', 'ship'))
 
+    def test_filled_titles(self):
+        """`filled` (plan T1170, C1): only beside a title with a token, never that title itself, each A to Z and once;
+        and what stays in it is what the server fills."""
+        cs, left = self.doc['contracts'], set()
+        for name, e in cs.items():
+            with self.subTest(contract=name):
+                if 'filled' in e:
+                    self.assertIn('~mission(', e['title'])
+                    self.assertTrue(e['filled'] and e['filled'] == sorted(set(e['filled'])))
+                    self.assertNotEqual(e['filled'], [e['title']])
+                for t in e.get('filled') or [e['title'] or '']:
+                    left |= set(re.findall(r'~mission\(([^)|]*)', t))
+        self.assertLessEqual(left, {'TargetName', 'Location', 'Destination', 'Ship', 'Objects', 'ClaimNumber'})
+        self.assertEqual(self.doc['_meta']['counts']['filled'], sum('filled' in e for e in cs.values()))
+        if (self.doc['_meta']['build'], self.doc['_meta']['change']) == BUILD:
+            self.assertEqual(self.doc['_meta']['counts']['filled'], 874)
+            self.assertEqual(len({t for e in cs.values() for t in e.get('filled') or ()}), 192)
+        self.assertLessEqual(max(len(e.get('filled') or ()) for e in cs.values()), import_generator().TITLES_MOST)
+
+    def test_offered(self):
+        """`offered` (plan T1170, C1): the places of each contract that has any, beside the rows and in none, neither here
+        nor in briefs.json (the dashboard's state takes a row of that one whole); a sub row's are its parent's; and a
+        family's list in briefs.json is what its contracts have together."""
+        off, cs, briefs = self.doc['offered'], self.doc['contracts'], load('briefs.json')
+        self.assertLessEqual(set(off), set(cs))
+        if (self.doc['_meta']['build'], self.doc['_meta']['change']) == BUILD:
+            self.assertEqual(len(off), 1895)
+            self.assertEqual(off['CFP_Pyro_E_DerelictOutpostsCaves_EliminateAll'],
+                             ["Pyro A: Pyro 1, Pyro 2, their L-points and Pyro 3's L3 to L5"])
+        for rows in (cs, briefs['contracts']):
+            self.assertEqual([k for k, e in rows.items() if 'offered' in e], [])
+        self.assertNotIn('offered', briefs)
+        together = {}
+        for name, b in briefs['contracts'].items():
+            self.assertTrue(off.get(name, ['?']) and all(isinstance(w, str) and w for w in off.get(name, ())), name)
+            if 'sub_of' in b:
+                self.assertEqual(off.get(name), off.get(b['sub_of']), name)
+            together.setdefault(b['family'], set()).update(off.get(name, ()))
+        self.assertEqual({k: sorted(v) for k, v in together.items()},
+                         {k: f['offered'] for k, f in briefs['families'].items()})
+
+    def test_the_dashboard_keeps_neither(self):
+        """The service holds of contracts.json what it held before `filled` and `offered` (its memory is bounded): its
+        loader makes the same of the table with them and without."""
+        from scdash.refdata import RefData
+        bare = {k: v for k, v in self.doc.items() if k != 'offered'}
+        bare['contracts'] = {k: {f: v for f, v in e.items() if f != 'filled'} for k, e in self.doc['contracts'].items()}
+        kept = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, doc in enumerate((self.doc, bare)):
+                folder = Path(tmp) / str(i)
+                folder.mkdir()
+                (folder / 'contracts.json').write_text(json.dumps(doc), encoding='utf-8')
+                kept.append(vars(RefData(folder)._contract_table()))
+        self.assertGreater(len(kept[0]['contracts']), 1500)
+        self.assertEqual(kept[0], kept[1])
+
+
+class FilledTitles(unittest.TestCase):
+    """The words behind a title's tokens, on invented records (plan T1170, C1)."""
+    LABELS = {'@t_plain': 'Plain Job', '@t_org': '~mission(Contractor|JobTitle)', '@t_hunt': 'Hunt ~mission(TargetName)',
+              '@t_two': '~mission(Danger): ~mission(Size) Haul to ~mission(Destination)', '@t_sub': 'Night ~mission(Size) Haul',
+              '@w_job': 'Red Lines: Easy Run', '@w_job2': 'Red Lines: Quiet ~mission(Size) Run', '@w_other': 'Blue Sky: Easy Run',
+              '@high': 'High', '@low': 'Low', '@big': 'Big'}
+
+    def game(self, contracts=(), overrides=()):
+        orgs = {'Org.Red': [('Tag.Job', '@w_job'), ('Tag.Quiet', '@w_job2')], 'Org.Blue': [('Tag.Job', '@w_other')]}
+        recs = {'Tag.Job': {'tagName': 'JobTitle'}, 'Tag.Quiet': {'tagName': 'QuietTitle'}, 'Template.A': {
+            'contractDisplayInfo': {'type': None}, 'contractProperties': [self.words('Danger', '@low')]}}
+        recs.update({n: {'stringVariants': {'variants': [{'tag': t, 'string': w} for t, w in v] + [None]}}
+                     for n, v in orgs.items()})
+        recs['Gen.A'] = {'generators': [{'contractParams': {'propertyOverrides': list(overrides)},
+                                         'contracts': list(contracts)}]}
+        structs = {'Tag': 'Tag', 'Org': 'MissionOrganization', 'Gen': 'ContractGenerator', 'Template': 'ContractTemplate'}
+        dc = types.SimpleNamespace(records=[{'name': n, 'struct': structs[n.split('.')[0]]} for n in recs],
+                                   record=lambda r, depth=8: recs.get(r['name'] if isinstance(r, dict) else r))
+        return types.SimpleNamespace(dc=dc, label=lambda k: self.LABELS.get(k, '') if k and k.startswith('@') else k or '')
+
+    @staticmethod
+    def words(name, *texts):
+        return {'missionVariableName': name, 'extendedTextToken': '', 'value': {
+            '_type': 'MissionPropertyValue_StringHash', 'options': [{'textId': t} for t in texts] + [None]}}
+
+    @staticmethod
+    def contractor(*orgs):
+        return {'missionVariableName': 'Contractor_BP', 'extendedTextToken': 'Contractor', 'value': {
+            '_type': 'MissionPropertyValue_Organization', 'matchConditions': [{'organizations': list(orgs)}]}}
+
+    @staticmethod
+    def contract(name, title, props=(), **more):
+        return dict({'debugName': name, 'template': 'Template.A', 'paramOverrides': {
+            'stringParamOverrides': [{'param': 'Title', 'value': title}], 'propertyOverrides': list(props)}}, **more)
+
+    def built(self, *contracts, overrides=()):
+        return import_generator().build_contracts(self.game(contracts, overrides), {})[0]
+
+    def test_where_the_words_stand(self):
+        """An organization's string by the token's variant; a StringHash's texts, the contract's own before its
+        handler's before its template's; a token without words stays; no field where no token has one."""
+        got = self.built(self.contract('Org', '@t_org', [self.contractor('Org.Red')]),
+                         self.contract('Either', '@t_org', [self.contractor('Org.Red', 'Org.Blue')]),
+                         self.contract('Two', '@t_two', [self.words('Size', '@big', '@low')]),
+                         self.contract('Own', '@t_two', [self.words('danger', '@high')]),
+                         self.contract('Hunt', '@t_hunt'), self.contract('Plain', '@t_plain'),
+                         self.contract('NoOrg', '@t_org', [self.contractor('Org.Gone')]),
+                         overrides=[self.words('Size', '@big')])
+        self.assertEqual({k: e.get('filled') for k, e in got.items()}, {
+            'Org': ['Red Lines: Easy Run'], 'Either': ['Blue Sky: Easy Run', 'Red Lines: Easy Run'],
+            'Two': ['Low: Big Haul to ~mission(Destination)', 'Low: Low Haul to ~mission(Destination)'],
+            'Own': ['High: Big Haul to ~mission(Destination)'], 'Hunt': None, 'Plain': None, 'NoOrg': None})
+        self.assertEqual(got['Two']['title'], '~mission(Danger): ~mission(Size) Haul to ~mission(Destination)')
+        self.assertNotIn('filled', got['Hunt'])
+
+    def test_a_word_with_a_token_of_its_own(self):
+        br, game = import_generator(), self.game()
+        props = br._props([self.contractor('Org.Red'), self.words('Size', '@big')])
+        self.assertEqual(br.filled_titles(game, '~mission(Contractor|QuietTitle)', props, br.title_words(game)),
+                         ['Red Lines: Quiet Big Run'])
+
+    def test_a_sub_contract_is_filled_from_its_own_title(self):
+        sub = {'missionTypeOverride': None, 'stringParamOverrides': [{'param': 'Title', 'value': '@t_sub'}],
+               'propertyOverrides': [self.words('Size', '@low')]}
+        plain = dict(sub, stringParamOverrides=[{'param': 'Title', 'value': '@t_plain'}])
+        got = self.built(self.contract('Run', '@t_two', [self.words('Size', '@big')], subContracts=[sub, plain]))
+        self.assertEqual(got['Run']['filled'], ['Low: Big Haul to ~mission(Destination)'])
+        self.assertEqual(got['Run_0']['filled'], ['Night Low Haul'])
+        self.assertEqual(got['Run_1']['title'], 'Plain Job')
+        self.assertNotIn('filled', got['Run_1'], "its parent's titles are not its own")
+
+    def test_too_many_words(self):
+        """More titles than TITLES_MOST is a mistake in the records or in the reading: the tokens stay."""
+        br, game = import_generator(), self.game()
+        many = self.words('Size', *('Word %d' % i for i in range(6)))
+        props = br._props([many, dict(many, missionVariableName='Danger')])
+        self.assertIsNone(br.filled_titles(game, self.LABELS['@t_two'], props, {}))
+        self.assertEqual(len(br.filled_titles(game, '~mission(Size) Haul', props, {})), 6)
+
 
 # ====================================================================== shops
 # ====================================================================== briefs (stage FW2a)
