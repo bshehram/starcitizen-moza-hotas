@@ -354,7 +354,7 @@
       <rebind input="js1_button24"/>  <!-- MHG upper rocker CENTER - cycle aim mode (fixed / gimbal-assist / manual gimbal); in Mining mode the same press = fracture/extract switch, in Salvage mode = structural field mode cycle -->
     </action>
     <action name="v_weapon_gimbals_state_toggle">
-      <rebind input="js1_button16"/>  <!-- MHG right hat CENTER PRESS - toggle gimbal lock (locked = tighter convergence vs auto-aim). Salvage mode: reset the salvage gimbal. -->
+      <rebind input="js1_button16" activationMode="press"/>  <!-- MHG right hat CENTER PRESS - gimbals locked / unlocked (the HUD's FXD / MAN; keyboard G). MAN: the guns turn onto the crosshair, at 85 % of the fire rate; FXD: they point ahead. Fires on the press since 2026-12-24 (reference/ISSUES.md item 43; stock tap). Not live in missile mode. Salvage mode: reset the salvage gimbal. -->
     </action>
   </actionmap>
 
