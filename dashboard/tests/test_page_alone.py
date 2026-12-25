@@ -392,6 +392,9 @@ class Host:
 
         class Answer(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                if host.up is None:              # stopped: a connection the browser had opened ahead gets no answer either
+                    self.close_connection = True
+                    return
                 path = self.path.partition("?")[0].removeprefix("/repo/")
                 host.asked.append(path)
                 name = path + "index.html" if path.endswith("/") or not path else path
@@ -411,10 +414,10 @@ class Host:
         threading.Thread(target=self.up.serve_forever, args=(0.05,), daemon=True).start()
 
     def stop(self):
-        if self.up:
-            self.up.shutdown()
-            self.up.server_close()
-            self.up = None
+        up, self.up = self.up, None
+        if up:
+            up.shutdown()
+            up.server_close()
 
 
 def as_web(host_js):
@@ -449,7 +452,7 @@ class _Site(A.Page):
     def quiet(self):
         """What the browser itself says of a server that does not answer is no fault of the page. (ERR_FAILED: a page the worker has no copy of.)"""
         self.page.pump(0.1)
-        self.assertEqual([t for t in (e["params"]["entry"]["text"] for e in self.page.take_events("Log.entryAdded")) if not re.search("ERR_CONNECTION_REFUSED|ERR_FAILED|status of 404", t)], [])
+        self.assertEqual([t for t in (e["params"]["entry"]["text"] for e in self.page.take_events("Log.entryAdded")) if not re.search("ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_FAILED|status of 404", t)], [])
 
     def opens(self, where, note=None):
         """`where` opens and shows its page, and `note` in its foot."""
