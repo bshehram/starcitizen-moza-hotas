@@ -110,6 +110,11 @@ It is built on your PC from the game you have installed, so it is right for your
 the next patch it has a page of what changed. It can also keep your own record: a journal, plans,
 your ships and what is stored where.
 
+[![A blueprint in SC Guide: the CF-227 Badger Repeater with its recipe, what the quality of each part changes, and the pool it comes from, beside the list of size 2 ship weapons](guide/screenshots/blueprint.png)](guide/screenshots/blueprint.png)
+
+*One blueprint: what goes into it, what the quality of each part changes, and the reward pool it
+comes from, one click away from the jobs. Alpha 5.0's data, from the game's own files.*
+
 None of the game's data is in this repo; you build it with one command and the game closed.
 More: **[the SC Guide page](guide/README.md)**.
 

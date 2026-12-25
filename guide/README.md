@@ -5,8 +5,17 @@ what a blueprint needs and which job hands it out, who sells what kind of thing,
 It is built on your PC from the game's own files, so it says what your patch says, not what a wiki said
 two patches ago.
 
+[![A blueprint in SC Guide: the CF-227 Badger Repeater with its recipe, what the quality of each part changes, and the pool it comes from, beside the list of size 2 ship weapons](screenshots/blueprint.png)](screenshots/blueprint.png)
+
+*One blueprint: what goes into it, what the quality of each part changes, and the reward pool it comes from, one
+click away from the jobs. Alpha 5.0's data, from the game's own files.*
+
 It works with any gear. You need Windows, Star Citizen and Python; there is no account, no server and
 no download.
+
+[![The search in SC Guide: the word "transport" finds 18 names in ships, ship items, gear, missions, reputation and places](screenshots/search.png)](screenshots/search.png)
+
+*The search: one word, every section. Alpha 5.0's data, from the game's own files.*
 
 ## What is in it
 
