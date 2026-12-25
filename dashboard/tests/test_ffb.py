@@ -329,7 +329,7 @@ class Block(unittest.TestCase):
                 "thrust": {"on": True, "strength": 1, "label": "", "text": 5}}
         got = [(e["label"], e["text"]) for e in ffb.block(True, status(effects=effs), "ok", {})["effects"]]
         self.assertEqual(got, [("Kick", "A kick (short), 10%/s - o'clock."), ("Gear", "A thunk as the gear moves"),
-                               ("Hull groan", ""), ("VTOL", ""), ("Thrust", "")])
+                               ("Hull groan", ""), ("VTOL", ""), ("Thrust", "A fine buzz that grows as you pull G")])
 
     def test_p6_nothing_of_either_file_but_through_the_rules(self):
         effs = {"__proto__": {"on": True, "strength": 1}, "a" * 40: {"on": True, "strength": 1},
@@ -445,6 +445,20 @@ class Writing(unittest.TestCase):
 # ------------------------------------------------------------------- why there is no stream (T981 A5)
 
 OLD_STREAM = (True, "No stream", "rest", "Waiting for the game's telemetry stream.")
+
+
+class EffectWords(unittest.TestCase):
+    def test_every_effect_of_the_service_has_a_line_the_page_can_show(self):
+        """The window named 26 of the 33 and said nothing of them until Dec 25."""
+        import re
+        src = (scdash_testlib.DASHBOARD.parent / "ffb" / "scffb" / "effects.py").read_text(encoding="utf-8")
+        listed = re.findall(r'"([a-z_]+)"', re.search(r"^EFFECTS = \((.*?)\)\n", src, re.S | re.M).group(1))
+        self.assertGreater(len(listed), 30)
+        self.assertEqual(set(ffb.EFFECT_WORDS), set(listed))
+        for name, (label, text) in ffb.EFFECT_WORDS.items():
+            with self.subTest(name):
+                self.assertEqual(ffb._own_words(label, 24, 1), label)
+                self.assertEqual(ffb._own_words(text, 60, 1), text)
 
 
 class StreamWhy(unittest.TestCase):
