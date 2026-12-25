@@ -136,6 +136,7 @@ PAGES = {
     "/daylight": "daylight/index.html",
     "/ores": "ores/index.html",
     "/blueprints": "blueprints/index.html",
+    "/contracts": "contracts/index.html",
 }
 MAX_PAGE_FILE_BYTES = 2 * 1024 * 1024
 

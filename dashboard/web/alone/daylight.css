@@ -1,0 +1,19 @@
+/* Daylight on a page of its own, after the frame (alone.css). A bridge until the section's own look (T1163's design) stands here:
+   the page scrolls where the dashboard's section scrolls a box, and a phone gets one column. */
+.v.v--daylight { height: auto; }
+.v--daylight > .ds, .ds__main, .ds__scroll { flex: none; height: auto; min-height: 0; }
+.ds__own, .ds__scroll { overflow: visible; }
+.ds__ax, .ds__hh, .ds__grp > .is-open { position: static; }
+.ds__side { display: contents; }
+.ds__bar .seg { max-width: 100%; }
+body:not(.is-front) > .ft { position: static; width: auto; }      /* no left column yet for the foot to stand under */
+@media (max-width: 53.74em), (max-height: 31em) {
+  .dsp__sys, .dsp__sys--first, .ds__h, .ds__row { grid-template-columns: minmax(0, 1fr); }
+  .dsp__fam { flex-wrap: wrap; }
+  .dsp__b, .ds__bar .seg__b, .ds .dsp__find { min-height: 44px; }
+  .dsp > .dsp__note, .dsp__sys .dsp__note { padding-left: 10px; }
+  .ds__bar, .ds__bar .seg, .day__v, .ds__u, .ds__hh .cap { flex-wrap: wrap; }
+  .ds__t { justify-content: flex-start; }
+  .ds__body, .day__n, .ds__town { white-space: normal; overflow: visible; }
+  .ds { --ds-r: 100%; }
+}

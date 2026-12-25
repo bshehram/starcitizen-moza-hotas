@@ -4,7 +4,7 @@ section alone shows is tested in tools/test_pages_<name>.py.
 - `Marks`: what is cut, and each fault of a mark. `Names`: a name of app.js used outside the marks stops the build; what is a use
   and what is not. `Styles`: a part whose braces or comments do not close. `Words`: a word that sends or keeps.
 - `Sections`: the files of tools/alone/, each fault of one. `Made`: a page of an invented section. `Refusals`: a fault writes nothing.
-- `Data`, `ThePage`: every section's: its shape, the same bytes each time, nothing opened in dashboard/data/; the policy and its
+- `Data`, `ThePage`, `Foot`: every section's: its shape, the same bytes each time, nothing opened in dashboard/data/; the policy and its
   hashes, no word that sends or keeps, nothing from elsewhere. `Docs`: docs/ is current, LF, no .xml.
 
 Run: `python tools/test_pages.py`.
@@ -269,21 +269,25 @@ class Sections(unittest.TestCase):
         self.assertIn("a.py: NAME is missing", err.getvalue())
 
 
-class Made(unittest.TestCase):
-    """The page of an invented section, with its files in a folder of the test's own."""
+def invented(script="  f(DATA.moons);\n", style=None, **over):
+    """The page of an invented section, "moons", as text: its files stand in a folder of the test's own."""
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        for name in ("host.js", "alone.css", "page.html"):
+            (d / name).write_bytes((pages.ALONE / name).read_bytes())
+        (d / "moons.py").write_text(section_text(**over), encoding="utf-8")
+        if script is not None:
+            (d / "moons.js").write_text(script, encoding="utf-8")
+        if style is not None:
+            (d / "moons.css").write_text(style, encoding="utf-8")
+        with mock.patch.object(pages, "ALONE", d):
+            return pages.render(pages.section_of(d / "moons.py"))
 
-    def render(self, script="  f(DATA.moons);\n", style=None, **over):
-        with tempfile.TemporaryDirectory() as d:
-            d = Path(d)
-            for name in ("host.js", "alone.css", "page.html"):
-                (d / name).write_bytes((pages.ALONE / name).read_bytes())
-            (d / "moons.py").write_text(section_text(**over), encoding="utf-8")
-            if script is not None:
-                (d / "moons.js").write_text(script, encoding="utf-8")
-            if style is not None:
-                (d / "moons.css").write_text(style, encoding="utf-8")
-            with mock.patch.object(pages, "ALONE", d):
-                return pages.render(pages.section_of(d / "moons.py"))
+
+class Made(unittest.TestCase):
+    """The page of an invented section."""
+
+    render = staticmethod(invented)
 
     def refused(self, says, **kw):
         with self.assertRaises(pages.Refused) as e:
@@ -301,6 +305,7 @@ class Made(unittest.TestCase):
 
     def test_a_style_of_its_own_is_not_needed_and_a_script_is(self):
         self.assertTrue(self.render().split("</style>")[0].endswith(pages.read(pages.ALONE / "alone.css")))
+        self.assertIn('<symbol id="i-copy"', self.render(ICONS='("copy",)'), "a section may name the frame's own icons too")
         self.refused("dashboard/web/alone/moons.js: there is no such file, and tools/alone/moons.py needs it", script=None)
 
     def test_a_word_in_its_script(self):
@@ -423,8 +428,11 @@ class ThePage(unittest.TestCase):
             with self.subTest(page=s.key):
                 page = text.replace(script, "").replace(style, "")
                 page = re.sub(r'<script type="application/json" id="data">.*?</script>', "", page, flags=re.S)
-                self.assertEqual({u[:5] for u in re.findall(r'(?:href|src|action|data)="([^"]*)"', page)}, {"data:"})
-                self.assertNotRegex(page, r"<(?:img|iframe|object|embed|form|base)\b|\sstyle=|\son[a-z]+=|@import|https?://")
+                links = re.findall(r'<a href="([^"]*)" rel="noopener noreferrer">', page)       # loaded only when a visitor presses one
+                self.assertEqual(links, [where for _, _, where in s.credits] + [pages.REPO])
+                self.assertEqual([u for u in re.findall(r'(?:href|src|action|data)="([^"]*)"', page) if not u.startswith("data:")], ["../"] + links)
+                self.assertEqual(re.findall(r"https?://", page), ["https://"] * len(links))
+                self.assertNotRegex(page, r"<(?:img|iframe|object|embed|form|base)\b|\sstyle=|\son[a-z]+=|@import")
                 self.assertNotRegex(style, r"@import|url\(")
                 self.assertEqual(text.count("<script"), 2)
 
@@ -433,7 +441,10 @@ class ThePage(unittest.TestCase):
             with self.subTest(page=s.key):
                 for part in ('<html lang="en-US">', '<meta charset="utf-8">', "<title>%s</title>" % html.escape(s.title), '<meta name="description" content="%s">' % html.escape(s.description), "color-scheme:light dark;"):
                     self.assertIn(part, text)
-                self.assertEqual(sorted(re.findall(r'<symbol id="i-([a-z]+)"', text)), sorted(s.icons))
+                self.assertEqual(sorted(re.findall(r'<symbol id="i-([a-z]+)"', text)), sorted({"check", "copy", "down", "find", "x", *s.icons}))
+                self.assertIn('<h1 class="pg__t">%s</h1>' % html.escape(s.name), text)
+                self.assertIn('data-pages="%s"' % " ".join(pages.SECTIONS), text)
+                self.assertNotRegex(re.sub(r"<script.*", "", text.split("<body>")[1], flags=re.S), r"(?i)\blive\b|\bexact|real time")
                 self.assertNotRegex(text, r"(?i)[\\/]users[\\/]|appdata")
 
     def test_the_data_cannot_end_its_element(self):
@@ -443,6 +454,28 @@ class ThePage(unittest.TestCase):
                 self.assertNotIn("<", data)
                 self.assertEqual(json.loads(data), pages.data_of(s))
         self.assertEqual(pages.as_json({"a": "</script>"}), '{"a":"\\u003c/script>"}')
+
+
+class Foot(unittest.TestCase):
+    NOTICE = ("This is an unofficial fansite. It is not affiliated with, endorsed by or supported by Cloud Imperium Games or Roberts Space Industries. "
+              "Star Citizen is a trademark of Cloud Imperium Games; the game's names, texts and figures are theirs.")
+
+    def words(self, page):
+        foot = re.search(r'<footer class="ft">(.*?)</footer>', page, re.S)[1]
+        return [html.unescape(re.sub(r"<[^>]+>", "", p)) for p in re.findall(r"<p[^>]*>(.*?)</p>", foot)]
+
+    def test_an_invented_ones_in_its_order(self):
+        self.assertEqual(self.words(invented(NOTES='("One & two.", "Three.")')), [
+            "Worked out for Alpha 5.0, build 5.0.1.2 (3). If your launcher shows a newer build, a moon may be missing.", "One & two.", "Three.",
+            "This page sends nothing. What it keeps stays on your device.", "Names: nobody", "The source of this page", self.NOTICE])
+
+    def test_every_pages(self):
+        for name, s in pages.SECTIONS.items():
+            with self.subTest(page=name):
+                build, words = pages.data_of(s)["build"], self.words(pages.render(s))
+                self.assertEqual(words[0], "Worked out for Alpha %s, build %s (%s). If your launcher shows a newer build, %s." % (re.match(r"\d+\.\d+", build["version"])[0], build["version"], build["change"], s.old))
+                self.assertEqual(words[-1], self.NOTICE)
+                self.assertIn("This page sends nothing. What it keeps stays on your device.", words)
 
 
 class Docs(unittest.TestCase):

@@ -1,5 +1,5 @@
-"""The pages that stand alone, on the service (plan T1160 stage B): `/daylight`, and `/ores` and
-`/blueprints` by the same table, is the file made by
+"""The pages that stand alone, on the service (plan T1160 stage B): `/daylight`, and `/ores`,
+`/blueprints` and `/contracts` by the same table, is the file made by
 `tools/pages.py`, byte for byte, behind every check `/` has, with no token in it and a policy of its
 own. The page here is an invented file in a folder of the test's own; what the real one holds is
 `tools/test_pages.py`'s.
@@ -172,14 +172,15 @@ class OtherAddresses(PagesCase):
             self.assertEqual((status, body), (404, b'{"error":"not found"}'), path)
 
     def test_the_table(self):
-        self.assertEqual(server.PAGES, {"/" + n: n + "/index.html" for n in ("daylight", "ores", "blueprints")})
-        self.assertEqual(self.srv.pages, {a: n + "/index.html" for n in ("daylight", "ores", "blueprints") for a in ("/" + n, "/" + n + "/")})
+        names = ("daylight", "ores", "blueprints", "contracts")
+        self.assertEqual(server.PAGES, {"/" + n: n + "/index.html" for n in names})
+        self.assertEqual(self.srv.pages, {a: n + "/index.html" for n in names for a in ("/" + n, "/" + n + "/")})
         self.assertEqual(Server(h.free_port(), TOKEN).pages_dir, config.REPO_ROOT / "docs")
         for path in self.srv.pages:
             self.assertNotIn(path, self.srv.files)
 
     def test_every_page_of_the_table_is_its_own_file_and_one_not_built_is_a_404(self):
-        for name in ("ores", "blueprints"):
+        for name in ("ores", "blueprints", "contracts"):
             for path in ("/" + name, "/" + name + "/"):
                 self.assertEqual((self.get(path)[0], self.get(path)[2]), (404, b'{"error":"not found"}'), path)
             (self.docs / name).mkdir()

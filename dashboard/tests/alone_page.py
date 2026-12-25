@@ -26,12 +26,14 @@ sys.path.insert(0, str(lib.DASHBOARD.parent / "tools"))
 import pages  # noqa: E402
 
 SIZES = ((320, 640), (390, 844), (844, 390), (960, 1040), (1080, 1920), (1280, 900), (1920, 1080))
+PHONES = SIZES[:3]                              # alone.css's phone; the next two are portrait, the last two landscape
 WATCH = r"""
 (() => {
   const real = Date.now.bind(Date), err = window.__errs = [];
   window.__at = %s;
   Date.now = () => (window.__at === null ? real() : window.__at);
-  addEventListener("error", (e) => err.push("error: " + e.message));
+  // not a fault: an observer's answer changed a size in the same frame, and the browser tells it in the next one
+  addEventListener("error", (e) => { if (!/^ResizeObserver loop/.test(e.message)) err.push("error: " + e.message); });
   addEventListener("securitypolicyviolation", (e) => err.push("policy: " + e.effectiveDirective));
   for (const k of ["warn", "error"]) { const f = console[k]; console[k] = (...a) => { err.push(k + ": " + a.map(String).join(" ")); f.apply(console, a); }; }
 })();

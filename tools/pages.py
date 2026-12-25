@@ -359,9 +359,32 @@ def words_of(pieces):
 
 # ---------------------------------------------------------------- the page
 
+REPO = "https://github.com/bshehram/starcitizen-moza-hotas"
+NOTICE = ("This is an unofficial fansite. It is not affiliated with, endorsed by or supported by Cloud Imperium Games or Roberts Space "
+          "Industries. Star Citizen is a trademark of Cloud Imperium Games; the game's names, texts and figures are theirs.")
+ICONS = ("check", "down", "find", "x")                       # the frame's own, beside a section's, and one the dashboard has not
+COPY = '<symbol id="i-copy" viewBox="0 0 24 24"><path d="M8.5 8.5h11v12h-11zM15.5 8.5v-5h-11v12h4"/></symbol>'
+
+
+def link(words, to):
+    return '<a href="%s" rel="noopener noreferrer">%s</a>' % (html.escape(to), html.escape(words))
+
+
+def foot(section, build):
+    """What a page was worked out for, what it does with the visitor's, whose its facts are, and whose the game is."""
+    line = lambda cls, inner: "<p%s>%s</p>" % (' class="%s"' % cls if cls else "", inner)
+    alpha = ".".join(build["version"].split(".")[:2])
+    return '<footer class="ft">%s</footer>' % "".join(
+        [line("ft__b", html.escape("Worked out for Alpha %s, build %s (%s). If your launcher shows a newer build, %s." % (alpha, build["version"], build["change"], section.old)))]
+        + [line("", html.escape(note)) for note in section.notes]
+        + [line("", "This page sends nothing. What it keeps stays on your device.")]
+        + [line("ft__l", html.escape(what) + ": " + link(whose, where)) for what, whose, where in section.credits]
+        + [line("ft__l", link("The source of this page", REPO)), line("ft__n", html.escape(NOTICE, quote=False))])
+
+
 def sprite_of(index, icons):
-    out = []
-    for name in icons:
+    out = [COPY]
+    for name in sorted({*ICONS, *icons} - {"copy"}):
         m = re.search(r'<symbol id="i-%s".*?</symbol>' % re.escape(name), index, re.S)
         if not m:
             raise Refused("dashboard/web/index.html: no icon %s in the sprite" % name)
@@ -400,9 +423,11 @@ def render(section, extra=""):
         if bad:
             raise Refused("the page's %s may not hold %s" % (what, ", ".join(bad)))
     icon = re.search(r'<link rel="icon"[^>]*href="data:[^>]*>', index)
+    data = data_of(section)
     return string.Template(read(ALONE / "page.html")).substitute(
         policy=policy(script, style), title=html.escape(section.title), description=html.escape(section.description), name=section.key,
-        icon=icon[0] if icon else "", style=style, sprite=sprite_of(index, section.icons), data=as_json(data_of(section)), script=script)
+        head=html.escape(section.name), others=html.escape(", ".join(s.name for k, s in SECTIONS.items() if k != section.key)), pages=" ".join(SECTIONS),
+        icon=icon[0] if icon else "", style=style, sprite=sprite_of(index, section.icons), foot=foot(section, data["build"]), data=as_json(data), script=script)
 
 
 def _scdash():

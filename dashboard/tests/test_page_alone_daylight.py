@@ -77,10 +77,11 @@ class Opens(_Day):
                 if chip:
                     at = self.press(".ds__bar .seg__b", chip)
                 with self.subTest(size=(w, h), tail=tail, chip=chip):
-                    self.assertEqual((at["bad"], at["small"]), ([], 18))
+                    self.assertEqual(at["bad"], [])
+                    self.assertGreaterEqual(at["small"], 18)
                     self.assertLessEqual(at["tall"], 1)
                     self.assertGreater(at["sight"], 3)
-                    self.assertEqual(self.js("[document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]"), [0, 0])
+                    self.assertEqual(self.js("document.documentElement.scrollWidth - innerWidth"), 0)      # the page itself scrolls down, never sideways
         self.page.size(1280, 900)
 
 

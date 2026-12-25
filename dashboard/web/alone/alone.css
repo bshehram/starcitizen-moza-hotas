@@ -1,3 +1,125 @@
-/* The frame of a page that stands alone (tools/pages.py puts it after the parts; a section's own rules follow): what the dashboard's own frame gives a view. */
-.view { container: view / size; height: 100vh; height: 100dvh; padding: 16px; }
-.v { display: flex; flex-direction: column; }
+/* The frame of a page that stands alone (tools/pages.py puts it after the parts and the colors; a section's own rules follow):
+   the page's head, its foot, the bar, the sizes of its letters. The look is T1163's design. The window decides, no switch:
+   phone      up to 859 px wide, or up to 496 px high (a phone on its side)
+   portrait   from 860 px wide, and everything that is not one of the others (960x1040, 1080x1920): one column
+              tall, a portrait from 960 px wide and 1400 px high (1080x1920): the same in larger letters
+   landscape  from 1200 px wide and at least 6:5: what is picked on the left, the list on the right; from 1792 px the left is wider
+   In em, so that a visitor's larger letters move the page to the layout that has room for them. alone.layout() in host.js asks
+   the same three. The page itself scrolls, at every size, and no container is named "view": the dashboard's own width rules
+   stay out. --edge: the page's side; --stick: how much stands still at the top; --ax-h, --hh-h: Daylight's hours and the head
+   of a group, which stay under it. */
+
+/* ---- every size */
+:root {
+  --f-ui: Bahnschrift, system-ui, "Segoe UI", Roboto, sans-serif;      /* without "DIN Alternate": a phone of Apple's has it in bold alone */
+  --t-cap: 1.125rem; --t-s: 1.125rem; --t-m: 1.3125rem; --t-l: 1.625rem; --t-xl: 2rem; --t-2xl: 2.75rem;
+  --edge: 16px; --stick: 0px; --ax-h: 1.875rem; --hh-h: 2.125rem;
+  --edge-l: max(var(--edge), env(safe-area-inset-left)); --edge-r: max(var(--edge), env(safe-area-inset-right));      /* beside a phone's camera */
+}
+html { font-size: 100%; scroll-padding-top: var(--stick); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }      /* host.js reads --stick from here, in px */
+html, body { height: auto; overflow: visible; }
+body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; -webkit-tap-highlight-color: transparent; }
+.view { flex: 1 0 auto; min-width: 0; padding: 0 var(--edge-r) 0 var(--edge-l); }
+.v { display: flex; flex-direction: column; min-width: 0; }
+a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+:is(a, .copy, .bar__at, .bar__x):focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+::selection { background: var(--c-accent); color: var(--c-bg); }
+
+/* the page's head */
+.pg { flex: none; display: flex; align-items: center; gap: var(--s-3); min-height: 40px; padding: 0 calc(var(--edge-r) + var(--s-5)) 0 calc(var(--edge-l) + var(--s-5)); }
+.pg__t { font: 600 var(--t-m)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .02em; }
+.pg__of { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.pg__more { display: flex; align-items: center; min-height: 40px; margin: 0 -8px 0 auto; padding: 0 8px; font-size: var(--t-s); font-stretch: var(--w-semi); text-decoration: none; }
+.pg__more::after { content: ""; width: .45em; height: .45em; margin-left: .5em; border: solid currentColor; border-width: 1.75px 1.75px 0 0; transform: rotate(45deg); }
+.pg__more:hover { text-decoration: underline; }
+.pg__no { padding: var(--s-5) calc(var(--edge-l) + var(--s-5)); }
+
+/* the foot */
+.ft { flex: none; display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); padding: var(--s-4) calc(var(--edge-r) + var(--s-5)) var(--s-5) calc(var(--edge-l) + var(--s-5));
+      color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.35; }
+.ft__b, .ft__n { flex: 1 0 100%; max-width: 62em; }
+.ft__b { color: var(--c-text-2); }
+
+/* the bar (alone.bar): the search, and what can be picked, always open but on a phone. The search stands at the end of the
+   panel's first line, which runs beside it; the lines under it have the whole width */
+.bar { --fill: var(--c-pane); flex: none; display: block; padding: var(--s-1) var(--s-5) var(--s-2); }
+.bar::after { content: ""; display: block; clear: both; }
+.bar .bar__find { float: right; width: 21rem; height: 44px; min-width: 0; margin-left: var(--s-3); padding: 0 var(--s-3); }
+.bar__find input { flex: 1 1 auto; width: 100%; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; background: none; color: var(--c-text); font: 400 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
+.bar__find input::placeholder { color: var(--c-text-3); opacity: 1; }
+.bar__x { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 42px; margin: 0 calc(-1 * var(--s-3)) 0 0; padding: 0; border: 0; background: none; color: var(--c-text-3); cursor: pointer; }
+.bar__x:hover { color: var(--c-text); }
+.bar__panel { min-width: 0; }
+.bar__at { display: none; }                                            /* the picker's button: a phone's alone */
+
+/* the copy button (alone.copy): what it says stands in its own box, so nothing moves. Where it stands is the section's to say */
+.copy { display: flex; align-items: center; gap: var(--s-2); width: max-content; min-width: 44px; height: 44px; margin: 0; padding: 0 11px; border: 0; background: none; color: var(--c-text-3); cursor: pointer;
+        font: 500 var(--t-s)/1.1 var(--f-ui); font-stretch: var(--w-semi); white-space: nowrap; }
+.copy .i { font-size: 22px; stroke-width: 1.6; }
+.copy:is(:hover, .is-done, .is-not) { color: var(--c-text); }
+.copy.is-done .i { color: var(--c-ok); stroke-width: 2.4; }
+.copy.is-not .i { color: var(--c-warn); }
+
+/* ---- a tall screen, read from a seat away: the dashboard's own sizes for a portrait over 1400 px high */
+@media (min-width: 60em) and (min-height: 87.5em) and (max-aspect-ratio: 6/5) {
+  :root { --t-cap: 1.25rem; --t-s: 1.3125rem; --t-m: 1.5rem; --t-l: 1.875rem; --t-xl: 2.375rem; --t-2xl: 3.25rem; --ax-h: 2.125rem; --hh-h: 2.375rem; }
+  .pg { min-height: 48px; }
+}
+
+/* ---- landscape: the bar stands in the narrow left column, the search over what can be picked; from 112em as in portrait */
+@media (min-width: 75em) and (min-height: 31.01em) and (min-aspect-ratio: 6/5) and (max-width: 111.99em) {
+  .bar .bar__find { float: none; width: 100%; margin: 0; }
+}
+@media (min-width: 112em) and (min-height: 31.01em) and (min-aspect-ratio: 6/5) { .bar .bar__find { width: 20.5rem; } }
+/* a wide window with room under the left column, 55rem of it: the foot stands there, seen without a scroll */
+@media (min-width: 112em) and (min-height: 56em) and (min-aspect-ratio: 6/5) {
+  body:not(.is-front) > .ft { position: fixed; left: 0; bottom: 0; width: calc(var(--edge-l) + 55rem); padding-right: var(--s-5); }
+}
+
+/* ---- phone */
+@media (max-width: 53.74em), (max-height: 31em) {
+  :root { --t-cap: .875rem; --t-s: .9375rem; --t-m: 1.0625rem; --t-l: 1.25rem; --t-xl: 1.375rem; --t-2xl: 1.875rem; --s-5: 14px; --edge: 8px; --stick: 3.75rem; --ax-h: 1.625rem; }
+  .pg, .pg__more { min-height: 44px; }
+  .pg { flex-wrap: wrap; row-gap: 0; }
+  .pbtn { min-height: 44px; }
+
+  /* what is picked and the search, always there; what can be picked opens under them, in the page's flow */
+  .bar { position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--s-2); min-height: var(--stick); padding: 8px var(--s-2); }
+  .bar::after { content: none; }
+  .bar.is-open { position: relative; padding-bottom: var(--s-3); }
+  .bar__at { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-width: 7.25rem; max-width: 45vw; min-height: 44px; margin: 0; padding: 0 8px 0 12px; border: var(--hair-2); border-radius: 0; box-shadow: inset 0 -3px 0 var(--c-accent); background: var(--c-bg); color: var(--c-text); cursor: pointer;
+             font: 600 var(--t-m)/1.1 var(--f-ui); font-stretch: var(--w-semi); text-align: left; }
+  .bar__atn { min-width: 0; overflow-wrap: anywhere; }
+  .bar__at .i { font-size: 20px; color: var(--c-text-2); }
+  .bar__at.is-off { color: var(--c-text-2); box-shadow: none; }
+  .is-open > .bar__at .i { transform: rotate(180deg); }
+  .bar .bar__find { float: none; width: auto; height: auto; min-height: 44px; margin: 0; padding: 0 10px; gap: var(--s-2); }
+  .bar__find input { min-height: 42px; font-size: max(16px, var(--t-m)); }      /* under 16 px a phone of Apple's zooms the page in */
+  .bar__x { min-height: 44px; margin: -1px -11px -1px 0; }
+  .bar__panel { grid-column: 1 / -1; }
+  .bar:not(.is-open) > .bar__panel { display: none; }
+
+  .copy { flex-direction: column; justify-content: center; gap: 1px; width: 56px; padding: 0; font-size: .875rem; line-height: 1; white-space: normal; text-align: center; }
+  .copy:is(.is-done, .is-not) .i { font-size: 20px; }
+  .copy.is-not .i { display: none; }
+  .copy.is-not { line-height: 1.15; }
+
+  .ft { flex-direction: column; gap: var(--s-3); padding-top: var(--s-5); padding-bottom: max(var(--s-6), env(safe-area-inset-bottom)); font-size: .875rem; }
+  .ft__b, .ft__n { flex: none; }
+  .ft__l { display: flex; align-items: center; gap: 0 .35em; flex-wrap: wrap; min-height: 44px; margin: -10px 0; }
+  .ft__l a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+/* a phone on its side: every line above the list gives a little */
+@media (max-height: 31em) {
+  :root { --stick: 3.25rem; }
+  .pg { min-height: 36px; }
+  .pg__more { margin-block: -4px; }
+  .bar { padding-block: 4px; }
+}
+/* letters twice as large on a phone: the bar on two lines, nothing stays at the top */
+@media (max-width: 20em) {
+  :root { --stick: 0px; }
+  .bar { position: relative; grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
+  .bar__at { max-width: none; }
+  .pg__of { display: none; }
+}

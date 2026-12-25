@@ -974,7 +974,7 @@ class PageCommand(unittest.TestCase):
     def listed(self, now):
         """The list: the page of these tests, then the table's others, which this folder has not."""
         want = ["daylight", "  Dashboard   " + self.web, "  File        " + self.file.as_uri(), "  Opens now   " + now]
-        for name in ("ores", "blueprints"):
+        for name in ("ores", "blueprints", "contracts"):
             want += [name, "  Dashboard   " + self.web.replace("daylight", name),
                      "  File        " + self.file.as_uri().replace("daylight", name), "  Opens now   nothing: " + self.NOT_BUILT]
         self.assertEqual(self.page(), (0, want))
@@ -1019,8 +1019,8 @@ class PageCommand(unittest.TestCase):
         self.assertEqual(self.opened, [self.file.as_uri()] * 2)
 
     def test_an_unknown_name(self):
-        for name in ("contracts", "Daylight", "/daylight", "daylight/", "", ".."):
-            self.assertEqual(self.page(name), (2, ["There is no page called %r. The pages: daylight, ores, blueprints." % name]))
+        for name in ("guild", "Daylight", "/daylight", "daylight/", "", ".."):
+            self.assertEqual(self.page(name), (2, ["There is no page called %r. The pages: daylight, ores, blueprints, contracts." % name]))
         self.assertEqual(self.opened, [])
 
     def test_a_page_not_built(self):
