@@ -179,7 +179,7 @@ SETTINGS = (
     ("SCBOT_LEAD_COMPACT_MIN", 65, "a lead's automatic compaction under this is said as early"),
     ("SCBOT_CREW_COMPACT_BLOCK", 60, "a sub-agent's automatic compaction under this is blocked"),
     ("SCBOT_CREW_LIMIT", 45, "percent at which a sub-agent is at its cap"),
-    ("SCBOT_CREW_MAX", 8, "sub-agents running at once per session"),
+    ("SCBOT_CREW_MAX", 12, "sub-agents running at once per session"),
     ("SCBOT_REPORT_MAX_CHARS", 6000, "longest final report from a crew role"),
     ("SCBOT_FORK_MAX", 40, "a fork is refused from this percent of the lead's context"),
     ("SCBOT_SILENT_MINUTES", 30, "a sub-agent silent this long no longer counts as running"),

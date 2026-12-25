@@ -1,7 +1,7 @@
 # `prompts/` — working notes for Claude
 
 The prompts and settings sources behind the SCBOT crew: one lead session that is compacted near 75
-percent and carries on from its state file, up to eight sub-agents, and a line on every crew
+percent and carries on from its state file, up to twelve sub-agents, and a line on every crew
 member's context. The user's own guide is [`SCBOT-README.md`](SCBOT-README.md); it
 has the design, the table of what enforces each limit, and the install steps. This file is for
 whoever edits the folder, and for any lead or crew member building in this repo: *How a crew build
@@ -57,7 +57,7 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   the lead's lines in closing mode (60, 80, 90: heads-up, pending closing, and reading closed at
   the line + 10, its hard closing), the
   crew's three steps (25 plan the rest to fit, 40 its pending closing and wrap up, 45 only the
-  handoff note and the report, never past 50), a fork refused from 40, eight running at once,
+  handoff note and the report, never past 50), a fork refused from 40, twelve running at once,
   and 6,000 characters for a crew member's report. They apply to all four crew types alike.
   They are defaults in `tools/scbot.py`, and they are stated in the four role prompts, the four
   definition bodies, `../SCBOT.md` (*Running a crew*, *Context budget*), `SCBOT-DASHBOARD.md`
@@ -65,8 +65,8 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   as `autoCompactWindow` and as `CLAUDE_CODE_AUTO_COMPACT_WINDOW`.
   The crew's three steps are worded the same in all nine prompt files (the role prompts and the
   definition bodies speak to "you", `../SCBOT.md` of "a crew member"): keep them so. The
-  settings fragment carries the eight a second time, as `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`. Running at once: 6 until 2026-12-04; 8 since, the
-  user's choice. The lines: crew 80 / lead 90 (reading closed at 96, the line + 6) until
+  settings fragment carries the twelve a second time, as `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`. Running at once: 6 until 2026-12-04; 8 until
+  2026-12-25; 12 since, each the user's choice. The lines: crew 80 / lead 90 (reading closed at 96, the line + 6) until
   2026-12-04; crew 45 (never past 50) / lead 65 (reading closed at 75, the line + 10) from
   then; lead 80 (reading closed at 90) since 2026-12-06, the crew's unchanged, the user's
   choice. On 2026-12-09 the user chose compaction for the lead instead of a close at a line

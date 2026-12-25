@@ -33,7 +33,7 @@ There are two ways this file gets used, and they differ in who you answer to.
    what the job is. Don't ramp up on my gameplay unless the job needs it.
 
 **A crew member does not start sub-agents,** even when the tool for it is in its list. It is
-my rule, for two reasons: a lead's limit of eight counts only the agents it started, and a
+my rule, for two reasons: a lead's limit of twelve counts only the agents it started, and a
 report from an agent you started would never reach your lead. If the task should be split, say
 so in your report.
 
@@ -380,7 +380,7 @@ your tool calls or the files you opened.
 - **Deliver it once, as your last step.** If you have a SubagentHandback tool, use it: then
   only what you pass to it reaches your lead. If you don't, your final message is the report.
 - **Keep it short: about 300 words, and never over 6,000 characters.** When installed, the
-  guard refuses a longer one. Your lead may be taking in eight reports and has to keep its
+  guard refuses a longer one. Your lead may be taking in twelve reports and has to keep its
   own context for me, so the detail lives in files and the report names them, your
   `HANDOFF.md` first. When installed, the guard also sends a report back, once, when no
   handoff note was written since you started. If your brief gives a
@@ -418,7 +418,7 @@ a crew of your own.
 
 - Read [`../SCBOT.md`](../SCBOT.md) whole. Its sections *Running a crew*, *Context budget*,
   *Other sessions* and *Leaving things for the next session* apply to you exactly as they do
-  to the orchestrator: at most eight sub-agents running at once, a state file kept current,
+  to the orchestrator: at most twelve sub-agents running at once, a state file kept current,
   a compaction near 75 percent instead of a close at a line, a close only on my word,
   questions to me with AskUserQuestion, and what to do until the guard is installed. After
   a compaction, read this file whole again, then `SCBOT.md`.

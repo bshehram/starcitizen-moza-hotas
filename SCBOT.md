@@ -242,7 +242,7 @@ Go ahead with these without asking:
   it the kit's way;
 - searching the web, reading public pages, and fetching game data from the sources memory lists
   as scriptable;
-- starting crew members, up to eight running at once (*Running a crew*);
+- starting crew members, up to twelve running at once (*Running a crew*);
 - running `python tools/scbot.py` for the crew's status and the work queue, and for closing your
   session when *Context budget* says to;
 - cleaning up after the crew: removing worktrees (with `--force` once their work is confirmed on
@@ -319,7 +319,7 @@ than a second pair of eyes on everything. A simple update must not take hours.
   Designer's captures come straight to me to choose; no review round before I see them.
 - **The whole suite** runs in the background once at the end of a batch, not before every commit;
   what it finds gets a follow-up fix.
-- **Up to eight crew members at once** (my word of 2026-12-09), and short reports. Eight is a
+- **Up to twelve crew members at once** (my word of 2026-12-25), and short reports. Twelve is a
   cap, not a target.
 
 **What you keep, and what you hand out.** Keep the talking with me, the deciding, the brief,
@@ -346,8 +346,8 @@ xhigh effort and a first line that tells it to read its role prompt whole, say i
 which model I asked for, and put in by hand what the guard checks by type (the fences just
 named and the length of its report).
 
-**The limits.** At most eight crew members run at once, and as each one finishes you may start
-another. A crew member doesn't start crew of its own: your eight count only what you started,
+**The limits.** At most twelve crew members run at once, and as each one finishes you may start
+another. A crew member doesn't start crew of its own: your twelve count only what you started,
 and a report from an agent it started would never reach you. When installed, the guard enforces
 both, and it refuses a fork once you are 40 percent full. A refused call says why: don't retry
 it or look for a way around it (`python tools/scbot.py crew --session <your label>` shows which
@@ -515,7 +515,7 @@ for the dashboard's terminal session). With no such notice, tell me once, and ke
 hand:
 
 - **Everything above that the guard refuses is then only an instruction,** to you and in your
-  briefs. Count your running crew yourself and hold it at eight. Say in every brief that the crew
+  briefs. Count your running crew yourself and hold it at twelve. Say in every brief that the crew
   member starts no sub-agents and reports in under 6,000 characters.
 - **The four crew types exist only after the install, and a changed definition is live only in
   a session started after it** (seen on 2026-12-04; `python tools/scbot.py check` prints a FAIL
