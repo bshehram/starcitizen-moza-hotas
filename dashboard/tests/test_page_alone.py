@@ -107,7 +107,7 @@ del _Every                                     # a base class, not a test
 
 class _Moons(A.Page):
     """The invented section of these tests: a bar with moons to pick from and 60 places, each with a copy button."""
-    SCRIPT = r"""
+    CODE = r"""
   const log = [], bar = alone.bar({ pick: "Pick a moon", find: "Find a moon", query: (q) => { log.push(q); draw(q); } }), list = h("div", "mx__list"), head = h("h2", "mx__h", "");
   function draw(q) {
     bar.at(head.textContent, !!q);
@@ -126,7 +126,7 @@ class _Moons(A.Page):
         d = tempfile.TemporaryDirectory()
         cls.addClassCleanup(d.cleanup)
         cls.file = Path(d.name).resolve() / "index.html"
-        cls.file.write_bytes(P.invented(cls.SCRIPT, cls.STYLE).encode("utf-8"))
+        cls.file.write_bytes(P.invented(cls.CODE, cls.STYLE).encode("utf-8"))
         super().setUpClass()
 
     def key(self, key):

@@ -212,7 +212,8 @@ PINNED = ("now", "travel-plan", "combat", "mining", "salvage", "cargo", "mission
 # them again (`EP3_PINS=<file>`), after looking at why they moved; one that only touches `free` never does. Mining's four
 # were made again in T1075: the ore table gained Nyx I (T1067), which the cards' best spots list; the page drew them the
 # same at fb5fd39 and after T1074 and T1075; and once more for the cards' MODULES line (T1073, PG-36): with the
-# mining.json of before it the page still draws the pins of T1075
+# mining.json of before it the page still draws the pins of T1075. Cargo's four were made again on Dec 25: with Rig
+# controls on Hide its "At a stop" line goes too (26a285d, ST-11), and only those four moved with that commit
 PINS = {
     "now_P-off": "ae525bede4fc32db", "now_P-on": "8381bff1f797f36f",
     "now_L-off": "8381bff1f797f36f", "now_L-on": "8381bff1f797f36f",
@@ -224,8 +225,8 @@ PINS = {
     "mining_L-off": "fd8b82bac2e826d6", "mining_L-on": "1d7ad314ef47ee43",
     "salvage_P-off": "749c903e091a719d", "salvage_P-on": "749c903e091a719d",
     "salvage_L-off": "749c903e091a719d", "salvage_L-on": "749c903e091a719d",
-    "cargo_P-off": "e44bdf8dd7f79429", "cargo_P-on": "7c288ec27f98a544",
-    "cargo_L-off": "013187314f774ef5", "cargo_L-on": "013187314f774ef5",
+    "cargo_P-off": "61988ad4867b05ad", "cargo_P-on": "57eacb5ae73c7c50",
+    "cargo_L-off": "57eacb5ae73c7c50", "cargo_L-on": "d4840541b261726f",
     "mission_P-off": "eb6e2a632a079e45", "mission_P-on": "4f1d590b8943957d",
     "mission_L-off": "fef99bbb3cc670d6", "mission_L-on": "4f1d590b8943957d",
 }
