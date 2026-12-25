@@ -368,8 +368,12 @@ def words_of(pieces):
 REPO = "https://github.com/bshehram/starcitizen-moza-hotas"
 NOTICE = ("This is an unofficial fansite. It is not affiliated with, endorsed by or supported by Cloud Imperium Games or Roberts Space "
           "Industries. Star Citizen is a trademark of Cloud Imperium Games; the game's names, texts and figures are theirs.")
-ICONS = ("check", "down", "find", "x")                       # the frame's own, beside a section's, and one the dashboard has not
-COPY = '<symbol id="i-copy" viewBox="0 0 24 24"><path d="M8.5 8.5h11v12h-11zM15.5 8.5v-5h-11v12h4"/></symbol>'
+ICONS = ("check", "copy", "down", "find", "x")               # the frame's own, beside a section's
+DRAWN = {                                                       # those the dashboard has not: a sheet over another; a blueprint, a part with its measure; more than one player
+    "copy": '<path d="M8.5 8.5h11v12h-11zM15.5 8.5v-5h-11v12h4"/>',
+    "bp": '<path d="M2.5 4.5h19v15h-19Z"/><path d="M6.5 15.8V8.2h6.2v7.6Z"/><path d="M17 8.2v7.6M15.6 8.2h2.8M15.6 15.8h2.8"/>',
+    "crew": '<circle cx="8.6" cy="7.6" r="3.3"/><path d="M2.4 20.5c0-4.6 2.4-7 6.2-7s6.2 2.4 6.2 7"/><path d="M15 4.6a3.3 3.3 0 0 1 0 6"/><path d="M17.4 13.9c2.8.7 4.2 3 4.2 6.6"/>',
+}
 
 
 def link(words, to):
@@ -392,8 +396,11 @@ def foot(section, build):
 
 
 def sprite_of(index, icons):
-    out = [COPY]
-    for name in sorted({*ICONS, *icons} - {"copy"}):
+    out = []
+    for name in sorted({*ICONS, *icons}):
+        if name in DRAWN:
+            out.append('<symbol id="i-%s" viewBox="0 0 24 24">%s</symbol>' % (name, DRAWN[name]))
+            continue
         m = re.search(r'<symbol id="i-%s".*?</symbol>' % re.escape(name), index, re.S)
         if not m:
             raise Refused("dashboard/web/index.html: no icon %s in the sprite" % name)

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en-US">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ABOaK41bYIZc+hhqxXmgbqQ3wMHH5NFzrCIiEECP0k4='; style-src 'sha256-mMwXzwvJFC38/+UyjaxGg9DtGcZ993QCIqv/dKrfolQ='; img-src 'self' data:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ABOaK41bYIZc+hhqxXmgbqQ3wMHH5NFzrCIiEECP0k4='; style-src 'sha256-pemm69ya107SMynK70WJX0NaBViM1beKYAArG6k4Nrc='; img-src 'self' data:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta charset="utf-8">
 <!-- Written by tools/pages.py out of dashboard/web: change it there, then run "python tools/pages.py build". -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -429,6 +429,7 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
   :root { --stick: 0px; }
   .bar { position: relative; grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
   .bar__at { max-width: none; }
+  .pg__more { margin-block: 0; }                                       /* such a phone is under 31em high too: on a line of its own the link lay over the name */
 }
 /* The ores on a page of their own (tools/pages.py puts this last, after the dashboard's own rules for the ore table and the
    frame, alone.css, whose sizes and layouts hold here). The look is T1164's design. The lines are the ore table's (.orow), the
@@ -684,8 +685,8 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
 </style>
 </head>
 <body>
-<svg class="sprite" width="0" height="0" aria-hidden="true"><symbol id="i-copy" viewBox="0 0 24 24"><path d="M8.5 8.5h11v12h-11zM15.5 8.5v-5h-11v12h4"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5.5 9 6.5 6.5L18.5 9"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5.5 5.5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol></svg>
-<header class="pg"><h1 class="pg__t">Ores</h1><p class="pg__of">Star Citizen</p><a class="pg__more" id="more-pages" href="../" title="Daylight, Blueprints" data-page="ores" data-pages="daylight ores blueprints">More pages</a></header>
+<svg class="sprite" width="0" height="0" aria-hidden="true"><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><path d="M8.5 8.5h11v12h-11zM15.5 8.5v-5h-11v12h4"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5.5 9 6.5 6.5L18.5 9"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5.5 5.5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol></svg>
+<header class="pg"><h1 class="pg__t">Ores</h1><p class="pg__of">Star Citizen</p><a class="pg__more" id="more-pages" href="../" title="Daylight, Blueprints, Contracts" data-page="ores" data-pages="daylight ores blueprints contracts">More pages</a></header>
 <main class="view" id="view"><div class="v v--ores" id="view-host"></div></main>
 <noscript><p class="pg__no">This page works everything out in your browser, so it needs JavaScript.</p></noscript>
 <footer class="ft"><p class="ft__b">Worked out for Alpha 5.0, build 5.0.205.51942 (13486822). If your launcher shows a newer build, ores and odds may have changed until this page is updated.</p><p>This page sends nothing. What it keeps stays on your device.</p><p class="ft__l">Refinery yields: <a href="https://uexcorp.space" rel="noopener noreferrer">players&#x27; reports at UEX</a></p><p class="ft__l"><a href="https://github.com/bshehram/starcitizen-moza-hotas" rel="noopener noreferrer">The source of this page</a></p><p class="ft__n">This is an unofficial fansite. It is not affiliated with, endorsed by or supported by Cloud Imperium Games or Roberts Space Industries. Star Citizen is a trademark of Cloud Imperium Games; the game's names, texts and figures are theirs.</p></footer>

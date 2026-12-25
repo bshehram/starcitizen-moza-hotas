@@ -135,4 +135,5 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
   :root { --stick: 0px; }
   .bar { position: relative; grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
   .bar__at { max-width: none; }
+  .pg__more { margin-block: 0; }                                       /* such a phone is under 31em high too: on a line of its own the link lay over the name */
 }

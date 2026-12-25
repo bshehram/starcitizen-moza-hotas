@@ -326,8 +326,17 @@ class Made(unittest.TestCase):
 
     def test_a_style_of_its_own_is_not_needed_and_a_script_is(self):
         self.assertTrue(self.render().split("</style>")[0].endswith(pages.read(pages.ALONE / "alone.css")))
-        self.assertIn('<symbol id="i-copy"', self.render(ICONS='("copy",)'), "a section may name the frame's own icons too")
+        self.assertEqual(self.render(ICONS='("copy",)').count('<symbol id="i-copy"'), 1, "a section may name the frame's own icons too")
         self.refused("dashboard/web/alone/moons.js: there is no such file, and tools/alone/moons.py needs it", script=None)
+
+    def test_the_icons_the_dashboard_has_not(self):
+        """They are drawn in tools/pages.py: whole, asked for by name, and none that the dashboard has by now too."""
+        index = (pages.ROOT / "dashboard/web/index.html").read_text(encoding="utf-8")
+        page = self.render(ICONS='("bp", "crew", "warn")')
+        for name in pages.DRAWN:
+            self.assertRegex(page, r'<symbol id="i-%s" viewBox="0 0 24 24"><(path|circle) [^\n]*?/></symbol>' % name)
+            self.assertNotIn('id="i-%s"' % name, index)
+        self.assertNotIn('id="i-crew"', self.render(), "not on a page that does not name it")
 
     def test_a_word_in_its_script(self):
         self.refused("dashboard/web/alone/moons.js:2: the page's script may not hold fetch(", script="  f();\n  fetch(1);\n")

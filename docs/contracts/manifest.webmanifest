@@ -1,0 +1,25 @@
+{
+ "name": "Contracts · Star Citizen",
+ "short_name": "Contracts",
+ "description": "Type the title of a Star Citizen contract: whether one player can do it, who is hostile, the rank it asks, the standing and the blueprints it gives.",
+ "lang": "en-US",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#070A0F",
+ "theme_color": "#070A0F",
+ "icons": [
+  {
+   "src": "../icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any maskable"
+  },
+  {
+   "src": "../icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}
