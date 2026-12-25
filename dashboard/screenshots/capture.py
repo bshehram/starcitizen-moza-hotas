@@ -34,6 +34,7 @@ starts a service, a browser and, for one shot, the actions list's builder, which
 Windows only (Edge, the stand-in game); standard library and Pillow."""
 import argparse
 import json
+import re
 import shutil
 import struct
 import sys
@@ -57,6 +58,7 @@ GAME = "StarCitizen.exe"
 STREAM_ANNOUNCEMENT = b"GameTelemetryService]: 127.0.0.1:"
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 CHUNKS = (b"IHDR", b"PLTE", b"IDAT", b"IEND")
+BUILD_RE = re.compile(rb'\A([^\n]*BackupNameAttachment="[^\n]*?Build\()\d+\)')     # the first line's change number
 LEAD = 20.0                          # s: a scene's last log line is this long before the capture
 READY = "document.getElementById('view-host') && !document.getElementById('view-wait')"
 SETTLE = 1.2                         # s after the last step, before the screenshot (fades, the fit)
@@ -150,6 +152,15 @@ def screens_plan(spec, cut):
             raise SystemExit("plan.screens.json has no run %r" % spec["current_run"])
         plan["current_run"] = spec["current_run"]
     return plan
+
+
+def merge(into, more):
+    """`more`'s values put into the nested dict `into`, a key at a time."""
+    for k, v in more.items():
+        if isinstance(v, dict) and isinstance(into.get(k), dict):
+            merge(into[k], v)
+        else:
+            into[k] = v
 
 
 def without_stream(raw):
@@ -352,6 +363,31 @@ class Privacy:
 
 # ---------------------------------------------------------------------------- a scene
 
+def declare_5_0(stream):
+    """The staged stream's layout with the messages of 5.0 that the ship band reads and the tests' own
+    leaves out (names and numbers as scsdk/proto/sc/game/telemetry/v1/types.proto has them): the
+    master mode, the shields and the hull."""
+    import stream_lib as fake
+    from scdash import telemetry_layout as TL
+    line = json.loads(json.dumps(stream.schema.line))
+    pkg = line["schema"] + "."
+    name, values = fake._enum("VehicleMasterMode", "VEHICLE_MASTER_MODE_", ("UNSPECIFIED", "NAVIGATION", "SCM", "STEALTH"))
+    line["enums"][pkg + name] = values
+    messages = line["messages"]
+    messages[pkg + "VehicleShields"] = [fake.fdesc("level", 1, TL.T_FLOAT), fake.fdesc("faces", 2, TL.T_FLOAT, repeated=True)]
+    messages[pkg + "VehicleMasterModeState"] = [fake.fdesc("mode", 1, TL.T_ENUM, "VehicleMasterMode"),
+                                                fake.fdesc("spooled", 2, TL.T_BOOL)]
+    messages[pkg + "VehicleState"] += [fake.fdesc("shields", 10, TL.T_MESSAGE, "VehicleShields"),
+                                       fake.fdesc("health", 11, TL.T_FLOAT),
+                                       fake.fdesc("master_mode", 12, TL.T_MESSAGE, "VehicleMasterModeState")]
+    got = fake.SchemaLayout.from_line(line)
+    if got is None:
+        raise SystemExit("the staged stream's layout is not a layout")
+    got.line = line
+    stream.schema = got
+    stream.bridge.set(layout=line)
+
+
 def scene_class():
     import test_page_browser as T
     import test_service_helpers as H
@@ -416,6 +452,10 @@ class Shooter:
             return raw, until, game
         if kind == "sample":
             raw = (TESTS / "samples" / src["file"]).read_bytes()
+            if src.get("build"):                         # an invented log; a real session's build is never changed
+                raw, n = BUILD_RE.subn(lambda m: m.group(1) + src["build"].encode("ascii") + b")", raw, count=1)
+                if not n:
+                    raise ShotError("the sample's first line names no build")
             until = iso_ms(parse_time(src["until"])) if src.get("until") else None
             return raw, until, game
         raise ShotError("unknown source kind %r" % kind)
@@ -436,7 +476,9 @@ class Shooter:
             if not self.live:
                 raise ShotError("the actions list needs the game's LIVE folder (--live)")
             settings["live"] = str(self.live)
-        env = {}
+        # The trade desk is On, as it is by default: a fenced instance has one only with a script named. No shot
+        # presses its button, so the tests' stand-in named here is never run.
+        env = {"SCDASH_TEST_TRADE": str(TESTS / "tradedesk_standin.py")}
         terminal = False
         if shot.get("terminal"):
             terminal = "screen"
@@ -447,19 +489,21 @@ class Shooter:
             env.update(ffb.env)
         sc = self.Scene(raw, until=until, plan=plan, terminal=terminal, settings=settings, env=env,
                         stream=bool(shot.get("telemetry")), game=game, lead=LEAD)
+        if sc.stream is not None:
+            declare_5_0(sc.stream)
         page = None
         try:
             sc.start(actions="" if any(s["do"] == "actions" for s in steps) else "off")
             self.expect_state(sc, shot)
-            before = [T.EDIT] if any(s["do"] == "mode" for s in steps) else []
-            for s in steps:
-                if s["do"] == "mode":
-                    before.append("window.__edit = (p) => { if (p.board && p.board.readouts && p.board.readouts.ship)"
-                                  " p.board.readouts.ship.mode = {text: %s}; return p; };" % json.dumps(s["word"]))
             url = sc.url
             if terminal:
                 from scdash import service, windowkey
                 url += "#t=" + windowkey.write_ticket(service.PrivateFiles(sc.inst.data, None))
+            before = [T.EDIT] if any(s["do"] == "mode" for s in steps) else []
+            for s in steps:
+                if s["do"] == "mode":                    # the operator part comes with a rig, which no scene reads
+                    before.append("window.__edit = (p) => { if (p.board && p.board.readouts && p.board.readouts.ship)"
+                                  " p.board.readouts.ship.mode = {text: %s}; return p; };" % json.dumps(s["word"]))
             page = self.edge.new_page(url, before=tuple(before))
             if not page.wait(READY, 25):
                 raise ShotError("the page did not draw")
@@ -543,7 +587,10 @@ class Shooter:
                 r["power"] = self.RD.POWER_ALL
             if "cm" in r:
                 r["cm"] = tuple(r["cm"])
-            sc.stream.seat(balance=s["balance"], **r)
+            msg = self.RD.seated(**r)
+            merge(msg, s.get("more") or {})
+            msg["actor"]["state"]["uec_balance"] = s["balance"]
+            sc.stream.play([sc.stream.encode(msg)])
             want = "{:,}".format(s["balance"])
             if not page.wait("document.getElementById('s-bal').textContent === %s && !document.getElementById('band').hidden"
                              % json.dumps(want), 25):

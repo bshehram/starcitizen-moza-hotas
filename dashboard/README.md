@@ -670,8 +670,7 @@ against the modes each ship's pilot seat has in the game's files. Before 5.0 bot
 compared with the cockpit in one ship, the operator part with the MTQ's mode knob and the master
 part with switches between SCM and NAV. The stick's missile toggle has not been compared yet, and
 in one long run of many knob and toggle presses the cell at some point did not match the game, a
-case not yet pinned down: treat the cell as a guide, not a certainty. (The first picture's
-"FRACTURE" is a word the cell will show once the mining laser's state is tracked; today Mining reads "MINING".)
+case not yet pinned down: treat the cell as a guide, not a certainty.
 
 Long values make the band wrap onto a second line rather than cut a reading. The band is not
 drawn at the main menu, on foot, or with no game running.
@@ -683,8 +682,7 @@ drawn at the main menu, on foot, or with no game running.
 <a href="screenshots/settings-portrait.png"><img src="screenshots/settings-portrait.png" width="380" alt="The settings pop-up"></a>
 
 The **gear** at the end of the status strip (and the Settings button of the note beside a layout
-drawn smaller) opens a pop-up with these settings (the picture is from before the last three and
-Force feedback were added):
+drawn smaller) opens a pop-up with these settings:
 
 | Setting | What it does |
 | --- | --- |
@@ -1207,6 +1205,10 @@ the dashboard shows it and switches it. Nothing of it shows while the service is
   of its own: the switch, the overall strength, and one row per effect with its own Off / On and
   strength. The cap line under them says how much of the base's force the service may ever send,
   whatever is set here.
+
+<a href="screenshots/ffb-effects.png"><img src="screenshots/ffb-effects-top.png" width="560" alt="The top of the Strength and effects window: the switch, the overall strength, and the first ten effects, each with its Off / On and its strength"></a>
+
+*The first ten of the 33 effects, with example settings. The picture opens the whole window.*
 
 A change is written to the service's own settings file, and the service follows it within two seconds.
 No control on the rig switches force feedback; the dashboard and the service's `set` command do.

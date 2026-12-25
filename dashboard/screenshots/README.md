@@ -6,18 +6,19 @@ script in this folder, so they can be made again when the page changes.
 
 ## What they are
 
-- **26 images**, PNG with 256 colors (small, and sharp enough for text). Most are a full page in
+- **29 images**, PNG with 256 colors (small, and sharp enough for text). Most are a full page in
   portrait, 1080 x 1920, the way the dashboard runs on a side monitor turned on its side; three
   are landscape, 1920 x 1080; three are strips cut out of a page (the ship band, the alerts, the
-  no-connection banner).
+  no-connection banner); two are a window alone (force feedback's *Strength and effects*, whole and
+  its top).
 - **Real or staged.** `shots.json` lists every image with a caption that says which it is.
   - *Real*: a game log of the author's own play, replayed through the dashboard up to a chosen
     moment. The plan beside it (`plan.screens.json`) is invented, to fit the places in those
     sessions.
   - *Staged*: a sample log from the dashboard's tests (an invented session), or something added to a
-    real session: the ship band's readings, the MODE word, the text in the Claude panel
-    (`terminal-screen.txt`, an invented exchange), a click or a typed search, a quick timer, or the
-    service stopped on purpose.
+    real session: the ship band's readings, the MODE word, force feedback playing with invented
+    settings (`ffb.screens.json`), the text in the Claude panel (`terminal-screen.txt`, an invented
+    exchange), a click or a typed search, a quick timer, or the service stopped on purpose.
 - **The clock** in each image shows the moment it was made, not the moment it was played: the
   dashboard replays a log as if it were happening now.
 
@@ -49,7 +50,8 @@ python dashboard/screenshots/capture.py --install --out <folder>   # copies the 
   moment it was made, so making one again changes its file: make again only the ones a change
   touched.
 - Each shot starts a dashboard of its own in a temporary folder, on a free port, with a stand-in
-  for the game; it never touches your running dashboard, its settings or your plan.
+  for the game; it never touches your running dashboard, its settings or your plan, nor the force
+  feedback service or its settings.
 - With the repo anywhere but inside the game folder, set the `SCDASH_LIVE` variable to your `LIVE`
   folder first (`$env:SCDASH_LIVE = "<your LIVE folder>"` in PowerShell). The privacy check below
   learns the names to look for from the game's logs, and finds them only from the repo's place or

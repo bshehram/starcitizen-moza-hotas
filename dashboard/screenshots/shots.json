@@ -37,6 +37,7 @@
    "staged": [
     "stream",
     "mode",
+    "ffb",
     "terminal-screen"
    ],
    "steps": [
@@ -57,11 +58,31 @@
       ],
       "lights": true,
       "lamp": false
+     },
+     "more": {
+      "vehicle": {
+       "state": {
+        "master_mode": {
+         "mode": "SCM",
+         "spooled": true
+        },
+        "shields": {
+         "level": 1.0,
+         "faces": [
+          1.0
+         ]
+        },
+        "health": 1.0
+       }
+      }
      }
     },
     {
      "do": "mode",
-     "word": "FRACTURE"
+     "word": "MINING"
+    },
+    {
+     "do": "ffb"
     }
    ],
    "crop": null,
@@ -95,6 +116,7 @@
    "staged": [
     "stream",
     "mode",
+    "ffb",
     "terminal-screen"
    ],
    "steps": [
@@ -115,11 +137,31 @@
       ],
       "lights": true,
       "lamp": false
+     },
+     "more": {
+      "vehicle": {
+       "state": {
+        "master_mode": {
+         "mode": "SCM",
+         "spooled": true
+        },
+        "shields": {
+         "level": 1.0,
+         "faces": [
+          1.0
+         ]
+        },
+        "health": 1.0
+       }
+      }
      }
     },
     {
      "do": "mode",
-     "word": "FRACTURE"
+     "word": "MINING"
+    },
+    {
+     "do": "ffb"
     }
    ],
    "crop": null,
@@ -136,7 +178,8 @@
    "source": {
     "kind": "sample",
     "file": "built_bounty.log",
-    "until": "2026-11-28T03:10:00Z"
+    "until": "2026-11-28T03:10:00Z",
+    "build": "13486822"
    },
    "plan": "screens",
    "expect": {
@@ -900,16 +943,20 @@
     }
    },
    "staged": [
+    "ffb",
     "click"
    ],
    "steps": [
+    {
+     "do": "ffb"
+    },
     {
      "do": "gear"
     }
    ],
    "crop": null,
    "budget_kb": 150,
-   "caption": "The settings pop-up open over a real session (staged click)."
+   "caption": "The settings pop-up open over a real session (staged click, and a staged force feedback service)."
   },
   {
    "id": "look-light-portrait",
@@ -1003,7 +1050,8 @@
    },
    "staged": [
     "stream",
-    "mode"
+    "mode",
+    "ffb"
    ],
    "steps": [
     {
@@ -1023,16 +1071,36 @@
       ],
       "lights": true,
       "lamp": false
+     },
+     "more": {
+      "vehicle": {
+       "state": {
+        "master_mode": {
+         "mode": "SCM",
+         "spooled": true
+        },
+        "shields": {
+         "level": 1.0,
+         "faces": [
+          1.0
+         ]
+        },
+        "health": 1.0
+       }
+      }
      }
     },
     {
      "do": "mode",
-     "word": "FRACTURE"
+     "word": "MINING"
+    },
+    {
+     "do": "ffb"
     }
    ],
    "crop": "band",
    "budget_kb": 60,
-   "caption": "The strip and the ship band (staged readings and MODE word), over a real session."
+   "caption": "The strip and the ship band (staged readings and MODE word, with force feedback live), over a real session."
   },
   {
    "id": "alerts-strip",

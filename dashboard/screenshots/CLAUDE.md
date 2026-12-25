@@ -9,8 +9,9 @@ built in T205 (2026-12-03). The human page is [`README.md`](README.md).
 | `shots.json` | The manifest: one entry a shot, read by `capture.py` and by `../tests/test_screenshots.py` (which never imports the script). Its fields are below. |
 | `capture.py` | Makes the images: `--list`, `--find`, `--session`, `--out`, `--only`, `--install`, `--live`. Its docstring has the whole of how. Standard library and Pillow; Windows (Edge, the stand-in game). |
 | `plan.screens.json` | The invented plan the shots draw beside a log, in `../plan.example.json`'s shape. Never a player's own `data/plan.json`. |
+| `ffb.screens.json` | The invented force feedback settings of the shots with an `ffb` step. `capture.py` (`StagedFfb`) writes them, a `lock` and a status it renews every 2 s into a folder of the shot's own, named to the scene by `SCDASH_TEST_FFB`; the effects' names and the cap are `ffb/scffb`'s own. |
 | `terminal-screen.txt` | The staged Claude panel: an invented exchange with a few ANSI colors (raw ESC bytes). No logo, banner, account line or path, and no `{` (the test reads a `{` as the stand-in's probe line). Lines of 56 columns at most: the landscape panel wraps a longer one mid-word. |
-| `*.png` | The 26 images, named `<id>.png`. |
+| `*.png` | The 29 images, named `<id>.png`. |
 
 `capture.py` takes its browser from `../tests/test_page_browser.py`, so it starts Edge through `../../tools/headless.py`, which seeds the profile so the browser tries no blank-password Windows sign-in and guards the launch (unseeded test browsers locked the user's account on 2026-12-05, T345, T347), and it carries the tests' browser tripwire (`../tests/browser_gate.py`): it refuses to start Edge when `SCDASH_BROWSER_TESTS` is set to any value but empty or `1` (T350).
 
@@ -23,21 +24,26 @@ needs) and `shots`. Each shot:
 | --- | --- |
 | `id`, `file` | The id, and `<id>.png`. The READMEs use the file names: renaming one breaks their links (T206 writes them; `test_screenshots.TheLinks` checks them). |
 | `size` | The page's size, `[1080, 1920]` or `[1920, 1080]`. A crop keeps the width and is at most that high. |
-| `source` | `{"kind": "session", "slot": <slot>}` (a real session, given by `--session`; `"cut": "end"` takes the whole log, `"game": false` runs no stand-in game), or `{"kind": "sample", "file": <tests/samples file>, "until": <the log's own time, or null for all of it but the quit line>}`. |
+| `source` | `{"kind": "session", "slot": <slot>}` (a real session, given by `--session`; `"cut": "end"` takes the whole log, `"game": false` runs no stand-in game), or `{"kind": "sample", "file": <tests/samples file>, "until": <the log's own time, or null for all of it but the quit line>}`. A sample may have `"build": "<change number>"`, put in its first line: `daylight-portrait` names the build the clock was checked on (`../reference/daylight.hand.json`, `checked_change`), so the page says what a player on it sees. Never for a session: its build is what was played. |
 | `plan` | `"screens"`, `{"name": "screens", "current_run": <run id>}`, or null (no plan: the feed then says "there is no plan.json yet", as it does for a player without one). |
-| `expect` | `view`, and `rule` where it matters: the rules' choice read from `/api/state` before anything is taken. A shot never picks its view by hand (except the rig shots, which open the rig reference over the rules' view). |
+| `expect` | `view`, and `rule` where it matters: the rules' choice read from `/api/state` before anything is taken. A shot never picks its view by hand (except the rig shots and `daylight-portrait`, which open theirs over the rules' view: no rule chooses either). |
 | `terminal` | The Claude panel on, running the stand-in's `screen` mode on `terminal-screen.txt`. |
 | `telemetry` | The game's stream on, played by `test_service_helpers.PlayedStream` (always staged: a `stream` step). Off, `telemetry.enabled` is false. |
 | `settings` | Merged into the scene's `config.json` (`theme`, `page`); `telemetry`, `terminal` and, for the actions list, `live` are the script's. |
-| `staged` | What is staged, each word said in the caption ("staged"): `stream`, `mode`, `terminal-screen`, `click`, `type`, `quick-timer`, `stop`, `sample-log`. A sample source is always `sample-log`. |
+| `staged` | What is staged, each word said in the caption ("staged"): `stream`, `mode`, `ffb` (with an `ffb` step, always), `terminal-screen`, `click`, `type`, `quick-timer`, `stop`, `sample-log`. A sample source is always `sample-log`. |
 | `steps` | What the script does on the page, in order (below). |
-| `crop` | null, `band` (the strip's top to the band's bottom and 8 px: T187's box), `alerts` (the alerts region and 8 px around it) or `offline` (the red banner and 8 px around it). |
+| `crop` | null, `band` (the strip's top to the band's bottom and 8 px: T187's box), `alerts` (the alerts region and 8 px around it) or `offline` (the red banner and 8 px around it), or a window's own box, narrower than the page: `window` (the open window whole), `window-top` (down to its tenth effect). |
 | `budget_kb` | 150 for a page, 60 for a crop. The folder's total is `folder_budget_kb` (2,600). |
 | `caption` | One sentence for the READMEs: what it shows, and whether it is real or staged. |
 
 **Steps** (`capture.py`, `Shooter.step`): `stream` (`balance`, `readings`: `test_readouts.ship_msg`'s
-keywords, `"power": "all"` for `POWER_ALL`), `mode` (`word`: the MODE cell's word, set through
-`test_page_browser.EDIT` before the page loads; it shows once the stream sends), `rig` (opens the
+keywords, `"power": "all"` for `POWER_ALL`; `more`: values put into the message as they are, for 5.0's
+shields, hull and master mode, which `declare_5_0` adds to the tests' layout), `mode` (`word`: the MODE cell's word, set through
+`test_page_browser.EDIT` before the page loads; it shows once the stream sends; the operator part comes with a rig, which no scene
+reads, so MINING is staged), `ffb` (force feedback played from `ffb.screens.json`), `ffb-window`
+(after `gear`: the *Strength and effects* window), `view` (`view`: picked by hand in the desk panel,
+over the rules' view that `expect` names), `press` (`in`: a selector, `texts`: the start of each
+element's text to click, in turn), `rig` (opens the
 rig reference on Grip front), `rig-row` (`row`: a row id, clicked open), `find` (`text`, typed;
 none: Find alone), `actions` (the scene starts the actions list's real builder, `SCDASH_ACTIONS`
 empty, with `live` set: it reads `Data.p4k`), `actions-list` (Find's Actions list), `quick-timer`
@@ -84,6 +90,11 @@ data (`scannable`, privscan2's rule), so it cannot see what pixels show: step 3 
 
 ## Traps
 
+- **The privacy scan from a worktree is blind** unless `PRIVSCAN_LIVE` names the game's LIVE folder:
+  without it `privscan2.py` says "logs read: 0" and looks for two values only (T1157). Read that line.
+- **The trade desk is On in every scene** (T1157), as it is by default: a fenced instance has no desk
+  unless a script is named, and the settings then showed it Off. The script named is the tests'
+  stand-in, and no shot presses the button.
 - **The game.** `capture.py` stops before every scene while `StarCitizen.exe` runs: a scene runs a
   service, a browser and (for `rig-actions-portrait`) the builder that reads `Data.p4k`. Seen on
   2026-12-03: the user started the game in the middle of a run, and the run stopped at the next
@@ -132,7 +143,7 @@ data (`scannable`, privscan2's rule), so it cannot see what pixels show: step 3 
   `crafting`, so the rules never choose it), and its cards are the blueprints the player picked, which no
   log holds: no real session shows a Crafting card, and `../README.md` has no Crafting paragraph for an
   image to sit under. A shot of it would need a step that picks the view and some blueprints (a staged
-  `click`), which `Shooter.step` does not have. Now's lines for picked blueprints are missing from
+  `click`), which nobody has needed yet (`view` and `press` can do it since T1157). Now's lines for picked blueprints are missing from
   `view-now-portrait` for the same reason, and its injury line because that session logged no injury.
 - **A worktree at `main` works as the source too** (T434, Dec 11): `capture.py` run from
   `.claude/worktrees/<task>`, a branch at `main` with no page file changed, `SCDASH_LIVE` set, drew
