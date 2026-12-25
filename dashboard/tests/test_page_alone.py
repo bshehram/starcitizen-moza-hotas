@@ -15,6 +15,7 @@ Skipped without Edge. Run: `python -m unittest discover -s dashboard/tests -p "t
 """
 import http.server
 import json
+import re
 import tempfile
 import threading
 import time
@@ -142,7 +143,7 @@ class Layouts(_Moons):
         got = [self.js("alone.layout()") for w, h in A.SIZES if self.page.size(w, h) is None]
         self.assertEqual(got, ["phone", "phone", "phone", "portrait", "portrait", "landscape", "landscape"])
         self.assertEqual(self.js("__turns"), ["portrait", "landscape"])
-        for (w, h), name in {(859, 900): "phone", (860, 900): "portrait", (1199, 900): "portrait", (1200, 1000): "landscape", (1200, 1001): "portrait", (1300, 496): "phone", (1300, 497): "landscape"}.items():
+        for (w, h), name in {(859, 900): "phone", (860, 900): "portrait", (1279, 900): "portrait", (1280, 1066): "landscape", (1280, 1067): "portrait", (1300, 496): "phone", (1300, 497): "landscape"}.items():
             self.page.size(w, h)
             self.assertEqual(self.js("alone.layout()"), name, (w, h))
             # the style's three are the script's: on a phone alone the picker's button is seen; in the narrow landscape the search stands on its own line
@@ -201,6 +202,14 @@ class Bar(_Moons):
             self.assertEqual(self.js(top), [0, True], (w, h))
         self.page.size(195, 422)                                     # 390x844 zoomed to 200 %: what the page is told then
         self.assertLess(self.js(top)[0], -500)
+        for w, h in ((390, 844), (320, 640)):                        # and with the browser's own letters twice as large
+            self.page.size(w, h)
+            self.page.call("Page.setFontSizes", {"fontSizes": {"standard": 32}})
+            try:
+                self.assertLess(self.js(top)[0], -500)
+                self.assertGreaterEqual(self.js("(() => { const t = document.querySelector('.pg__t'), r = t.getBoundingClientRect(), letters = 1.2 * parseFloat(getComputedStyle(t).fontSize); return document.querySelector('.pg').getBoundingClientRect().bottom - (r.top + r.bottom + letters) / 2; })()"), -0.5, "the foot of a y in the head's name is not under the bar")
+            finally:
+                self.page.call("Page.setFontSizes", {"fontSizes": {"standard": 16}})
         self.page.size(1280, 900)
 
     def test_the_search(self):
@@ -227,12 +236,14 @@ class Copy(_Moons):
     def test_the_name_and_nothing_else(self):
         self.open()
         self.js("window.__got = []; window.__rows = 0; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (s) => { __got.push(s); } } }); document.querySelector('.mx__row').addEventListener('click', () => { __rows += 1; })")
-        place = "(() => { const r = document.querySelector('.copy').getBoundingClientRect(); return [r.left, r.top, r.height]; })()"
+        self.js("(() => { const n = document.createElement('p'); n.className = 'mx__after'; n.textContent = 'after it'; document.querySelector('.mx__row').append(n); })()")
+        place = "['.copy', '.mx__after', '.mx__n'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })"
         was = self.js(place)
         self.press(".copy")
         self.assertEqual(self.js("(() => { const b = document.querySelector('.copy'); return [__got, b.textContent, b.className, b.querySelector('[role=status]').textContent, b.getAttribute('aria-label'), __rows]; })()"),
                          [["Place 0 of Aa"], "Copied", "copy is-done", "Copied", "Copy the name Place 0 of Aa", 0])
-        self.assertEqual(self.js(place), was, "nothing moves")
+        self.assertEqual(self.js(place), was, "nothing moves, and no name wraps for it")
+        self.assertEqual(self.js("(() => { const s = document.querySelector('.copy__s').getBoundingClientRect(), b = document.querySelector('.copy').getBoundingClientRect(); return [s.left >= b.left + 30, Math.abs(s.top + s.bottom - b.top - b.bottom) < 3]; })()"), [True, True], "over what is right of the button")
         time.sleep(1.5)
         self.assertEqual(self.js("document.querySelector('.copy').textContent"), "Copied")
         self.assertTrue(self.page.wait("document.querySelector('.copy').className === 'copy' && document.querySelector('.copy').textContent === ''", 2))
@@ -436,9 +447,9 @@ class _Site(A.Page):
         self.assertTrue(self.page.wait("!!navigator.serviceWorker.controller", 10), "the worker took the page")
 
     def quiet(self):
-        """What the browser itself says of a server that does not answer is no fault of the page."""
+        """What the browser itself says of a server that does not answer is no fault of the page. (ERR_FAILED: a page the worker has no copy of.)"""
         self.page.pump(0.1)
-        self.assertEqual([t for t in (e["params"]["entry"]["text"] for e in self.page.take_events("Log.entryAdded")) if "ERR_CONNECTION_REFUSED" not in t and "status of 404" not in t], [])
+        self.assertEqual([t for t in (e["params"]["entry"]["text"] for e in self.page.take_events("Log.entryAdded")) if not re.search("ERR_CONNECTION_REFUSED|ERR_FAILED|status of 404", t)], [])
 
     def opens(self, where, note=None):
         """`where` opens and shows its page, and `note` in its foot."""

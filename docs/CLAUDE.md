@@ -54,6 +54,7 @@ goes over all pages by itself.
 - Three layouts, the window decides, the limits are at the top of `alone.css`. The page itself scrolls, at every size.
 - The bar stays at the top of a phone only as far as its parent reaches: give `alone.bar().node` a parent that holds the list
   too (`display: contents` on a side column does it).
+- What a copy button says stands over what is right of it: leave it about 100 px there, or give `.copy__s` a `right` of its own.
 - What is pressed on a phone is 44 px high, and no text there is under 14 px.
 - From 1792 x 896 the foot stands fixed under a left column of 55rem. A section whose column is taller sets
   `body:not(.is-front) > .ft { position: static; width: auto; }`.

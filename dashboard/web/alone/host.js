@@ -14,7 +14,7 @@
 
     // ---- the layout: alone.css's own three
     const phone = window.matchMedia("(max-width: 53.74em), (max-height: 31em)");
-    const wide = window.matchMedia("(min-width: 75em) and (min-height: 31.01em) and (min-aspect-ratio: 6/5)");
+    const wide = window.matchMedia("(min-width: 80em) and (min-height: 31.01em) and (min-aspect-ratio: 6/5)");
     const layout = () => (phone.matches ? "phone" : wide.matches ? "landscape" : "portrait");
     let was = layout();
     const turn = () => { const now = layout(); if (now === was) return; was = now; for (const f of turned) guarded("layout", f); };

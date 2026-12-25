@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en-US">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-hiPTC3cCgWzOMJsnmhrqJoGb1bwL0fOChvFDFNu1P3U='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-FDPWEDkEr7AHeBMWm7QqqwJ/LLbPDjNajob4p0uvJr0='; img-src data:; base-uri 'none'; form-action 'none'">
 <meta charset="utf-8">
 <!-- Written by tools/pages.py out of dashboard/web: change it there, then run "python tools/pages.py build". -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -202,7 +202,7 @@ button, input { font: inherit; color: inherit; }
    phone      up to 859 px wide, or up to 496 px high (a phone on its side)
    portrait   from 860 px wide, and everything that is not one of the others (960x1040, 1080x1920): one column
               tall, a portrait from 960 px wide and 1400 px high (1080x1920): the same in larger letters
-   landscape  from 1200 px wide and at least 6:5: what is picked on the left, the list on the right; from 1792 px the left is wider
+   landscape  from 1280 px wide and at least 6:5: what is picked on the left, the list on the right; from 1792 px the left is wider
    In em, so that a visitor's larger letters move the page to the layout that has room for them. alone.layout() in host.js asks
    the same three. The page itself scrolls, at every size, and no container is named "view": the dashboard's own width rules
    stay out. --edge: the page's side; --stick: how much stands still at the top; --ax-h, --hh-h: Daylight's hours and the head
@@ -226,7 +226,7 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
 
 /* the page's head */
 .pg { flex: none; display: flex; align-items: center; gap: var(--s-3); min-height: 40px; padding: 0 calc(var(--edge-r) + var(--s-5)) 0 calc(var(--edge-l) + var(--s-5)); }
-.pg__t { font: 600 var(--t-m)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .02em; }
+.pg__t { font: 600 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .02em; }
 .pg__of { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
 .pg__more { display: flex; align-items: center; min-height: 40px; margin: 0 -8px 0 auto; padding: 0 8px; font-size: var(--t-s); font-stretch: var(--w-semi); text-decoration: none; }
 .pg__more::after { content: ""; width: .45em; height: .45em; margin-left: .5em; border: solid currentColor; border-width: 1.75px 1.75px 0 0; transform: rotate(45deg); }
@@ -251,9 +251,11 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
 .bar__panel { min-width: 0; }
 .bar__at { display: none; }                                            /* the picker's button: a phone's alone */
 
-/* the copy button (alone.copy): what it says stands in its own box, so nothing moves. Where it stands is the section's to say */
-.copy { display: flex; align-items: center; gap: var(--s-2); width: max-content; min-width: 44px; height: 44px; margin: 0; padding: 0 11px; border: 0; background: none; color: var(--c-text-3); cursor: pointer;
+/* the copy button (alone.copy): it keeps its 44 px, and what it says stands over what is right of it, so no line moves and no
+   name wraps for it (on a phone it stands under the icon). Where the button stands is the section's to say */
+.copy { position: relative; display: flex; align-items: center; width: 44px; height: 44px; margin: 0; padding: 0 11px; border: 0; background: none; color: var(--c-text-3); cursor: pointer;
         font: 500 var(--t-s)/1.1 var(--f-ui); font-stretch: var(--w-semi); white-space: nowrap; }
+.copy > .copy__s:not(:empty) { position: absolute; left: 36px; z-index: 1; padding: 6px var(--s-2) 6px 4px; background: var(--c-pane); }
 .copy .i { font-size: 22px; stroke-width: 1.6; }
 .copy:is(:hover, .is-done, .is-not) { color: var(--c-text); }
 .copy.is-done .i { color: var(--c-ok); stroke-width: 2.4; }
@@ -276,7 +278,7 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
 }
 
 /* ---- landscape: the bar stands in the narrow left column, the search over what can be picked; from 112em as in portrait */
-@media (min-width: 75em) and (min-height: 31.01em) and (min-aspect-ratio: 6/5) and (max-width: 111.99em) {
+@media (min-width: 80em) and (min-height: 31.01em) and (min-aspect-ratio: 6/5) and (max-width: 111.99em) {
   .bar .bar__find { float: none; width: 100%; margin: 0; }
 }
 @media (min-width: 112em) and (min-height: 31.01em) and (min-aspect-ratio: 6/5) { .bar .bar__find { width: 20.5rem; } }
@@ -309,6 +311,7 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
   .bar:not(.is-open) > .bar__panel { display: none; }
 
   .copy { flex-direction: column; justify-content: center; gap: 1px; width: 56px; padding: 0; font-size: .875rem; line-height: 1; white-space: normal; text-align: center; }
+  .copy > .copy__s:not(:empty) { position: static; padding: 0; background: none; }
   .copy:is(.is-done, .is-not) .i { font-size: 20px; }
   .copy.is-not .i { display: none; }
   .copy.is-not { line-height: 1.15; }
