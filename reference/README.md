@@ -35,5 +35,5 @@ catalog is now built from the game files instead.
 
 The catalog is **derived from Star Citizen's game data** (action names, labels and default
 bindings are Cloud Imperium Games') and is **not** covered by this repo's MIT license — see
-[License & provenance](../README.md#license--provenance) in the root README. The
+[License and credits](../README.md#license-and-credits) in the root README. The
 `MOZA_BINDINGS.html` sheet is my own original work.

@@ -1,40 +1,77 @@
-# `scsdk/` — Cloud Imperium Games' Star Citizen SDK, pinned for this project
+# The telemetry bridge, on Cloud Imperium Games' Star Citizen SDK (`scsdk/`)
 
-Star Citizen 5.0 comes with an official telemetry service: a local gRPC server in the game client
-that sends what the ship and the player are doing, about 20 times a second, to programs on the
-same PC. Cloud Imperium Games publish the **Star Citizen SDK** for it (source on GitHub,
-`cig-oss/starcitizen-sdk`, one release for each game release). The SDK is written in Rust.
+Since Star Citizen 5.0 the game has an official telemetry service: while you play, it sends what the
+ship and the player are doing, about 20 times a second, to programs on the same PC that hold its
+passphrase. Cloud Imperium Games (CIG) publish the **Star Citizen SDK** for it, with the source on
+GitHub (`cig-oss/starcitizen-sdk`) and one release for each game release.
 
-This folder holds the few files of that SDK that this project uses directly, and the pin that says
-exactly which release of the SDK they come from. The side-screen dashboard and the force feedback
-service in this repo read the game's telemetry through a small program built on CIG's own client
-library at the pinned release, the [bridge](bridge/README.md), and through nothing else.
+The [force feedback](../ffb/README.md) and the [dashboard](../dashboard/README.md) in this repo read
+that telemetry through one small program, the **bridge**, built on CIG's own client library, and
+through nothing else. You build it once, from source; no built program is in the repo. This folder
+holds the bridge's source, the few files of CIG's SDK the project uses directly, and the pin that says
+which release they come from.
+
+It is optional: without it the dashboard still follows the game's log, but it has no ship readings and
+no balance, and the force feedback has nothing to play.
 
 **This project is unofficial and independent. It is neither endorsed nor supported by Roberts
 Space Industries or Cloud Imperium Games.**
 
-**Where it stands (December 19, 2026):** the bridge is the one way both services read the game, since it
-read a whole session side by side with the reader this project had written before, with not one
-difference. The built program is not in the repo: build it once with the command below, and again after
-taking a new SDK release.
+## Build the bridge
 
-## Whose files these are, and under which licence
+You need three free tools. In PowerShell, with Windows' own package manager:
 
-| File | Whose | Licence |
+```powershell
+winget install Rustlang.Rustup
+winget install Google.Protobuf
+winget install Microsoft.VisualStudio.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.Windows11SDK.26100"
+```
+
+They are Rust 1.88 or later ([rustup.rs](https://rustup.rs)), `protoc`
+([its releases](https://github.com/protocolbuffers/protobuf/releases)), and the C++ compiler and
+Windows SDK that Rust needs on Windows
+([rustup's page about it](https://rust-lang.github.io/rustup/installation/windows-msvc.html)); the
+third is several gigabytes, and Visual Studio with *Desktop development with C++* does as well. Open
+a **new** PowerShell afterwards, close the game, and from the repo's folder:
+
+```powershell
+python tools/scsdk.py build
+python tools/scsdk.py check     # should end with "bridge: built"
+```
+
+The first build goes online for CIG's crates and takes a few minutes. It also runs the bridge's
+tests, against CIG's own stand-in for the game.
+
+Then switch the telemetry on in the game: *Options → Comms, FOIP, VR & Head Tracking → Game
+Telemetry* → **Yes**. The game makes a passphrase, which the bridge finds by itself and never shows.
+Leave *Game Telemetry Actions* off: nothing here presses anything in the game.
+
+| It says | What to do |
+| --- | --- |
+| `cargo is not installed` | Install Rust, and open a new PowerShell. |
+| `protoc is not on PATH` | Install `protoc`, and open a new PowerShell. |
+| `linker 'link.exe' not found`, from cargo | The C++ build tools are missing: the third line above. |
+| It refuses because Star Citizen runs | Close the game and run it again. |
+
+Nothing here sends anything off your PC. While the game runs with *Game Telemetry* on, any program on
+your PC that has the passphrase can read the stream, so don't share it, or a log that holds it. CIG say
+the service may change between releases.
+
+## Whose files these are, and under which license
+
+| File | Whose | License |
 | --- | --- | --- |
-| `proto/sc/game/telemetry/v1/api.proto`, `proto/sc/game/telemetry/v1/types.proto` | Cloud Imperium Games: the layout of the telemetry service, copied byte for byte from the pinned release | the Star Citizen Developer Terms and Licence, in `LICENSE-CIG.txt` |
+| `proto/sc/game/telemetry/v1/api.proto`, `proto/sc/game/telemetry/v1/types.proto` | Cloud Imperium Games: the layout of the telemetry service, copied byte for byte from the pinned release | the Star Citizen Developer Terms and License, in `LICENSE-CIG.txt` |
 | `fields.toml` | Cloud Imperium Games: their catalog of the telemetry's fields (labels, units, limits), copied byte for byte | the same |
-| `LICENSE-CIG.txt`, `NOTICE-CIG.txt` | Cloud Imperium Games: the licence and the notice that come with the SDK, byte for byte | the same |
+| `LICENSE-CIG.txt`, `NOTICE-CIG.txt` | Cloud Imperium Games: the license and the notice that come with the SDK, byte for byte | the same |
 | `sdk_manifest.json`, `.gitattributes`, `README.md`, `CLAUDE.md` | this project | MIT, like the rest of the repo |
-| `bridge/` | this project, but for `bridge/src/profile.rs`, adapted from CIG's Stream Deck plugin | MIT; that one file under CIG's licence |
+| `bridge/` | this project, but for `bridge/src/profile.rs`, adapted from CIG's Stream Deck plugin | MIT; that one file under CIG's license |
 
-The MIT licence of this repo does **not** cover CIG's files. Their licence is source-available, not
+The MIT license of this repo does **not** cover CIG's files. Their license is source-available, not
 open source: free, non-commercial and for Star Citizen only. It allows copying these files into a
-project like this one, on the condition that the licence and the notice come with them, which is
+project like this one, on the condition that the license and the notice come with them, which is
 why `LICENSE-CIG.txt` and `NOTICE-CIG.txt` sit beside them. None of CIG's artwork, icons or logos
 is in this repo.
-
-Nothing here sends anything anywhere: the telemetry stays on your PC.
 
 ## The pin
 
@@ -56,11 +93,13 @@ All from the repo's root folder, with Python 3.11 or newer (standard library onl
 | `python tools/scsdk.py check` | Checks that every copied file is here with the SHA-256 the pin gives, that the bridge is pinned to the same commit, and that its built program is the one recorded (`bridge: built`, or `not built`). Prints one line and exits 0 when all is well, one line per problem and exit 1 otherwise. Writes nothing and goes online for nothing. |
 | `python tools/scsdk.py status` | Prints the pin. With `--online` it also asks GitHub's public release list (one anonymous request, nothing about you sent) and lists the SDK releases newer than the pin. |
 | `python tools/scsdk.py update --tag sc-X.Y.Z` | Takes a new SDK release: downloads its ZIP and `SHA256SUMS` into a new temporary folder, checks the ZIP against the sum, reads the copied files out of it (nothing else is unpacked), prints what changed in the telemetry's layout and its field catalog, and only then rewrites the copies and the pin. `--dry-run` prints and writes nothing. `--zip FILE --sums FILE` uses a release already downloaded, and `--commit` gives the tag's commit when working offline. |
-| `python tools/scsdk.py build` | Builds the bridge from source, runs its tests against CIG's mock of the game, and puts the program in `scsdk/bin/` (git-ignored). It needs Rust and `protoc` ([the dashboard's README](../dashboard/README.md#optional-the-telemetry-stream) says where to get them), goes online the first time to fetch the crates, and refuses to run while Star Citizen runs. |
+| `python tools/scsdk.py build` | Builds the bridge from source, runs its tests against CIG's mock of the game, and puts the program in `scsdk/bin/` (git-ignored). [Build the bridge](#build-the-bridge) has what it needs. It refuses to run while Star Citizen runs. |
 
 ## After a game patch
 
-CIG publish one SDK release for each game release. After a patch:
+CIG publish one SDK release for each game release. If the readings stop after a patch, first look
+whether this repo has followed: `git pull`, then `python tools/scsdk.py build` with the game closed.
+To take a new release yourself:
 
 1. `python tools/scsdk.py status --online` says whether a newer release is out.
 2. `python tools/scsdk.py update --tag <the new tag> --dry-run` shows what changed in the layout
@@ -70,5 +109,5 @@ CIG publish one SDK release for each game release. After a patch:
 4. `python tools/scsdk.py build` with the game closed: until then the dashboard and the force feedback
    service say `no bridge` and read nothing from the game.
 
-The tools in [`../tools/`](../tools/README.md) are described in that folder's README; the repo as a
-whole in [`../README.md`](../README.md).
+The bridge itself is described in [`bridge/`](bridge/README.md), the repo as a whole in the
+[front page](../README.md).

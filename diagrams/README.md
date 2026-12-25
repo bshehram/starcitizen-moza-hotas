@@ -95,7 +95,7 @@ and **SPEEDBRAKE** = `js2_slider1`. Buttons **44–48** are absent on the MTQ, s
 
 - **Provenance / license:** these PNGs are MOZA's own art, included as reference only. They are
   **not** covered by this repo's MIT license and remain MOZA's property — see
-  [License & provenance](../README.md#license--provenance) in the root README.
+  [License and credits](../README.md#license-and-credits) in the root README.
 - **If MOZA ships new device art** with a different layout, replace the relevant PNG here, then
   re-verify the crop rectangles in the card generator and rebuild the cards. See
   [`../tools/`](../tools/README.md).

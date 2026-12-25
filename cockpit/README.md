@@ -1,9 +1,34 @@
-# MOZA Cockpit: the AB6 "Star Citizen" preset
+# MOZA Cockpit: the settings behind the rig
 
-This folder holds the force-feedback preset the MOZA AB6 base runs for Star Citizen, as MOZA Cockpit
-saved it: `MOZA_AB6_Star_Citizen.preset`. It is the source of truth
-in git for the base's feel: the spring, damper, inertia, friction, overall intensity, Adaptive
-Centering and the rest (343 settings in all).
+Two things that live in MOZA Cockpit and not in the game: the few device settings the
+[binding profile](../README.md#the-binding-profile) counts on, and my AB6's "Star Citizen" preset, the
+feel of the base itself.
+
+## What the profile expects
+
+| Device | Setting in MOZA Cockpit | Set it to | Otherwise |
+| --- | --- | --- | --- |
+| **MHG grip** | Grip Settings: the top mini-stick's mode | **Button Mapping** | It sends an axis instead of buttons 25 to 29, and the strafes and reverse are dead. |
+| **MHG grip** | *Press stick to switch mode* | **Off** | Pressing the mini-stick, which is reverse, changes its mode in flight. |
+| **MHG grip** | *Enable Yaw Axis Output* | **On** | The twist does not yaw. |
+| **MTQ throttle** | Throttle Detent Settings: *Limit Output Mode* | **Disabled** | A band of the lever's travel goes to other axes or buttons, which are not bound. |
+| **MTQ throttle** | Panel Axis Calibration | Sweep the levers **only between the idle detent and the forward detent** | Full thrust sits past the forward detent, or the ship creeps forward at idle. If it creeps anyway, start the sweep a few millimeters forward of the idle detent. |
+| **MTQ throttle** | *Throttle Input Sync* | **On** | The two levers no longer count as one throttle. |
+| **MTQ throttle** | Flaps, and Speedbrake | **Axis Mode**, and **Split Mapping** (any mode that sends the axis) | Mining laser power (Flaps) and salvage beam spacing (Speedbrake) are dead. |
+| **AB6 base** | Force feedback mode | **Integrated**, Spring above zero | Only for the [force feedback service](../ffb/README.md); the spring is what centers the stick. |
+
+The grip and the throttle have no presets in Cockpit, so look at these again after a MOZA update.
+
+## The AB6 preset
+
+`MOZA_AB6_Star_Citizen.preset` is my base's preset as MOZA Cockpit saved it: the spring, damper,
+inertia, friction, overall intensity, Adaptive Centering and the rest (343 settings in all). It is the
+source of truth in git for the base's feel. To try it, import the file with Cockpit's Preset Library
+and **Load** it onto the AB6; I have not run that import on a fresh Cockpit yet, so save your own
+preset first. Its force feedback part in short: Integrated mode, Spring 75, Damper 40, Inertia 10,
+Friction 10, overall intensity 100, Adaptive Centering 40 with a range of 20.
+
+The rest of this page is for keeping a preset in git, as I do.
 
 ## Where it belongs
 
