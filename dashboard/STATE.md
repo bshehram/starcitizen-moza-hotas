@@ -2971,6 +2971,10 @@ since 1970, so its next one is `now + ((c + shift_ms - now) mod turn_ms)`; shift
 site says its own). `g`, `t` and `m` beyond Nyx I, and Nyx I's `t`, are `daylight.json`'s `lands`, `trees`, `trees_fit` and `mixed` (plan T1150): a
 body's own `g` is the word all its places have, a forest has no `t`, and Crusader's four have none of the three. `still` names the two places with
 people and no day. Local time: `12 + 24 * ((now - z - shift_ms) mod turn_ms) / turn_ms` hours, shown down to 10 minutes (`daylight.local_time`).
+**When it is a wanted hour there** (`daylight.at_local`, `scdash.py sun --local`), in one sentence: the next time a place's own clock reads `hour` (22.5 for 22:30) is
+`now + ((z + shift_ms + (hour - 12) / 24 * turn_ms - now) mod turn_ms)`, and where that moment, or the one a turn before it, is no more than the clock's
+`trust.err_min` minutes from now, it is about now. The list has those first, the nearest to now at the top, then the soonest first; the light beside each is the
+light at that moment, and the minute shown is the full one after it, so that at that minute it is that time there.
 
 ### The shop catalog (`GET /api/catalog/shops`)
 

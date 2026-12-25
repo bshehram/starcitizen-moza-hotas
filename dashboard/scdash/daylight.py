@@ -121,6 +121,30 @@ def _next_ms(body, lon, angle, now_ms, shift):
     return ms
 
 
+def at_local(body, lon, hour, now, shift=0.0, err_min=0):
+    """(the moment in ms a place's own clock reads `hour`, 22.5 for 22:30, on `local_time`'s clock; is that about now?):
+    the next one after `now`, or, where the nearest one, to come or just over, is no farther off than the clock may be, that
+    one. The rule in one sentence is in STATE.md, "The daylight catalog": the page does the same sum."""
+    now_ms = math.floor(now * 1000.0)
+    ms = _next_ms(body, lon, 180.0 - 15.0 * hour, now_ms, shift)
+    last, wide = ms - _turn_ms(body), 60000 * err_min
+    if now_ms - last <= min(wide, ms - now_ms):
+        return last, True
+    return ms, ms - now_ms <= wide
+
+
+def hour_of(text):
+    """The hour in "22:00", "22", "10pm", "10:30 pm", "midnight" or "noon" (22.5 for 22:30), or None."""
+    t = " ".join(text.lower().split())
+    if t in ("midnight", "noon"):
+        return 12.0 if t == "noon" else 0.0
+    m = re.fullmatch(r"([0-9]{1,2})(?::([0-5][0-9]))?(?: ?([ap])m)?", t)
+    h, half = (int(m[1]), m[3]) if m else (24, None)
+    if h > 23 or half and not 1 <= h <= 12:
+        return None
+    return (h % 12 + 12 * (half == "p") if half else h) + int(m[2] or 0) / 60.0
+
+
 def near(body, site, change, t, shift=0.0):
     """The time of this change nearest to `t`, or None at a place without it."""
     angle = site.angles[change] if site.angles else None
@@ -160,6 +184,8 @@ def light(body, site, now, shift=0.0):
 # the tables' ground words: a region's of Nyx I (`land` in the names table), and daylight.json's of every other body's places
 LANDS = frozenset(("alpine", "arctic", "beach", "desert", "forest", "grass", "mountains", "swamp",
                    "acid", "barren", "city", "rock", "savanna", "scrapyard", "snow", "tundra", "volcanic"))
+WOODS = frozenset(("Forest", "Savanna"))     # trees stand there by the word itself
+NO_TREES = "no trees"                # the page's word beside the grounds
 STAND, FIT = 1, 2                    # `Site.trees`: scattered trees stand there; trees can grow there, not known to stand
 
 
@@ -185,6 +211,11 @@ class Site:
         """The ground as the page says it ("Desert"), or None: not known."""
         return ground(self.land)
 
+    @property
+    def part(self):
+        """The region it is in; a region's own row is in it too. None where the body has none."""
+        return self.name if self.kind == "region" else self.region
+
 
 def _line(text):
     return " ".join(text.replace("’", "'").split())
@@ -198,6 +229,17 @@ def _of_body(table, body, kind):
     """What one of daylight.json's tables of the ground has for a body: a `kind`, an empty one where it has none."""
     got = table.get(body) if isinstance(table, dict) else None
     return got if isinstance(got, kind) else kind()
+
+
+def meant(text, names):
+    """Those of `names` that `text` is, any case; else those it is a part of."""
+    t = _fold(text)
+    return [n for n in names if _fold(n) == t] or [n for n in names if t and t in _fold(n)]
+
+
+def still(text):
+    """The place of STILL with this name, or None."""
+    return next((x for x in STILL if _fold(x["name"]) == _fold(text)), None)
 
 
 NUMBER = re.compile(r"[A-Za-z]+([0-9]+)([a-z]?)")            # a body's own code: Stanton2, Pyro5a, nyx1
@@ -562,9 +604,49 @@ def _order(r):
     return 0, -at.get("dark", sys.float_info.max), r["name"]
 
 
-def listing(sites, key, now, shift):
-    """[a row a place of the body `key`, but its towns], in the halls' order."""
-    return sorted((_row(sites, s, now, shift)[0] for s in sites.places[key]), key=_order)
+def ground_on(sites, s):
+    """A place's ground, else the word all of its body has, or None."""
+    return s.ground or ground(sites.bodies[s.body].get("land"))
+
+
+def picked(sites, key, region=None, halls=False, hostile=False, land=None):
+    """The places of the body `key`, but its towns, that are all of what is asked: of this region (`Site.part`), a guild hall,
+    hostile, on this ground. NO_TREES as the page has it: the ground is known, no wood, and no tree stands or can grow there."""
+    def fits(s):
+        g = ground_on(sites, s)
+        return (region in (None, s.part) and (s.hall or not halls) and (s.hostile or not hostile)
+                and (land in (None, g) or land == NO_TREES and bool(g) and not s.trees and g not in WOODS))
+    return [s for s in sites.places[key] if fits(s)]
+
+
+def listing(sites, key, now, shift, **only):
+    """[a row a place of the body `key`, but its towns, that is all of `only` (`picked`)], in the halls' order."""
+    return sorted((_row(sites, s, now, shift)[0] for s in picked(sites, key, **only)), key=_order)
+
+
+def local_row(sites, place, hour, now, shift, err_min):
+    """A place's row as it is when its own clock reads `hour` (`at_local`), with that moment, `at_ms`, and whether that is
+    about now, `now`."""
+    s = sites.by_place[place]
+    ms, about = at_local(sites.bodies[s.body], s.lon, hour, now, shift, err_min)
+    return dict(_row(sites, s, ms / 1000.0, shift)[0], at_ms=ms, now=about)
+
+
+def local_listing(sites, key, hour, now, shift, err_min, **only):
+    """[`local_row` a place, as `listing` picks them]: about now first, the nearest to it at the top, then the soonest first."""
+    rows = [local_row(sites, s.place, hour, now, shift, err_min) for s in picked(sites, key, **only)]
+    return sorted(rows, key=lambda r: (not r["now"], abs(r["at_ms"] - now * 1000.0), r["name"]))
+
+
+def spread(sites, rows, most):
+    """At most `most` of the rows, in their order: the first ones of each region in turn. A region is a band of longitude, so
+    the first 60 of Nyx I's places as they come are one region's. Where a body has none, the first ones."""
+    seen, turns = {}, []
+    for i, r in enumerate(rows):
+        part = sites.by_place[r["place"]].part
+        seen[part] = seen.get(part, 0) + 1
+        turns.append((seen[part], i))
+    return [rows[i] for i in sorted(i for _, i in sorted(turns)[:most])]
 
 
 def halls(sites, key, now, shift):

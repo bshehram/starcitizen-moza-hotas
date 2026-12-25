@@ -394,6 +394,20 @@ the sun rises or sets where you stand, buttons such as **Sun is up** set that pl
 over the place's name at the top of the page, and on Nyx I in a **Daylight** panel in Travel, Now and the views of a job, whose button
 **All halls** opens this view on the guild halls.
 
+The same list in a terminal, or from a shortcut of your own, with no service needed:
+
+```powershell
+python dashboard/scdash.py sun "Nyx I"                                          # its places: light or dark, until when, the local time
+python dashboard/scdash.py sun "Nyx I" --region "Planters Claim"                # one region's; a part of the name will do
+python dashboard/scdash.py sun "Nyx I" --halls                                  # the guild halls; --hostile for the hostile sites
+python dashboard/scdash.py sun Hurston --ground desert                          # one kind of ground, or no-trees
+python dashboard/scdash.py sun "Nyx I" --region "Planters Claim" --local 22:00  # when it is 22:00 there next, and how light it is then
+python dashboard/scdash.py sun "Nam's Hub" --time "9:00 PM"                     # one place, at 9 PM by your PC's clock
+```
+
+`--local` goes by the place's own clock, on which the sun is highest at noon; `22`, `10pm` and `"10:30 pm"` work too. `--time` goes by your PC's. The filters go
+together. A long list stops at 60 places, taken from every region in turn; `--all` prints every one.
+
 **Mining**, at a mining spot or in a mining ship: your plan's targets, or your picked ores as cards
 with their best spots and MODULES line (*Without a plan*, above), and the scan readings the
 place can give, from the game's own records, sorted so that a number on your ship's scanner can be

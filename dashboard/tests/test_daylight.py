@@ -9,11 +9,13 @@ own. Run:
 import io
 import json
 import math
+import re
 import sys
 import tempfile
 import types
 import unittest
-from contextlib import redirect_stdout
+from collections import Counter
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -1099,6 +1101,108 @@ class EveryBody(unittest.TestCase):
         self.assertEqual([sum(1 for of in on.values() for p in of if p.get(k) == v) for k, v in (("t", 1), ("t", 2), ("m", 1))], [59, 167, 45])
 
 
+NYX_ROWS = [e for e in tp.NAMES.table.values() if e.get("body") == "Nyx I" and e.get("local") and e.get("kind") != "settlement"]
+
+
+class AnHourThere(unittest.TestCase):
+    """T1178: when it is a wanted time by a place's own clock, and which places are asked about."""
+    # summer time begins and ends (USA, then Europe), and an evening
+    STARTS = [utc(t) for t in ("2027-03-14T09:20:00", "2027-11-07T08:20:00", "2027-03-28T00:20:00", "2026-10-25T00:20:00", "2026-12-26T07:50:00")]
+    PLACES = ("kosso-basin-aid-shelter", W9, "rock-bottom")          # Yela turns in 1.82 h, Nyx I in 2.48, Lyria in 6.43
+
+    def test_the_moment(self):
+        """The next one after now, to the minute of the local day; and what STATE.md tells the page to do gives the same."""
+        z = {p["p"]: p["z"] for b in json.loads(daylight.catalog(SITES)[0])["bodies"] for p in b["places"]}
+        for place in self.PLACES:
+            s = SITES.by_place[place]
+            on, turn = SITES.bodies[s.body], SITES.bodies[s.body]["hours"] * 3600000
+            for now in self.STARTS + [MORNING + k * 611.7 for k in range(12)]:
+                for hour in (0.0, 5.5, 12.0, 22.0, 23 + 59 / 60):
+                    for shift in (0.0, 7.3):
+                        ms, about = daylight.at_local(on, s.lon, hour, now, shift)
+                        self.assertTrue(0 < ms - now * 1000 <= turn, (place, now, hour, ms))
+                        self.assertFalse(about)
+                        read = (12 - daylight.hour_angle(on, s.lon, ms / 1000, shift) / 15 - hour + 12) % 24 - 12
+                        self.assertLess(abs(read) * 3600, 1, "a second of the local day")
+                        if hour in (12.0, 22.0):
+                            self.assertEqual(daylight.local_time(on, s.lon, (ms + 1) / 1000, shift), "%d:00" % hour)
+                        now_ms = math.floor(now * 1000)
+                        self.assertAlmostEqual(now_ms + (z[place] + shift * 60000 + (hour - 12) / 24 * turn - now_ms) % turn, ms, delta=3)
+                        row = daylight.local_row(SITES, place, hour, now, shift, 0)
+                        self.assertEqual((row["at_ms"], row["now"], row["state"]), (ms, False, daylight.light(on, s, ms / 1000, shift)[0]["state"]))
+        self.assertEqual({daylight.local_row(SITES, W9, h, MORNING, 0.0, 0)["state"] for h in (0.0, 12.0)}, {"dark", "day"})
+
+    def test_about_now_is_as_near_as_the_clock_is_good(self):
+        s, turn = SITES.by_place[W9], NYX_I["hours"] * 3600
+        at = daylight.at_local(NYX_I, s.lon, 22.0, MORNING)[0]
+        for minutes, err, want in ((-7, 8, (0, True)), (7, 8, (0, True)), (-9, 8, (0, False)), (9, 8, (turn, False)), (-7, 0, (0, False)),
+                                   (0, 0, (0, True)), (29, 30, (0, True)), (-turn / 60 + 29, 30, (-turn, True))):
+            ms, about = daylight.at_local(NYX_I, s.lon, 22.0, at / 1000 + minutes * 60, 0.0, err)
+            self.assertEqual((round((ms - at) / 1000), about), want, (minutes, err))
+        rows = daylight.local_listing(SITES, "nyx-i", 22.0, MORNING, 0.0, 8)
+        self.assertEqual(len(rows), len(SITES.places["nyx-i"]))
+        about = [r for r in rows if r["now"]]
+        self.assertEqual(rows[:len(about)], about)
+        self.assertTrue(about and any(r["at_ms"] < MORNING * 1000 for r in about))
+        for part in ([abs(r["at_ms"] - MORNING * 1000) for r in about], [r["at_ms"] for r in rows[len(about):]]):
+            self.assertEqual(part, sorted(part))
+        self.assertTrue(all(abs(r["at_ms"] / 1000 - MORNING) <= 480 for r in about) and rows[len(about)]["at_ms"] / 1000 > MORNING + 480)
+
+    def test_near_a_pole_it_is_light_at_ten(self):
+        self.assertEqual([daylight.local_row(FAR, p, 22.0, MORNING, 0.0, 0)["state"] for p in ("zephyr", "minlo-spire")], ["day", "dark"])
+
+    def test_each_way_to_write_it(self):
+        for text, want in (("22:00", 22), ("22", 22), ("10pm", 22), ("10 PM", 22), ("10:30 pm", 22.5), ("10:30PM", 22.5), ("midnight", 0), ("Noon", 12),
+                           ("12am", 0), ("12:15 am", 0.25), ("12pm", 12), ("0", 0), ("00:00", 0), (" 7:05 ", 7 + 5 / 60), ("7", 7), ("1 am", 1), ("23:59", 23 + 59 / 60)):
+            self.assertEqual(daylight.hour_of(text), want, text)
+        for text in ("", "24", "24:00", "13pm", "0am", "22:60", "22:5", "pm", "10:30 xm", "ten", "-3", "22:00:00", "10 30", "1e1", "\u0662\u0662", "noonish"):
+            self.assertIsNone(daylight.hour_of(text), text)
+
+    def test_which_places(self):
+        """Each filter alone, all pairs and all together, against the names table's own rows; open ground as the page has it."""
+        cat = {p["p"]: p for b in json.loads(daylight.catalog(SITES)[0])["bodies"] for p in b["places"]}
+        self.assertGreater(len(NYX_ROWS), 600)
+        ways = {"region": ("Planters Claim", lambda e: "Planters Claim" in (e.get("region"), e["name"] if e["kind"] == "region" else None)),
+                "halls": (True, lambda e: e.get("guild_hall") is True), "hostile": (True, lambda e: e.get("stance") == "hostile"),
+                "land": ("Desert", lambda e: e.get("land") == "desert"),
+                "open": (daylight.NO_TREES, lambda e: "g" in cat[e["place"]] and "t" not in cat[e["place"]] and e.get("land") != "forest")}
+        for n in range(1 << len(ways)):
+            use = [k for i, k in enumerate(ways) if n >> i & 1]
+            if {"land", "open"} <= set(use):
+                continue
+            only = {"land" if k == "open" else k: ways[k][0] for k in use}
+            want = {e["place"] for e in NYX_ROWS if all(ways[k][1](e) for k in use)}
+            for rows in (daylight.listing(SITES, "nyx-i", MORNING, 0.0, **only), daylight.local_listing(SITES, "nyx-i", 22.0, MORNING, 0.0, 8, **only)):
+                self.assertEqual((len(rows), {r["place"] for r in rows}), (len(want), want), use)
+            self.assertTrue(want or {"halls", "hostile"} <= set(use) or "open" in use, use)
+        self.assertEqual({s.name for s in daylight.picked(SITES, "hurston", land="Forest")}, {p["n"] for p in cat.values() if p.get("g") == "Forest"
+                                                                                              and p["p"] in {s.place for s in SITES.places["hurston"]}})
+        trees = [s for s in SITES.places["hurston"] if s not in daylight.picked(SITES, "hurston", land=daylight.NO_TREES)]
+        self.assertEqual({s.place for s in trees}, {s.place for s in SITES.places["hurston"] if s.ground in ("Forest", "Savanna", None) or s.trees})
+        self.assertEqual(daylight.picked(SITES, "hurston", region="Planters Claim"), [])
+        with mock.patch.dict(FAR.bodies["daymar"], land="desert"):
+            self.assertEqual([len(daylight.picked(FAR, "daymar", land=w)) for w in ("Desert", daylight.NO_TREES, "Snow")], [2, 2, 0], "the body's own word")
+        self.assertEqual(daylight.picked(FAR, "daymar", land=daylight.NO_TREES), [], "a ground not known is not known to be open")
+
+    def test_the_words_that_mean_a_region(self):
+        names = ["Eastern Expanse", "Keern Region", "Unified Autonomous Region", "Expanse"]
+        for text, want in (("keern REGION", [1]), ("  keern ", [1]), ("region", [1, 2]), ("expanse", [3]), ("ern ex", [0]), ("mars", []), ("", []), (" ", [])):
+            self.assertEqual(daylight.meant(text, names), [names[i] for i in want], text)
+
+    def test_the_first_sixty_are_of_every_region(self):
+        for rows in (daylight.listing(SITES, "nyx-i", MORNING, 0.0), daylight.local_listing(SITES, "nyx-i", 22.0, MORNING, 0.0, 8)):
+            got, part = daylight.spread(SITES, rows, 60), lambda r: SITES.by_place[r["place"]].part
+            self.assertLess(len({part(r) for r in rows[:60]}), 4, "why it is done")
+            self.assertEqual((len(got), [r for r in rows if r in got]), (60, got), "in the order they had")
+            n = Counter(map(part, got))
+            self.assertEqual((len(n), n.pop(None), set(n.values())), (9, 1, {7, 8}), "the memorial has no region")
+            for p, k in n.items():
+                self.assertEqual([r for r in got if part(r) == p], [r for r in rows if part(r) == p][:k], "the first of each")
+            self.assertEqual(daylight.spread(SITES, rows, len(rows)), rows)
+        rows = daylight.listing(SITES, "hurston", MORNING, 0.0)
+        self.assertEqual(daylight.spread(SITES, rows, 60), rows[:60], "no regions: the first ones")
+
+
 class TheService(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="scdash-day-")
@@ -1365,7 +1469,7 @@ class TheCommand(unittest.TestCase):
                 self.assertRegex(line, r"^  %s: [a-z ]+, \w+ \d+:\d\d [AP]M \(\d+ min\), \w+ \d+:\d\d [AP]M \(\d+ min\), local %s$" % (name, local))
             self.assertTrue(self.run_it("Daymar", "--time", "9:00 PM")[0].startswith("At "))
             got = self.run_it("Nyx", "I")
-            self.assertEqual((len(got), got[-1]), (62, "  583 more"))
+            self.assertEqual((len(got), got[-1]), (62, '  583 more. One region: --region "Holcomb Territories". The guild halls: --halls. All of them: --all.'))
             self.assertTrue(self.run_it("Lorville")[0].startswith("Lorville: "))
             with self.assertRaisesRegex(SystemExit, "2 places are called 'Derelict Outpost': say which by its id: %s \\(Monox, 69° N, 179° E\\); %s" % (D1, D2)):
                 self.run_it("Derelict Outpost")
@@ -1397,6 +1501,114 @@ class TheCommand(unittest.TestCase):
                          (["Nam's Hub", "--date", day], "--date needs --time")):
             with self.assertRaisesRegex(SystemExit, why):
                 self.run_it(*bad)
+
+    def refused(self, *args):
+        """What the command says of an ask it cannot answer; it ends with 2 and prints nothing else."""
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as no:
+            self.script.main(["sun", *args, "--data", str(self.data)])
+        self.assertEqual((no.exception.code, out.getvalue()), (2, ""), args)
+        return err.getvalue().strip()
+
+    def names(self, lines):
+        by = {s.name: s for s in SITES.places["nyx-i"]}
+        return [by[line.strip().split(" (")[0].split(": ")[0]] for line in lines]
+
+    def test_some_of_its_places(self):
+        head = "Nyx I, one turn in 148.8 min. Worked out, right to about %d min." % NYX_I["err_min"]
+        nyx, want = SITES.places["nyx-i"], {r["place"]: r for r in daylight.listing(SITES, "nyx-i", MORNING, 0.0)}
+        for args, keep in ((["--region", "planters claim"], lambda s: s.part == "Planters Claim"), (["--region", "PLANT"], lambda s: s.part == "Planters Claim"),
+                           (["--halls"], lambda s: s.hall), (["--hostile"], lambda s: s.hostile), (["--ground", "desert"], lambda s: s.ground == "Desert"),
+                           (["--ground", "no-trees"], lambda s: s.ground not in (None, "Forest") and not s.trees), ([], lambda s: True),
+                           (["--halls", "--region", "planters", "--ground", "Desert"], lambda s: s.hall and s.part == "Planters Claim" and s.ground == "Desert"),
+                           (["--hostile", "--region", "planters"], lambda s: s.hostile and s.part == "Planters Claim")):
+            some = {s.place for s in nyx if keep(s)}
+            for more in ([], ["--local", "22"]):
+                got = self.run_it("Nyx I", *args, "--all", *more)
+                self.assertEqual((got[0], len(got), {s.place for s in self.names(got[1:])}), (head, len(some) + 1, some), args + more)
+                if not more:
+                    self.assertEqual([s.place for s in self.names(got[1:])], [p for p in want if p in some])
+                got = self.run_it("Nyx I", *args, *more)
+                self.assertEqual(len(got), min(len(some), 60) + 1 + (len(some) > 60))
+        self.assertRegex(self.run_it("Nyx I", "--hostile")[-1], r'^  184 more\. One region: --region "[A-Z][a-z]+ [A-Z][a-z]+"\. All of them: --all\.$')
+        self.assertRegex(self.run_it("Nyx I", "--region", "Western Expanse")[-1], r"^  \d+ more\. All of them: --all\.$")
+        self.assertEqual(self.run_it("Hurston")[-1], "  5 more. All of them: --all.")
+        self.assertEqual({s.part for s in self.names(self.run_it("Nyx I")[1:61])} - {None}, {s.part for s in nyx} - {None})
+
+    def test_when_it_is_ten_there(self):
+        """The printed minute, by this PC's clock, is one at which the place's own clock reads 22:00: over midnight, and where
+        summer time begins and ends."""
+        eve = datetime.fromtimestamp(MORNING).replace(hour=23, minute=40, second=17).timestamp()
+        about = 0
+        for now in [eve] + AnHourThere.STARTS:
+            self.script.time.time.return_value = now
+            for name in ("Nyx I", "Lyria"):
+                key, times = SITES.body_named(name), []
+                err = NYX_I["err_min"] if name == "Nyx I" else 30
+                got = self.run_it(name, "--local", "22:00", "--all")
+                self.assertEqual(len(got), len(SITES.places[key]) + 1)
+                want = daylight.local_listing(SITES, key, 22.0, now, 0.0, err)
+                for line, r in zip(got[1:], want):
+                    self.assertTrue(line.startswith("  " + r["name"]), line)
+                    m = re.search(r": 22:00 there (?:about now \((\d+:\d\d [AP]M)\)|at (\d+:\d\d [AP]M), in (?:(\d+) h )?(\d+) min), "
+                                       r"(light|dark|getting dark|getting light) then$", line)
+                    self.assertTrue(m, line)
+                    self.assertEqual((m[1] is not None, m[5]), (r["now"], self.script.SUN_STATES[r["state"]]))
+                    s, on = SITES.by_place[r["place"]], SITES.bodies[key]
+                    first = math.floor(now / 60) * 60 + (-60 * err if m[1] else 60)
+                    fit = [t for t in range(int(first), int(now + on["hours"] * 3600) + 61, 60)
+                           if datetime.fromtimestamp(t).strftime("%I:%M %p").lstrip("0") == (m[1] or m[2])]
+                    fit = [t for t in fit if daylight.local_time(on, s.lon, t) == "22:00"]
+                    self.assertTrue(fit, line)
+                    if m[2]:
+                        away = int(m[3] or 0) * 60 + int(m[4])
+                        self.assertIn(away, [int(t - now) // 60 for t in fit], line)
+                        times.append(away)
+                self.assertTrue(times and times == sorted(times))
+                about += len(want) - len(times)
+        self.assertGreater(about, 50)
+        self.script.time.time.return_value = eve
+        self.assertTrue(any(" at 12:" in line and " AM, in " in line for line in self.run_it("Nyx I", "--local", "22:00")), "past midnight here")
+
+    def test_ten_there_counted_from_a_time_here(self):
+        at = daylight.at_local(NYX_I, SITES.by_place[W9].lon, 22.0, MORNING + 2 * NYX_I["hours"] * 3600)[0] / 1000       # not the next one from now
+        asked = datetime.fromtimestamp(at).replace(second=0) - timedelta(minutes=20)
+        with_time = ["--time", asked.strftime("%H:%M"), "--date", asked.strftime("%Y-%m-%d")]
+        told = r": 22:00 there at %s, in 2[01] min, dark then$" % datetime.fromtimestamp(math.ceil(at / 60) * 60).strftime("%I:%M %p").lstrip("0")
+        got = self.run_it("Covalex Center W9IG05", "--local", "10 pm", *with_time)
+        self.assertRegex(got[0], r"^At \w+ \d+, \d+:\d\d [AP]M: Covalex Center W9IG05 \(Prosperous Mission · Forest\)" + told)
+        self.assertEqual(got[1:], ["Worked out, right to about %d min." % NYX_I["err_min"]])
+        got = self.run_it("Nyx I", "--halls", "--local", "10 pm", *with_time)
+        self.assertTrue(got[0].startswith("At "))
+        self.assertRegex(next(x for x in got if "W9IG05" in x), told)
+        self.assertRegex(self.run_it("Covalex Center W9IG05", "--local", "midnight")[0], r": 00:00 there (at|about now) ")
+
+    def test_what_it_cannot_answer(self):
+        self.assertEqual(self.run_it("fuego", "--local", "22:00"), ["Fuego: it does not turn: always light or always dark, which one is not known."])
+        self.assertEqual(self.run_it("Levski", "--halls"), ["Levski: no day or night there."])
+        regions = "Eastern Expanse, Fenwick Territories, Holcomb Territories, Keern Region, Northern Reach, Planters Claim, Unified Autonomous Region, Western Expanse"
+        for args, says in ((["Nyx I", "--region", "expanse"], "'expanse' is part of 2 regions' names: Eastern Expanse, Western Expanse"),
+                           (["Nyx I", "--region", "mars"], "no region of Nyx I has 'mars' in its name. They are: " + regions),
+                           (["Nyx I", "--region", ""], "no region of Nyx I has '' in its name. They are: " + regions),
+                           (["Daymar", "--region", "planters"], "Daymar has no regions"), (["Daymar", "--halls"], "Daymar has no guild halls"),
+                           (["Daymar", "--hostile"], "Daymar has no sites known as hostile"),
+                           (["Daymar", "--ground", "snow"], "no place on Daymar stands on 'snow'. There is: Barren, Desert, Rock, no-trees"),
+                           (["Nyx I", "--ground", "trees"], None), (["Nyx I", "--ground", "forest", "--region", "planters"], "no place on Nyx I is all of that at once"),
+                           (["Nam's Hub", "--halls"], None), (["--all"], None), (["saw", "dark", "--at", "Nam's Hub", "--region", "planters"], None),
+                           (["--local", "22:00"], None), (["saw", "dark", "--at", "Nam's Hub", "--local", "22:00"], None),
+                           (["Nyx I", "--local", "later"], None), (["Nyx I", "--local", "25:00"], None), (["Nam's Hub", "--local", ""], None)):
+            got = self.refused(*args)
+            self.assertTrue(got == says if says else got.startswith(("--region, --halls", "--local", "no place on Nyx I stands on 'trees'")), (args, got))
+        self.assertEqual(self.lines(), [])
+
+    def test_the_help_shows_each(self):
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            self.script.main(["sun", "--help"])
+        text = " ".join(out.getvalue().split())
+        for x in ('--region "Planters Claim"', '"Nyx I" --halls', "--region planters --hostile", "--ground no-trees", "--hostile --all", "--halls --local 22:00",
+                  "by this PC's clock", "by the place's own clock"):
+            self.assertIn(x, text)
 
     def test_saw_never_writes_through_a_link(self):
         with mock.patch.object(service, "link_on_the_way", return_value=self.data / "x") as asked, self.assertRaisesRegex(SystemExit, "a link"):

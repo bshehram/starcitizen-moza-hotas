@@ -10,6 +10,7 @@
     python dashboard/scdash.py timeline [log] [--json] [--list --since 2026-11-26]
     python dashboard/scdash.py places                   # names for the places 5.0 logs as a number, from every log
     python dashboard/scdash.py sun ["<place>"] [--time "9:00 PM"]   # is it light there, and until when: day and night on Nyx I
+    python dashboard/scdash.py sun "Nyx I" --region "Planters Claim" --local 22:00   # some of its places; when it is 22:00 there
     python dashboard/scdash.py sun saw sunrise [--at "<place>"] [--time "7:20 AM"]   # what was seen sets the clock
     python dashboard/scdash.py frames read <file> [--hz 60]   # a frame-rate run file or a PresentMon CSV, per place
     python dashboard/scdash.py frames last | compare [code]   # the newest readings; the gain verdicts
@@ -185,9 +186,21 @@ def main(argv=None):
     su.add_argument("what", nargs="*", metavar="PLACE | saw CHANGE",
                     help="a place's name, a planet's or moon's, or `saw` and one of light, sunrise, sunset, dark")
     su.add_argument("--at", metavar="PLACE", help="saw: where (default: where the running service has the user)")
-    su.add_argument("--time", metavar='"7:20 AM"', help="with saw, when it was; with a place, the time asked about; this PC's time (default: now)")
+    su.add_argument("--time", metavar='"7:20 AM"',
+                    help="by this PC's clock: with saw, when it was; with a place, the time asked about (default: now)")
+    su.add_argument("--local", metavar="22:00",
+                    help="by the place's own clock, noon its sun at the highest: when it is that time there next, and how light it is "
+                         "then, the soonest first; also 22, 10pm, \"10:30 pm\", noon, midnight: sun \"Nyx I\" --halls --local 22:00. "
+                         "With --time, counted from then")
     su.add_argument("--date", metavar="YYYY-MM-DD",
                     help="the day of --time (default: with a place today, with saw the last time it was that time)")
+    only = su.add_argument_group("which places of a planet or moon", "They go together: every one given must hold.")
+    only.add_argument("--region", metavar="NAME", help='of this region alone, by its name or a part of it: sun "Nyx I" --region "Planters Claim"')
+    only.add_argument("--halls", action="store_true", help='the guild halls alone: sun "Nyx I" --halls')
+    only.add_argument("--hostile", action="store_true", help='the hostile sites alone: sun "Nyx I" --region planters --hostile')
+    only.add_argument("--ground", metavar="WORD", help="on this ground alone, desert or snow, as the page names it, or no-trees for open "
+                                                       "ground: sun Hurston --ground no-trees")
+    only.add_argument("--all", action="store_true", help='every one of them, not the first %d: sun "Nyx I" --hostile --all' % SUN_ROWS)
     su.add_argument("--data", help="the data folder (default dashboard/data)")
 
     op = sub.add_parser("open", help="open the dashboard in its own window, starting the service if it is not running")
@@ -1051,6 +1064,48 @@ def _sun_line(r, now, tail=""):
     return "%s%s%s: %s" % (r["name"], " (%s)" % r["sub"] if r["sub"] else "", tail, ", ".join([SUN_STATES[r["state"]]] + nexts))
 
 
+def _sun_local(r, hour, now):
+    """A place's line for `--local`: the moment to the full minute after it, so that at that minute it is that time there."""
+    from scdash.words import clock
+    at = -(-r["at_ms"] // 60000) * 60.0
+    mins, told = int(at - now) // 60, clock(at, seconds=False)
+    away = "%d h %02d min" % divmod(mins, 60) if mins >= 60 else "%d min" % mins
+    return "%s%s: %02d:%02d there %s, %s then" % (
+        r["name"], " (%s)" % r["sub"] if r["sub"] else "", int(hour), round(hour % 1 * 60),
+        "about now (%s)" % told if r["now"] else "at %s, in %s" % (told, away), SUN_STATES[r["state"]])
+
+
+def _sun_only(args, sites, key):
+    """What `--region`, `--halls`, `--hostile` and `--ground` ask of the places of a body, as `daylight.listing` takes it. One
+    that fits nothing there says what there is, and ends with 2."""
+    from scdash import daylight
+    name, places, only = sites.bodies[key]["name"], sites.places[key], {}
+    if args.region is not None:
+        there = sorted({s.part for s in places} - {None})
+        fit = daylight.meant(args.region, there)
+        if len(fit) != 1:
+            _refuse("%s has no regions" % name if not there else "%r is part of %d regions' names: %s" % (args.region, len(fit), ", ".join(fit))
+                    if fit else "no region of %s has %r in its name. They are: %s" % (name, args.region, ", ".join(there)))
+        only["region"] = fit[0]
+    for flag, of, what in (("halls", "hall", "guild halls"), ("hostile", "hostile", "sites known as hostile")):
+        if getattr(args, flag):
+            if not any(getattr(s, of) for s in places):
+                _refuse("%s has no %s" % (name, what))
+            only[flag] = True
+    if args.ground is not None:
+        word = args.ground.replace("-", " ").strip().lower()
+        there = sorted({daylight.ground_on(sites, s) for s in places} - {None})
+        only["land"] = daylight.NO_TREES if word == daylight.NO_TREES else word.capitalize()
+        if only["land"] not in there + [daylight.NO_TREES]:
+            _refuse("no place on %s stands on %r. There is: %s" % (name, args.ground, ", ".join(there + ["no-trees"])))
+    return only
+
+
+def _refuse(text):
+    print(text, file=sys.stderr)
+    raise SystemExit(2)
+
+
 def _sun_time(args, now, seen=True):
     """`--time` on `--date`, this PC's time; else now. With no date it is today, and for a sighting (`seen`), which is over,
     the last time it was that time."""
@@ -1080,7 +1135,8 @@ def _sun_time(args, now, seen=True):
 
 def cmd_sun(args):
     """Plans T1108 R9 and T1144: `sun` prints the running service's places and the guild halls, `sun "<place>"` one place,
-    now or at `--time`, `sun "<planet or moon>"` its places, those with light first and the most of it left at the top;
+    now or at `--time`, `sun "<planet or moon>"` its places, those with light first and the most of it left at the top, all
+    of them or those `_sun_only` picks; `--local` asks instead when it is that time there, by the place's own clock;
     `sun saw` adds a line to data/daylight.jsonl, which the service takes in within seconds. Reads the service's state over
     its GET; with none running the clock is worked out here, for the installed build."""
     from scdash import daylight, refdata, service
@@ -1090,12 +1146,25 @@ def cmd_sun(args):
             raise SystemExit('--at goes with saw (sun saw sunset --at "<place>"); a place by itself is: sun "<place>"')
         if not args.what and (args.time or args.date):
             raise SystemExit('--time and --date go with a place (sun "<place>" --time "9:00 PM") or with saw')
+    if args.local is not None:
+        if not args.what or args.what[0] == "saw":
+            _refuse('--local goes with a place, a planet or a moon: sun "Nyx I" --local 22:00')
+        hour = daylight.hour_of(args.local)
+        if hour is None:
+            _refuse('--local takes a time such as 22:00, 22, 10pm, "10:30 pm", noon or midnight, not %r' % args.local)
+    narrowed = any((args.region is not None, args.halls, args.hostile, args.ground is not None, args.all))
     paths = service.Paths(args.data if args.data else config.DATA_DIR)
     settings, _ = config.load_settings(paths.data, {})
     ref, names, now = refdata.shared(), timeline.load_names(), time.time()
     sites, seen = ref.day_sites(names), daylight.Sightings(paths.daylight)
     if not sites.bodies:
         raise SystemExit("reference/daylight.json holds no planet: nothing to say")
+    key, still = sites.body_named(" ".join(args.what)), daylight.still(" ".join(args.what))
+    if still:
+        print("%s: %s." % (still["name"], still["say"]))
+        return 0
+    if narrowed and key is None:
+        _refuse('--region, --halls, --hostile, --ground and --all go with a planet or a moon: sun "Nyx I" --halls')
     seen.refresh(sites)
     info, msg = service.instance_info(paths, settings["port"]), {}
     if info["healthy"]:
@@ -1145,22 +1214,31 @@ def cmd_sun(args):
         print("The sun runs %+.1f min against the model (it was %+.1f). %s." % (clock["shift"], before, daylight.trust(clock)["text"]))
         return 0
     skipped = " Lines passed over in %s: %d." % (paths.daylight.name, seen.skipped) if seen.skipped else ""
-    if args.what and sites.body_named(" ".join(args.what)):
-        key, when = sites.body_named(" ".join(args.what)), _sun_time(args, now, seen=False)
+    if key:
+        only, when = _sun_only(args, sites, key), _sun_time(args, now, seen=False)
         clock = daylight.judge(seen.lines, sites, key, change)
+        rows = (daylight.listing(sites, key, when, clock["shift"], **only) if args.local is None else
+                daylight.local_listing(sites, key, hour, when, clock["shift"], clock["err_min"], **only))
+        if not rows:
+            _refuse("no place on %s is all of that at once" % sites.bodies[key]["name"])
         print("%s%s, one turn in %.1f min. %s.%s" % ("At %s: " % day_clock(when) if args.time else "", sites.bodies[key]["name"],
                                                      sites.bodies[key]["hours"] * 60, daylight.trust(clock)["text"], skipped))
-        rows = daylight.listing(sites, key, when, clock["shift"])
-        for r in rows[:SUN_ROWS]:
+        shown = rows if args.all else daylight.spread(sites, rows, SUN_ROWS)
+        for r in shown:
             local = daylight.local_time(sites.bodies[key], sites.by_place[r["place"]].lon, when, clock["shift"])
-            print("  %s, local %s" % (_sun_line(r, when), local))
-        if len(rows) > SUN_ROWS:
-            print("  %d more" % (len(rows) - SUN_ROWS))
+            print("  " + ("%s, local %s" % (_sun_line(r, when), local) if args.local is None else _sun_local(r, hour, when)))
+        if len(rows) > len(shown):
+            region = None if args.region else next((s.part for s in sites.places[key] if s.part), None)
+            print("  %d more. %s" % (len(rows) - len(shown), " ".join(
+                ['One region: --region "%s".' % region] * bool(region) + ["The guild halls: --halls."] * bool(sites.halls[key] and not only)
+                + ["All of them: --all."])))
         return 0
     if args.what:
         place = place_of(" ".join(args.what))
         clock, when = clock_of(place), _sun_time(args, now, seen=False)
-        print(("At %s: " % day_clock(when) if args.time else "") + _sun_line(daylight.row(sites, place, when, clock["shift"])[0], when))
+        line = (_sun_line(daylight.row(sites, place, when, clock["shift"])[0], when) if args.local is None else
+                _sun_local(daylight.local_row(sites, place, hour, when, clock["shift"], clock["err_min"]), hour, when))
+        print(("At %s: " % day_clock(when) if args.time else "") + line)
         print(daylight.trust(clock)["text"] + ".")
         return 0
     key = next((k for k, b in sites.bodies.items() if b["name"] == board.get("body")), next((k for k in sites.order if sites.halls[k]), sites.order[0]))
