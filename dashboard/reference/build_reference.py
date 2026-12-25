@@ -53,8 +53,9 @@ Writes these files next to this script:
                     T544); the reach in rock mass is computed and unproven (`mass_proven`)
   daylight.json     per body that turns, what a clock of its day and night needs (plan T1108): the hours of one
                     turn and the direction of the star's light from the game's files, and the angle a turn
-                    starts from, which no game file gives, from daylight.hand.json (credited there). Nyx I
-                    alone today: no other body's places have a longitude in locations.json
+                    starts from, which no game file gives, from daylight.hand.json (credited there); and in
+                    `places` where the landing zones and outposts on its ground stand, in the body's own
+                    frame (plan T1144). Nyx I's own places have theirs in locations.json (`local`)
   guild_jobs.json   the Mercenary Guild's jobs on the ground of Nyx I (plan T1127): per job what to do in a few words
                     (take it or leave it, the names at the board, each step's rule and plan), all from
                     guild_jobs.hand.json; and per hostile site, from the planet's own file, its size, the size of each
@@ -126,6 +127,7 @@ import hashlib
 import json
 import math
 import re
+import statistics
 import struct
 import sys
 import xml.etree.ElementTree as ET
@@ -800,12 +802,17 @@ class GroundMap:
         return {k: v / whole for k, v in n.items()} if whole else {}
 
 
+def in_frame(ents, i, at):
+    """Where the entity `i` stands in the own frame of the entity `at` (a planet or moon it is on), in meters from its
+    center: the way from `at` to it in the system's frame, turned back by `at`'s own turn."""
+    w, x, y, z = ents[at]['grot']
+    return _qrot((w, -x, -y, -z), tuple(a - b for a, b in zip(ents[i]['gpos'], ents[at]['gpos'])))
+
+
 def ground_towns(ents, at):
     """[(town, region, position from the planet's center)] of the named towns under the entity `at` (the planet)."""
-    planet = ents[at]
-    w, x, y, z = planet['grot']
     out = []
-    for e in ents:
+    for i, e in enumerate(ents):
         m = TOWN_RE.match(e['entity'])
         if not m or e['parent'] is None:
             continue
@@ -814,8 +821,7 @@ def ground_towns(ents, at):
             region = region or REGION_RE.match(ents[p]['entity'])
             p = ents[p]['parent']
         if p == at:
-            out.append((m.group(1), region.group(1) if region else None, _qrot(
-                (w, -x, -y, -z), tuple(a - b for a, b in zip(e['gpos'], planet['gpos'])))))
+            out.append((m.group(1), region.group(1) if region else None, in_frame(ents, i, at)))
     return sorted(out)
 
 
@@ -914,14 +920,20 @@ def build_ground(game, locs, ents, rocks):
     return out
 
 
-# =========================================================================== day and night (plan T1108)
+# =========================================================================== day and night (plans T1108, T1144)
 # Whether a place has the sun needs four figures of its body. Three are the game's [game]: the hours one turn takes
 # (`fRotationSpeed`, in the `General` part of the body's own file, <body>.ale: a chunk file of JSON), where the body
 # stands in its system, and where the star's light stands (the SunLight entity of the star's container). A body
 # turns about its own z axis, so only the direction from the body to the light counts, in the system's frame. The
-# fourth, the angle a turn starts from, is in no game file we know of. Bodies with the same hours turn together
-# [ref, VerseTime's angles; T1108], so daylight.hand.json gives it by the hours, with its source.
-DAYLIGHT_SYSTEMS = ('nyxsystem',)       # the systems read: only Nyx I's places have a `local` in locations.json
+# fourth, the angle a turn starts from, is in no game file we know of: daylight.hand.json gives it by the body's place
+# id, with its source. Not by the hours: bodies with the same hours need not turn together (Crusader and Pyro V stand
+# 17.85 degrees apart) [ref, VerseTime's angles; T1144].
+# The angle joins two frames, and neither figure beside it is to be "corrected": the direction to the light is in the
+# system's frame, a place's longitude in the body's own (`in_frame`), whatever the turn of the body's container is
+# (microTech's half a turn, -85.23 degrees for all of Pyro's).
+DAYLIGHT_SYSTEMS = ('nyxsystem', 'stantonsystem', 'pyrosystem')      # the systems read, by their root's name
+DAY_KINDS = ('landing zone', 'outpost')         # the star map's places that are taken to stand on a body's ground
+DAY_GROUND_M = 5000.0                           # one further from its body's middle height than this hangs in space
 SUN_CLASS = 'SunLight'
 
 
@@ -959,11 +971,34 @@ def sun_of(game, ents, i):
     return None
 
 
-def build_daylight(game, ents, place_of, starts):
-    """({place id: its row}, {name: why it has none}) of the bodies of DAYLIGHT_SYSTEMS, from `ents` (walk_hierarchy)
-    and `starts` (daylight.hand.json: the start angle by the hours of a turn). `place_of(entity)` gives a body's
-    locations.json entry. A body with no start angle for its hours gets no row: an angle is never guessed."""
-    bodies, left_out, seen = {}, {}, set()
+def day_places(locs, bodies):
+    """{entity number of a body: {place id: [x, y, z]}}: the places of DAY_KINDS on the ground of the `bodies` (their
+    numbers in `locs.ents`), in whole meters in each body's own frame. A place is on the nearest body above its container.
+    On the ground: within DAY_GROUND_M of the median distance of the body's own places from its center, a place with
+    several containers counted by its lowest and given by the first of them on the ground."""
+    on = defaultdict(dict)
+    for code, p in locs.places.items():
+        for i in locs.ents_of.get(code, ()) if p['kind'] in DAY_KINDS else ():
+            at = locs.ents[i]['parent']
+            while at is not None and at not in bodies:
+                at = locs.ents[at]['parent']
+            if at is not None:
+                pos = in_frame(locs.ents, i, at)
+                on[at].setdefault(p['place'], []).append((math.hypot(*pos), pos))
+    out = {}
+    for at, spots in on.items():
+        level = statistics.median(min(spot)[0] for spot in spots.values())
+        ground = {pid: next((pos for r, pos in spot if abs(r - level) <= DAY_GROUND_M), None) for pid, spot in spots.items()}
+        out[at] = {pid: [int(round(c)) for c in pos] for pid, pos in ground.items() if pos}
+    return out
+
+
+def build_daylight(game, locs, place_of, starts, own):
+    """({place id: its row}, {place id: {place id on its ground: [x, y, z]}}, {name: why it has no row}) of the bodies of
+    DAYLIGHT_SYSTEMS, from `locs` (its entities are walk_hierarchy's) and `starts` (daylight.hand.json: the start angle by
+    the body's place id). `place_of(entity)` gives a body's locations.json entry; `own` names the bodies whose places have
+    their position there (`local`), so none here. A body with no start angle gets no row: an angle is never guessed."""
+    ents, turns, seen = locs.ents, {}, set()
     for i, e in enumerate(ents):
         top = e
         while top['parent'] is not None:
@@ -974,13 +1009,18 @@ def build_daylight(game, ents, place_of, starts):
         hours = ground_value(own_ale(game, e['pak']) or b'', b'"fRotationSpeed"')
         if hours is None:
             continue                    # no planet file: not a body
-        hours = round(hours, 4)         # the file writes a 32-bit float: 2.48000002
+        turns[i] = round(hours, 4)      # the file writes a 32-bit float: 2.48000002
+    ground = day_places(locs, turns)    # by every body, the ones with no row too: a place there is on no other
+    bodies, places, left_out = {}, {}, {}
+    for i, hours in turns.items():
+        e = ents[i]
         place = place_of(e) or {}
         name = place.get('name') or e['pak'].rsplit('\\', 1)[-1][:-len('.socpak')]
-        start, sun = starts.get(str(hours)), sun_of(game, ents, i)
+        start, sun = starts.get(place.get('place')), sun_of(game, ents, i)
         why = ('it does not turn' if not hours
-               else 'daylight.hand.json has no start angle for a turn of %s h' % hours if not start
+               else 'no place on its ground' if name not in own and not ground.get(i)
                else 'no place in locations.json' if not place.get('place')
+               else 'daylight.hand.json has no start angle for it' if not start
                else "no star's light found above it" if sun is None else None)
         if why:
             left_out[name] = why
@@ -992,7 +1032,9 @@ def build_daylight(game, ents, place_of, starts):
             'star_lat': round(math.degrees(math.atan2(z, math.hypot(x, y))), 4) + 0.0,      # + 0.0: never "-0.0"
             'start_deg': start['start_deg'], 'err_min': start['err_min'], 'start_from': start['from'],
             'checked_change': start['checked_change']}
-    return bodies, left_out
+        if name not in own:
+            places[place['place']] = sort_map(ground[i])
+    return bodies, places, left_out
 
 
 # =========================================================================== a planet's own places (task T1074)
@@ -7085,25 +7127,33 @@ def main(argv=None):
     print('  ship weapons: %d (%s), %d left out' % (len(weapons), ', '.join(
         '%s %d' % kv for kv in weapon_doc['_meta']['counts']['kinds'].items()), len(weapons_left)))
 
-    # ---- day and night (plan T1108): the start angles are the hand file's
+    # ---- day and night (plans T1108, T1144): the start angles are the hand file's
     def body_place(e):
         rec = locs.by_guid.get(e['smr']) if e['smr'] else None
         return loc_entries.get(rec['code']) if rec else None
 
-    daylight, no_day = build_daylight(game, ents, body_place, hand['daylight'].get('starts') or {})
+    daylight, day_spots, no_day = build_daylight(game, locs, body_place, hand['daylight'].get('starts') or {},
+                                                 {v['body'] for v in on_ground.values()})
+    n_spots = sum(len(v) for v in day_spots.values())
     hand_keys['daylight'] = set()
     day_doc = {'_meta': meta(game, 'daylight', {
         'lookup': 'bodies.<place> is keyed by the body\'s place id of locations.json. `hours`: one turn. `star_lon`, '
                   '`star_lat`: the direction from the body to the star\'s light in the system\'s frame, in degrees; '
                   'these three are the game\'s. `start_deg`: the angle of the body\'s longitude 0 at '
                   '2020-01-01T00:00:00Z, in degrees; `err_min`: how far off it may be, in minutes; `start_from`: its '
-                  'source; `checked_change`: the build it was last checked on; these four are daylight.hand.json\'s. '
+                  'source; `checked_change`: the build it was last checked on by us, null where it never was; these four '
+                  'are daylight.hand.json\'s. '
                   'At t seconds after that moment the sun\'s hour angle at longitude lon is star_lon - start_deg - '
-                  '360 * t / (3600 * hours) - lon: 0 at noon, falling with time. `_meta.left_out` has the bodies with '
-                  'no row, each with its reason.',
-        'left_out': no_day, 'counts': {'bodies': len(daylight)}}), 'bodies': sort_map(daylight)}
-    print('  daylight: %s%s' % (', '.join('%s turns in %s h' % (b['name'], b['hours']) for b in daylight.values()) or 'no body',
-                                ''.join('; %s left out: %s' % kv for kv in sorted(no_day.items()))))
+                  '360 * t / (3600 * hours) - lon: 0 at noon, falling with time. `places.<body>.<place>`, by the place '
+                  'ids of locations.json: where each landing zone and outpost on the body\'s ground stands, [x, y, z] in '
+                  'whole meters from its center in its own frame (so lon is atan2(y, x)); on the ground: within %d km of '
+                  'the median distance of the body\'s own places from its center. A body whose places have `local` in '
+                  'locations.json (Nyx I) has no entry there. `_meta.left_out` has the bodies with no row, each with '
+                  'its reason.' % (DAY_GROUND_M / 1000),
+        'left_out': sort_map(no_day), 'counts': {'bodies': len(daylight), 'places': n_spots}}),
+        'bodies': sort_map(daylight), 'places': sort_map(day_spots)}
+    print('  daylight: %d bodies, %d places%s' % (len(daylight), n_spots, '; left out: ' + ', '.join(
+        '%s (%s)' % kv for kv in sorted(no_day.items())) if no_day else ''))
 
     # ---- the law table (stage FW2d): every crime and jurisdiction the game defines; no hand file
     infractions, jurisdictions, law_counts = build_law(game)

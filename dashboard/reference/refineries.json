@@ -3,7 +3,7 @@
     "build": "5.0.205.51942",
     "change": "13486822",
     "generated": "2026-12-24",
-    "generator": "5da09ac2b06e",
+    "generator": "7c571d5e7504",
     "inputs": "45adb6776894",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in refineries.hand.json)",
     "sources": {

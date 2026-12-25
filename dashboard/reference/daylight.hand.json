@@ -1,6 +1,32 @@
 {
- "_doc": "Hand-entered start angles for daylight.json (build_reference.py, plan T1108), keyed by the hours of one turn as daylight.json writes them (`hours`). `start_deg`: the angle, in degrees in the system's frame, of a body's longitude 0 at 2020-01-01T00:00:00Z; bodies with the same hours turn together, so one angle serves them all. `err_min`: how far off it may be, in minutes. `from`: the source. `checked_change`: the build it was last checked on; a patch can shift a body (at 4.7 many moved by 17.6 to 70.3 degrees), so after one it is unchecked until a sighting agrees. Credit: the angle comes from VerseTime by dydrmr (github.com/dydrmr/VerseTime, GPL-3.0), whose rotation corrections for Hurston and Daymar are 27.481 and 27.482 degrees (read 2026-12-23, its data of 2026-07-10); 90 degrees are added because the hour angle is counted from another axis here. That one figure is taken as a fact; no code of VerseTime is used. Checked on Nyx I, build 13468618, 2026-12-23: a sunrise the player saw and six times the night vision went on agree with it, to 8 minutes. A body whose hours have no entry here gets no row.",
+ "_doc": "Hand-entered start angles for daylight.json (build_reference.py, plans T1108 and T1144), keyed by the body's place id in locations.json. `start_deg`: the angle, in degrees in the system's frame, of a body's longitude 0 at 2020-01-01T00:00:00Z. It is kept by the body and not by the hours of its turn, because the same hours do not prove the same angle: Crusader and Pyro V both turn in 5.1 hours and stand 17.85 degrees apart, and Hurston and Daymar, equal today, stood 35 degrees apart before Alpha 4.7. `err_min`: how far off it may be, in minutes. `from`: the source. `checked_change`: the build it was last checked on by us, null for a body never checked. A patch can shift a body (at 4.7 nine of Stanton's sixteen moved, each by itself, by 14 to 29 minutes), so after one a body is unchecked until a sighting on that body agrees; a sighting says nothing about another body. The 30 minutes of a body never checked are the largest of those steps, rounded up. Credit: every angle comes from VerseTime by dydrmr (github.com/dydrmr/VerseTime, GPL-3.0), from the rotation corrections in its data, last read 2026-12-24 (Stanton's as of 2026-07-10, Pyro's of 2026-03-27). They are taken as facts; no code of VerseTime is used. How a figure here comes from its correction: + 90 degrees, because the hour angle is counted from another axis here; for Pyro's bodies also - 85.230, the turn of that star's container in the system's frame, in which `star_lon` is; for microTech nothing more, because its container's half turn is already in VerseTime's figure and in the frame of its places. VerseTime has no Nyx I: it has the angle of Hurston and Daymar, whose turn is as long, and that angle was checked there: a sunrise and a daybreak the player saw on 2026-12-23 (build 13468618) agree with it, and on 2026-12-24 (build 13486822) the player reported the clock to be very accurate. A body with no entry here gets no row.",
  "starts": {
-  "2.48": {"start_deg": 117.481, "err_min": 8, "from": "VerseTime's angle for Hurston and Daymar, Jul 10, 2026", "checked_change": "13468618"}
+  "nyx-i": {"start_deg": 117.481, "err_min": 5, "from": "VerseTime's angle for Hurston and Daymar, Jul 10, 2026", "checked_change": "13486822"},
+  "hurston": {"start_deg": 117.481, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "arial": {"start_deg": 23.738, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "aberdeen": {"start_deg": 288.981, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "magda": {"start_deg": 207.217, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "ita": {"start_deg": 233.818, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "crusader": {"start_deg": 242.311, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "cellin": {"start_deg": 30.531, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "daymar": {"start_deg": 117.482, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "yela": {"start_deg": 1.832, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "arccorp": {"start_deg": 178.718, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "lyria": {"start_deg": 175.383, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "wala": {"start_deg": 24.841, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "microtech": {"start_deg": 221.621, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "calliope": {"start_deg": 204.335, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "clio": {"start_deg": 15.42, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "euterpe": {"start_deg": 162.554, "err_min": 30, "from": "VerseTime, Jul 10, 2026", "checked_change": null},
+  "pyro-i": {"start_deg": 346.794, "err_min": 30, "from": "VerseTime, Mar 27, 2026", "checked_change": null},
+  "monox": {"start_deg": 178.721, "err_min": 30, "from": "VerseTime, Mar 27, 2026", "checked_change": null},
+  "bloom": {"start_deg": 199.592, "err_min": 30, "from": "VerseTime, Mar 27, 2026", "checked_change": null},
+  "pyro-iv": {"start_deg": 203.318, "err_min": 30, "from": "VerseTime, Mar 27, 2026", "checked_change": null},
+  "ignis": {"start_deg": 340.564, "err_min": 30, "from": "VerseTime, Mar 27, 2026", "checked_change": null},
+  "vatra": {"start_deg": 320.635, "err_min": 30, "from": "VerseTime, Mar 27, 2026", "checked_change": null},
+  "adir": {"start_deg": 317.295, "err_min": 30, "from": "VerseTime, Mar 27, 2026", "checked_change": null},
+  "fairo": {"start_deg": 354.492, "err_min": 30, "from": "VerseTime, Mar 27, 2026", "checked_change": null},
+  "vuur": {"start_deg": 130.552, "err_min": 30, "from": "VerseTime, Mar 27, 2026", "checked_change": null},
+  "terminus": {"start_deg": 126.18, "err_min": 30, "from": "VerseTime, Mar 27, 2026", "checked_change": null}
  }
 }

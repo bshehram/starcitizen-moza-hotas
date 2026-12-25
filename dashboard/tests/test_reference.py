@@ -18,6 +18,7 @@ import os
 import random
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -135,7 +136,8 @@ class ReferenceTables(unittest.TestCase):
                            ('ores', 'spots'), ('refineries', 'stations'), ('refineries', 'places'),
                            ('ships', 'ships'), ('ships', 'fleet'), ('contracts', 'contracts'),
                            ('contracts', 'generators'), ('contracts', 'titles'), ('shops', 'shops'),
-                           ('ship_weapons', 'weapons'), ('daylight', 'bodies'), ('guild_jobs', 'sites')):
+                           ('ship_weapons', 'weapons'), ('daylight', 'bodies'), ('daylight', 'places'),
+                           ('guild_jobs', 'sites')):
             with self.subTest(table=name, map=main):
                 for k in self.t[name][main]:
                     self.assertTrue(k and k == k.strip(), 'key %r is empty or has outer spaces' % k)
@@ -6040,32 +6042,50 @@ class GroundPlanets(unittest.TestCase):
 
 
 class Daylight(unittest.TestCase):
-    """daylight.json (plan T1108): how long Nyx I turns and where its sun stands, and the step of build_reference.py
-    that reads them, on an invented system behind the generator's own walk of the containers."""
+    """daylight.json (plans T1108, T1144): how long each body turns, where its sun stands and where the places on its ground
+    are, and the step of build_reference.py that reads them, on an invented system behind the generator's own walk of the
+    containers."""
 
     HERE = 'data\\objectcontainers\\pu\\system\\%s\\%s.socpak'
     QUARTER = '0.70710678118654757,0,0,0.70710678118654757'        # a quarter turn about z, as the files write one
+    HALF = '0,0,0,1'                                               # half a turn, as microTech's container has it
     START = {'start_deg': 10.5, 'err_min': 8, 'from': 'an invented source', 'checked_change': '1'}
-    PLACE = {'name': 'Nyx I', 'system': 'Nyx', 'place': 'nyx-i'}
+    BODY = {'name': 'Nyx I', 'pos': '100,0,0', 'rot': '1,0,0,0', 'hours': '2.48000002', 'spots': (('camp', '3000,2000,1000'),)}
+    ROW = {'name': 'Nyx I', 'system': 'Nyx', 'hours': 2.48, 'star_lon': 180.0, 'star_lat': 0.0, 'start_deg': 10.5, 'err_min': 8,
+           'start_from': 'an invented source', 'checked_change': '1'}
+    CAMP = {'nyx-i': {'camp': [3000, 2000, 1000]}}
 
     @classmethod
     def setUpClass(cls):
         cls.br = import_generator()
 
-    def build(self, star_rot='1,0,0,0', body_pos='100,0,0', sun='', hours='2.48000002', place=PLACE, system='nyx'):
+    def build(self, *bodies, star_rot='1,0,0,0', sun='', system='nyx', starts=None, own=()):
         """build_daylight on an invented system: the star's container at the center, turned by `star_rot`; in it the
-        body at `body_pos` and the light, with `sun` as its further attributes (None: a star with no light)."""
+        `bodies`, each what it changes of BODY (`moons`: the bodies in it; a `name` of None: one with no place in
+        locations.json), and the light, with `sun` as its further attributes (None: a star with no light). `spots`: (place,
+        position in the body's container, kind if not outpost), a place named twice having two containers. `starts` is the hand
+        file's, by default START for every body."""
         br = self.br
-        star, body = self.HERE % (system, system + 'star'), self.HERE % (system, system + '1')
-        child = '<Child entityName="%s" name="%s" external="1" pos="%s" rot="%s">%s</Child>'
+        star = self.HERE % (system, system + 'star')
+        child = '<Child entityName="%s" name="%s" external="%d" pos="%s" rot="%s">%s</Child>'
         inside = '<ChildObjectContainers>%s</ChildObjectContainers>'
-        tree = inside % (child % (system + 'star', star, '0,0,0', star_rot,
-                                  inside % (child % (system + '1', body, body_pos, '1,0,0,0', ''))))
+        packs, names, kinds = {}, {}, {}
+
+        def put(change):
+            b = dict(self.BODY, **change)
+            entity = '%s%d' % (system, len(names) + 1)
+            names[entity] = b['name']
+            pak = self.HERE % (system, entity)
+            packs[pak] = {entity + '.ale': 'CrCh\0\0{"General": {"tSphere": {"r": 1.0},\n\t"fRotationSpeed": %s}}' % b['hours']}
+            kinds.update((s[0], (s + ('outpost',))[2]) for s in b['spots'])
+            return child % (entity, pak, 1, b['pos'], b['rot'], inside % ''.join(
+                [child % (s[0], '', 0, s[1], '1,0,0,0', '') for s in b['spots']] + [put(m) for m in b.get('moons', ())]))
+
+        tree = inside % (child % (system + 'star', star, 1, '0,0,0', star_rot, inside % ''.join(map(put, bodies or ({},)))))
         light = '' if sun is None else '<Entity EntityClass="SunLight" %s/>' % sun
-        packs = {self.HERE % (system, system + 'system'): {system + 'system.xml': '<ObjectContainer>%s</ObjectContainer>' % tree},
-                 star: {system + 'star.ale': 'CrCh\0\0CryXmlB\0<Entities><Entity EntityClass="ParticleEffect" Pos="9,9,9"/>%s'
-                                             '</Entities>' % light},
-                 body: {system + '1.ale': 'CrCh\0\0{"General": {"tSphere": {"r": 1.0},\n\t"fRotationSpeed": %s}}' % hours}}
+        packs[self.HERE % (system, system + 'system')] = {system + 'system.xml': '<ObjectContainer>%s</ObjectContainer>' % tree}
+        packs[star] = {system + 'star.ale': 'CrCh\0\0CryXmlB\0<Entities><Entity EntityClass="ParticleEffect" Pos="9,9,9"/>%s'
+                                            '</Entities>' % light}
         packs = {p: {n: t.encode() for n, t in files.items()} for p, files in packs.items()}
         game = types.SimpleNamespace(arc=types.SimpleNamespace(
             socpak_files=lambda p: (0, packs[p.lower()]) if p.lower() in packs else (None, None),
@@ -6073,58 +6093,170 @@ class Daylight(unittest.TestCase):
         plain = lambda blob: br.ET.fromstring(blob.replace(b'CryXmlB\0', b''))      # the real reader takes the binary form
         with mock.patch.object(br.gamedata, 'cryxml_to_tree', plain), mock.patch('builtins.print'):
             ents = br.walk_hierarchy(game)
-            self.assertEqual(len(ents), 2)
-            return br.build_daylight(game, ents, lambda e: place if e['entity'] == system + '1' else None, {'2.48': self.START})
+            of = defaultdict(list)
+            for i, e in enumerate(ents):
+                of[e['entity']].append(i)
+            self.assertEqual({k for k in of if k in names}, set(names))
+            locs = types.SimpleNamespace(ents=ents, ents_of=of, places={k: {'name': k, 'place': k, 'kind': v}
+                                                                        for k, v in kinds.items()})
+            entry = lambda e: {'name': names[e['entity']], 'system': system.capitalize(), 'place': br.slug(names[e['entity']])} \
+                if names.get(e['entity']) else None                                 # noqa: E731
+            if starts is None:
+                starts = {br.slug(n): self.START for n in names.values() if n}
+            return br.build_daylight(game, locs, entry, starts, own)
 
     def test_the_table(self):
-        doc = load('daylight.json')
-        start = load('daylight.hand.json')['starts']['2.48']
-        self.assertEqual(doc['bodies'], {'nyx-i': {
+        doc, starts = load('daylight.json'), load('daylight.hand.json')['starts']
+        bodies, places = doc['bodies'], doc['places']
+        self.assertEqual(doc['_meta']['counts'], {'bodies': 27, 'places': 523})
+        self.assertEqual((len(bodies), sum(map(len, places.values()))), (27, 523))
+        self.assertEqual(doc['_meta']['left_out'], {'Fuego': 'it does not turn', 'Pyro V': 'no place on its ground'})
+        self.assertEqual(set(bodies), set(starts), 'every start angle of the hand file is used')
+        self.assertEqual(set(places), set(bodies) - {'nyx-i'}, "Nyx I's places have theirs in locations.json")
+        self.assertEqual(bodies['nyx-i'], {
             'name': 'Nyx I', 'system': 'Nyx', 'hours': 2.48, 'star_lon': 149.6073, 'star_lat': 0.0,
-            'start_deg': 117.481, 'err_min': start['err_min'], 'start_from': start['from'],
-            'checked_change': start['checked_change']}})
-        self.assertEqual(start['start_deg'], 117.481)
-        # the same direction from locations.json: the sun stands at the center, so it is the way back from Nyx I
-        nyx = load('locations.json')['locations']['Nyx1']
-        self.assertEqual(nyx['place'], 'nyx-i')
-        self.assertAlmostEqual(doc['bodies']['nyx-i']['star_lon'],
-                               math.degrees(math.atan2(-nyx['pos'][1], -nyx['pos'][0])), places=4)
-        self.assertEqual(doc['_meta']['counts'], {'bodies': 1})
+            'start_deg': 117.481, 'err_min': starts['nyx-i']['err_min'], 'start_from': starts['nyx-i']['from'],
+            'checked_change': starts['nyx-i']['checked_change']})
+        known = {v['place']: v for v in load('locations.json')['locations'].values() if v.get('place')}
+        for key, b in bodies.items():
+            with self.subTest(body=key):
+                self.assertEqual((b['name'], b['system']), (known[key]['name'], known[key]['system']))
+                self.assertIn(known[key]['kind'], ('planet', 'moon'))
+                self.assertEqual({k: b[k] for k in ('start_deg', 'err_min', 'checked_change')},
+                                 {k: starts[key][k] for k in ('start_deg', 'err_min', 'checked_change')})
+                self.assertEqual(b['start_from'], starts[key]['from'])
+                self.assertTrue(0 < b['hours'] < 24)
+                if b['system'] != 'Stanton':        # whose light does not stand at the center of the system
+                    x, y, z = known[key]['pos']
+                    self.assertAlmostEqual(b['star_lon'], math.degrees(math.atan2(-y, -x)), places=3)
+
+    def test_the_places_on_the_ground(self):
+        """Each in its own body's frame, on its ground, and named as locations.json names it."""
+        known = {v['place']: v for v in load('locations.json')['locations'].values() if v.get('place')}
+        doc = load('daylight.json')
+        for key, spots in doc['places'].items():
+            far = {k: math.hypot(*pos) for k, pos in spots.items()}
+            level = statistics.median(far.values())
+            for k, pos in spots.items():
+                with self.subTest(body=key, place=k):
+                    self.assertTrue(len(pos) == 3 and all(type(v) is int for v in pos), pos)
+                    self.assertEqual((known[k]['body'], known[k]['system']), (doc['bodies'][key]['name'], doc['bodies'][key]['system']))
+                    self.assertIn(known[k]['kind'], ('landing zone', 'outpost'))
+                    self.assertLess(abs(far[k] - level), 5001)
+
+    def test_the_sun_over_a_place_on_seven_bodies(self):
+        """The dashboard's own math on the table for Dec 25, 2026, 3:20 AM UTC, against the figures worked out apart from it
+        with VerseTime's arithmetic (T1144): microTech for the half turn of its container, Pyro for its star's turn."""
+        if str(REF.parent) not in sys.path:
+            sys.path.insert(0, str(REF.parent))
+        from scdash import daylight
+        doc, t = load('daylight.json'), 1798168800
+        for key, place, lon, lat, angle, height in (
+                ('microtech', 'new-babbage', 38.846, 48.042, -86.428, 5.328),
+                ('hurston', 'lorville', -113.617, 34.864, -104.516, -4.188),
+                ('crusader', 'orison', -9.258, 44.552, -96.635, 1.293),
+                ('daymar', 'minlo-spire', -81.060, 45.710, 60.313, 26.636),
+                ('lyria', 'rock-bottom', 59.713, 43.691, 108.122, -9.009),
+                ('pyro-i', 'lazarus-transport-hub-phoenix-i', 114.340, 33.829, 47.537, 34.113),
+                ('adir', 'prophet-s-peak', -125.456, 20.966, -175.802, -68.636)):
+            with self.subTest(place=place):
+                body, at = doc['bodies'][key], daylight.lonlat(doc['places'][key][place])
+                got = (*at, daylight.hour_angle(body, at[0], t), daylight.height(body, *at, t))
+                for a, b in zip(got, (lon, lat, angle, height)):
+                    self.assertAlmostEqual(a, b, delta=0.02, msg=got)
 
     def test_the_hand_file(self):
         doc = load('daylight.hand.json')
-        self.assertIn('github.com/dydrmr/VerseTime', doc['_doc'], 'the angle\'s source is credited')
-        for hours, s in doc['starts'].items():
-            with self.subTest(hours=hours):
-                self.assertEqual(hours, str(float(hours)), 'written as daylight.json writes `hours`')
+        self.assertIn('github.com/dydrmr/VerseTime', doc['_doc'], 'the angles\' source is credited')
+        self.assertEqual(len(doc['starts']), 27)
+        for key, s in doc['starts'].items():
+            with self.subTest(body=key):
+                self.assertRegex(key, PLACE_RE)
                 self.assertEqual(set(s), {'start_deg', 'err_min', 'from', 'checked_change'})
                 self.assertTrue(0 <= s['start_deg'] < 360 and s['err_min'] > 0)
                 self.assertTrue(s['from'].strip())
-                self.assertRegex(s['checked_change'], r'^\d+$')
+                if s['checked_change'] is None:
+                    self.assertEqual(s['err_min'], 30, 'a body never checked')
+                else:
+                    self.assertRegex(s['checked_change'], r'^\d+$')
+        self.assertIsNotNone(doc['starts']['nyx-i']['checked_change'])
 
     def test_the_direction_to_the_sun(self):
         """At Nyx I's own place. With x and y swapped it would read -59.6073, the other way round -30.3927."""
-        self.assertEqual(self.build(body_pos='6469339219.7629251,-3794425469.1674671,0'), ({'nyx-i': {
-            'name': 'Nyx I', 'system': 'Nyx', 'hours': 2.48, 'star_lon': 149.6073, 'star_lat': 0.0, 'start_deg': 10.5,
-            'err_min': 8, 'start_from': 'an invented source', 'checked_change': '1'}}, {}))
+        self.assertEqual(self.build({'pos': '6469339219.7629251,-3794425469.1674671,0'}),
+                         ({'nyx-i': dict(self.ROW, star_lon=149.6073)}, self.CAMP, {}))
 
     def test_a_turned_star_container_turns_what_is_in_it(self):
-        """The star's container turned by a quarter: the body it lists at 100,0,0 stands at 0,100,0, so its sun is
-        at -90 (180 when the turn is left out); a light at 0,50,30 in it stands at -50,0,30."""
-        row = self.build(star_rot=self.QUARTER)[0]['nyx-i']
-        self.assertEqual((row['star_lon'], row['star_lat']), (-90.0, 0.0))
+        """The star's container turned by a quarter, as Pyro's is by -85.23 degrees: the body it lists at 100,0,0 stands at
+        0,100,0, so its sun is at -90 (180 when the turn is left out); a light at 0,50,30 in it stands at -50,0,30. The place on
+        the body stays where the body's own container has it."""
+        bodies, places, _ = self.build(star_rot=self.QUARTER)
+        self.assertEqual((bodies['nyx-i']['star_lon'], bodies['nyx-i']['star_lat']), (-90.0, 0.0))
+        self.assertEqual(places, self.CAMP)
         row = self.build(star_rot=self.QUARTER, sun='Pos="0,50,30"')[0]['nyx-i']
         self.assertEqual((row['star_lon'], row['star_lat']), (-116.5651, 15.0203))
 
+    def test_a_turned_body_keeps_its_places_in_its_own_frame(self):
+        """A body whose container is turned by half a turn, as microTech's is: its sun stands where the system has it, its
+        places where the body has them (-3000,-2000,1000 with the turn left in); and so in a turned star's container."""
+        for star_rot, lon in (('1,0,0,0', 180.0), (self.QUARTER, -90.0)):
+            for rot in (self.HALF, self.QUARTER):
+                with self.subTest(star=star_rot, body=rot):
+                    bodies, places, _ = self.build({'rot': rot}, star_rot=star_rot)
+                    self.assertEqual(bodies['nyx-i']['star_lon'], lon)
+                    self.assertEqual(places, self.CAMP)
+
+    def test_a_place_off_the_ground_is_left_out(self):
+        """9 km over the others' middle height: in space, as Grim HEX is; 4 km over it: a mountain. Of a place's two containers
+        the one on the ground gives its position, whichever comes first. What is neither a landing zone nor an outpost is not
+        listed, on the ground or not."""
+        spots = (('camp', '1000000.4,0,0'), ('post', '0,1000000,0'), ('city', '0,0,-1000000', 'landing zone'),
+                 ('peak', '0,1004000,0'), ('hub', '0,0,1009000'), ('twice', '0,-1009000,0'), ('twice', '0,-1000499.6,0'),
+                 ('dish', '0,0,1000000', 'comm array'))
+        self.assertEqual(self.build({'spots': spots})[1], {'nyx-i': {
+            'camp': [1000000, 0, 0], 'city': [0, 0, -1000000], 'peak': [0, 1004000, 0], 'post': [0, 1000000, 0],
+            'twice': [0, -1000500, 0]}})
+
+    def test_a_place_is_on_the_nearest_body_above_it(self):
+        """A moon's container is in its planet's: its places are the moon's, in the moon's frame, also of a moon with no row."""
+        moon = {'name': 'Moon', 'pos': '0,500,0', 'rot': self.HALF, 'spots': (('den', '30,20,10'),)}
+        bodies, places, left = self.build({'moons': (moon,)})
+        self.assertEqual((set(bodies), left), ({'nyx-i', 'moon'}, {}))
+        self.assertEqual(places, dict(self.CAMP, moon={'den': [30, 20, 10]}))
+        self.assertEqual(self.build({'moons': (dict(moon, hours='0.0'),)})[1:], (self.CAMP, {'Moon': 'it does not turn'}))
+
+    def test_the_start_angle_goes_by_the_body(self):
+        """Two bodies whose turns are as long keep a start each, and one we never checked keeps its null."""
+        starts = {'nyx-i': self.START, 'twin': {'start_deg': 200, 'err_min': 30, 'from': 'another', 'checked_change': None}}
+        bodies, _, left = self.build({}, {'name': 'Twin', 'pos': '0,-100,0', 'spots': (('den', '0,9,0'),)}, starts=starts)
+        self.assertEqual((bodies, left), ({'nyx-i': self.ROW, 'twin': {
+            'name': 'Twin', 'system': 'Nyx', 'hours': 2.48, 'star_lon': 90.0, 'star_lat': 0.0, 'start_deg': 200, 'err_min': 30,
+            'start_from': 'another', 'checked_change': None}}, {}))
+        self.assertEqual(self.build({'hours': '3.1099999'})[0]['nyx-i']['hours'], 3.11, 'the hours change nothing about it')
+
     def test_a_body_without_every_figure_gets_no_row(self):
-        for why, name, case in (
-                ('daylight.hand.json has no start angle for a turn of 3.11 h', 'Nyx I', {'hours': '3.1099999'}),
-                ('it does not turn', 'Nyx I', {'hours': '0.0'}),
-                ("no star's light found above it", 'Nyx I', {'sun': None}),
-                ('no place in locations.json', 'nyx1', {'place': None})):
-            with self.subTest(why=why):
-                self.assertEqual(self.build(**case), ({}, {name: why}))
-        self.assertEqual(self.build(system='stanton'), ({}, {}), 'only the systems of DAYLIGHT_SYSTEMS are read')
+        """The first reason that holds is the one given, and none of its places are listed."""
+        nowhere, still = {'spots': ()}, {'hours': '0.0'}
+        for why, name, body, case in (
+                ('it does not turn', 'Nyx I', still, {}),
+                ('it does not turn', 'Nyx I', dict(still, **nowhere), {'starts': {}}),
+                ('no place on its ground', 'Nyx I', nowhere, {}),
+                ('no place on its ground', 'Nyx I', nowhere, {'starts': {}}),
+                ('daylight.hand.json has no start angle for it', 'Nyx I', {}, {'starts': {'2.48': self.START}}),
+                ("no star's light found above it", 'Nyx I', {}, {'sun': None}),
+                ('no place in locations.json', 'nyx1', {'name': None}, {})):
+            with self.subTest(why=why, body=body):
+                self.assertEqual(self.build(body, **case), ({}, {}, {name: why}))
+        self.assertEqual(self.build(nowhere, own={'Nyx I'}), ({'nyx-i': self.ROW}, {}, {}),
+                         'a body whose places have their position in locations.json needs none here')
+        self.assertEqual(self.build(own={'Nyx I'})[1], {}, 'and gets none')
+
+    def test_the_three_systems_are_read(self):
+        for system in ('nyx', 'stanton', 'pyro'):
+            with self.subTest(system=system):
+                self.assertEqual(self.build(system=system), ({'nyx-i': dict(self.ROW, system=system.capitalize())}, self.CAMP, {}))
+        with mock.patch.object(self.br, 'DAYLIGHT_SYSTEMS', ('nyxsystem',)):
+            self.assertEqual(self.build(system='stanton'), ({}, {}, {}), 'only the systems of DAYLIGHT_SYSTEMS')
 
     def test_the_hand_file_counts_for_daylight_alone(self):
         """A new start angle after a patch makes daylight.json stale and no other table."""
