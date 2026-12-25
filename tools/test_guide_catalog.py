@@ -581,6 +581,8 @@ class Cli(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             run(args)
         self.assertIn('Data.p4k not found', str(cm.exception.code))
+        self.assertIn(str(self.tmp / 'nope' / 'Data.p4k'), str(cm.exception.code))
+        self.assertIn('SCDASH_LIVE', str(cm.exception.code), 'the other way to name the game')
 
     def test_a_missing_ores_table_stops_the_run(self):
         args = self.args[:]
@@ -1031,28 +1033,28 @@ TABLE_ROWS = {
                    'slot': 'Casing', 'alt': False},
                   {'resource': 'Plainium', 'ore': None, 'amount': 1.7, 'unit': 'SCU', 'min_quality': 0,
                    'slot': 'Lining', 'alt': False}],
-        'stats': ['Strength'], 'pools': ['Pool_TabA']},
+        'stats': ['Strength'], 'pools': ['Pool_TabA'], 'start': False},
     # an item cost: unit count; its slot's only modifier has no range, so no stat
     'BP_CRAFT_TabItem': {
         'key': 'BP_CRAFT_TabItem', 'name': 'Tab Item Pistol', 'name_src': 'game', 'kind': 'personal weapons',
         'slot': 'WeaponPersonal.Small', 'size': 1, 'time_s': 90,
         'needs': [{'resource': 'Gemstone', 'ore': 'Gemstone', 'amount': 2, 'unit': 'count', 'min_quality': 0,
                    'slot': 'Gem', 'alt': False}],
-        'stats': [], 'pools': ['Pool_TabB']},
+        'stats': [], 'pools': ['Pool_TabB'], 'start': False},
     # in two pools; the slot has no display name (its record name stands in), the option's own modifier moves a stat
     'BP_CRAFT_TabTwoPools': {
         'key': 'BP_CRAFT_TabTwoPools', 'name': 'Tab Twin Cooler', 'name_src': 'game', 'kind': 'ship components',
         'slot': 'Cooler', 'size': 1, 'time_s': 4500,
         'needs': [{'resource': 'Testium', 'ore': 'Testium', 'amount': 0.5, 'unit': 'SCU', 'min_quality': 300,
                    'slot': 'CORE', 'alt': False}],
-        'stats': ['Strength'], 'pools': ['Pool_TabA', 'Pool_TabB']},
-    # a default with no pool; no subtype, no size, no craft time
+        'stats': ['Strength'], 'pools': ['Pool_TabA', 'Pool_TabB'], 'start': False},
+    # a default with no pool, so everyone has it from the start; no subtype, no size, no craft time
     'BP_CRAFT_TabDefault': {
         'key': 'BP_CRAFT_TabDefault', 'name': 'Tab Default Legs', 'name_src': 'game', 'kind': 'armor',
         'slot': 'Char_Armor_Legs', 'size': None, 'time_s': None,
         'needs': [{'resource': 'Plainium', 'ore': None, 'amount': 0.25, 'unit': 'SCU', 'min_quality': 0,
                    'slot': 'Shell', 'alt': False}],
-        'stats': [], 'pools': []},
+        'stats': [], 'pools': [], 'start': True},
     # two tiers (the first one counts); FRAME fills 1 of its 2 options, so both are a choice
     'BP_CRAFT_TabTiers': {
         'key': 'BP_CRAFT_TabTiers', 'name': 'Tab Tiered Drive', 'name_src': 'game', 'kind': 'ship components',
@@ -1063,9 +1065,9 @@ TABLE_ROWS = {
                    'slot': 'Frame', 'alt': True},
                   {'resource': 'Plainium', 'ore': None, 'amount': 1.0, 'unit': 'SCU', 'min_quality': 0,
                    'slot': 'Core', 'alt': False}],
-        'stats': ['Strength'], 'pools': ['Pool_TabB']},
+        'stats': ['Strength'], 'pools': ['Pool_TabB'], 'start': False},
 }
-ROW_FIELDS = ['key', 'name', 'name_src', 'kind', 'slot', 'size', 'time_s', 'needs', 'stats', 'pools']
+ROW_FIELDS = ['key', 'name', 'name_src', 'kind', 'slot', 'size', 'time_s', 'needs', 'stats', 'pools', 'start']
 
 
 class BlueprintTable(unittest.TestCase):
@@ -1089,6 +1091,18 @@ class BlueprintTable(unittest.TestCase):
         for key in ('BP_CRAFT_Mission', 'Dismantle_All', 'BP_CRAFT_Tmpl', 'BP_CRAFT_Ghost'):
             self.assertNotEqual(self.cat['blueprints'][key]['class'], 'player', key)
             self.assertNotIn(key, self.rows, 'a mission, internal or other blueprint has no row')
+
+    def test_start_is_the_games_default_list_and_nothing_else(self):
+        """Every player has these from the start (T1169): the union of the CraftingGlobalParams records' lists,
+        read here from the records themselves; a mission or dismantle blueprint on a list has no row."""
+        named = {n.split('.', 1)[1] for r in table_records_doc()['records'] if r['struct'] == 'CraftingGlobalParams'
+                 for n in r['data']['defaultBlueprintSelection']['blueprintRecords']}
+        self.assertEqual(named, {'BP_CRAFT_TabDefault', 'BP_CRAFT_Gadget', 'Dismantle_All'})
+        self.assertEqual({k for k, r in self.rows.items() if r['start'] is True}, {'BP_CRAFT_TabDefault', 'BP_CRAFT_Gadget'})
+        self.assertEqual({r['start'] for r in self.t['rows']}, {True, False}, 'a bool in every row')
+        self.assertIn('start = true for a blueprint every player has from the start', self.t['_meta']['lookup'])
+        none_named = {'category': 'FPSArmours', 'item': {}, 'tiers': [], 'pools': []}
+        self.assertIs(gc.blueprint_row('k', none_named)['start'], False, 'an entry that does not say is not one')
 
     def test_sorted_by_key_lower_case_first(self):
         keys = [r['key'] for r in self.t['rows']]

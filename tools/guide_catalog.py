@@ -18,9 +18,10 @@ The table's fields are described in its own _meta.lookup (CRAFTING_LOOKUP below)
 
 Its `blueprints` command writes dashboard/reference/blueprints.json (tracked) for the dashboard's Crafting
 view and blueprint table: one row per player blueprint, with what it makes,
-the first tier's time and needs, the stats the needs' quality moves and the pools that hold it. Built the
-same way, from the game alone (never the SCMDB extract, no git-ignored file). Not to be confused with
-the whole catalog `build` writes. Its fields are in its own _meta.lookup (BLUEPRINTS_LOOKUP below).
+the first tier's time and needs, the stats the needs' quality moves, the pools that hold it and whether
+every player has it from the start. Built the same way, from the game alone (never the SCMDB extract, no
+git-ignored file). Not to be confused with the whole catalog `build` writes. Its fields are in its own
+_meta.lookup (BLUEPRINTS_LOOKUP below).
 
 Read-only sources: Data\\Game2.dcb and the English global.ini inside Data.p4k (through the DataCore
 reader of dashboard/reference/build_reference.py), dashboard/reference/ores.json (only to name ores
@@ -1241,8 +1242,8 @@ def open_source(args):
     if args.fixture:
         return FixtureSource(args.fixture)
     if not args.p4k or not Path(args.p4k).is_file():
-        sys.exit('Data.p4k not found%s: pass --p4k <path> (run from a clone inside the game folder, or name it).'
-                 % (' at %s' % args.p4k if args.p4k else ''))
+        import gamedata                                # beside this file (parse_args puts the folder on the path)
+        sys.exit(gamedata.not_found(args.p4k, gamedata.P4K_FLAG))
     lower_priority()
     return GameSource(args.p4k)
 
@@ -1454,7 +1455,9 @@ BLUEPRINTS_LOOKUP = (
     "than it has (so the need is one of several, never needed whole; counts.with_alternatives: the rows with "
     "one); stats = the labels of the stats the needs' quality moves (a modifier with a value range), sorted, "
     "each once; pools = the names of the reward pools (BlueprintPoolRecord) that hold the blueprint, sorted, "
-    "[] for one in none (a default blueprint, or one nothing hands out). Game data alone.")
+    "[] for one in none (a default blueprint, or one nothing hands out); start = true for a blueprint every "
+    "player has from the start, one the game's default list names (CraftingGlobalParams, "
+    "defaultBlueprintSelection), else false. Game data alone.")
 
 
 def _number(x):
@@ -1497,7 +1500,7 @@ def blueprint_row(key, e):
             'size': item.get('size') if _number(item.get('size')) else None,
             'time_s': first.get('craft_s') if _number(first.get('craft_s')) else None,
             'needs': needs, 'stats': sorted(stats),
-            'pools': sorted({m['pool'] for m in e.get('pools') or []})}
+            'pools': sorted({m['pool'] for m in e.get('pools') or []}), 'start': e.get('default') is True}
 
 
 def blueprints_table(catalog, ores):
@@ -1560,9 +1563,10 @@ def cmd_blueprints(args):
     old = out.read_text(encoding='utf-8') if out.exists() else None
     text = keep_date(doc, old, dump_rows)
     c, m = doc['_meta']['counts'], doc['_meta']
-    print('  %d player blueprints (%d in a pool, %d pools; %d with more than one tier, %d with a choice, %d named '
-          'from the record)' % (c['blueprints'], c['with_pools'], c['pools'], c['multi_tier'], c['with_alternatives'],
-                                c['named_by_record']))
+    print('  %d player blueprints (%d in a pool, %d pools; %d from the start; %d with more than one tier, %d with a '
+          'choice, %d named from the record)' % (c['blueprints'], c['with_pools'], c['pools'],
+                                                 sum(1 for r in doc['rows'] if r['start']), c['multi_tier'],
+                                                 c['with_alternatives'], c['named_by_record']))
     if m['unmapped_kinds']:
         print('  categories with no word in KIND_WORDS (kept as record names): %s' % ', '.join(m['unmapped_kinds']))
     if args.check:

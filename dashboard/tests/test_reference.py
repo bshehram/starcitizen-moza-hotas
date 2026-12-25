@@ -4727,7 +4727,7 @@ class Crafting(unittest.TestCase):
 
 BLUEPRINTS_META = ['build', 'change', 'generated', 'generator', 'inputs', 'generated_by', 'lookup', 'counts',
                    'unmapped_kinds']
-BLUEPRINT_ROW = ['key', 'name', 'name_src', 'kind', 'slot', 'size', 'time_s', 'needs', 'stats', 'pools']
+BLUEPRINT_ROW = ['key', 'name', 'name_src', 'kind', 'slot', 'size', 'time_s', 'needs', 'stats', 'pools', 'start']
 BLUEPRINT_NEED = ['resource', 'ore', 'amount', 'unit', 'min_quality', 'slot', 'alt']
 
 
@@ -4806,6 +4806,7 @@ class Blueprints(unittest.TestCase):
                     self.assertTrue(all(isinstance(x, str) and x for x in r[f]), f)
                     self.assertEqual(r[f], sorted(set(r[f])), f)
                     self.assertLessEqual(len(r[f]), most)
+                self.assertIsInstance(r['start'], bool)
 
     def test_game_data_alone(self):
         """Nothing of SCMDB's and nothing of the user's private data: the table is the game's records."""

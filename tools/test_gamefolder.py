@@ -150,8 +150,8 @@ class TheTools(Folders):
         self.assertEqual((code, out.getvalue().strip()), (2, 'kb build: ' + gamedata.not_found(None, gamedata.P4K_FLAG)))
 
     def test_guide_catalog(self):
-        """It takes the folder through gamedata.LIVE (its own file is hashed into the tables, so it has no
-        sentence of its own for the variable): the archive it looks for, in a run of its own."""
+        """It takes the folder through gamedata.LIVE and says gamedata.not_found's sentence: the archive it
+        looks for, in a run of its own."""
         mine, other = self.install('mine'), self.install('other')
         tool = self.copy_into(mine, 'gamedata.py', 'guide_catalog.py') / 'guide_catalog.py'
         ores = self.tmp / 'ores.json'
@@ -160,7 +160,8 @@ class TheTools(Folders):
             for cmd in ('dashboard', 'blueprints'):
                 r = self.run_tool(tool, cmd, '--check', '--ores', str(ores), live=live)
                 self.assertEqual((r.returncode, r.stdout), (1, ''))
-                self.assertIn('Data.p4k not found at %s: pass --p4k' % (want / 'Data.p4k'), r.stderr)
+                with mock.patch.dict(os.environ, {ENV: str(live)} if live else {}):
+                    self.assertEqual(r.stderr.strip(), gamedata.not_found(want / 'Data.p4k', gamedata.P4K_FLAG))
         r = self.run_tool(tool, 'dashboard', '--check', '--ores', str(ores), '--p4k', str(mine / 'Data.p4k'), live=other)
         self.assertIn(str(mine / 'Data.p4k'), r.stderr)
 
