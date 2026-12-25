@@ -28,17 +28,19 @@ SHOTS = lib.DASHBOARD / "screenshots"
 MANIFEST = SHOTS / "shots.json"
 PLAN = SHOTS / "plan.screens.json"
 SCREEN = SHOTS / "terminal-screen.txt"
+FFB = SHOTS / "ffb.screens.json"
 STANDIN = lib.TESTS / "terminal_standin.py"
 README = lib.DASHBOARD.parent / "README.md"
 GUIDE = lib.DASHBOARD / "README.md"
-TRACKED = ("capture.py", "shots.json", "plan.screens.json", "terminal-screen.txt", "README.md", "CLAUDE.md")
+TRACKED = ("capture.py", "shots.json", "plan.screens.json", "ffb.screens.json", "terminal-screen.txt", "README.md", "CLAUDE.md")
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 CHUNKS = (b"IHDR", b"PLTE", b"IDAT", b"IEND")
 FIELDS = {"id", "file", "size", "source", "plan", "expect", "terminal", "telemetry", "settings", "staged", "steps",
           "crop", "budget_kb", "caption"}
-STAGED = {"stream", "mode", "terminal-screen", "click", "type", "quick-timer", "stop", "sample-log"}
-CROPS = {"band", "alerts", "offline"}
+STAGED = {"stream", "mode", "terminal-screen", "click", "type", "quick-timer", "stop", "sample-log", "ffb"}
+WINDOWS = {"window", "window-top"}          # a window's own box: narrower than its page
+CROPS = {"band", "alerts", "offline"} | WINDOWS
 PAGE_KB, CROP_KB = 150, 60
 SAMPLE_LOGS = lib.TESTS / "samples"
 # A backup's name as the game writes it ("27 Nov 26 (17 20 01)"), a path under a user's profile, an
@@ -117,6 +119,8 @@ class TheManifest(unittest.TestCase):
                     self.assertIn("terminal-screen", s["staged"])
                 if s["telemetry"]:
                     self.assertIn("stream", s["staged"], "the stream is always staged: a scene never reads the game's")
+                self.assertEqual("ffb" in s["staged"], any(x["do"] == "ffb" for x in s["steps"]),
+                                 "the force feedback is always staged: a scene never reads the real service's folder")
                 self.assertTrue(s["crop"] is None or s["crop"] in CROPS, s["crop"])
                 self.assertEqual(s["budget_kb"], CROP_KB if s["crop"] else PAGE_KB)
                 self.assertIn(tuple(s["size"]), ((1080, 1920), (1920, 1080)))
@@ -134,6 +138,18 @@ class TheManifest(unittest.TestCase):
             else:
                 self.assertIn(spec, (None, "screens"))
         self.assertRegex(raw["_cut"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
+
+
+    def test_the_screens_force_feedback_is_settings_the_service_takes_whole(self):
+        sys.path.insert(0, str(lib.DASHBOARD.parent / "ffb"))
+        self.addCleanup(sys.path.remove, str(lib.DASHBOARD.parent / "ffb"))
+        from scffb import settings
+        given = json.loads(FFB.read_text(encoding="utf-8"))["settings"]
+        got = settings.from_obj(given)
+        self.assertEqual(got.unknown, 0, "a key or an effect the service does not have")
+        self.assertTrue(got.enabled)
+        self.assertEqual({n: {"on": got.effect(n).on, "strength": got.effect(n).strength} for n in given["effects"]},
+                         given["effects"])
 
 
 class TheImages(unittest.TestCase):
@@ -161,7 +177,9 @@ class TheImages(unittest.TestCase):
                 self.assertEqual([k for k in kinds if k not in CHUNKS], [], "only IHDR, PLTE, IDAT and IEND")
                 w, h = png_size(data)
                 sw, sh = s["size"]
-                if s["crop"]:
+                if s["crop"] in WINDOWS:
+                    self.assertTrue(1 <= w < sw and 1 <= h <= sh, "a window is inside its page: %dx%d" % (w, h))
+                elif s["crop"]:
                     self.assertEqual(w, sw)
                     self.assertTrue(1 <= h <= sh, "a crop is no higher than its page: %d" % h)
                 else:

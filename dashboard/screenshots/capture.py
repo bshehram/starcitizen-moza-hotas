@@ -13,7 +13,9 @@ DevTools protocol. A shot's log is either a real session of the person running t
 the manifest, given on the command line by `--session`, never named in a tracked file) or a sanitized
 sample from `tests/samples/`. The plan is the invented `plan.screens.json`, never a player's own. The
 Claude panel, where a shot shows it, runs the tests' stand-in in its `screen` mode, which prints
-`terminal-screen.txt`: the real Claude Code is never started.
+`terminal-screen.txt`: the real Claude Code is never started. The force feedback service, where a shot
+shows it (`ffb`), is a folder of the shot's own with the invented settings of `ffb.screens.json` and a
+status this script writes as the service does: the real one is never read, written or started.
 
 Every shot is checked before anything is written for it (README.md and CLAUDE.md in this folder):
 the view the rules chose (from `/api/state`), the image's size, its chunks (IHDR, PLTE, IDAT and IEND
@@ -36,6 +38,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,6 +50,7 @@ REPO = DASH.parent
 MANIFEST = HERE / "shots.json"
 PLAN_FILE = HERE / "plan.screens.json"
 SCREEN_FILE = HERE / "terminal-screen.txt"
+FFB_FILE = HERE / "ffb.screens.json"
 GAME = "StarCitizen.exe"
 # The real log's own announcement of the game's telemetry stream: taken out of every scene's log, so
 # no scene ever looks for the real game's stream (a staged stream announces its own port).
@@ -77,7 +81,15 @@ CROPS = {
     # the red banner in the strip's place, with 8 px of the page around it
     "offline": "(() => { const a = document.getElementById('offline').getBoundingClientRect();"
                " return [0, Math.max(0, Math.floor(a.top) - 8), Math.ceil(window.innerWidth), Math.ceil(a.bottom) + 8]; })()",
+    # the open window's own box and nothing beside it: these two are narrower than their page
+    "window": "(() => { const w = [...document.querySelectorAll('dialog[open]')].pop().getBoundingClientRect();"
+              " return [Math.ceil(w.left), Math.ceil(w.top), Math.floor(w.right), Math.floor(w.bottom)]; })()",
+    # the same, down to its tenth effect: short enough to be read at the width a README gives it
+    "window-top": "(() => { const d = [...document.querySelectorAll('dialog[open]')].pop(), w = d.getBoundingClientRect(),"
+                  " r = [...d.querySelectorAll('.lim__r[data-key]')][10]; const y = Math.max(...[...r.children].map((e) =>"
+                  " e.getBoundingClientRect().bottom)); return [Math.ceil(w.left), Math.ceil(w.top), Math.floor(w.right), Math.ceil(y) + 6]; })()",
 }
+WINDOW_CROPS = ("window", "window-top")
 TERM_STATE = "window.scdash && window.scdash.term ? window.scdash.term() : null"
 
 
@@ -143,6 +155,53 @@ def screens_plan(spec, cut):
 def without_stream(raw):
     """The log without the line that announces the game's telemetry stream."""
     return b"\n".join(ln for ln in raw.split(b"\n") if STREAM_ANNOUNCEMENT not in ln)
+
+
+# ---------------------------------------------------------------------------- force feedback
+
+class StagedFfb:
+    """The force feedback service's data folder as a playing service keeps it, invented: `lock`, the
+    settings of `ffb.screens.json`, and a status written again every two seconds until `close()`. The
+    names and the cap are the service's own (`ffb/scffb/settings.py`, `limits.py`), so an effect it gains
+    is in the next picture. A scene is given the folder by name (`env`), never `ffb/data/`."""
+
+    def __init__(self):
+        if str(REPO / "ffb") not in sys.path:
+            sys.path.insert(0, str(REPO / "ffb"))
+        from scffb import __version__, limits, settings
+        given = json.loads(FFB_FILE.read_text(encoding="utf-8"))["settings"]
+        unknown = sorted(set(given.get("effects", {})) - set(settings.NAMES))
+        if unknown:
+            raise SystemExit("ffb.screens.json names effects the service does not have: %s" % ", ".join(unknown))
+        obj = settings.to_obj(settings.from_obj(given))
+        self.folder = Path(tempfile.mkdtemp(prefix="scdash-shot-ffb-"))
+        self.env = {"SCDASH_TEST_FFB": str(self.folder)}
+        self.status = {"schema": 1, "version": __version__, "state": "active", "why": "", "dry": False,
+                       "cap": limits.HARD_CAP_PCT, "master": obj["master"], "effects": obj["effects"]}
+        (self.folder / "lock").write_bytes(b"")
+        (self.folder / "settings.json").write_text(json.dumps(obj), encoding="utf-8")
+        self._write()
+        self._end = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _write(self):
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        tmp = self.folder / "status.tmp"
+        tmp.write_text(json.dumps(dict(self.status, written=now)), encoding="utf-8")
+        try:
+            tmp.replace(self.folder / "status.json")
+        except OSError:                               # the instance has it open: the next one goes through
+            pass
+
+    def _run(self):
+        while not self._end.wait(2.0):
+            self._write()
+
+    def close(self):
+        self._end.set()
+        self._thread.join(10)
+        shutil.rmtree(self.folder, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------- the game
@@ -260,7 +319,10 @@ def check_image(path, shot, folder_budget=None):
         problems.append("chunks %s (only IHDR, PLTE, IDAT and IEND)" % [c.decode("latin-1") for c in chunks])
     w, h = png_size(data)
     sw, sh = shot["size"]
-    if shot.get("crop"):
+    if shot.get("crop") in WINDOW_CROPS:
+        if not (1 <= w <= sw and 1 <= h <= sh):
+            problems.append("size %dx%d: a window is no larger than its page, %dx%d" % (w, h, sw, sh))
+    elif shot.get("crop"):
         if w != sw or h > sh or h < 1:
             problems.append("size %dx%d: a crop is %d wide and at most %d high" % (w, h, sw, sh))
     elif (w, h) != (sw, sh):
@@ -380,6 +442,9 @@ class Shooter:
             terminal = "screen"
             env["SCDASH_STANDIN_SCREEN"] = str(SCREEN_FILE)
         guard("the scene for %s" % shot["id"])
+        ffb = StagedFfb() if any(s["do"] == "ffb" for s in steps) else None
+        if ffb is not None:
+            env.update(ffb.env)
         sc = self.Scene(raw, until=until, plan=plan, terminal=terminal, settings=settings, env=env,
                         stream=bool(shot.get("telemetry")), game=game, lead=LEAD)
         page = None
@@ -421,7 +486,11 @@ class Shooter:
                 except Exception:                      # noqa: BLE001 - the browser closes it at the end anyway
                     pass
                 page.close()
-            sc.stop()
+            try:
+                sc.stop()
+            finally:
+                if ffb is not None:
+                    ffb.close()
         (out / (shot["id"] + ".txt")).write_text(text, encoding="utf-8")
         hits = self.privacy.hits(text)
         if hits:
@@ -483,6 +552,38 @@ class Shooter:
             if not page.wait("document.querySelector('#band .rd--mode .rd__t') && "
                              "document.querySelector('#band .rd--mode .rd__t').textContent === %s" % json.dumps(s["word"]), 25):
                 raise ShotError("the MODE cell never showed %r" % s["word"])
+        elif do == "ffb":                                # the folder is the scene's from its start (shoot)
+            if not self.H.wait_until(lambda: ((((self.H.state(sc.port) or {}).get("service") or {}).get("ffb") or {})
+                                              .get("kind") == "live"), 15):
+                raise ShotError("the dashboard never read the staged force feedback status")
+        elif do == "ffb-window":
+            page.click("#set-ffb-open")
+            if not page.wait("document.getElementById('ffbw').open && "
+                             "document.querySelectorAll('#ffbw-grid .lim__r').length > 1", 10):
+                raise ShotError("the window of the effects did not open")
+            page.js("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
+            self.away(page)
+        elif do == "view":
+            page.click("#sw-more")
+            if not page.wait("!document.getElementById('panel').hidden", 5):
+                raise ShotError("the desk panel did not open")
+            page.click('#picks .pick[data-view="%s"]' % s["view"])
+            if not page.wait("document.getElementById('view-host').className === %s && document.getElementById('panel').hidden"
+                             % json.dumps("v v--" + s["view"]), 15):
+                raise ShotError("the page shows %r, not %r"
+                                % (page.js("document.getElementById('view-host').className"), s["view"]))
+            self.unbusy(page)
+        elif do == "press":
+            for text in s["texts"]:
+                found = page.js("(() => { const n = [...document.querySelectorAll(%s)].find((e) => e.getClientRects().length && "
+                                "e.textContent.trim().startsWith(%s)); if (n) { n.scrollIntoView({block: 'nearest'}); "
+                                "n.dataset.shot = '1'; } return !!n; })()" % (json.dumps(s["in"]), json.dumps(text)))
+                if not found:
+                    raise ShotError("nothing in %s says %r" % (s["in"], text))
+                page.click("[data-shot]")
+                page.js("(() => { const n = document.querySelector('[data-shot]'); if (n) delete n.dataset.shot; })()")
+                self.unbusy(page)
+            self.away(page)
         elif do == "rig":
             self.unbusy(page)                           # a click too soon after a redraw is not taken (app.js MOVED_MS)
             page.click("#sw-rig")
@@ -566,6 +667,10 @@ class Shooter:
             time.sleep(s.get("seconds", 3))
         else:
             raise ShotError("unknown step %r" % do)
+
+    def away(self, page):
+        """The pointer off what it clicked: no hover in the picture."""
+        page.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 2, "y": 2, "button": "none", "buttons": 0})
 
     def unbusy(self, page):
         if not page.wait("!document.querySelector('[aria-busy]')", 10):

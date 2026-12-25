@@ -127,6 +127,59 @@
    "caption": "Mining, from a real session, on a landscape screen. The ship band (optional telemetry) and the Claude panel are staged."
   },
   {
+   "id": "daylight-portrait",
+   "file": "daylight-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "sample",
+    "file": "built_bounty.log",
+    "until": "2026-11-28T03:10:00Z"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "combat",
+    "rule": "contract"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "sample-log",
+    "click"
+   ],
+   "steps": [
+    {
+     "do": "view",
+     "view": "daylight"
+    },
+    {
+     "do": "press",
+     "in": ".dsp__b",
+     "texts": [
+      "Nyx I"
+     ]
+    },
+    {
+     "do": "press",
+     "in": ".ds__bar .seg__b",
+     "texts": [
+      "Guild halls"
+     ]
+    }
+   ],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Daylight, opened by hand on Nyx I (staged, over a sample log): each guild hall in light or in the dark, for how long, and its ground."
+  },
+  {
    "id": "view-mining-portrait",
    "file": "view-mining-portrait.png",
    "size": [
@@ -732,6 +785,96 @@
    "crop": null,
    "budget_kb": 150,
    "caption": "The desk panel open over a real session, with a quick timer added (staged)."
+  },
+  {
+   "id": "ffb-effects-top",
+   "file": "ffb-effects-top.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "sample",
+    "file": "built_bounty.log",
+    "until": "2026-11-28T03:10:00Z"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "combat",
+    "rule": "contract"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "sample-log",
+    "ffb",
+    "click"
+   ],
+   "steps": [
+    {
+     "do": "ffb"
+    },
+    {
+     "do": "gear"
+    },
+    {
+     "do": "ffb-window"
+    }
+   ],
+   "crop": "window-top",
+   "budget_kb": 60,
+   "caption": "The top of Force feedback's Strength and effects window (staged settings, the service playing): the first ten effects."
+  },
+  {
+   "id": "ffb-effects",
+   "file": "ffb-effects.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "sample",
+    "file": "built_bounty.log",
+    "until": "2026-11-28T03:10:00Z"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "combat",
+    "rule": "contract"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "sample-log",
+    "ffb",
+    "click"
+   ],
+   "steps": [
+    {
+     "do": "ffb"
+    },
+    {
+     "do": "gear"
+    },
+    {
+     "do": "ffb-window"
+    }
+   ],
+   "crop": "window",
+   "budget_kb": 60,
+   "caption": "Force feedback's Strength and effects window (staged settings, the service playing): each effect's switch and strength."
   },
   {
    "id": "settings-portrait",

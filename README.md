@@ -50,6 +50,10 @@ command. 24 of them need nothing but the game's telemetry, whatever your binding
 nine, gunfire among them, follow buttons of my binding profile, because the game does not say when
 you fire.
 
+<a href="dashboard/screenshots/ffb-effects.png"><img src="dashboard/screenshots/ffb-effects-top.png" width="560" alt="The Strength and effects window: force feedback is live, and each effect has its own on and off switch and a strength in percent"></a>
+
+*The first ten of the 33, in the dashboard's window, with example settings. The picture opens the whole list.*
+
 **How strong, and is it safe?** No effect, and no pile of effects at once, can ask for more than
 30 % of the base's torque. Every command ends by itself within half a second, so a crash can't leave
 the stick pushing. The base's own spring and your MOZA Cockpit settings are never changed.
@@ -70,13 +74,13 @@ fuel, a crime, a finished order) run across the top.
 <td><a href="dashboard/screenshots/view-travel-portrait.png"><img src="dashboard/screenshots/view-travel-portrait.png" width="240" alt="The Travel view during a quantum jump"></a></td>
 <td><a href="dashboard/screenshots/hero-mining-portrait.png"><img src="dashboard/screenshots/hero-mining-portrait.png" width="240" alt="The Mining view with the ship's readings above it and the Claude panel below"></a></td>
 <td><a href="dashboard/screenshots/view-combat-portrait.png"><img src="dashboard/screenshots/view-combat-portrait.png" width="240" alt="The Combat view with a bounty contract"></a></td>
-<td><a href="dashboard/screenshots/rig-reference-portrait.png"><img src="dashboard/screenshots/rig-reference-portrait.png" width="240" alt="The rig reference: the grip's diagram beside its list of controls"></a></td>
+<td><a href="dashboard/screenshots/daylight-portrait.png"><img src="dashboard/screenshots/daylight-portrait.png" width="240" alt="The Daylight view on Nyx I: each place in light or in the dark, for how many minutes, and what ground it stands on"></a></td>
 </tr>
 <tr>
 <td>Travel</td>
 <td>Mining</td>
 <td>Combat</td>
-<td>Rig reference</td>
+<td>Daylight</td>
 </tr>
 </table>
 

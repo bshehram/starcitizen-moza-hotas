@@ -1,0 +1,16 @@
+{
+ "_about": "The invented force feedback settings of the shots with an `ffb` step, in the shape of the service's own settings.json: capture.py writes them into a folder of the shot's own. An effect left out has the service's default.",
+ "settings": {
+  "schema": 1,
+  "enabled": true,
+  "master": 90,
+  "effects": {
+   "thrust": {"on": true, "strength": 60},
+   "boost": {"on": true, "strength": 80},
+   "gear": {"on": true, "strength": 70},
+   "buffet": {"on": true, "strength": 75},
+   "engines": {"on": false, "strength": 100},
+   "switch": {"on": false, "strength": 100}
+  }
+ }
+}

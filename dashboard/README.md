@@ -379,6 +379,10 @@ job sites, stand over the list. On Nyx I you choose between its eight regions (p
 the hostile sites and all of them; elsewhere the list holds every place. **No trees** keeps only open ground, and the search
 field finds a place or a town on any of the bodies.
 
+<a href="screenshots/daylight-portrait.png"><img src="screenshots/daylight-portrait.png" width="380" alt="The Daylight view on Nyx I: its guild halls, the ones in light first, each with its ground, its local time and the minutes until that changes"></a>
+
+*Over a sample log, the view opened by hand.*
+
 The times are worked out from the game's own files and are not shown by the game, so they can be a few minutes off. The line beside the
 planet's name says how far to trust them: "Not checked" is a planet nobody has compared with the sky yet, up to 30 minutes off. When
 the sun rises or sets where you stand, buttons such as **Sun is up** set that planet's clock right. In play the same light is said
