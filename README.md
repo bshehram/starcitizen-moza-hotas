@@ -119,7 +119,7 @@ Product GUIDs as written in the profile:
 > the multi-tool's tractor head), in the same tractor-beam map of `MOZA.xml`, and since
 > December 15 Interaction Mode moved from RB to Y, so that RB carries the beam's push alone. Since
 > December 24 there is a second small block, for the hand mining tool: the gather beam on LT
-> (loaded that evening).
+> (loaded that evening, working on foot).
 
 > **⚠ Device-instance fragility.** `js1`/`js2` are assigned by the order the game enumerates USB
 > devices. If Windows re-enumerates them (port change, hub, reconnect order) the two sticks can
@@ -461,7 +461,7 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     (each press toggles), the speed limiter and G-safe presses of the two encoders, all five
     inputs of the COM hat, and the camera-view press of the left module's mini-stick. The cargo
     jettison on A1 stays a hold.
-  - The hand mining tool on the Xbox controller (loaded December 24): RT mines, LT gathers. LT also
+  - The hand mining tool on the Xbox controller (loaded December 24, working on foot): RT mines, LT gathers. LT also
     takes over the other hand tools' second function (repair, aim at self, detach). The laser power
     stays on Left Alt + mouse wheel: the game refused a controller binding for it.
   - The hand-held tractor beam on the Xbox controller, a trial: on the stock layout the beam has no way to turn a box, and pulling or pushing on RB
