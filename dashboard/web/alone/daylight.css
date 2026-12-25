@@ -1,19 +1,204 @@
-/* Daylight on a page of its own, after the frame (alone.css). A bridge until the section's own look (T1163's design) stands here:
-   the page scrolls where the dashboard's section scrolls a box, and a phone gets one column. */
+/* ==== Daylight on a page of its own, after the frame (alone.css), whose head says where one layout becomes the next. The look is
+   T1163's design. The nodes are the dashboard's section (web/app.js, `ds`), with four of the page's own (alone/daylight.js):
+   .dsp__at, .ds__copy, .ds__close and .day__nw. */
 .v.v--daylight { height: auto; }
-.v--daylight > .ds, .ds__main, .ds__scroll { flex: none; height: auto; min-height: 0; }
-.ds__own, .ds__scroll { overflow: visible; }
-.ds__ax, .ds__hh, .ds__grp > .is-open { position: static; }
-.ds__side { display: contents; }
-.ds__bar .seg { max-width: 100%; }
-body:not(.is-front) > .ft { position: static; width: auto; }      /* no left column yet for the foot to stand under */
-@media (max-width: 53.74em), (max-height: 31em) {
-  .dsp__sys, .dsp__sys--first, .ds__h, .ds__row { grid-template-columns: minmax(0, 1fr); }
+.v--daylight > .ds { flex: none; height: auto; }
+.ds { --ds-r: calc(22.5 * var(--t-s)); }
+.ds__main, .ds__scroll { flex: none; min-height: 0; }
+.ds__own, .ds__scroll { overflow: visible; scrollbar-gutter: auto; }
+.ds__ax { top: var(--stick); height: var(--ax-h); }
+.ds__hh { top: calc(var(--stick) + var(--ax-h)); height: var(--hh-h); }
+.ds__grp > .is-open { top: calc(var(--stick) + var(--ax-h) + var(--hh-h)); }
+.day__v { flex-wrap: wrap; }
+.day__word, .day__n { overflow: visible; text-overflow: clip; }
+.day__n { white-space: normal; overflow-wrap: break-word; }      /* a name is what is copied: two lines before a cut */
+.day__nw { white-space: nowrap; }
+.ds__bar .seg { flex: 0 1 auto; min-width: 0; }      /* ten ground words in a phone's or a Mac's wider letters: two lines, not past the edge */
+.ds__close { display: none; }
+.dsp__at:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+
+/* the copy button (alone.css dresses it) beside the name. What it says stands over what is right of it, or, on a phone, in its
+   own box: no line grows and no name wraps for it */
+.ds__row .day__at { grid-template-columns: 1.25em fit-content(100%) auto minmax(0, 1fr); }
+.day__at > .ds__nl { min-width: 0; }
+.day__at > .ds__u, .day__at > .ds__town { grid-column: 2 / -1; }
+.ds__copy { grid-column: 3; position: relative; width: 44px; margin: -10px 0 -10px calc(-1 * var(--s-2)); }
+.ds__copy > .copy__s:not(:empty) { position: absolute; left: 36px; z-index: 1; padding: 6px var(--s-2) 6px 4px; background: var(--c-pane); }
+
+/* the picker's button: a phone's alone */
+.dsp__at { display: none; }
+
+/* ---- portrait: one column, the dashboard's sizes. The first screen is the list's: the note about Fuego and the day's sentence stay */
+@media (min-width: 53.75em) and (min-height: 31.01em) {
+  .dsp__sys--first { grid-template-columns: 6rem minmax(0, 1fr) 21rem; }
+  .ds { gap: var(--s-2); }
+  .ds__h { padding-bottom: var(--s-1); }
+  .ds__bar { padding-bottom: 6px; }
+}
+
+/* a tall screen, read from a seat away: the dashboard's own sizes for a portrait over 1400 px high, and the regions, never
+   more than eight, a step larger still; places stay, to have many in sight */
+@media (min-width: 60em) and (min-height: 87.5em) and (max-aspect-ratio: 6/5) {
+  .ds { --ds-r: calc(20.25 * var(--t-s)); }
+  .dsp__sys { grid-template-columns: 7rem minmax(0, 1fr); }
+  .dsp__sys--first { grid-template-columns: 7rem minmax(0, 1fr) 21rem; }
+  .dsp > .dsp__note { padding-left: calc(7rem + 18px); }
+  .ds__row--region { padding: 12px 0 16px; }
+  .ds__row--region :is(.day__n, .day__word b) { font-size: var(--t-xl); }
+  .ds__row--region .day__v { line-height: 1.1; }
+  .ds__row--region .day__bar { height: 26px; margin-top: 7px; }
+}
+
+/* ---- the bodies one under the other: an upright phone's open list, and the narrow left column of landscape */
+@media (max-width: 39.99em), (min-width: 80em) and (min-height: 31.01em) and (max-width: 111.99em) and (min-aspect-ratio: 6/5) {
+  .dsp { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .dsp__sys { display: block; }
+  .dsp__sys--first { display: contents; }
+  .dsp__sys > .cap { line-height: 1; padding: 14px 0 3px; }
+  .dsp__sys > .cap:empty { display: none; }
+  .dsp .dsp__find { order: -1; }
+  .dsp__fams { gap: 0 var(--s-1); margin-left: -10px; }
   .dsp__fam { flex-wrap: wrap; }
-  .dsp__b, .ds__bar .seg__b, .ds .dsp__find { min-height: 44px; }
-  .dsp > .dsp__note, .dsp__sys .dsp__note { padding-left: 10px; }
-  .ds__bar, .ds__bar .seg, .day__v, .ds__u, .ds__hh .cap { flex-wrap: wrap; }
-  .ds__t { justify-content: flex-start; }
-  .ds__body, .day__n, .ds__town { white-space: normal; overflow: visible; }
-  .ds { --ds-r: 100%; }
+  .dsp__fam:has(> :nth-child(2)) { flex: 1 0 100%; }
+  .dsp__fam + .dsp__fam { padding-left: 0; background: none; }
+  .dsp__sys .dsp__note, .dsp > .dsp__note { padding: 0 0 var(--s-1); flex: 1 0 100%; }
+  .dsp__sys .dsp__note { padding-left: 10px; }
+}
+
+/* ---- landscape: what is picked on the left and still, the list on the right */
+@media (min-width: 80em) and (min-height: 31.01em) and (min-aspect-ratio: 6/5) {
+  .ds:not(.ds--bare) { --side: 24rem; display: grid; grid-template-columns: var(--side) minmax(0, 1fr); column-gap: var(--s-4); align-items: start; }
+  .ds__side { display: flex; flex-direction: column; gap: var(--s-3); position: sticky; top: 0; }
+  .ds__u { grid-template-columns: minmax(5.7em, max-content) minmax(4.7em, max-content) minmax(0, 1fr); column-gap: 6px; }
+  .ds__u--nog { grid-template-columns: minmax(4.7em, max-content) minmax(0, 1fr); }
+  .ds__about { --fill: var(--c-pane); padding: var(--s-3) var(--s-5) var(--s-3); }
+  .ds__about .ds__h { grid-template-columns: minmax(0, 1fr); padding: 0; }
+  .ds__about .ds__t { justify-content: flex-start; min-height: 2rem; }
+  .ds__main { min-height: calc(100vh - 40px - var(--s-4)); padding: var(--s-1) var(--s-4); }
+}
+@media (min-width: 80em) and (min-height: 31.01em) and (min-aspect-ratio: 6/5) and (max-height: 41.99em) {
+  .ds__side { position: static; }
+}
+@media (min-width: 112em) and (min-height: 31.01em) and (min-aspect-ratio: 6/5) {
+  .ds:not(.ds--bare) { --side: 55rem; }
+  .ds__u { grid-template-columns: 6.3em 5.4em minmax(0, 1fr); column-gap: 0; }
+  .ds__u--nog { grid-template-columns: 5.4em minmax(0, 1fr); }
+  .ds__main { padding: var(--s-1) var(--s-5); }
+  .dsp__sys--first { grid-template-columns: 6rem minmax(0, 1fr) 20.5rem; }
+  .dsp__fam + .dsp__fam { padding-left: 0; background: none; }
+  .ds__about .ds__h { grid-template-columns: auto minmax(0, 1fr); }
+  .ds__about .ds__t { justify-content: flex-end; min-height: 44px; }
+}
+
+/* ---- phone */
+@media (max-width: 53.74em), (max-height: 31em) {
+  .ds { gap: var(--s-2); }
+
+  /* the bar: the body and the search, always there */
+  .dsp { position: sticky; top: 0; z-index: 10; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--s-2); min-height: var(--stick); padding: 8px var(--s-2); }
+  .dsp .dsp__find { order: -1; }
+  .dsp__at { order: -2; display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-width: 7.25rem; min-height: 44px; margin: 0; padding: 0 8px 0 12px; border: var(--hair-2); box-shadow: inset 0 -3px 0 var(--c-accent); background: var(--c-bg); color: var(--c-text); cursor: pointer;
+             font: 600 var(--t-m)/1 var(--f-ui); font-stretch: var(--w-semi); white-space: nowrap; }
+  .dsp__at .i { font-size: 20px; color: var(--c-text-2); }
+  .dsp__at.is-off { color: var(--c-text-2); box-shadow: none; }
+  .is-open > .dsp__at .i { transform: rotate(180deg); }
+  .ds .dsp__find { min-height: 44px; height: auto; padding: 0 10px; gap: var(--s-2); }
+  .dsp .dsp__find input { font-size: max(16px, var(--t-m)); min-height: 42px; text-overflow: ellipsis; }      /* under 16 px a phone of Apple's zooms the page in */
+  .dsp > :not(.dsp__at) { grid-column: 1 / -1; }
+  .dsp:not(.is-open) :is(.cap, .dsp__fams, .dsp__note), .dsp:not(.is-open) > .dsp__sys:not(.dsp__sys--first) { display: none; }
+  .dsp.is-open { position: relative; padding-bottom: var(--s-3); }
+  .dsp__sys--first { display: contents; }
+  .dsp__fams { margin-left: 0; }
+  .dsp__b { min-height: 44px; font-size: var(--t-m); }
+
+  /* the body's head */
+  .ds__main { padding: var(--s-3) var(--s-5) var(--s-3); }
+  .ds__h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-4); padding-bottom: var(--s-3); }      /* the trust beside a short name, under a long one */
+  .ds__say { flex: 1 0 100%; }
+  .ds__body { white-space: normal; }
+  .ds__t { justify-content: flex-start; min-height: 0; }
+  .ds__trust { align-items: flex-start; color: var(--c-text); line-height: 1.3; }
+  .ds__trust .i { font-size: 1.3em; }
+  .ds__say { line-height: 1.35; }
+
+  /* the chips: two by two, all seen; the ground's words on one line that slides, its end cut on purpose */
+  .ds__bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); padding: 0 0 var(--s-1); }
+  .ds__bar .seg:not(.ds__gf) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0; }
+  .ds__bar .seg:not(.ds__gf) > .seg__b { justify-content: space-between; padding: 0 12px; margin: 0 -1px -1px 0; letter-spacing: .05em; }
+  .ds__bar .ds__gf { flex-wrap: nowrap; margin: 0 calc(-1 * var(--s-5)); padding: 0 var(--s-5); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .ds__gf .seg__b { padding: 0 12px; font-size: var(--t-s); }
+  .ds__found { white-space: normal; font-size: var(--t-s); }
+  .ds__bar:has(> .ds__found) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .ds__more { width: 100%; justify-content: center; }
+  .ds__close { display: flex; margin-top: 0; }
+
+  /* what stays at the top: the bar and the hours. The group's head and an opened region's line go with the page */
+  .ds__hh, .ds__grp > .is-open { position: static; }
+  .ds__hh { height: auto; min-height: 2.25rem; padding: var(--s-2) 0; }
+  .ds__hh .cap { flex-wrap: wrap; gap: 0 var(--s-2); }
+  .ds__hh .day__cnt { font-size: var(--t-cap); }
+  .ds__ax { display: grid; align-items: center; margin: 0 calc(-1 * var(--s-5)); padding: 0 var(--s-5); padding-left: calc(100% - var(--ds-r) - var(--s-5)); border-bottom: var(--hair); }
+  .day__axis { font-size: var(--t-cap); }
+  .ds { --ds-r: calc(23.5 * var(--t-s)); }
+
+  /* a line */
+  .ds__row { padding: 10px 0 12px; }
+  .ds__row .day__at { grid-template-columns: 1.75rem minmax(0, 1fr) 56px; column-gap: 0; align-items: start; align-content: start; }
+  .ds__row .day__at > .dm { width: 1.375rem; height: 1.375rem; align-self: start; }
+  .day__n { line-height: 1.25; }
+  .ds__copy { grid-area: 1 / 3 / span 2 / auto; width: 56px; margin: -11px -6px -9px auto; }
+  .ds__copy > .copy__s:not(:empty) { position: static; padding: 0; background: none; }
+  .ds__u, .ds__u--nog { grid-row: 2; display: flex; flex-wrap: wrap; gap: 1px var(--s-3); padding-top: 2px; line-height: 1.3; }
+  .day__at > .ds__u { grid-column: 2; }
+  .ds__row--region .day__at > :is(.ds__nl, .ds__u) { grid-column: 2 / -1; }
+  .ds__u > .ds__g { min-width: 6.4rem; }
+  .ds__u > .ds__loc { min-width: 4.9rem; }
+  .ds__town { white-space: normal; overflow: visible; line-height: 1.3; }
+  .ds__row .day__v { line-height: 1.5rem; }
+  .ds__row .day__bar { margin-top: 3px; }
+  .ds__row--big .day__bar { height: 16px; }
+  .ds__open { min-height: 0; }
+  .ds__kids { margin: 0 0 var(--s-3) calc(-1 * var(--s-5)); padding-left: calc(var(--s-5) - 2px); }      /* the bars of an opened region stand under the same hours */
+}
+@media (min-width: 40em) and (max-width: 53.74em), (min-width: 40em) and (max-height: 31em) {
+  .ds__bar .seg:not(.ds__gf) { grid-template-columns: repeat(4, auto); justify-content: start; }
+  .ds__bar .seg:not(.ds__gf) > .seg__b { gap: var(--s-3); padding: 0 14px; }
+}
+
+/* the open list, where it is wide: the systems under the button, their bodies under the search, as on the dashboard */
+@media (min-width: 40em) and (max-width: 53.74em), (min-width: 40em) and (max-height: 31em) {
+  .dsp, .dsp__sys { grid-template-columns: 8.5rem minmax(0, 1fr); column-gap: var(--s-2); }
+  .dsp__sys > .cap, .dsp__sys--first > .cap { line-height: 44px; padding-left: 12px; }
+  .dsp > .dsp__note { padding-left: calc(8.5rem + var(--s-2) + 10px); }
+}
+
+/* a phone on its side: every line above the list gives a little, so that two places stand on the first screen */
+@media (max-height: 31em) {
+  .ds { gap: 4px; }
+  .dsp { padding-block: 4px; }
+  .ds__main { padding-top: 6px; }
+  .ds__h { padding-bottom: 6px; }
+  .ds__say { flex: 0 1 auto; }
+  .ds__hh { min-height: 1.75rem; padding: var(--s-1) 0; }
+}
+
+/* a phone upright: the light under the name, over the whole width */
+@media (max-width: 39.99em) {
+  .dsp__sys--first > :not(.dsp__find) { grid-column: 1 / -1; }
+  .dsp.is-open .cap, .dsp.is-open > .dsp__note { padding-left: 10px; }
+  .ds__row { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
+  .ds__ax { padding-left: var(--s-5); }
+  .ds__row .day__v { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-3); }
+  .day__clock { margin-left: auto; }
+}
+
+/* the narrowest phones; and letters twice as large on any: the bar on two lines, nothing stays at the top */
+@media (max-width: 22.49em) {
+  .ds__bar .seg:not(.ds__gf) > .seg__b { padding: 0 8px; letter-spacing: 0; }      /* "Hostile sites 244" in half of 320 px */
+}
+@media (max-width: 19.99em) {
+  .dsp { position: relative; grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
+  .dsp__at { padding-block: 6px; }
+  .ds__ax { position: relative; top: 0; }
+  .ds__bar .seg:not(.ds__gf) { grid-template-columns: minmax(0, 1fr); }
 }

@@ -9,7 +9,7 @@ LINE = "Where it is light now on every planet and moon, for how long, and what g
 PARTS = ("kit", "daylight")
 ICONS = ("check", "clock", "down", "find", "x")
 OLD = "times may be up to 30 min off until this page is updated"
-NOTES = ()
+NOTES = ("Times are your own clock’s.",)
 CREDITS = (("Start angles", "VerseTime by dydrmr", "https://github.com/dydrmr/VerseTime"),)
 
 

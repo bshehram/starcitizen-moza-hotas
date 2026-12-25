@@ -1480,7 +1480,7 @@
       if (key === was) return;
       was = key;
       n.replaceChildren(dayShare(h("span", "is-now", "now"), 0), ...dayHours(now, turn, step).map((t) => [t, (t - now) / turn])
-        .filter(([, x]) => x > least && x < 0.96).map(([t, x]) => dayShare(h("span", "", timeText(t).replace(/ [AP]M$/, "")), x)));
+        .filter(([, x]) => x > least && x < 0.96).map(([t, x]) => dayShare(h("span", "", dsAlone ? dsAlone.hour(t) : timeText(t).replace(/ [AP]M$/, "")), x)));
     } };
   }
   // [alone: end]
@@ -1645,7 +1645,9 @@
        the panel's own functions, so a place reads the same here and there.
      - **The order** is worked out at a new minute, at a moved clock and at each choice; not at a minute or a clock while the
        pointer or the keyboard is in the list (dsHeld): nothing slides away under a click. Texts go on.
-     - What gives way in a short region is the style sheet's (`.ds`); only the list scrolls. */
+     - What gives way in a short region is the style sheet's (`.ds`); only the list scrolls.
+     - **On a page of its own** (tools/pages.py) the same code runs with another `dsAlone`: what that page does its own way asks it. */
+  const dsAlone = null;                // a page of its own does this its own way (web/alone/daylight.js)
   // [alone: daylight]
   const DS_HOME = "nyx-i", DS_HALLS = "Guild halls", DS_REGIONS = "Regions", DS_NO_TREES = "no trees", DS_FAILED = "The places could not be read";
   const DS_LOST = "Its place is not known";       // shorter than the panel's (DAY_UNKNOWN): whole beside a job's title
@@ -1765,7 +1767,7 @@
   const dsStill = (x) => JSON.stringify([x.id, x.name, x.region, x.places, x.g, x.t, x.m, x.town, x.why, x.job, x.of, ds.open === x.id]);
   function dsRow(x) {
     const mark = dayMark(), bar = dayBar(), st = h("span", "day__st"), fig = h("b", ""), word = h("span", "day__word", st, fig), clk = h("span", "day__clock"), loc = h("b", ""), local = h("span", "ds__loc", "local ", loc);
-    const name = h("p", "day__n", x.name), trees = [DS_TREES[x.t], x.m ? "mixed ground" : ""].filter(Boolean).join(" · "), tail = [x.job, x.town].filter(Boolean).join(" · "), quiet = [x.of, trees, tail].filter(Boolean);
+    const name = h("p", "day__n", dsAlone ? dsAlone.words(x.name) : x.name), copy = dsAlone && !x.region ? dsAlone.copy(name, x.id) : null, trees = [DS_TREES[x.t], x.m ? "mixed ground" : ""].filter(Boolean).join(" · "), tail = [x.job, x.town].filter(Boolean).join(" · "), quiet = [x.of, trees, tail].filter(Boolean);
     name.title = x.name;
     let last = null;                   // the quiet line; a region's says how many places it has, and opens to them
     if (x.region && !x.own && !x.of) {
@@ -1780,7 +1782,7 @@
     }
     const lost = [x.job, DS_LOST].filter(Boolean).join(" · "), off = h("span", "ds__town", lost), under = h("div", "ds__u" + (x.g ? "" : " ds__u--nog"), x.g ? dsGround(x.g) : null, local, last);
     const node = h("div", "ds__row" + (x.region || x.own ? " ds__row--big" : "") + (x.region && !x.own && !x.of ? " ds__row--region" : "") + (ds.open === x.id ? " is-open" : ""),
-      h("div", "day__at", mark.node, h("div", "ds__nl", x.why ? h("span", "ds__tag", x.why === "job" ? "Job" : DAY_WHY.get(x.why)) : null, name), under, off), h("div", "ds__r", h("div", "day__v", word, clk), bar.node));
+      h("div", "day__at", mark.node, h("div", "ds__nl", x.why ? h("span", "ds__tag", x.why === "job" ? "Job" : DAY_WHY.get(x.why)) : null, name), copy, under, off), h("div", "ds__r", h("div", "day__v", word, clk), bar.node));
     node.dataset.id = x.id;
     off.title = lost;
     return { node: node, still: dsStill(x), put: (x, now, span, step) => {
@@ -1813,8 +1815,9 @@
   /* A choice: what was opened, filtered and scrolled goes back to its start, but for what `keep` names. */
   function dsSet(what, keep) {
     Object.assign(ds, { open: null, more: null }, keep ? {} : { ground: null }, what);
-    ds.ui.scroll.scrollTop = 0;
+    if (!dsAlone) ds.ui.scroll.scrollTop = 0;
     dsTick(nowMs());
+    if (dsAlone) dsAlone.chose();
   }
   function dsPick(key) {
     ds.ui.find.value = "";
@@ -1837,7 +1840,7 @@
         u.bodies.set(b.key, { node: n, why: why });
       }
       const of = (sys) => ds.cat.still.filter((x) => x.system === sys), beside = lines[0].system;       // the first system's note stands beside its bodies
-      u.pick.replaceChildren(...lines.flatMap((l, i) => {
+      u.pick.replaceChildren(...(dsAlone ? [dsAlone.at] : []), ...lines.flatMap((l, i) => {
         const end = !lines[i + 1] || lines[i + 1].system !== l.system;
         return [h("div", "dsp__sys" + (i ? "" : " dsp__sys--first"), h("h2", "cap", l.first ? l.system : ""), h("div", "dsp__fams", l.fams, i ? null : of(beside).map(note)), i ? null : u.findBox)].concat(end && l.system !== beside ? of(l.system).map(note) : []);
       }));
@@ -1850,6 +1853,7 @@
       b.node.setAttribute("aria-pressed", String(on));
       setText(b.why, own.has(k) ? " · " + DS_SHORT.get(own.get(k)) : "");
     }
+    if (dsAlone) dsAlone.shown(body);
   }
   function dsHead(u, body) {
     const c = dsClock(body.key), d = dayNow && dayNow.key === body.key ? dayNow : null, ask = d ? d.ask : [], away = !!d && (!d.rows.length || d.rows[0].why !== "here"), whole = body.g || (body.bare ? "?" : null);
@@ -1868,7 +1872,10 @@
     show(u.own, xs.length > 0);
     xs.forEach((x, i) => u.ownRows[i].put(x, now, null, dsStep(x.turn, u.room)));
   }
-  const dsStep = (span, room) => ([30, 60, 120, 180, 360].find((m) => ((m * DAY_MIN) / span) * room >= DS_LABEL) || 720) * DAY_MIN;
+  function dsStep(span, room) {        // the hours over the bars and their lines: as close as their labels leave room for
+    const least = dsAlone ? dsAlone.label() : DS_LABEL;
+    return ([30, 60, 120, 180, 360].find((m) => ((m * DAY_MIN) / span) * room >= least) || 720) * DAY_MIN;
+  }
   /* What the list holds: the places found, or the body's by chip and ground. */
   function dsHolds(body) {
     if (ds.q) {
@@ -1906,7 +1913,7 @@
   }
 
   // ---- the list
-  const dsHeld = (u) => u.scroll.matches(":hover") || !!u.scroll.querySelector(":focus-visible");
+  const dsHeld = (u) => (dsAlone ? dsAlone.held(u.scroll) : u.scroll.matches(":hover") || !!u.scroll.querySelector(":focus-visible"));
   const dsMore = (k) => (ds.more && ds.more[k]) || DS_MOST;
   function dsList(u, body, has, now) {
     const old = new Map(u.rows.map((r) => [r.still, r])), rows = [], one = has.regions ? "region" : "place";
@@ -1923,7 +1930,7 @@
         const n = line(x);
         if (!x.region || ds.open !== x.id) return n;
         const kids = dsSort(body.places.filter((e) => e.r === x.name).map((e) => dsItem(body, e, { g: null })), now);      // its own line has said the ground
-        return h("div", "ds__grp", n, h("div", "ds__kids", kids.slice(0, dsMore("kids")).map(line), more("kids", kids.length)));
+        return h("div", "ds__grp", n, h("div", "ds__kids", kids.slice(0, dsMore("kids")).map(line), more("kids", kids.length), dsAlone ? dsAlone.close(x) : null));
       }), more(k, xs.length));
     };
     const xs = dsSort(has.xs, now), a = document.activeElement, had = u.scroll.contains(a) && a.dataset.k;
@@ -1939,12 +1946,13 @@
     ds.more = null;
     dsTick(nowMs());
     const g = ds.open && u.list.querySelector(".ds__grp");
-    if (g) u.scroll.scrollTop = g.offsetTop - u.ax.offsetHeight - u.list.querySelector(".ds__hh").offsetHeight;      // its line stands under the group's head
+    if (dsAlone) dsAlone.turned(n.dataset.id);
+    else if (g) u.scroll.scrollTop = g.offsetTop - u.ax.offsetHeight - u.list.querySelector(".ds__hh").offsetHeight;      // its line stands under the group's head
   }
 
   // ---- the whole
   function dsTick(now) {
-    const u = ds.ui, cat = ds.cstate === "held" ? ds.cat : null, body = cat && dsBody(), wide = u.root.clientWidth >= DS_WIDE, minute = Math.floor(now / DAY_MIN);
+    const u = ds.ui, cat = ds.cstate === "held" ? ds.cat : null, body = cat && dsBody(), wide = dsAlone ? dsAlone.wide() : u.root.clientWidth >= DS_WIDE, minute = Math.floor(now / DAY_MIN);
     dsKeyed(u, "frame", [ds.cstate, wide, !!ds.q], () => {         // where the parts stand
       const about = wide && !ds.q;
       if (cat) {
@@ -1986,7 +1994,7 @@
     u.findBox = h("label", "find__box otab__find dsp__find", icon("find"), u.find);
     u.side.append(u.pick, u.about);
     u.find.type = "text";
-    u.find.placeholder = "A place or town, anywhere";
+    u.find.placeholder = dsAlone ? "Find a place or town" : "A place or town, anywhere";
     u.find.setAttribute("aria-label", "Find a place or a town on any planet or moon");
     u.find.maxLength = 60;
     u.find.autocomplete = "off";

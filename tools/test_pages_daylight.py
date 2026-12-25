@@ -4,6 +4,7 @@ What is true of every page is tools/test_pages.py's.
 Run: `python tools/test_pages_daylight.py`.
 """
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -38,6 +39,27 @@ class Data(unittest.TestCase):
             self.assertEqual(c["shift_ms"], 0, key)
             self.assertIn(c["trust"]["state"], ("worked_out", "unchecked"), key)
             self.assertEqual(c["trust"], self.DL.trust(self.DL.judge((), self.sites, key, self.data["build"]["change"])))
+
+
+class Hook(unittest.TestCase):
+    """What the page does otherwise than the dashboard: app.js asks `dsAlone`, which is null there; daylight.js gives it."""
+
+    def test_the_dashboard_has_none_and_the_page_gives_what_is_asked(self):
+        app, own = pages.read(pages.WEB / "app.js"), pages.read(pages.ALONE / "daylight.js")
+        self.assertEqual(re.findall(r"^ *(?:const|let|var) dsAlone\b[^;]*;", app, re.M), ["  const dsAlone = null;"])
+        cut = "".join(p.text for p in pages.cut("app.js", app, {"kit", "daylight", *(x for s in pages.SECTIONS.values() for x in s.parts)}))
+        self.assertNotIn("const dsAlone", cut, "outside the marks: the page has its own")
+        self.assertEqual(app.count("dsAlone."), cut.count("dsAlone."), "asked in the section and the clock's drawing alone")
+        body = own[own.index("  const dsAlone = {"):]
+        self.assertEqual(set(re.findall(r"\bdsAlone\.(\w+)", app)), set(re.findall(r"^    (\w+): ", body[:body.index("\n  };")], re.M)))
+
+    def test_a_body_a_filter_and_a_region_have_a_word_of_their_own_in_the_address(self):
+        word = lambda s: s.lower().replace(" ", "-")
+        for b in pages.data_of(pages.SECTIONS["daylight"])["catalog"]["bodies"]:
+            grounds = {e["g"] for e in b["places"] if e.get("g")}
+            self.assertEqual(len({word(g) for g in grounds} | {"no-trees"}), len(grounds) + 1, b["key"])
+            for w in [b["key"]] + [word(g) for g in grounds] + [e["p"] for e in b["places"] if e["k"] == "region"]:
+                self.assertRegex(w, r"^[a-z0-9-]+$")
 
 
 if __name__ == "__main__":
