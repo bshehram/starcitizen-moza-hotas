@@ -2,9 +2,10 @@
 
 It listens on 127.0.0.1 only. What it serves is fixed: the page's three files (`FILES`),
 the rig reference's files under /rig/ (`rig_files()`: rig.json and the images found in web/rig/
-when the server is made, by a strict name rule), and the routes registered in code. The table of
-files is a dictionary built once; no part of a request is ever used to open a file, and a card
-regeneration that adds or renames an image is served only after a restart of the service.
+when the server is made, by a strict name rule), the pages that stand alone (`PAGES`, from the
+repo's docs/), and the routes registered in code. The table of files is a dictionary built once;
+no part of a request is ever used to open a file, and a card regeneration that adds or renames an
+image is served only after a restart of the service.
 
 Every JSON text it sends goes through `json_text()`, and every event-stream payload through
 `encodable()`: no number that is not finite (a browser's JSON.parse refuses NaN) and no lone
@@ -125,6 +126,17 @@ RIG_DATA = "rig.json"
 RIG_IMAGE_RE = re.compile(r"[a-z0-9_]{1,48}\.png")
 RIG_SCAN_MAX = 10000                         # entries looked at in web/rig/: a bounded scan
 
+# The pages that stand alone (plan T1160): address -> file under config.PAGES_DIR, one HTML file
+# with everything in it, made by tools/pages.py; the same file opens from disk and from a web host.
+# Each address answers with a slash at its end too, and nothing below it does. The bytes are sent as
+# they are in the file: nothing is filled in, so no token is in them. By the rig files' rule: a plain
+# file with one name, reached through no link, looked at again at each request, at most
+# MAX_PAGE_FILE_BYTES; one that is not there (not built) is a 404.
+PAGES = {
+    "/daylight": "daylight/index.html",
+}
+MAX_PAGE_FILE_BYTES = 2 * 1024 * 1024
+
 # xterm.js for stage 4b-D's terminal panel, in web/vendor/xterm/ (stage D adds the files): in the
 # table only when the service asks for them (`Server.serve_xterm()`: the terminal on, in live mode),
 # served by the rig files' rule (a plain file with one name, reached through no link, at most
@@ -148,6 +160,10 @@ COMMON_HEADERS = (
 )
 PAGE_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
             "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# A page that stands alone: no fetch, stream, form or base address, and nobody frames it, whatever its
+# own <meta> says. That one holds the rest, with the hashes of its script and its style, which only
+# the build knows. A browser enforces both.
+PAGE_ALONE_CSP = "connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
 
 
 def page_csp(nonce=None):
@@ -1391,11 +1407,13 @@ class Server:
     """The dashboard's web server. `start()` binds 127.0.0.1:<port> (OSError when the port is
     taken) and serves in a thread of its own; `stop()` ends it."""
 
-    def __init__(self, port, token, web_dir=config.WEB_DIR, page_vars=None, logger=None, poll_interval=0.5):
+    def __init__(self, port, token, web_dir=config.WEB_DIR, page_vars=None, logger=None, poll_interval=0.5,
+                 pages_dir=None):
         self.host = "127.0.0.1"
         self.port = port
         self.token = token
         self.web_dir = web_dir
+        self.pages_dir = config.PAGES_DIR if pages_dir is None else pages_dir
         self.page_vars = dict(page_vars or {})
         self.logger = logger
         self.poll_interval = poll_interval  # how soon the serving thread notices stop(); each wake-up costs a little
@@ -1422,6 +1440,11 @@ class Server:
                 RIG_DIR, len(rig), "; ".join(left_out[:10]) + ("; ..." if len(left_out) > 10 else "")))
         for path in self.files:
             self.route("GET", path, self._file, READ)
+        self.pages = {}                   # the same for the pages that stand alone, each with and without a last slash
+        for path, name in PAGES.items():
+            for address in (path, path + "/"):
+                self.pages[address] = name
+                self.route("GET", address, self._page_alone, READ)
 
     # Registering ----------------------------------------------------------------------------
 
@@ -1653,6 +1676,27 @@ class Server:
             data = text.encode("utf-8")
             extra = (("Content-Security-Policy", page_csp(nonce)),)
         return 200, (data, ctype, extra)
+
+    def _page_alone(self, req):
+        """A page that stands alone (`PAGES`), byte for byte the file: the token and the page's
+        other values are never filled in here, so what it holds is what a web host would serve."""
+        path = str(self.pages_dir)
+        plain = _plain(path, folder=True)
+        *folders, name = self.pages[req.path].split("/")
+        for folder in folders:
+            path = os.path.join(path, folder)
+            plain = plain and _plain(path, folder=True)
+        path = os.path.join(path, name)
+        if not (plain and _plain(path)):
+            raise Refused(404, "not found")
+        try:
+            with open(path, "rb") as f:
+                data = f.read(MAX_PAGE_FILE_BYTES + 1)
+        except OSError:
+            raise Refused(404, "not found") from None
+        if len(data) > MAX_PAGE_FILE_BYTES:
+            raise Refused(404, "not found")
+        return 200, (data, "text/html; charset=utf-8", (("Content-Security-Policy", PAGE_ALONE_CSP),))
 
     def log_debug(self, msg, exc=False):
         if self.logger is not None:

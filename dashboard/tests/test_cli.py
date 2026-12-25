@@ -16,6 +16,8 @@ run.json: it logs "listening on" just after that (service.py, `_run`) and reads 
 waits for the instance's first message first (`first_message`); four of them did not, a narrow race
 found in T014 (the same one test_replay.py had fixed that morning)."""
 import http.server
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -26,13 +28,14 @@ import sys
 import threading
 import time
 import unittest
+from contextlib import redirect_stdout
 from unittest import mock
 
 import scdash_testlib as lib  # noqa: F401
 import test_service_helpers as h
 from scdash import config, service, window, winutil
 from test_load import junk_block
-from test_service import FIRST, UNSAFE, strings
+from test_service import FIRST, UNSAFE, Clock, Probe, run_in_thread, settings, strings
 from test_terminal_switch import ON_WINDOWS, SwitchCase   # stage S4-A, test 13
 
 FAST = {"process_check_seconds": 2.0, "poll_seconds": 0.25, "state_save_seconds": 2.0}   # the lowest allowed
@@ -921,6 +924,117 @@ class StatusOfInstances(SwitchCase):
         line, block, text = self.status_cli(rep)
         self.assertEqual(line, ["  Terminal  none in a replay"], text)
         self.assertEqual(block, {"enabled": False})
+
+
+class PageCommand(unittest.TestCase):
+    """`page` (plan T1160 stage B): the pages that stand alone, their two addresses, and the one that
+    opens. The browser is always replaced: no test opens a window. The page is an invented file."""
+
+    PAGE = b"<!DOCTYPE html><title>invented</title>"
+
+    def setUp(self):
+        self.inst = h.Instance()
+        self.addCleanup(self.inst.cleanup)
+        self.inst.data.mkdir(parents=True)
+        service.write_json(self.inst.data / "config.json", {"port": self.inst.port})
+        self.file = self.inst.dir / "do cs" / "daylight" / "index.html"          # a space, as in "Program Files"
+        self.file.parent.mkdir(parents=True)
+        self.file.write_bytes(self.PAGE)
+        spec = importlib.util.spec_from_file_location("scdash_script_page", h.SCRIPT)
+        self.script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.script)
+        self.opened, self.opens = [], True
+        for what, name, new in ((config, "PAGES_DIR", self.inst.dir / "do cs"),
+                                (self.script.webbrowser, "open", lambda url, *a, **kw: self.opened.append(url) or self.opens)):
+            p = mock.patch.object(what, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        self.web = "http://127.0.0.1:%d/daylight" % self.inst.port
+
+    def page(self, *args, data=None):
+        """(exit code, the lines printed)."""
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = self.script.main(["page", *args, "--data", str(data or self.inst.data)])
+        return code, out.getvalue().splitlines()
+
+    def up(self, mode="live"):
+        self.inst.write_log(h.log_bytes())
+        svc = service.Service(self.inst.data, self.inst.log, settings(port=self.inst.port), mode=mode, probe=Probe(False),
+                              names=lib.NAMES, clock=Clock(1.8e9))
+        self.addCleanup(svc.close)
+        t, _ = run_in_thread(svc)
+        self.addCleanup(t.join, 30)
+        self.addCleanup(svc.request_stop)
+        self.assertTrue(h.wait_until(lambda: service.instance_info(svc.paths)["healthy"], 15), "the instance came up")
+        return svc
+
+    def listed(self, now):
+        self.assertEqual(self.page(), (0, ["daylight", "  Dashboard   " + self.web, "  File        " + self.file.as_uri(),
+                                           "  Opens now   " + now]))
+        self.assertEqual(self.opened, [], "the list opens nothing")
+
+    def test_without_a_service_the_file(self):
+        self.assertIn("/do%20cs/daylight/index.html", self.file.as_uri())
+        self.listed("the file, because the dashboard is not running")
+        self.assertEqual(self.page("daylight"), (0, ["Opened " + self.file.as_uri()]))
+        self.assertEqual(self.opened, [self.file.as_uri()])
+        self.assertEqual([p.name for p in self.inst.data.iterdir()], ["config.json"], "no service was started")
+
+    def test_with_the_service_its_address(self):
+        self.up()
+        self.listed("the dashboard's address, because the dashboard is running")
+        self.assertEqual(self.page("daylight"), (0, ["Opened " + self.web]))
+        self.assertEqual(self.opened, [self.web])
+        self.assertEqual(h.request(self.inst.port, "GET", "/daylight")[2], self.PAGE, "and that address has the page")
+
+    def test_a_replay_does_not_count(self):
+        self.up("replay")
+        self.listed("the file, because what runs is a replay")
+        self.assertEqual(self.page("daylight"), (0, ["Opened " + self.file.as_uri(), "  The file, because what runs is a replay"]))
+        self.assertEqual(self.opened, [self.file.as_uri()])
+
+    def test_a_service_from_before_the_page(self):
+        svc = self.up()
+        del svc.server.routes["/daylight"]
+        why = "the running dashboard does not have this page yet: stop it and start it again"
+        self.listed("the file, because " + why)
+        self.assertEqual(self.page("daylight"), (0, ["Opened " + self.file.as_uri(), "  The file, because " + why]))
+        self.assertEqual(self.opened, [self.file.as_uri()])
+
+    def test_a_service_that_does_not_answer(self):
+        info = {"healthy": False, "hung": True, "port": self.inst.port, "run": {"mode": "live"}}
+        with mock.patch.object(service, "instance_info", lambda *a: info):
+            self.assertEqual(self.page("daylight"), (0, ["Opened " + self.file.as_uri(),
+                                                         "  The file, because the dashboard is running but not answering"]))
+        info = dict(info, healthy=True, hung=False)                 # it ended between the two questions
+        with mock.patch.object(service, "instance_info", lambda *a: info):
+            self.assertEqual(self.page("daylight")[0], 0)
+        self.assertEqual(self.opened, [self.file.as_uri()] * 2)
+
+    def test_an_unknown_name(self):
+        for name in ("ores", "Daylight", "/daylight", "daylight/", "", ".."):
+            self.assertEqual(self.page(name), (2, ["There is no page called %r. The pages: daylight." % name]))
+        self.assertEqual(self.opened, [])
+
+    def test_a_page_not_built(self):
+        self.file.unlink()
+        build = "not built, run python tools/pages.py build"
+        self.assertEqual(self.page("daylight"), (1, ["The page daylight cannot be opened: " + build]))
+        self.listed("nothing: " + build)
+        self.up()                                                   # nor by a service, whose address is a 404 then
+        self.assertEqual(self.page("daylight"), (1, ["The page daylight cannot be opened: " + build]))
+        self.assertEqual(self.opened, [])
+
+    def test_no_browser(self):
+        self.opens = False
+        self.assertEqual(self.page("daylight"), (1, ["No browser could be opened. The page's address: " + self.file.as_uri()]))
+
+    def test_as_a_command(self):
+        r = h.cli("page", "--data", self.inst.data)                 # the repo's own page, built or not
+        self.assertEqual((r.returncode, r.stdout.splitlines()[:3]), (0, [
+            "daylight", "  Dashboard   " + self.web, "  File        " + (config.REPO_ROOT / "docs" / "daylight" / "index.html").as_uri()]))
+        self.assertEqual(h.cli("page", "nope", "--data", self.inst.data).returncode, 2)
 
 
 if __name__ == "__main__":

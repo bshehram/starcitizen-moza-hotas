@@ -14,6 +14,7 @@
     python dashboard/scdash.py frames read <file> [--hz 60]   # a frame-rate run file or a PresentMon CSV, per place
     python dashboard/scdash.py frames last | compare [code]   # the newest readings; the gain verdicts
     python dashboard/scdash.py open [--portrait | --landscape]   # the dashboard's own window; starts the service if needed
+    python dashboard/scdash.py page [daylight]          # one section by itself, in your usual browser; no name: the list
     python dashboard/scdash.py shortcut [--desktop]     # writes dashboard/SC Dashboard.lnk, which runs `open`
     python dashboard/scdash.py install [--print]        # the logon task: the service starts at sign-in
     python dashboard/scdash.py uninstall                # removes it again (a running service keeps running)
@@ -46,12 +47,14 @@ dashboard/ to sys.path itself). It needs scdash/__init__.py to exist; without it
 would be a namespace package and this file would win.
 """
 import argparse
+import http.client
 import json
 import os
 import shutil
 import sys
 import tempfile
 import time
+import webbrowser
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -202,6 +205,12 @@ def main(argv=None):
     op.add_argument("--browser", help="the browser program: a path, or a name such as chrome.exe "
                                       "(default: the window.browser setting, else Edge, else Chrome)")
 
+    pg = sub.add_parser("page", help="open one section by itself in your usual browser: the dashboard's address when it "
+                                     "runs, else the file on disk, which needs no service. Without a name: the pages "
+                                     "and their addresses")
+    pg.add_argument("name", nargs="?", help="the page, such as daylight")
+    pg.add_argument("--data", help="the instance's data folder (default dashboard/data)")
+
     sc = sub.add_parser("shortcut", help="write dashboard/SC Dashboard.lnk, a shortcut that runs `open` without a console")
     sc.add_argument("--desktop", action="store_true", help="also put it on your Desktop")
     sc.add_argument("--folder", help="write it into this folder instead of dashboard/")
@@ -217,7 +226,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     return {"timeline": cmd_timeline, "record": cmd_record, "last": cmd_last, "frames": cmd_frames, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
             "status": cmd_status, "telemetry-facts": cmd_telemetry_facts, "replay": cmd_replay, "places": cmd_places, "sun": cmd_sun, "open": cmd_open,
-            "shortcut": cmd_shortcut, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
+            "page": cmd_page, "shortcut": cmd_shortcut, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
 
 
 def _port_arg(text):
@@ -1365,6 +1374,72 @@ def _open(args):
         out.tell(text)
     else:
         say(text)
+    return 0
+
+
+PAGE_BUILD = "python tools/pages.py build"
+
+
+def _page_now(info, path, file):
+    """Which of a page's two addresses opens now, and why: ("service", why), ("file", why), or
+    (None, why) when there is neither. The service's counts when this data folder's own instance
+    answers (`service.instance_info`, as `status` finds it), is no replay, and has the page: one
+    started before this version, or in a folder without the file, answers 404 there."""
+    from scdash import service
+    why = "the dashboard is not running"
+    if info["hung"]:
+        why = "the dashboard is running but not answering"
+    elif info["healthy"] and info["run"].get("mode") == "replay":
+        why = "what runs is a replay"
+    elif info["healthy"]:
+        try:
+            status, _ = service.http_call(info["port"], "GET", path)
+        except (service.NotListening, OSError, http.client.HTTPException):
+            status = None
+        if status == 200:
+            return "service", "the dashboard is running"
+        why = "the running dashboard does not have this page yet: stop it and start it again"
+    return ("file", why) if file.is_file() else (None, "not built, run %s" % PAGE_BUILD)
+
+
+def cmd_page(args):
+    """Plan T1160: `page` lists the pages that stand alone (`server.PAGES`) with their two addresses,
+    the service's and the file's, and which opens now; `page <name>` opens it in the browser this PC
+    uses for web pages and prints the address. It starts no service and nothing else that stays."""
+    from scdash import server, service
+    pages = {path.lstrip("/"): (path, Path(config.PAGES_DIR) / name) for path, name in server.PAGES.items()}
+    if args.name is not None and args.name not in pages:
+        print("There is no page called %r. The pages: %s." % (args.name, ", ".join(pages)))
+        return 2
+    paths = service.Paths(args.data if args.data else config.DATA_DIR)
+    settings, _ = config.load_settings(paths.data, {})
+    info = service.instance_info(paths, settings["port"])
+    live = info["healthy"] and info["run"].get("mode") != "replay"
+    port = info["port"] if live else settings["port"]
+
+    def look(name):
+        path, file = pages[name]
+        which, why = _page_now(info, path, file)
+        return {"service": "http://127.0.0.1:%d%s" % (port, path), "file": file.as_uri()}, which, why
+    if args.name is None:
+        for name in pages:
+            address, which, why = look(name)
+            print(name)
+            print("  Dashboard   %s" % address["service"])
+            print("  File        %s" % address["file"])
+            now = {"service": "the dashboard's address, because %s", "file": "the file, because %s", None: "nothing: %s"}
+            print("  Opens now   %s" % (now[which] % why))
+        return 0
+    address, which, why = look(args.name)
+    if which is None:
+        print("The page %s cannot be opened: %s" % (args.name, why))
+        return 1
+    if not webbrowser.open(address[which]):
+        print("No browser could be opened. The page's address: %s" % address[which])
+        return 1
+    print("Opened %s" % address[which])
+    if which == "file" and (info["healthy"] or info["hung"]):
+        print("  The file, because %s" % why)
     return 0
 
 

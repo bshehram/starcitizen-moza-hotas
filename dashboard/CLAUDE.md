@@ -1112,6 +1112,7 @@ python dashboard/scdash.py run              # foreground until Ctrl+C, logging t
 python dashboard/scdash.py replay "26 Nov 26 (15 11 12)" [--minutes 1.5 | --speed 40] [--terminal]
 python dashboard/scdash.py replay <log> --plan dashboard/plan.example.json   # with a plan of its own
 python dashboard/scdash.py open [--portrait | --landscape] [--main] [--browser <program>]   # the window (stage 4)
+python dashboard/scdash.py page [daylight]              # a page that stands alone (T1160): the service's address when it answers, else the file; no name: the list
 python dashboard/scdash.py shortcut [--desktop] [--folder <dir>]   # SC Dashboard.lnk, running `open` via pythonw
 python dashboard/scdash.py install [--print]  # the logon task (a Windows setting: only with the user's OK)
 python dashboard/scdash.py uninstall          # removes it; a running service keeps running
@@ -1431,7 +1432,7 @@ what is left of the 5 s (a watcher thread cuts it). A failed front-end turn is l
 WARNING: the first in full, then at most one line a minute with a count. The `requests` and
 `refused` counters are bumped under a lock.
 
-Endpoints: `GET /` (`/app.js`, `/style.css`), `GET /theme.css` (the base color), `GET
+Endpoints: `GET /` (`/app.js`, `/style.css`), `GET /theme.css` (the base color), `GET /daylight` and `/daylight/` (`server.PAGES`: a page that stands alone, `docs/daylight/index.html` byte for byte, no token in it, its own policy; `config.PAGES_DIR`, T1160; tests `test_pages_route.py`), `GET
 /rig/rig.json` and `/rig/<name>.png` (stage 3), `GET /rig/actions.json` (the actions list, from the
 data folder: "The actions list's start-up step" below), `GET /api/health`, `GET /api/status`, `GET /api/state` (the last payload), `GET /api/stream`,
 `POST /api/shutdown`, stage 3's four `CHANGE` routes `POST /api/view`, `/api/view/live`,

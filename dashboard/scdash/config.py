@@ -63,6 +63,7 @@ REPLAY_PORT = 47827           # `replay`, so it never meets the live instance
 CONFIG_NAME = "config.json"
 EXAMPLE_CONFIG = DASHBOARD_DIR / "config.example.json"
 WEB_DIR = DASHBOARD_DIR / "web"
+PAGES_DIR = REPO_ROOT / "docs"         # the pages that stand alone, made by tools/pages.py (server.PAGES)
 
 DEFAULTS = {
     "port": PORT,                       # 127.0.0.1:<port>
