@@ -2,7 +2,8 @@
 
 - `Opens`: from its `file:` address with no error and no request but itself; the bodies, the regions, the light as the service
   works it out; the search; the clock's tick; what fits at 1280x900 and 1080x1920. `Address`: the planet in the `#`, both ways.
-- `Policy`: the page cannot ask for anything. `Sun`: every place's light and local time, to the ms, against scdash/daylight.py.
+- `Policy`: the page cannot ask for anything. `Rules`: no rule of style.css that dresses the section stands outside the marks.
+- `Sun`: every place's light and local time, to the ms, against scdash/daylight.py.
 
 The clock is the test's (`Date.now`). The page is read as the dashboard's own section is (test_page_section_daylight.READ).
 Skipped without Edge. Run: `python -m unittest discover -s dashboard/tests -p "test_page_alone.py"`.
@@ -155,13 +156,43 @@ class Address(_Page):
 class Policy(_Page):
     def test_the_page_cannot_ask_for_anything(self):
         self.open()
-        self.assertEqual(self.js("fetch('data:text/plain,x').then(() => 'answered', () => 'refused')"), "refused")
+        self.assertEqual(self.js("fetch('http://127.0.0.1:9/').then(() => 'answered', () => 'refused')"), "refused")      # were it let through, it would end on this PC
         self.assertEqual(self.js("(() => { const s = document.createElement('script'); s.textContent = 'window.__ran = 1'; document.head.appendChild(s); return window.__ran || 'refused'; })()"), "refused")
-        self.assertEqual({e.split(":")[0] for e in self.js("window.__errs")}, {"policy"})
-        self.assertEqual(self.js("window.__errs.length"), 2)
+        self.assertEqual(self.js("window.__errs"), ["policy: connect-src", "policy: script-src-elem"], "it was the policy that refused")
         self.js("window.__errs = []")
         self.page.pump(0.2)
         self.page.take_events("Log.entryAdded")
+
+
+class Rules(_Page):
+    """A rule left outside the marks dresses the dashboard's section and not the page, and nothing else would say so."""
+
+    # rules that fit the section, stay outside the marks and change nothing in it
+    LEFT = {".si > b, .sticks__note,": "every text apart from its neighbors' direction: the names are English",
+            "@container page (orientation: portrait) | .seg__b {": "a padding the section's own rule sets again"}
+    FIND = """((css) => {
+      const full = new CSSStyleSheet(), out = [];
+      full.replaceSync(css);
+      const flat = (rules, at) => Array.from(rules).flatMap((r) => (r.selectorText ? [[at + r.selectorText + " { " + r.style.cssText + " }", r.selectorText]] : r.cssRules ? flat(r.cssRules, r.cssText.split("{")[0].trim() + " | ") : []));
+      const have = new Set(flat(document.styleSheets[0].cssRules, "").map((x) => x[0]));
+      for (const [rule, sel] of flat(full.cssRules, "")) {
+        if (have.has(rule)) continue;
+        const still = sel.replace(/:(hover|focus-visible|focus-within|focus|active|disabled)\\b|::[a-z-]+/g, "");
+        if (Array.from(document.querySelectorAll(still)).some((n) => n.closest(".ds"))) out.push(rule);
+      }
+      return out;
+    })(%s)"""
+
+    def test_none_that_fits_the_section_is_left_out(self):
+        self.open()
+        css, found = self.FIND % json.dumps(pages.read(pages.WEB / "style.css")), set()
+        type_in = lambda q: lambda: self.js("(() => { const i = document.querySelector('.dsp__find input'); i.value = %s; i.dispatchEvent(new Event('input', { bubbles: true })); })()" % json.dumps(q))
+        for step in (lambda: None, lambda: self.js("document.querySelector('.ds__row--region').click()"), lambda: self.press(".ds__bar .seg__b", "All"), lambda: self.press(".ds__gf .seg__b", "No trees"),
+                     lambda: self.press(".dsp__b", "Hurston"), lambda: self.press(".dsp__b", "Lyria"), type_in("mill"), type_in("covalax")):
+            step()
+            found |= set(self.js(css))
+        self.assertEqual({r[:200] for r in found if not r.startswith(tuple(self.LEFT))}, set(), "put it between the marks, or say in LEFT why the page needs it not")
+        self.assertEqual(len(found), len(self.LEFT), "LEFT names a rule that is no longer there")
 
 
 class Sun(_Page):
