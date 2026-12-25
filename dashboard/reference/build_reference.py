@@ -55,7 +55,9 @@ Writes these files next to this script:
                     turn and the direction of the star's light from the game's files, and the angle a turn
                     starts from, which no game file gives, from daylight.hand.json (credited there); and in
                     `places` where the landing zones and outposts on its ground stand, in the body's own
-                    frame (plan T1144). Nyx I's own places have theirs in locations.json (`local`)
+                    frame (plan T1144). Nyx I's own places have theirs in locations.json (`local`). And
+                    from the planets' own files the ground of each of those places (plan T1150): `lands` one
+                    word ("snow"), `mixed`, `trees`; for Nyx I `trees_fit`, where trees can grow
   guild_jobs.json   the Mercenary Guild's jobs on the ground of Nyx I (plan T1127): per job what to do in a few words
                     (take it or leave it, the names at the board, each step's rule and plan), all from
                     guild_jobs.hand.json; and per hostile site, from the planet's own file, its size, the size of each
@@ -222,9 +224,14 @@ class Archive:
     def __init__(self, path):
         self.f = open(path, 'rb')
         cd = gamedata.read_central_directory(self.f)
-        self.idx = index_central_directory(
-            cd, lambda n: n.lower().endswith(('.socpak',) + GROUND_TEXTURES) or n == DCB_ENTRY
-            or n == gamedata.LABELS_ENTRY)
+        self.idx = index_central_directory(cd, self.keeps)
+
+    @staticmethod
+    def keeps(name):
+        """Whether the index lets an entry in: what this script reads, of over a million."""
+        low = name.lower()
+        return low.endswith(('.socpak',) + GROUND_TEXTURES) or name in (DCB_ENTRY, gamedata.LABELS_ENTRY) \
+            or low.startswith(('data\\libs\\', 'data\\textures\\planets\\')) and bool(LAND_FILES.fullmatch(low))
 
     def close(self):
         self.f.close()
@@ -993,12 +1000,13 @@ def day_places(locs, bodies):
     return out
 
 
-def build_daylight(game, locs, place_of, starts, own):
+def build_daylight(game, locs, place_of, starts, own, pieces=None):
     """({place id: its row}, {place id: {place id on its ground: [x, y, z]}}, {name: why it has no row}) of the bodies of
     DAYLIGHT_SYSTEMS, from `locs` (its entities are walk_hierarchy's) and `starts` (daylight.hand.json: the start angle by
     the body's place id). `place_of(entity)` gives a body's locations.json entry; `own` names the bodies whose places have
-    their position there (`local`), so none here. A body with no start angle gets no row: an angle is never guessed."""
-    ents, turns, seen = locs.ents, {}, set()
+    their position there (`local`), so none here. A body with no start angle gets no row: an angle is never guessed. `pieces`,
+    a dict, is filled for `build_grounds`: {place id of a body with a row: its planet_pieces, or in words why it has none}."""
+    ents, turns, seen, parts = locs.ents, {}, set(), {}
     for i, e in enumerate(ents):
         top = e
         while top['parent'] is not None:
@@ -1006,10 +1014,16 @@ def build_daylight(game, locs, place_of, starts, own):
         if top['in'] not in DAYLIGHT_SYSTEMS or '\\pu\\system\\' not in e['pak'] or e['pak'] in seen:
             continue
         seen.add(e['pak'])
-        hours = ground_value(own_ale(game, e['pak']) or b'', b'"fRotationSpeed"')
+        blob = own_ale(game, e['pak']) or b''
+        hours = ground_value(blob, b'"fRotationSpeed"')
         if hours is None:
             continue                    # no planet file: not a body
         turns[i] = round(hours, 4)      # the file writes a 32-bit float: 2.48000002
+        if pieces is not None and turns[i]:
+            try:
+                parts[i] = planet_pieces(blob)
+            except NOT_READ as err:
+                parts[i] = why_not(err)
     ground = day_places(locs, turns)    # by every body, the ones with no row too: a place there is on no other
     bodies, places, left_out = {}, {}, {}
     for i, hours in turns.items():
@@ -1032,9 +1046,351 @@ def build_daylight(game, locs, place_of, starts, own):
             'star_lat': round(math.degrees(math.atan2(z, math.hypot(x, y))), 4) + 0.0,      # + 0.0: never "-0.0"
             'start_deg': start['start_deg'], 'err_min': start['err_min'], 'start_from': start['from'],
             'checked_change': start['checked_change']}
+        if pieces is not None:
+            pieces[place['place']] = parts[i]
         if name not in own:
             places[place['place']] = sort_map(ground[i])
     return bodies, places, left_out
+
+
+# =========================================================================== the ground of a place (plans T1148, T1150)
+# Every planet file of the old kind (`bV5Planet` "eV4": all but Nyx I's) names its own grounds, `brushes`, and says
+# which lies where: `brushIDLUT`, 128 x 128 numbers, the first index the temperature, the second the humidity [game].
+# Which cell a point falls in is the arithmetic of the game's own shader (PlanetTerrainShading) [game, T1067, T1148]:
+# u = longitude / 360 and v = 0.5 - latitude / 180; humidity and temperature are the red and the green of the body's own
+# map there, half a cell of `splatMap` on, plus (local - 0.5) x influence. `local` is the climate map of the ground's
+# ecosystem: `splatMap`'s third byte // 16 is its number in each cell. That map is laid in tiles, w / fFractalScale of them
+# from pole to pole, shifted by each cell's `randomOffset`, blended over the four cells around and, toward the poles, with
+# the same map laid on from above.
+# Two things are not in the files read. What the influence (0 to 255) is divided by: 255 stands, and a place whose word
+# changes at 127.5 is marked as mixed. And where Nyx I's trees stand: its file has no named grounds, but its plants with
+# the rain, the warmth and the height each lives in, so its places say "trees can grow here", never "trees stand here".
+LAND_POINTS, LAND_RING_M = 120, (60.0, 1000.0)      # the points a place's word is worked out from, spread evenly
+LAND_FULL = (255.0, 127.5)                          # the influence is divided by the first, or by the second [verify]
+LAND_SHARE = 0.6                                    # a word on fewer of the points than this: mixed ground
+LAND_SNOW, LAND_ROCK = 45, 50                       # percent of a ground's surface: snow or ice, rock
+LAND_SURFACES = frozenset(('sand', 'rock_dense', 'mat_default', 'soil', 'gravel', 'snow', 'ice_dense', 'metal_dense', 'mud',
+                           'vegetation', 'grass', 'plastic_dense'))         # every one in build 5.0.205.51942 [game]
+LAND_FOREST = re.compile(r'forest_|lush_forest')
+LAND_NAMES = tuple((re.compile(a), b) for a, b in (                     # what a ground's own name says; the first that fits
+    (r'snow|^ice|blue ice|icy_', 'snow'), (r'^trash', 'scrapyard'), (r'downtown|suburbs|industrial|panel_', 'city'),
+    (r'acidic', 'acid'), (r'volcanic|lava|geyser|tarfield', 'volcanic'), (r'^mining', 'rock'), (r'road_painting', None),
+    (r'desert.*(rock|hoodoo|spikes|eggs|cliff)', 'rock'), (r'desert|^salt|_sand_\d', 'desert'), (r'savanna', 'savanna'),
+    (r'grassland|mossland', 'grass'), (r'^tundra', 'tundra'), (r'pole_area|rock|crystal|obsidian', 'rock')))
+LAND_WORDS = frozenset(w for _, w in LAND_NAMES if w) | {'forest', 'barren'}
+TREES_FOREST, TREES_SOME = 10.0, 0.5                # standing trees a point: a forest whatever the ground; some
+TREE_MODEL = re.compile(r'objects/[^"]*flora/tree/[^"]*\.cg[fa]')
+TREE_LIES = re.compile(r'debris|stump|fallen|_log|branch|root|bush|twig|leaf|sapling')      # a model that is no standing tree
+TREE_TALL_M = 15.0                                  # a plant of Nyx I shorter than this stops no shot
+# How much colder it is a meter above the sea. No figure of it is in a file read [inferred]: without one, trees would
+# stand at every place of the arctic region and none at Stomper's Mine, where the user fought among them (Dec 23, 2026);
+# any from 2 to 3.5 degrees a kilometer gives the same answer at 625 or more of its 635 outposts [game, T1152].
+WARMTH_FALLS = 0.003
+NO_GUID = '00000000-0000-0000-0000-000000000000'
+GUID_KEY = re.compile(rb'"GUID"\s*:\s*"([0-9a-f-]{36})"')
+GAS_GIANT = 'a gas giant: its places stand on platforms'
+# what `build_grounds` reads beside the planets' own files, for Archive's index
+LAND_FILES = re.compile(r'data\\(?:libs\\(?:ecosystems\\.*\.eco|objectpresets\\.*\.opr|planets\\climate_assets\\.*\.climasset)'
+                        r'|textures\\planets\\(?:global|terrain)\\.*_(?:clim|hum_temp)\.dds(?:\.\d+)?)')
+
+
+class NoGround(ValueError):
+    """Why a body's ground is not worked out (`_meta.left_out_land`)."""
+
+
+NOT_READ = (ValueError, LookupError, TypeError, AttributeError, ArithmeticError, struct.error)     # a file of another make
+
+
+def why_not(e):
+    return str(e) if isinstance(e, NoGround) else "its files are not as this reader knows them (%s: %s)" % (type(e).__name__, e)
+
+
+def bc4(b):
+    """The 16 values, 0 to 1, of one BC4 block: its two ends, then for each texel 3 bits into the palette between them (six
+    steps when the first end is the higher, else four steps, 0 and 1)."""
+    a, z = b[0], b[1]
+    p = [a, z] + ([((7 - k) * a + k * z) / 7 for k in range(1, 7)] if a > z
+                  else [((5 - k) * a + k * z) / 5 for k in range(1, 5)] + [0, 255])
+    bits = int.from_bytes(b[2:8], 'little')
+    return [p[bits >> 3 * i & 7] / 255 for i in range(16)]
+
+
+class Bc5:
+    """One level of a two-channel map (BC5). Only the blocks of 4 x 4 texels that are asked for are decoded, each once."""
+
+    def __init__(self, raw, w, h):
+        if len(raw) != w * h or w % 4 or h % 4 or not raw:
+            raise NoGround('%d bytes are no BC5 level of %d x %d' % (len(raw), w, h))
+        self.raw, self.w, self.h, self.blocks = raw, w, h, {}
+
+    def texel(self, x, y):
+        n = (y >> 2) * (self.w >> 2) + (x >> 2)
+        block = self.blocks.get(n)
+        if block is None:
+            b = self.raw[16 * n:16 * n + 16]
+            block = self.blocks[n] = tuple(zip(bc4(b[:8]), bc4(b[8:])))
+        return block[(y & 3) * 4 + (x & 3)]
+
+    def at(self, u, v, tiled=False):
+        """The two channels at (u, v), between the four nearest texels, whose centers stand at .5: the map goes round in u,
+        and in v when it is `tiled`, else it ends there."""
+        x, y = u * self.w - .5, v * self.h - .5
+        x0, y0 = math.floor(x), math.floor(y)
+        fx, fy, x1, y1 = x - x0, y - y0, (x0 + 1) % self.w, y0 + 1
+        y0, y1 = (y0 % self.h, y1 % self.h) if tiled else (min(max(y0, 0), self.h - 1), min(max(y1, 0), self.h - 1))
+        (a, e), (b, f), (c, g), (d, h) = (self.texel(i, j) for i, j in ((x0 % self.w, y0), (x1, y0), (x0 % self.w, y1), (x1, y1)))
+        wa, wb, wc, wd = (1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy
+        return a * wa + b * wb + c * wc + d * wd, e * wa + f * wb + g * wc + h * wd
+
+
+def bc5_map(arc, name, level=None):
+    """A numbered level of a texture the archive keeps in parts (<name>.dds, its head and its smallest levels; then
+    <name>.dds.1 and on, each twice as wide as the one before), the widest one if no `level` is given."""
+    head = arc.read(name)
+    if head is None:
+        raise NoGround('no %s in the archive' % name.rsplit('\\', 1)[-1])
+    if head[:4] != b'DDS ' or head[84:88] != b'DX10' or struct.unpack_from('<I', head, 128)[0] != 83:
+        raise NoGround('%s is not a BC5 texture' % name.rsplit('\\', 1)[-1])
+    h, w = struct.unpack_from('<II', head, 12)
+    top = max((n for n in range(1, 16) if (name + '.%d' % n).lower() in arc.idx), default=0)
+    level = level or top
+    if not 0 < level <= top:
+        raise NoGround('no level %d of %s' % (level, name.rsplit('\\', 1)[-1]))
+    return Bc5(arc.read(name + '.%d' % level), w >> (top - level), h >> (top - level))
+
+
+def planet_pieces(blob):
+    """What `build_grounds` needs of a body's own file (`own_ale`'s: 154 MB for Nyx I), so that the file can go."""
+    g = ground_value(blob, b'"General"') or {}
+    sphere, kind = g.get('tSphere') or {}, g.get('bV5Planet')
+    out = {'kind': kind, 'texture': sphere.get('sMaterialTerrainPlanet'), 'radius': sphere.get('fPlanetTerrainRadius')}
+    if kind == 'eV5':
+        return dict(out, rain=g['vAnnualRainfallRange'], warmth=g['vTemperatureRange'], plants=g['uniqueClimateAssetsGUIDs'])
+    if kind != 'eV4':
+        raise NoGround('a planet file of a kind this reader does not know: %s' % kind)
+    if sphere.get('bGasGiant'):
+        raise NoGround(GAS_GIANT)
+    for key in ('brushIDLUT', 'objectPresetLUT'):
+        t = out[key] = ground_value(blob, b'"%s"' % key.encode())
+        if not isinstance(t, list) or [len(r) for r in t] != [128] * 128:
+            raise NoGround('%s is not a table of 128 x 128' % key)
+    w, h = ground_value(blob, b'"globalSplatXY"')
+
+    def numbers(key, most=-1):
+        """The text of the plain list of numbers after `key`, one piece a number: `most` of them, and what is left."""
+        i = blob.index(b'[', blob.index(b'"%s"' % key))
+        return blob[i + 1:blob.index(b']', i)].split(b',', most)
+    cells = numbers(b'splatMap')
+    if len(cells) != 4 * w * h:
+        raise NoGround('splatMap has %d numbers, not 4 for each of %d x %d cells' % (len(cells), w, h))
+    turned = [w, h] == ground_value(blob, b'"randomOffsetXY"')              # else the body has none: a table of 4 x 4
+    layers = g['textureLayers']
+    return dict(out, w=w, h=h, ecos=bytes(n >> 4 for n in map(int, cells[2::4])),
+                shifts=bytes(map(int, numbers(b'randomOffset', w * h)[:w * h])) if turned else bytes(w * h),
+                two=sphere['bRandomOffsetsIn2D'], repeat=w / sphere['fFractalScale'],
+                influence=(layers['localHumidityInfluence'], layers['localTemperatureInfluence']),
+                brushes=[land_word(b, layers['groundLayers']) for b in g['brushes']],
+                ecosystems=g['uniqueEcoSystemsGUIDs'], presets=g['uniqueObjectPresetsGUIDs'])
+
+
+def land_word(brush, layers):
+    """The plain word for one of a planet's named grounds (`brushes`), or None: paint on a road. `layers` are the planet's
+    `groundLayers`, by whose numbers the brush says what its surface is made of."""
+    of = Counter()
+    for l in brush['surfaceBrush']['weightedLayerTextures']:
+        surface = layers[l['layerIndex']]['surfaceTypeName']
+        if surface not in LAND_SURFACES:
+            raise NoGround('a surface this reader does not know: %s' % surface)
+        of[surface] += l['probability']
+    whole, name = sum(of.values()) or 1, brush['name'].lower()
+    if LAND_FOREST.search(name):
+        return 'forest'
+    if 100 * (of['snow'] + of['ice_dense']) >= LAND_SNOW * whole:
+        return 'snow'
+    return next((word for rx, word in LAND_NAMES if rx.search(name)),       # else the name is only a color
+                'rock' if 100 * of['rock_dense'] >= LAND_ROCK * whole else 'barren')
+
+
+def standing_trees(preset):
+    """How many standing trees an object preset lays at one of its points, on the average."""
+    n = 0.0
+    for g in preset['ObjectPresetGroups']:
+        models = (TREE_MODEL.fullmatch((o.get('sPath') or '').lower()) for o in g.get('BrushProperties') or ())
+        n += g['probability'] / 100 * sum(1 for m in models if m and not TREE_LIES.search(m[0].rsplit('/', 1)[-1]))
+    return n
+
+
+class Climate:
+    """Which cell of its 128 x 128 tables a point of an old-kind planet falls in. `p`: its `planet_pieces`; `whole`: the body's
+    own map; `tiles`: {number of an ecosystem in `splatMap`: its climate map}, one it has no map for moving nothing."""
+
+    def __init__(self, p, whole, tiles):
+        self.p, self.whole, self.tiles = p, whole, tiles
+
+    def local(self, x, y, z, u, v):
+        """(humidity, temperature), 0 to 1, of the ecosystems' own maps under the direction (x, y, z), at (u, v)."""
+        w, h, repeat = self.p['w'], self.p['h'], self.p['repeat']
+        px, py = u * w, v * h
+        cx, cy = int(px), int(py)
+        fx, fy = (t * t * t * (t * (t * 6 - 15) + 10) for t in (px - cx, py - cy))
+        up = min(max(z * z * 10 - 1.5, 0.0), 1.0)                           # how much of the map laid on from above counts
+        two = self.p['two']
+        flat, k = (.5 / (1 + abs(z))), repeat * (1.11 if two else 1.0)
+        maps = [m for m in ((u * 2 * repeat, v * repeat, 1 - up), ((x * flat + .5) * k, (y * flat + .5) * k, up)) if m[2]]
+        hum = temp = 0.0
+        for i, j, part in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+            n = min(cy + j, h - 1) * w + (cx + i) % w
+            tile, o = self.tiles.get(self.p['ecos'][n]), self.p['shifts'][n]
+            ox, oy = (o % 16 / 16, o // 16 / 16) if two else (o / 256, o / 256)
+            for a, b, share in maps:
+                q = tile.at((a + ox) % 1.0, (b + oy) % 1.0, True) if tile else (.5, .5)
+                hum, temp = hum + q[0] * part * share, temp + q[1] * part * share
+        return hum, temp
+
+    def cells(self, d):
+        """[(row, column)] under the unit vector `d` from the planet's center, by each reading of LAND_FULL."""
+        x, y, z = d
+        u, v = math.atan2(y, x) / math.tau % 1.0, 0.5 - math.asin(min(max(z, -1.0), 1.0)) / math.pi
+        at, local = self.whole.at(u + .5 / self.p['w'], v + .5 / self.p['h']), self.local(x, y, z, u, v)
+        out = []
+        for full in LAND_FULL:
+            hum, temp = (min(max(int((g + (l - .5) * i / full) * 128), 0), 127)
+                         for g, l, i in zip(at, local, self.p['influence']))
+            out.append((temp, hum))
+        return out
+
+
+def land_points(pos):
+    """LAND_POINTS unit vectors from a body's center, spread evenly over the ring LAND_RING_M around the place at `pos`."""
+    r = math.hypot(*pos)
+    up = [c / r for c in pos]
+    side = (0.0, 0.0, 1.0) if abs(up[2]) < .9 else (1.0, 0.0, 0.0)
+    a = [up[1] * side[2] - up[2] * side[1], up[2] * side[0] - up[0] * side[2], up[0] * side[1] - up[1] * side[0]]
+    a = [c / math.hypot(*a) for c in a]
+    b = [up[1] * a[2] - up[2] * a[1], up[2] * a[0] - up[0] * a[2], up[0] * a[1] - up[1] * a[0]]
+    low, high = (m * m for m in LAND_RING_M)
+    out = []
+    for i in range(LAND_POINTS):
+        q, t = math.sqrt(low + (high - low) * (i + .5) / LAND_POINTS), (i + .5) * 2.399963229728653     # the golden angle
+        d = [p + q * (math.cos(t) * m + math.sin(t) * n) for p, m, n in zip(pos, a, b)]
+        n = math.hypot(*d)
+        out.append(tuple(c / n for c in d))
+    return out
+
+
+def ground_of_place(climate, pos, trees):
+    """(the word for the ground around `pos` or None, whether it is mixed, the standing trees a point). `trees`: by object
+    preset's number."""
+    p, got = climate.p, []
+    under = [climate.cells(d) for d in land_points(pos)]
+    for cells in zip(*under):                       # by each reading of the local maps' weight
+        words = Counter(w for w in (p['brushes'][n] if n < len(p['brushes']) else None
+                                    for n in (p['brushIDLUT'][r][c] for r, c in cells)) if w)
+        stand = sum(trees[p['objectPresetLUT'][r][c]] for r, c in cells) / len(cells)
+        word, n = words.most_common(1)[0] if words else (None, 0)
+        got.append(('forest' if word and stand >= TREES_FOREST else word, n / (sum(words.values()) or 1), stand))
+    (word, share, stand), (other, _, _) = got
+    return word, bool(word) and (other != word or share < LAND_SHARE), stand
+
+
+def guid_files(arc, ending, wanted):
+    """{guid: (file name, the file)} of the archive's JSON files with that ending whose own GUID is in `wanted`: a file is
+    parsed only then. Some are not clean UTF-8. One that cannot be parsed is as if it were not there."""
+    out = {}
+    for name in sorted(n for n in arc.idx if n.endswith(ending)):
+        raw = arc.read(name)
+        m = GUID_KEY.search(raw)
+        if m and m[1].decode() in wanted:
+            try:
+                out[m[1].decode()] = name.rsplit('\\', 1)[-1], json.loads(raw.decode('utf-8', 'replace'))
+            except ValueError:
+                continue
+    return out
+
+
+def tall_trees(plants):
+    """The living trees of TREE_TALL_M or more among `guid_files`' plants."""
+    return [a for name, a in plants if 'dead' not in name and max(
+        (s['assetSizeY'] * s['vRandomScale'][1] for s in a['subAssets'] if '/flora/tree/' in s['geomPath'].lower()), default=0) >= TREE_TALL_M]
+
+
+def trees_fit(p, hum_temp, plants, pos):
+    """Whether one of `plants` can live at `pos` on a planet of the new kind, by its rain, its warmth and its height above
+    the sea; not whether one stands there."""
+    r = math.hypot(*pos)
+    high = r - p['radius']
+    at = hum_temp.at(math.atan2(pos[1], pos[0]) / math.tau % 1.0, 0.5 - math.asin(pos[2] / r) / math.pi)
+    rain, warmth = (a + c * (b - a) for c, (a, b) in zip(at, (p['rain'], p['warmth'])))
+    warmth -= max(high, 0.0) * WARMTH_FALLS
+    return any(a['minAnnualRainfall'] <= rain <= a['maxAnnualRainfall'] and a['minTemperature'] <= warmth <= a['maxTemperature']
+               and a['minElevation'] <= high <= a['maxElevation'] for a in plants)
+
+
+def build_grounds(game, bodies, places, pieces, own_places):
+    """({'lands', 'mixed', 'trees', 'trees_fit'} of daylight.json, {name: why it has none of them}). `bodies` and `places` are
+    `build_daylight`'s, and each body whose places all have one word gets it as its `land`; `pieces` is
+    {place id of a body: its planet_pieces, or in words why it has none}; `own_places`: the entries of locations.json that have
+    their position there (`local`) and their word (`land`). A body that cannot be read is left out, and the rest is built."""
+    arc, out, left_out = game.arc, {k: {} for k in ('lands', 'mixed', 'trees', 'trees_fit')}, {}
+    good = {key: p for key, p in pieces.items() if not isinstance(p, str)}
+    wanted = lambda k: {g for p in good.values() for g in p.get(k, ())} - {NO_GUID}         # noqa: E731
+    ecosystems, plants = guid_files(arc, '.eco', wanted('ecosystems')), guid_files(arc, '.climasset', wanted('plants'))
+    presets, stand, maps = guid_files(arc, '.opr', wanted('presets')), {NO_GUID: 0.0}, {NO_GUID: None}
+
+    def file_of(files, guid, what):
+        if guid not in files:
+            raise NoGround('no readable %s %s in the archive' % (what, guid))
+        return files[guid]
+
+    def tile(guid):
+        """An ecosystem's climate map, 256 x 256 whatever its widest is; None for no ecosystem."""
+        if guid not in maps:
+            name = file_of(ecosystems, guid, 'ecosystem')[1]['Textures']['ecoSystemClimateTexture']
+            maps[guid] = bc5_map(arc, 'Data\\Textures\\planets\\terrain\\%s.dds' % name.rsplit('.', 1)[0].replace('/', '\\'), 4)
+        return maps[guid]
+
+    def trees_of(guid):
+        if guid not in stand:
+            stand[guid] = standing_trees(file_of(presets, guid, 'object preset')[1])
+        return stand[guid]
+
+    def named(key, p):
+        folder = 'Data\\' + p['texture'].rsplit('/', 1)[0].replace('/', '\\') + '\\'
+        stem = folder.split('\\')[-2]                                       # not the texture's: pyro2_planet.mtl
+        name = next((n for n in (folder + stem + a for a in ('_clim.dds', '_global_clim.dds')) if n.lower() in arc.idx), None)
+        if name is None:
+            raise NoGround('no climate map of %s in the archive' % stem)
+        climate = Climate(p, bc5_map(arc, name), {n: tile(p['ecosystems'][n]) for n in sorted(set(p['ecos']))})
+        trees = {n: trees_of(p['presets'][n]) for n in {n for row in p['objectPresetLUT'] for n in row}}
+        spots = places.get(key) or {}
+        got = {pid: ground_of_place(climate, pos, trees) for pid, pos in spots.items()}
+        words = {pid: word for pid, (word, _, _) in got.items() if word}
+        some = [pid for pid, (word, _, n) in got.items() if word and word != 'forest' and n >= TREES_SOME]
+        if len(words) == len(spots) and len(set(words.values())) == 1:
+            bodies[key]['land'] = next(iter(words.values()))
+        return {'lands': sort_map(words), 'mixed': sorted(pid for pid, x in got.items() if x[1]), 'trees': sorted(some)}
+
+    def new_kind(key, p):
+        rows = [e for e in own_places if (e['body'], e['system']) == (bodies[key]['name'], bodies[key]['system'])
+                and e['kind'] == 'outpost' and e.get('land') != 'forest']
+        if not rows:
+            raise NoGround('a planet of the new kind: its grounds have no names')
+        tall = tall_trees([file_of(plants, g, 'plant') for g in p['plants'] if g != NO_GUID])
+        hum_temp = bc5_map(arc, 'Data\\%s_hum_temp.dds' % p['texture'].replace('/', '\\'))
+        return {'trees_fit': sorted(e['place'] for e in rows if trees_fit(p, hum_temp, tall, e['local']))}
+
+    for key, p in pieces.items():
+        try:
+            if isinstance(p, str):
+                raise NoGround(p)
+            got = (new_kind if p['kind'] == 'eV5' else named)(key, p)
+        except NOT_READ as e:
+            left_out[bodies[key]['name']] = why_not(e)
+            continue
+        for table, rows in got.items():
+            if rows:
+                out[table][key] = rows
+    return {k: sort_map(v) for k, v in out.items()}, left_out
 
 
 # =========================================================================== a planet's own places (task T1074)
@@ -7127,13 +7483,16 @@ def main(argv=None):
     print('  ship weapons: %d (%s), %d left out' % (len(weapons), ', '.join(
         '%s %d' % kv for kv in weapon_doc['_meta']['counts']['kinds'].items()), len(weapons_left)))
 
-    # ---- day and night (plans T1108, T1144): the start angles are the hand file's
+    # ---- day and night (plans T1108, T1144): the start angles are the hand file's; the ground of each place (plan T1150)
     def body_place(e):
         rec = locs.by_guid.get(e['smr']) if e['smr'] else None
         return loc_entries.get(rec['code']) if rec else None
 
+    pieces = {}
     daylight, day_spots, no_day = build_daylight(game, locs, body_place, hand['daylight'].get('starts') or {},
-                                                 {v['body'] for v in on_ground.values()})
+                                                 {v['body'] for v in on_ground.values()}, pieces)
+    grounds, no_land = build_grounds(game, daylight, day_spots, pieces, on_ground.values())
+    del pieces                          # about 20 MB
     n_spots = sum(len(v) for v in day_spots.values())
     hand_keys['daylight'] = set()
     day_doc = {'_meta': meta(game, 'daylight', {
@@ -7149,11 +7508,23 @@ def main(argv=None):
                   'whole meters from its center in its own frame (so lon is atan2(y, x)); on the ground: within %d km of '
                   'the median distance of the body\'s own places from its center. A body whose places have `local` in '
                   'locations.json (Nyx I) has no entry there. `_meta.left_out` has the bodies with no row, each with '
-                  'its reason.' % (DAY_GROUND_M / 1000),
-        'left_out': sort_map(no_day), 'counts': {'bodies': len(daylight), 'places': n_spots}}),
-        'bodies': sort_map(daylight), 'places': sort_map(day_spots)}
+                  'its reason. The next four, by the same ids, are the ground within %d m of a place, worked out from the '
+                  'planet\'s own files (a place with none is in none of them). `lands.<body>.<place>`: one plain word for it: '
+                  '%s; `bodies.<body>.land`: that word where every one of the body\'s places has the same. `mixed.<body>`: '
+                  'the places where that word is on under %d %% of the ground, or where the one figure not in the files read '
+                  'could change it. `trees.<body>`: the places that are no forest and have trees standing scattered on them, '
+                  'a petrified trunk too. `trees_fit.<body>`, Nyx I\'s outposts that are no forest: trees can grow there, by '
+                  'the rain, the warmth and the height its tall trees live in; whether trees stand there is not known. '
+                  '`_meta.left_out_land` has the bodies with a row and none of these four, each with its reason.'
+                  % (DAY_GROUND_M / 1000, LAND_RING_M[1], ', '.join(sorted(LAND_WORDS)), 100 * LAND_SHARE),
+        'left_out': sort_map(no_day), 'left_out_land': sort_map(no_land),
+        'counts': {'bodies': len(daylight), 'places': n_spots}}),
+        'bodies': sort_map(daylight), 'places': sort_map(day_spots), **grounds}
     print('  daylight: %d bodies, %d places%s' % (len(daylight), n_spots, '; left out: ' + ', '.join(
         '%s (%s)' % kv for kv in sorted(no_day.items())) if no_day else ''))
+    print('  grounds: %d places with a word, %d mixed, trees at %d, trees can grow at %d%s' % (
+        *(sum(map(len, grounds[k].values())) for k in ('lands', 'mixed', 'trees', 'trees_fit')),
+        '; left out: ' + ', '.join('%s (%s)' % kv for kv in sorted(no_land.items())) if no_land else ''))
 
     # ---- the law table (stage FW2d): every crime and jurisdiction the game defines; no hand file
     infractions, jurisdictions, law_counts = build_law(game)

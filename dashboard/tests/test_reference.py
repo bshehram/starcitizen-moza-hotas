@@ -19,6 +19,7 @@ import random
 import re
 import shutil
 import statistics
+import struct
 import subprocess
 import sys
 import tempfile
@@ -6059,7 +6060,7 @@ class Daylight(unittest.TestCase):
     def setUpClass(cls):
         cls.br = import_generator()
 
-    def build(self, *bodies, star_rot='1,0,0,0', sun='', system='nyx', starts=None, own=()):
+    def build(self, *bodies, star_rot='1,0,0,0', sun='', system='nyx', starts=None, own=(), pieces=None):
         """build_daylight on an invented system: the star's container at the center, turned by `star_rot`; in it the
         `bodies`, each what it changes of BODY (`moons`: the bodies in it; a `name` of None: one with no place in
         locations.json), and the light, with `sun` as its further attributes (None: a star with no light). `spots`: (place,
@@ -6103,7 +6104,7 @@ class Daylight(unittest.TestCase):
                 if names.get(e['entity']) else None                                 # noqa: E731
             if starts is None:
                 starts = {br.slug(n): self.START for n in names.values() if n}
-            return br.build_daylight(game, locs, entry, starts, own)
+            return br.build_daylight(game, locs, entry, starts, own, pieces)
 
     def test_the_table(self):
         doc, starts = load('daylight.json'), load('daylight.hand.json')['starts']
@@ -6251,6 +6252,15 @@ class Daylight(unittest.TestCase):
                          'a body whose places have their position in locations.json needs none here')
         self.assertEqual(self.build(own={'Nyx I'})[1], {}, 'and gets none')
 
+    def test_the_files_pieces_are_handed_out(self):
+        """For `build_grounds`, by the body's place id, of each body with a row; the three results stay as they are."""
+        pieces, two = {}, ({}, {'name': 'Still', 'pos': '0,9,0', 'hours': '0.0'}, {'name': 'Bare', 'pos': '0,99,0', 'spots': ()})
+        self.assertEqual(self.build(*two, pieces=pieces), self.build(*two))
+        self.assertEqual(pieces, {'nyx-i': 'a planet file of a kind this reader does not know: None'}, 'in words why it has none')
+        with mock.patch.object(self.br, 'planet_pieces', lambda blob: self.br.ground_value(blob, b'"fRotationSpeed"')):
+            self.build(pieces=pieces)
+        self.assertEqual(pieces, {'nyx-i': 2.48000002})
+
     def test_the_three_systems_are_read(self):
         for system in ('nyx', 'stanton', 'pyro'):
             with self.subTest(system=system):
@@ -6271,6 +6281,339 @@ class Daylight(unittest.TestCase):
         self.assertNotEqual(day[0], first[0])
         self.assertEqual(day[1], first[1])
         self.assertNotEqual(ships[1], first[1])
+
+
+class Grounds(unittest.TestCase):
+    """The ground of each place in daylight.json (plan T1150): build_reference.py's `build_grounds` and its parts, on invented
+    planets, maps and models."""
+
+    GUID = '%08d-0000-0000-0000-000000000000'
+    CARE = {'annualRainfall': (0, 2500), 'temperature': (-20, 60), 'elevation': (-5000, 20000)}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.br = import_generator()
+
+    # ---- invented files
+    def blob(self, brushes=('snow_01',), at=lambda t, h: 0, presets=(), preset=lambda t, h: 0, general=None, sphere=None, **tables):
+        """A planet's own file: `at` and `preset` give the ground's and the object preset's number by temperature and humidity.
+        Its one ecosystem is the zero guid, its map 4 x 4 cells."""
+        layers = [{'surfaceTypeName': 'sand'}, {'surfaceTypeName': 'rock_dense'}, {'surfaceTypeName': 'lava_crust'}]
+        file = {'General': dict({
+            'bV5Planet': 'eV4', 'tSphere': dict({'sMaterialTerrainPlanet': 'Textures/planets/global/sys/ball/ball_planet.mtl',
+                                                 'fPlanetTerrainRadius': 1000000.0, 'fFractalScale': 2.0, 'bRandomOffsetsIn2D': True}, **sphere or {}),
+            'textureLayers': {'groundLayers': layers, 'localHumidityInfluence': 0, 'localTemperatureInfluence': 0},
+            'brushes': [{'name': n, 'surfaceBrush': {'weightedLayerTextures': [{'layerIndex': 0, 'probability': 100}]}} for n in brushes],
+            'uniqueEcoSystemsGUIDs': [self.GUID % 0] * 16, 'uniqueObjectPresetsGUIDs': list(presets) or [self.GUID % 0]}, **general or {}),
+            'brushIDLUT': [[at(t, h) for h in range(128)] for t in range(128)],
+            'objectPresetLUT': [[preset(t, h) for h in range(128)] for t in range(128)],
+            'globalSplatXY': [4, 4], 'splatMap': [9, 9, 0, 9] * 16, 'randomOffsetXY': [4, 4], 'randomOffset': [0] * 32}
+        file.update(tables)
+        return b'CrCh\0\0' + json.dumps(file).encode()
+
+    def new_blob(self, plants, **general):
+        return b'CrCh\0\0' + json.dumps({'General': dict({
+            'bV5Planet': 'eV5', 'tSphere': {'sMaterialTerrainPlanet': 'Textures/planets/global/sys/ball/ball', 'fPlanetTerrainRadius': 1000000.0},
+            'vAnnualRainfallRange': [0.0, 2500.0], 'vTemperatureRange': [-10.0, 40.0], 'uniqueClimateAssetsGUIDs': plants}, **general)}).encode()
+
+    @staticmethod
+    def level(w, h, of):
+        """A BC5 level whose blocks of 4 x 4 are each one value: `of(x, y)`, the red and the green of the block's number."""
+        return b''.join(bytes([r, r, 0, 0, 0, 0, 0, 0, g, g, 0, 0, 0, 0, 0, 0]) for y in range(h // 4) for x in range(w // 4)
+                        for r, g in (of(x, y),))
+
+    def texture(self, name, w, h, *levels, fourcc=b'DX10', form=83):
+        head = bytearray(b'DDS ' + bytes(128))
+        struct.pack_into('<II', head, 12, h, w)
+        head[84:88] = fourcc
+        struct.pack_into('<I', head, 128, form)
+        return dict({name: bytes(head)}, **{'%s.%d' % (name, i + 1): raw for i, raw in enumerate(levels)})
+
+    def ball(self, of=lambda x, y: (0, 0), n=8, folder='ball', name='ball_clim'):
+        return self.texture('data\\textures\\planets\\global\\sys\\%s\\%s.dds' % (folder, name), n, n, self.level(n, n, of))
+
+    @staticmethod
+    def arc(files):
+        files = {k: v if isinstance(v, bytes) else json.dumps(v).encode() for k, v in files.items()}
+        return types.SimpleNamespace(idx=files, read=lambda name: files.get(name.lower().replace('/', '\\')))
+
+    def grounds(self, blobs, files, places=None, own=()):
+        """build_grounds on the invented bodies `blobs`: {name: file}. Without `places` each has one at 0 N 0 E."""
+        br, pieces = self.br, {}
+        for name, blob in blobs.items():
+            try:
+                pieces[name.lower()] = br.planet_pieces(blob)
+            except br.NOT_READ as e:
+                pieces[name.lower()] = br.why_not(e)
+        bodies = {n.lower(): {'name': n, 'system': 'Sys'} for n in blobs}
+        places = places or {n.lower(): {'camp': [1000000, 0, 0]} for n in blobs}
+        got, left = br.build_grounds(types.SimpleNamespace(arc=self.arc(files)), bodies, places, pieces, own)
+        return got, left, {k: b['land'] for k, b in bodies.items() if 'land' in b}
+
+    # ---- the maps
+    def test_a_block_by_hand(self):
+        """Both kinds of a block's palette: seven steps between its ends when the first is the higher, else five, then 0 and
+        255. The texels take the eight entries in their order, twice."""
+        bits = sum((i % 8) << (3 * i) for i in range(16)).to_bytes(6, 'little')
+        down, up = [210, 0, 180, 150, 120, 90, 60, 30], [50, 100, 60, 70, 80, 90, 0, 255]
+        got = self.br.bc4(bytes([210, 0]) + bits), self.br.bc4(bytes([50, 100]) + bits), self.br.bc4(bytes([80, 80]) + bits)
+        for a, b in zip(got, (down, up, [80] * 6 + [0, 255])):
+            self.assertEqual([round(v * 255, 6) for v in a], b * 2)
+        m = self.br.Bc5(bytes([210, 0]) + bits + bytes([50, 100]) + bits, 4, 4)
+        self.assertEqual([tuple(round(v * 255) for v in m.texel(x, y)) for x, y in ((0, 0), (3, 0), (0, 1), (3, 3))],
+                         [(210, 50), (150, 70), (120, 80), (30, 255)])
+        for raw, w, h in ((bytes(16), 8, 4), (bytes(8), 4, 4), (b'', 0, 0), (bytes(4), 2, 2)):
+            with self.assertRaises(self.br.NoGround):
+                self.br.Bc5(raw, w, h)
+
+    def test_between_four_texels(self):
+        """Texel centers stand at .5. A map goes round from east to west; from north to south it ends, or goes round too when
+        it is laid in tiles."""
+        m = self.br.Bc5(self.level(8, 8, lambda x, y: (100 * x, 100 * y)), 8, 8)
+        self.assertEqual(len(m.blocks), 0)
+        for (u, v, tiled), want in (((.25, .25, False), (0, 0)), ((.5, .25, False), (50, 0)), ((.25, .5, False), (0, 50)), ((3.75 / 8, .25, False), (25, 0)),
+                                    ((0, .25, False), (50, 0)), ((1, .25, False), (50, 0)), ((.25, 0, False), (0, 0)), ((.25, 1, False), (0, 100)),
+                                    ((.25, 0, True), (0, 50)), ((.25, 1, True), (0, 50))):
+            self.assertEqual(tuple(round(c * 255, 6) for c in m.at(u, v, tiled)), want, (u, v, tiled))
+        self.assertEqual(sorted(m.blocks), [0, 1, 2], 'only the blocks that were asked for')
+
+    def test_a_texture_in_parts(self):
+        """The widest level, or the numbered one; each half as wide as the next."""
+        br, low, high = self.br, self.level(4, 4, lambda x, y: (1, 1)), self.level(8, 8, lambda x, y: (2, 2))
+        arc = self.arc(self.texture('t.dds', 8, 8, low, high))
+        self.assertEqual([(m.w, m.h, round(m.texel(0, 0)[0] * 255)) for m in (br.bc5_map(arc, 'T.dds'), br.bc5_map(arc, 'T.dds', 1))], [(8, 8, 2), (4, 4, 1)])
+        for files, level in (({}, None), (self.texture('t.dds', 8, 8), None), (self.texture('t.dds', 8, 8, high), 2), (self.texture('t.dds', 8, 8, low), None),
+                             (self.texture('t.dds', 8, 8, high, form=84), None), (self.texture('t.dds', 8, 8, high, fourcc=b'DXT1'), None)):
+            with self.assertRaises(br.NoGround):
+                br.bc5_map(self.arc(files), 'T.dds', level)
+
+    def test_what_the_index_lets_in(self):
+        d = 'Data\\Textures\\planets\\'
+        for name, want in ((d + 'global\\stanton\\stanton2b\\stanton2b_global_clim.dds.5', True), (d + 'global\\nyx\\nyx1\\nyx1_hum_temp.dds', True),
+                           (d + 'terrain\\canyon_deep_01\\canyon_deep_01_clim.dds.4', True), (d + 'terrain\\canyon_deep_01\\canyon_deep_01_displ.dds.4', False),
+                           (d + 'global\\stanton\\stanton1\\stanton1_global_clim_skyl.dds.6', False), ('Data\\Libs\\EcoSystems\\PU\\system\\a.eco', True),
+                           ('Data\\Libs\\ObjectPresets\\baobab_trees_01.opr', True), ('Data\\Libs\\Planets\\climate_assets\\salix_01.climasset', True),
+                           ('Data\\Objects\\a.opr', False), (d + 'global\\nyx\\nyx1\\nyx1_elev.dds', True), (self.br.DCB_ENTRY, True), ('Data\\Libs\\Config\\x.xml', False)):
+            self.assertIs(self.br.Archive.keeps(name), want, name)
+
+    # ---- which ground lies where
+    def test_temperature_is_the_tables_first_index(self):
+        """And green in the map, humidity red: a cold wet map on a planet whose wet and dry halves are the two grounds."""
+        for (r, g), word in (((191, 32), 'forest'), ((32, 191), 'desert')):
+            got = self.grounds({'Ball': self.blob(('desert_01', 'forest_spruce_edge_01'), at=lambda t, h: int(h >= 64))}, self.ball(lambda x, y: (r, g)))[0]
+            self.assertEqual(got['lands'], {'ball': {'camp': word}})
+
+    def test_east_west_north_and_south(self):
+        """A map of four quarters: east then west of the longitude 0 from left to right, the north on top."""
+        spot = lambda lon, lat: [round(1e6 * c) for c in (math.cos(math.radians(lat)) * math.cos(math.radians(lon)),        # noqa: E731
+                                                          math.cos(math.radians(lat)) * math.sin(math.radians(lon)), math.sin(math.radians(lat)))]
+        names = ('snow_01', 'desert_01', 'savanna_area_01', 'tundra_brown_01')
+        places = {'ball': {'ne': spot(90, 60), 'nw': spot(-90, 60), 'se': spot(90, -60), 'sw': spot(-90, -60), 'edge': spot(160, 60), 'low': spot(90, 10)}}
+        got = self.grounds({'Ball': self.blob(names, at=lambda t, h: t // 32)}, self.ball(lambda x, y: (0, 64 * (2 * y + x) + 32)), places)[0]
+        self.assertEqual(got['lands']['ball'], {'ne': 'snow', 'nw': 'desert', 'se': 'savanna', 'sw': 'tundra',
+                                                'edge': 'desert', 'low': 'savanna'}, "the last two by the half cell of the splat map (45 and 22.5 degrees)")
+
+    def test_the_ecosystems_own_map(self):
+        """It moves both figures by (local - .5) x influence / 255: here from the middle to either side. A place takes the
+        tile of its cell's ecosystem, shifted by the cell's own number, and near a pole the one laid on from above."""
+        br, half = self.br, self.level(8, 8, lambda x, y: (255 * x, 255 * y))
+        whole, tile = br.Bc5(self.level(4, 4, lambda x, y: (128, 128)), 4, 4), br.Bc5(half, 8, 8)
+        p = dict(w=4, h=4, ecos=bytes([1] * 16), shifts=bytes(16), two=True, repeat=2.0, influence=(128, 64))
+        at = lambda d, tiles={1: tile}, **change: br.Climate(dict(p, **change), whole, tiles).cells(d)                      # noqa: E731
+        turn = lambda u, v: (math.cos(math.pi * (.5 - v)) * math.cos(math.tau * u), math.cos(math.pi * (.5 - v)) * math.sin(math.tau * u),  # noqa: E731
+                             math.sin(math.pi * (.5 - v)))
+        self.assertEqual(at(turn(.0625, .375)), [(80, 32), (96, 0)], 'a quarter of the tile, then three; the second reading twice as strong')
+        self.assertEqual(at(turn(.1875, .625)), [(48, 96), (32, 127)])
+        self.assertEqual(at(turn(.0625, .375), {}), [(64, 64)] * 2, 'no map, no change')
+        self.assertEqual(at(turn(.0625, .375), ecos=bytes([2] * 16)), [(64, 64)] * 2)
+        self.assertEqual(at(turn(.0625, .375), shifts=bytes([8] * 16))[0], (80, 96), 'by its low half to the side')
+        self.assertEqual(at(turn(.0625, .375), shifts=bytes([128] * 16))[0], (48, 32), 'by its high half up and down')
+        self.assertEqual(at(turn(.0625, .375), shifts=bytes([128] * 16), two=False)[0], (48, 96), 'or by the whole on both')
+        self.assertEqual(at(turn(.0625, .5))[0], (64, 32), 'between two tiles: half of the lower one, half of the upper')
+        self.assertEqual([at((0.0, 0.0, 1.0), repeat=1.0, two=two)[0] for two in (True, False)], [(78, 92), (64, 64)], 'laid on from above: at .5 x 1.11 both ways, or .5')
+
+    def test_the_pieces_of_a_file(self):
+        """The ecosystem is the high half of each cell's third byte; the shifts are the first of `randomOffset`, and a table of
+        another size than the cells means none."""
+        file = dict(splatMap=[9, 9, 0x2f, 9] * 15 + [1, 2, 0x30, 4], randomOffset=list(range(32)))
+        p = self.br.planet_pieces(self.blob(**file))
+        self.assertEqual((p['w'], p['h'], p['ecos'], p['shifts'], p['two'], p['repeat']), (4, 4, bytes([2] * 15 + [3]), bytes(range(16)), True, 2.0))
+        self.assertEqual(self.br.planet_pieces(self.blob(randomOffsetXY=[2, 2], **file))['shifts'], bytes(16))
+
+    def test_each_ground_has_a_plain_word(self):
+        """The planets' own names; a ground with a color for a name is what its surface is made of."""
+        layers = [{'surfaceTypeName': n} for n in ('sand', 'rock_dense', 'snow', 'ice_dense', 'lava_crust')]
+        word = lambda name, *parts: self.br.land_word({'name': name, 'surfaceBrush': {'weightedLayerTextures': [                             # noqa: E731
+            {'layerIndex': i, 'probability': n} for i, n in parts or ((0, 100),)]}}, layers)
+        for name, want in (('forest_spruce_core_lush_01', 'forest'), ('savanna_lush_forest_01', 'forest'), ('ice_01', 'snow'), ('heavy_snow_spruce_area_01', 'snow'),
+                           ('savanna_dry_trees_01', 'savanna'), ('grassland_grass_01', 'grass'), ('tundra_brown_01', 'tundra'), ('desert_01_dunes_smooth_01', 'desert'),
+                           ('01_desert_crystals', 'desert'), ('desert_rocky_01', 'rock'), ('Obsidian_dark_01', 'rock'), ('mining_area_01', 'rock'), ('12_volcanic', 'volcanic'),
+                           ('acidic_red_dark_01', 'acid'), ('dark_grey_area_1', 'barren'), ('trash_01_scrapyard_01', 'scrapyard'), ('downtown_01', 'city'), ('road_painting_01', None)):
+            self.assertEqual(word(name), want, name)
+        self.assertEqual([word('light_grey_area', (0, 100 - n), (1, n)) for n in (50, 49)], ['rock', 'barren'])
+        self.assertEqual([word('desert_white_02', (0, 100 - n), (2, n - 5), (3, 5)) for n in (45, 44)], ['snow', 'desert'], 'snow and ice together')
+        self.assertEqual(word('snow_spruce_forest_01', (2, 100)), 'forest')
+        with self.assertRaisesRegex(self.br.NoGround, 'lava_crust'):
+            word('dark_grey_area_1', (4, 1))
+        self.assertEqual(self.br.LAND_WORDS, {'forest', 'snow', 'savanna', 'grass', 'tundra', 'desert', 'rock', 'volcanic', 'acid', 'barren', 'scrapyard', 'city'})
+        if str(REF.parent) not in sys.path:
+            sys.path.insert(0, str(REF.parent))
+        from scdash import daylight
+        self.assertLessEqual(self.br.LAND_WORDS, daylight.LANDS, 'the page can say each')
+
+    def test_the_points_around_a_place(self):
+        """120 of them, 60 m to 1 km from it, on its ground, as many in a part of the ring as it has of the ring's area."""
+        for pos in ([300000, -200000, 100000], [0, 0, -260000]):
+            r = math.hypot(*pos)
+            far = [r * 2 * math.asin(math.dist(d, [c / r for c in pos]) / 2) for d in self.br.land_points(pos)]
+            self.assertTrue(len(far) == 120 and 60 < min(far) < 120 and 990 < max(far) < 1000, (min(far), max(far)))
+            self.assertAlmostEqual(sum(1 for m in far if m < 500) / 120, (500 ** 2 - 60 ** 2) / (1000 ** 2 - 60 ** 2), delta=.02)
+
+    def words(self, rows, brushes=('rock', 'desert', None), trees=0.0):
+        """ground_of_place with 100 points that fall in the cells `rows`: [(row by the one reading, row by the other), times]."""
+        cells = iter([((a, 0), (b, 0)) for (a, b), n in rows for _ in range(n)])
+        p = {'brushes': brushes, 'brushIDLUT': [[i] for i in range(4)], 'objectPresetLUT': [[0]] * 4}
+        with mock.patch.object(self.br, 'LAND_POINTS', sum(n for _, n in rows)):
+            return self.br.ground_of_place(types.SimpleNamespace(p=p, cells=lambda d: next(cells)), [1000, 0, 0], {0: trees})
+
+    def test_mixed_ground(self):
+        """Under 60 % of the points that have a word, or another word by the other reading of the local maps."""
+        self.assertEqual(self.words([((0, 0), 60), ((1, 1), 40)]), ('rock', False, 0.0))
+        self.assertEqual(self.words([((0, 0), 59), ((1, 1), 41)]), ('rock', True, 0.0))
+        self.assertEqual(self.words([((0, 1), 100)]), ('rock', True, 0.0))
+        self.assertEqual(self.words([((1, 1), 30), ((0, 0), 20), ((2, 2), 25), ((3, 3), 25)]), ('desert', False, 0.0), 'paint and no ground count for nothing')
+        self.assertEqual(self.words([((2, 2), 100)]), (None, False, 0.0))
+
+    def test_a_forest_by_its_trees(self):
+        self.assertEqual(self.words([((0, 0), 100)], trees=10), ('forest', False, 10.0))
+        self.assertEqual(self.words([((0, 0), 100)], trees=9.9)[0], 'rock')
+        self.assertEqual(self.words([((2, 2), 100)], trees=12)[0], None, 'no ground, no word')
+
+    def test_trees_that_stand(self):
+        """By the presets: each group's chance x its models of standing trees. 10 a point is a forest and stands in no
+        `trees`; from .5 on they are scattered."""
+        tree, stump, bush = ({'sPath': 'Objects/planets/flora/%s_01.cgf' % n} for n in ('tree/pine/pine', 'tree/pine/pine_stump', 'bush/thorn/thorn'))
+        models = ({'BrushProperties': [tree] * 5 + [stump] * 3 + [bush] * 9, 'probability': 100}, {'BrushProperties': [tree] * 10, 'probability': None}, {'probability': 100})
+        for chance, word, some in ((50, 'forest', False), (49, 'rock', True), (0, 'rock', True)):
+            preset = {'GUID': self.GUID % 1, 'ObjectPresetGroups': [dict(g, probability=chance if g['probability'] is None else 100) for g in models]}
+            got = self.grounds({'Ball': self.blob(('pole_area_01',), presets=[self.GUID % 1])}, dict(self.ball(), **{'data\\libs\\objectpresets\\a.opr': preset}))[0]
+            self.assertEqual((got['lands'], got['trees']), ({'ball': {'camp': word}}, {'ball': ['camp']} if some else {}), chance)
+        for chance, some in ((50, True), (40, False)):
+            preset = {'GUID': self.GUID % 1, 'ObjectPresetGroups': [{'BrushProperties': [tree], 'probability': chance}]}
+            got = self.grounds({'Ball': self.blob(presets=[self.GUID % 1])}, dict(self.ball(), **{'data\\libs\\objectpresets\\a.opr': preset}))[0]
+            self.assertEqual(got['trees'], {'ball': ['camp']} if some else {}, chance)
+
+    def test_one_word_for_a_whole_body(self):
+        spots = {'west': [0, -1000000, 0], 'east': [0, 1000000, 0]}
+        snow, desert = lambda x, y: (0, 0), lambda x, y: (0, 255 * x)
+        blob = self.blob(('snow_01', 'desert_01', 'road_painting_01'), at=lambda t, h: int(t > 64))
+        self.assertEqual(self.grounds({'Ball': blob}, self.ball(snow), {'ball': spots}), (
+            {'lands': {'ball': {'east': 'snow', 'west': 'snow'}}, 'mixed': {}, 'trees': {}, 'trees_fit': {}}, {}, {'ball': 'snow'}))
+        self.assertEqual(self.grounds({'Ball': blob}, self.ball(desert), {'ball': spots})[2], {}, 'two words')
+        paint = self.blob(('snow_01', 'road_painting_01'), at=lambda t, h: int(t > 64))
+        got, left, land = self.grounds({'Ball': paint}, self.ball(desert), {'ball': spots})
+        self.assertEqual((got['lands'], left, land), ({'ball': {'east': 'snow'}}, {}, {}), 'one with no word: no row for it, and none for the whole')
+
+    def test_a_body_that_cannot_be_read_is_left_out(self):
+        """With its reason; the others are built."""
+        good, files = self.blob(), dict(self.ball(), **self.ball(folder='far', name='far_global_clim', n=16))
+        far = {'tSphere': {'sMaterialTerrainPlanet': 'Textures/planets/global/sys/far/far.mtl', 'fPlanetTerrainRadius': 1e6, 'fFractalScale': 2.0, 'bRandomOffsetsIn2D': True}}
+        of = lambda path: {'tSphere': dict(far['tSphere'], sMaterialTerrainPlanet=path)}                                                 # noqa: E731
+        table, eco = [[0] * 128] * 127, {'uniqueEcoSystemsGUIDs': [self.GUID % 7] * 16}
+        surface = [{'name': 'snow_01', 'surfaceBrush': {'weightedLayerTextures': [{'layerIndex': n, 'probability': 1}]}} for n in (2, 5)]
+        self.assertEqual(self.grounds({'Ball': good, 'Far': self.blob(general=far)}, files)[:2],
+                         ({'lands': {'ball': {'camp': 'snow'}, 'far': {'camp': 'snow'}}, 'mixed': {}, 'trees': {}, 'trees_fit': {}}, {}), 'as it should be')
+        for why, blob, change in (
+                ('brushIDLUT is not a table of 128 x 128', self.blob(general=far, brushIDLUT=table), {}),
+                ('objectPresetLUT is not a table of 128 x 128', self.blob(general=far, objectPresetLUT=[[0] * 127] * 128), {}),
+                ('splatMap has 63 numbers', self.blob(general=far, splatMap=[0] * 63), {}),
+                ('a surface this reader does not know: lava_crust', self.blob(general=dict(far, brushes=surface[:1])), {}),
+                ('IndexError', self.blob(general=dict(far, brushes=surface[1:])), {}),
+                ('KeyError', self.blob(general=dict(far, textureLayers={})), {}),
+                ('no climate map of moon', self.blob(general=of('Textures/planets/global/sys/moon/moon.mtl')), {}),
+                ('are no BC5 level of 16 x 16', self.blob(general=far), {'data\\textures\\planets\\global\\sys\\far\\far_global_clim.dds.1': bytes(64)}),
+                ('no readable ecosystem 00000007', self.blob(general=dict(far, **eco)), {}),
+                ('no odd_clim.dds in the archive', self.blob(general=dict(far, **eco)),
+                 {'data\\libs\\ecosystems\\odd.eco': {'GUID': self.GUID % 7, 'Textures': {'ecoSystemClimateTexture': 'odd/odd_clim.tif'}}}),
+                ('no readable object preset 00000003', self.blob(general=far, presets=[self.GUID % 3]), {}),
+                ('no readable object preset 00000003', self.blob(general=far, presets=[self.GUID % 3]),
+                 {'data\\libs\\objectpresets\\cut.opr': b'{"GUID": "%s", "Obj' % (self.GUID % 3).encode()}),
+                ('KeyError', self.blob(general=far, presets=[self.GUID % 3]),
+                 {'data\\libs\\objectpresets\\odd.opr': {'GUID': self.GUID % 3, 'ObjectPresetGroups': [{}]}}),
+                ('AttributeError', self.blob(general=of(None)), {}),
+                ('of a kind this reader does not know: eV6', self.blob(general=dict(far, bV5Planet='eV6')), {}),
+                ('its grounds have no names', self.new_blob([]), {}),
+                (self.br.GAS_GIANT, self.blob(sphere={'bGasGiant': True}, brushIDLUT=table), {})):
+            with self.subTest(why=why):
+                got, left, _ = self.grounds({'Far': blob, 'Ball': good}, dict(files, **change))
+                self.assertEqual((got['lands'], list(left)), ({'ball': {'camp': 'snow'}}, ['Far']))
+                self.assertIn(why, left['Far'])
+
+    # ---- Nyx I: where trees can grow
+    def plant(self, model='flora/tree/oak/oak_01', tall=(10, 1.5), **care):
+        low = {k: dict(self.CARE, **care)[k] for k in self.CARE}
+        out = {a + k[0].upper() + k[1:]: v[i] for k, v in low.items() for i, a in enumerate(('min', 'max'))}
+        return dict(out, GUID=self.GUID % 5, subAssets=[{'geomPath': 'objects/planets/flora/bush/b_01.cgf', 'assetSizeY': 90, 'vRandomScale': [1, 1]},
+                                                        {'geomPath': 'Objects/planets/%s.cgf' % model, 'assetSizeY': tall[0], 'vRandomScale': [1, tall[1]]}])
+
+    def test_where_a_tree_can_live(self):
+        """1,000 mm of rain and 20 degrees at the sea, on ground 1,000 m above it: 17 degrees there. In at each end of a tree's
+        six, out just past it."""
+        m = self.br.Bc5(self.level(8, 4, lambda x, y: (102, 153)), 8, 4)
+        p = {'radius': 1000000.0, 'rain': [0, 2500], 'warmth': [-10, 40]}
+        fits = lambda pos=(0, 0, 1001000), **care: self.br.trees_fit(p, m, [self.plant(**care)], pos)                                 # noqa: E731
+        for care, a, b in (('annualRainfall', 999.9, 1000.1), ('temperature', 16.9, 17.1), ('elevation', 999.9, 1000.1)):
+            self.assertEqual([fits(**{care: x}) for x in ((a, 9999), (b, 9999), (-9999, b), (-9999, a))], [True, False, True, False], care)
+        self.assertEqual([fits((0, r, 0), temperature=(-20, 18)) for r in (1000000, 1001000)], [False, True], 'too warm at the sea')
+        self.assertEqual([fits((0, r, 0), temperature=(-20, 21)) for r in (1000000, 999000)], [True, True], 'and no warmer below it')
+        self.assertFalse(self.br.trees_fit(p, m, [], (0, 0, 1001000)))
+        east = self.br.Bc5(self.level(16, 8, lambda x, y: (60 * x, 0)), 16, 8)
+        self.assertEqual([self.br.trees_fit(p, east, [self.plant(annualRainfall=(0, 700))], pos) for pos in ((0, 1e6, 0), (0, -1e6, 0))], [True, False],
+                         'longitude 90, then -90')
+        north = self.br.Bc5(self.level(16, 8, lambda x, y: (120 * y, 0)), 16, 8)
+        self.assertEqual([self.br.trees_fit(p, north, [self.plant(annualRainfall=(0, 700))], (5e5, 0, z)) for z in (8.67e5, -8.67e5)], [True, False])
+
+    def test_nyx_i_has_trees_that_can_grow(self):
+        """Its outposts that are no forest, by the tall living trees of its own list; it gets none of the other three tables."""
+        row = lambda place, **change: dict({'place': place, 'kind': 'outpost', 'body': 'Ball', 'system': 'Sys', 'land': 'desert', 'local': [1000500, 0, 0]}, **change)   # noqa: E731
+        own = [row('b-farm'), row('a-farm'), row('wood', land='forest'), row('town', kind='settlement'), row('west', kind='region'), row('high', local=[1009000, 0, 0]),
+               row('odd', land=None), row('other', body='Else')]
+        wet = self.texture('data\\textures\\planets\\global\\sys\\ball\\ball_hum_temp.dds', 8, 4, self.level(8, 4, lambda x, y: (102, 153)))
+        tree = self.plant(elevation=(0, 3000))
+        for name, plant, ids, want in (('oak_01', tree, 5, ['a-farm', 'b-farm', 'odd']), ('oak_dead_01', tree, 5, []), ('oak_01', tree, 6, None),
+                                       ('oak_01', dict(tree, **self.plant(tall=(9.5, 1.5), elevation=(0, 3000))), 5, []),
+                                       ('oak_01', self.plant('flora/bush/oak_01', elevation=(0, 3000)), 5, [])):
+            got, left, land = self.grounds({'Ball': self.new_blob([self.GUID % 0, self.GUID % ids])},
+                                           dict(wet, **{'data\\libs\\planets\\climate_assets\\%s.climasset' % name: plant}), {'x': {}}, own)
+            self.assertEqual(got, {'lands': {}, 'mixed': {}, 'trees': {}, 'trees_fit': {'ball': want} if want else {}}, (name, ids))
+            self.assertEqual((left, land), ({} if want is not None else {'Ball': 'no readable plant %s in the archive' % (self.GUID % 6)}, {}))
+
+    # ---- the committed table
+    def test_the_table(self):
+        doc = load('daylight.json')
+        lands, bodies, places = doc['lands'], doc['bodies'], doc['places']
+        self.assertEqual(doc['_meta']['left_out_land'], {'Crusader': self.br.GAS_GIANT})
+        self.assertEqual(sum(map(len, lands.values())), 519)
+        self.assertEqual({k: set(v) for k, v in lands.items()}, {k: set(v) for k, v in places.items() if k != 'crusader'}, 'every place of the 25 others has a word')
+        self.assertEqual({w for v in lands.values() for w in v.values()}, self.br.LAND_WORDS)
+        self.assertEqual({k: b['land'] for k, b in bodies.items() if 'land' in b},
+                         {'arccorp': 'city', 'vatra': 'desert', 'vuur': 'volcanic', 'fairo': 'desert', 'adir': 'desert'})
+        for k in lands:
+            self.assertEqual(bodies[k].get('land'), next(iter(lands[k].values())) if len(set(lands[k].values())) == 1 else None, k)
+        self.assertEqual({k: sum(map(len, doc[k].values())) for k in ('mixed', 'trees', 'trees_fit')}, {'mixed': 45, 'trees': 59, 'trees_fit': 167})
+        self.assertEqual(set(doc['trees_fit']), {'nyx-i'})
+        own = {v['place']: v for v in load('locations.json')['locations'].values() if v.get('body') == 'Nyx I' and 'local' in v}
+        for table in ('mixed', 'trees', 'trees_fit'):
+            for body, ids in doc[table].items():
+                self.assertEqual(ids, sorted(set(ids)), (table, body))
+                self.assertTrue(ids and set(ids) <= set(own if table == 'trees_fit' else places[body]), (table, body))
+        self.assertFalse([p for k, ids in doc['trees'].items() for p in ids if lands[k][p] == 'forest'])
+        self.assertFalse([p for p in doc['trees_fit']['nyx-i'] if own[p]['kind'] != 'outpost' or own[p]['land'] == 'forest'])
+        for body, place, word in (('microtech', 'new-babbage', 'snow'), ('hurston', 'lorville', 'desert'), ('arccorp', 'area18', 'city')):
+            self.assertEqual(lands[body][place], word)
+        self.assertEqual([p in doc['trees_fit']['nyx-i'] for p in ('covalex-main-site-j6it41', 'covalex-complex-u3qn17', 'covalex-center-w9ig05')],
+                         [True, False, False], 'grass; a desert; a forest, which says it already')
+        self.assertLess((REF / 'daylight.json').stat().st_size, 60 * 1024)
 
 
 class GuildJobs(unittest.TestCase):

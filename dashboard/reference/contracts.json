@@ -2,8 +2,8 @@
   "_meta": {
     "build": "5.0.205.51942",
     "change": "13486822",
-    "generated": "2026-12-24",
-    "generator": "7c571d5e7504",
+    "generated": "2026-12-25",
+    "generator": "8f73d496ee84",
     "inputs": "45adb6776894",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in contracts.hand.json)",
     "sources": {

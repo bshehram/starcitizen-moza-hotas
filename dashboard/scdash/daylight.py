@@ -25,6 +25,7 @@ import json
 import math
 import os
 import re
+import sys
 from pathlib import Path
 
 from .catalog import encode
@@ -156,7 +157,10 @@ def light(body, site, now, shift=0.0):
 
 # ------------------------------------------------------------------------------ the places
 
-LANDS = frozenset(("alpine", "arctic", "beach", "desert", "forest", "grass", "mountains", "swamp"))   # the table's `land` words
+# the tables' ground words: a region's of Nyx I (`land` in the names table), and daylight.json's of every other body's places
+LANDS = frozenset(("alpine", "arctic", "beach", "desert", "forest", "grass", "mountains", "swamp",
+                   "acid", "barren", "city", "rock", "savanna", "scrapyard", "snow", "tundra", "volcanic"))
+STAND, FIT = 1, 2                    # `Site.trees`: scattered trees stand there; trees can grow there, not known to stand
 
 
 def ground(land):
@@ -165,8 +169,10 @@ def ground(land):
 
 
 class Site:
-    """A place of the table; or a marker's spot away from all of them, with `place` None (`Sites.spot`)."""
-    __slots__ = ("place", "name", "sub", "kind", "body", "town", "region", "hall", "hostile", "land", "at", "lon", "lat", "angles")
+    """A place of the table; or a marker's spot away from all of them, with `place` None (`Sites.spot`). `trees`: 0, STAND or
+    FIT; `mixed`: its ground is of more than one kind."""
+    __slots__ = ("place", "name", "sub", "kind", "body", "town", "region", "hall", "hostile", "land", "trees", "mixed", "at", "lon",
+                 "lat", "angles")
 
     @property
     def under(self):
@@ -188,15 +194,24 @@ def _fold(text):
     return _line(text.casefold())
 
 
+def _of_body(table, body, kind):
+    """What one of daylight.json's tables of the ground has for a body: a `kind`, an empty one where it has none."""
+    got = table.get(body) if isinstance(table, dict) else None
+    return got if isinstance(got, kind) else kind()
+
+
 NUMBER = re.compile(r"[A-Za-z]+([0-9]+)([a-z]?)")            # a body's own code: Stanton2, Pyro5a, nyx1
 
 
 class Sites:
     """The places with a position on the ground of the bodies that have a row in daylight.json (`RefData.day_sites` keeps
-    one): the names table's, `places` (that file's: {body: {place: [x, y, z]}}) telling where one is that has no `local`."""
+    one): the names table's, `places` (that file's: {body: {place: [x, y, z]}}) telling where one is that has no `local`, and
+    `grounds` (its `lands`, `mixed`, `trees` and `trees_fit`, each by body) what it stands on where the names table does not."""
 
-    def __init__(self, names, bodies, places=None):
+    def __init__(self, names, bodies, places=None, grounds=None):
         self.bodies = bodies
+        lands, mixed, stand, fit = ({b: _of_body((grounds or {}).get(x), b, kind) for b in bodies} for x, kind in (
+            ("lands", dict), ("mixed", list), ("trees", list), ("trees_fit", list)))
         on, spots = {(b["system"], b["name"]): key for key, b in bodies.items()}, places if isinstance(places, dict) else {}
         self.by_place, self._of, self._named, by_name, twice, number, left = {}, {}, {}, {}, {}, {}, []
         for code, e in names.table.items():
@@ -228,7 +243,9 @@ class Sites:
                 (x for x in (e.get("town"), e.get("region")) if isinstance(x, str) and x), None)
             s.kind, s.region = kind, e["region"] if isinstance(e.get("region"), str) else None
             s.hall, s.hostile = kind == "outpost" and e.get("guild_hall") is True, e.get("stance") == "hostile"
-            s.land = e.get("land")
+            s.land = e.get("land") or lands[body].get(s.place)
+            s.trees = STAND if s.place in stand[body] else FIT if s.place in fit[body] else 0
+            s.mixed = s.place in mixed[body]
             s.at, (s.lon, s.lat) = tuple(float(v) for v in spot), at
             s.angles = angles(bodies[body], s.lat)
             self.by_place[s.place] = s
@@ -310,7 +327,7 @@ class Sites:
         s = Site()
         s.place, s.kind, s.body, s.town, s.region, s.hall, s.hostile, s.at = None, "spot", key, None, next_to.region, False, False, pos
         s.name, s.sub = "Near " + next_to.name, ", ".join(x for x in (far, s.region) if x)
-        s.land = next_to.land
+        s.land, s.trees, s.mixed = next_to.land, 0, False
         s.lon, s.lat = lonlat(pos)
         s.angles = angles(self.bodies[key], s.lat)
         return s
@@ -532,14 +549,17 @@ def _row(sites, s, now, shift):
 
 
 def _order(r):
-    """Those with light first, the most of it left at the top (light for good heads them), then the dark ones, the first to
-    get light at the top (R4), and last what is in twilight for good. Light: not `dark`, until the change `dark`."""
+    """Those with light first: day for good, then those that never get fully dark, then by how much of it is left, the most at
+    the top, and twilight for good; then the dark ones, the first to get light at the top (R4), dark for good last. Light:
+    not `dark`, until the change `dark`. The page sorts its lists the same way (web/app.js, `dsRank`)."""
     at = dict((n, ms) for n, ms in r["changes"])
-    if r["state"] is None or (not at and r["state"] in ("dusk", "dawn")):
+    if r["state"] is None:
         return 2, 0.0, r["name"]
-    if r["state"] != "dark":
-        return 0, -at.get("dark", math.inf), r["name"]
-    return 1, at.get("light", math.inf), r["name"]
+    if r["state"] == "dark":
+        return 1, at.get("light", math.inf), r["name"]
+    if not at:
+        return 0, -math.inf if r["state"] == "day" else math.inf, r["name"]
+    return 0, -at.get("dark", sys.float_info.max), r["name"]
 
 
 def listing(sites, key, now, shift):
@@ -668,7 +688,8 @@ def _entry(body, s):
     def comes(angle):
         return None if angle is None else int(round(1000.0 * _first(body, s.lon, angle, 0.0))) % _turn_ms(body)
     out = {"p": s.place, "n": s.name, "k": "hall" if s.hall else {"region": "region", "landing zone": "city"}.get(s.kind, "site")}
-    out.update((k, v) for k, v in (("s", s.sub), ("g", s.ground), ("r", s.region), ("h", 1 if s.hostile else None)) if v)
+    out.update((k, v) for k, v in (("s", s.sub), ("g", s.ground), ("t", s.trees), ("m", 1 if s.mixed else None), ("r", s.region),
+                                       ("h", 1 if s.hostile else None)) if v)
     out["c"], out["z"] = [comes(s.angles[n]) for n in CHANGES], comes(0.0)
     if out["c"] == [None] * 4:                               # no change ever: the sun stays in one band
         alt = height(body, s.lon, s.lat, EPOCH)

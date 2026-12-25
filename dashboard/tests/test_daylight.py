@@ -505,7 +505,8 @@ class TheBoard(unittest.TestCase):
         """The user, Dec 23: the forest hides the turrets of Keern Region; the ground stands beside each hall's town."""
         rows, _ = daylight.halls(SITES, "nyx-i", 1.7e9, 0.0)
         said = {r["name"]: r["sub"] for r in rows}
-        self.assertEqual((len(said), {x.rsplit(" · ", 1)[1].lower() for x in said.values()}), (25, daylight.LANDS))
+        self.assertEqual((len(said), {x.rsplit(" · ", 1)[1].lower() for x in said.values()}),
+                         (25, {"alpine", "arctic", "beach", "desert", "forest", "grass", "mountains", "swamp"}))
         self.assertEqual((said["Burchard's Main Site"], said["Covalex Center W9IG05"]), ("Liar's Ford · Desert", "Prosperous Mission · Forest"))
         s = daylight.Site()
         s.sub, s.land = None, None
@@ -1004,6 +1005,43 @@ class EveryBody(unittest.TestCase):
             self.assertEqual(nyx["planters-claim"], {"p": "planters-claim", "n": "Planters Claim", "k": "region", "g": "Desert",
                                                      "c": [1875901, 2175311, 6639311, 6938721], "z": 4407311})
 
+    def test_the_ground_and_the_trees(self):
+        """daylight.json's four tables of the ground (plan T1150): each figure only where there is one, the names table's own word
+        before the file's, and a word the page does not have is none."""
+        hur, u3, cat = {"lorville": ground(-113.617, 34.864, 1000000), "zephyr": ground(10, 40, 1000100)}, "covalex-complex-u3qn17", {}
+        sites = daylight.Sites(tp.NAMES, {k: FAR.bodies[k] for k in ("nyx-i", "hurston", "daymar", "cellin")},
+                               {"hurston": hur, "daymar": {"minlo-spire": ground(-81.060, 45.710, 295000), "kudre-ore": ground(20, 10, 295100)},
+                                "cellin": {"fetch": ground(5, 5, 260000)}},
+                               {"lands": {"hurston": {"lorville": "desert", "zephyr": "savanna"}, "daymar": {"minlo-spire": "lava", "kudre-ore": ["desert"]},
+                                          "nyx-i": {W9: "snow"}, "cellin": "rock"},
+                                "mixed": {"hurston": ["zephyr"], "cellin": "fetch"}, "trees": {"hurston": ["zephyr"], "cellin": {"fetch": 1}},
+                                "trees_fit": {"nyx-i": [u3]}})
+        for b in json.loads(daylight.catalog(sites)[0])["bodies"]:
+            cat.update((p["p"], tuple(p.get(k) for k in "gtm")) for p in b["places"])
+        self.assertEqual({k: cat[k] for k in ("lorville", "zephyr", "minlo-spire", "kudre-ore", "fetch", W9, u3)}, {
+            "lorville": ("Desert", None, None), "zephyr": ("Savanna", 1, 1), "minlo-spire": (None,) * 3, "kudre-ore": (None,) * 3,
+            "fetch": (None,) * 3, W9: ("Forest", None, None), u3: ("Desert", 2, None)})
+        self.assertEqual((sites.by_place["zephyr"].under, sites.by_place[u3].under), ("Savanna", "Rising Park · Desert"), "no word of trees in it")
+        near = sites.spot("hurston", tuple(ground(10, 40.5, 1000100)))
+        self.assertEqual((near.name, near.ground, near.trees, near.mixed), ("Near Zephyr", "Savanna", 0, False))
+
+    def test_a_table_from_before_the_grounds(self):
+        """daylight.json without them gives the catalog it gave: the same bytes but for `g` beyond Nyx I, `t`, `m` and `rev`."""
+        doc, now = json.loads((tp.REF.folder / "daylight.json").read_text(encoding="utf-8")), json.loads(daylight.catalog(SITES)[0])
+        for x in ("lands", "mixed", "trees", "trees_fit"):
+            self.assertTrue(doc.pop(x), x)
+        for b in doc["bodies"].values():
+            b.pop("land", None)
+        with tempfile.TemporaryDirectory(prefix="scdash-day-") as d:
+            (Path(d) / "daylight.json").write_text(json.dumps(doc), encoding="utf-8")
+            raw, _ = daylight.catalog(RefData(d).day_sites(tp.NAMES))
+        del now["rev"]
+        for b in now["bodies"]:
+            for x in [b] + b["places"]:
+                for k in "tm" if b["key"] == "nyx-i" else "gtm":
+                    x.pop(k, None)
+        self.assertEqual(raw, daylight.encode(now)[0])
+
     def test_near_a_pole(self):
         """Without some of the four changes the state goes by the others; without all it is one for good."""
         hur = FAR.bodies["hurston"]
@@ -1011,6 +1049,7 @@ class EveryBody(unittest.TestCase):
                                  (hur, -90, CYCLE, "dark"), (body(2.48, 0, -5, 0), 88, CYCLE, "dusk")):
             s = daylight.Site()
             s.place, s.name, s.sub, s.kind, s.body, s.region, s.hall, s.hostile, s.land = "p", "P", None, "outpost", "x", None, False, False, None
+            s.trees, s.mixed = 0, False
             s.lon, s.lat, s.angles = 30.0, lat, daylight.angles(on, lat)
             sites = types.SimpleNamespace(bodies={"x": on}, places={"x": [s]}, order=["x"], by_place={"p": s})
             doc, n = self.rule_holds(sites)
@@ -1018,12 +1057,15 @@ class EveryBody(unittest.TestCase):
             self.assertEqual(([k for k, c in zip(CYCLE, p["c"]) if c is None], p.get("a"), n), ([k for k in CYCLE if k in gone], a, 36), lat)
 
     def test_the_order_of_a_list(self):
+        """The page's own (`dsRank` in web/app.js): light for good, never fully dark, the most light left; twilight for good
+        ends the light ones."""
         rows = [{"name": n, "state": s, "changes": c} for n, s, c in (
             ("always dusk", "dusk", []), ("dark long", "dark", [["light", 900], ["dark", 950]]), ("dark for good", "dark", []),
             ("little left", "dusk", [["dark", 100], ["light", 700]]), ("dark short", "dark", [["light", 200], ["dark", 990]]),
-            ("much left", "day", [["sunset", 300], ["dark", 400]]), ("always light", "day", []), ("no dark", "dawn", [["sunrise", 50], ["sunset", 800]]))]
+            ("much left", "day", [["sunset", 300], ["dark", 400]]), ("sun for good", "day", []), ("no dark", "dawn", [["sunrise", 50], ["sunset", 800]]),
+            ("a place unknown", None, []))]
         self.assertEqual([r["name"] for r in sorted(rows, key=daylight._order)],
-                         ["always light", "no dark", "much left", "little left", "dark short", "dark long", "dark for good", "always dusk"])
+                         ["sun for good", "no dark", "much left", "little left", "always dusk", "dark short", "dark long", "dark for good", "a place unknown"])
 
     def test_a_body_nobody_has_checked_is_a_row(self):
         rows = {"hurston": FAR.bodies["hurston"], "daymar": {k: v for k, v in FAR.bodies["daymar"].items() if k != "checked_change"},
@@ -1049,6 +1091,12 @@ class EveryBody(unittest.TestCase):
         gaps = [p for b in doc["bodies"] for p in b["places"] if None in p["c"]]
         self.assertEqual((len(gaps), sorted(p["a"] for p in gaps if "a" in p)), (19, ["day"] * 4 + ["dusk"] * 3))
         self.assertLess(len(daylight.catalog(SITES)[0]), 200000)
+        on = {b["key"]: b["places"] for b in doc["bodies"]}
+        self.assertEqual({k: b["g"] for b in doc["bodies"] for k in [b["key"]] if "g" in b},
+                         {"arccorp": "City", "vatra": "Desert", "vuur": "Volcanic", "fairo": "Desert", "adir": "Desert"})
+        self.assertEqual({p["p"] for k, of in on.items() if k != "nyx-i" for p in of if "g" not in p}, {p["p"] for p in on["crusader"]}, "a gas giant's four")
+        self.assertEqual({(k == "nyx-i", p["t"]) for k, of in on.items() for p in of if "t" in p}, {(True, 2), (False, 1)}, "can grow, and stand")
+        self.assertEqual([sum(1 for of in on.values() for p in of if p.get(k) == v) for k, v in (("t", 1), ("t", 2), ("m", 1))], [59, 167, 45])
 
 
 class TheService(unittest.TestCase):
