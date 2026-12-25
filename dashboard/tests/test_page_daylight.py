@@ -6,7 +6,7 @@ Every pay, time and state is invented; the places' and the jobs' names are the g
 
 - `Words`: P2, P6, P7, P8. `Time`: no message, twelve moments, a change's very ms, nothing rebuilt. `Rows`: P4, P5.
 - `Nothing`: no block, no game, a hostile block. `Room`: what gives way, in the four frames, and a job with many objectives.
-- `Buttons`: the POST, the refusals, the service gone. `Halls`: the layer, its wheel, its keys.
+- `Buttons`: the POST, the refusals, the service gone. `Halls`: "All halls" opens the Daylight section (test_page_section_daylight.py) on them.
 - `Captures`: only with DAYLIGHT_CAPTURES naming a folder: the design's pictures (its names) and `measured.jsonl`.
 
 The browser tests skip without Edge. Run: `python -m unittest discover -s dashboard/tests -p "test_page_daylight.py"`.
@@ -81,7 +81,7 @@ def halls(now, which=None):
 
 
 TRUST = {"checked": {"state": "checked", "text": "Sunrise seen Dec 23: right to about 3 min", "err_min": 3}, "worked_out": {"state": "worked_out", "text": "Worked out, right to about 8 min", "err_min": 8},
-         "unchecked": {"state": "unchecked", "text": "Not checked on this build: may be up to 30 min off", "err_min": 30}, "doubtful": {"state": "doubtful", "text": "LAMP went on twice in its daylight", "err_min": 8}}
+         "unchecked": {"state": "unchecked", "text": "Not checked on this build: may be up to 30 min off", "err_min": 30}}
 
 
 def block(now, rows, trust="worked_out", hall=None, ask=None, **over):
@@ -177,17 +177,28 @@ SOME = {"combat": 4, "mission": 4, "cargo": 6}       # the objectives that leave
 FIVE = ("travel", "now-foot", "combat-foot", "mission-foot", "cargo-foot")
 
 # Before each page's own scripts. `Date.now` is the test's while `now` is set, and the page's one-second tick is then run by
-# hand (`go`); /api/daylight is answered here (`answers`, null: no answer), and every request is noted (`all`)
+# hand (`go`), after a keepalive at that time: else the page, whose service last spoke minutes ago by this clock, takes it for
+# gone (`gone`: it is) at the second tick of a minute, and its banner takes the ship's band away over the panel (97 px; seen in 2 of 60 runs,
+# when the tick that was still waiting came after a `go`). /api/daylight is answered here (`answers`, null: no answer), and
+# every request is noted (`all`)
 HOOK = r"""
 (() => {
-  const d = window.__day = { block: undefined, guild: undefined, whole: null, rule: null, where: "Covalex Center W9IG05", now: null, tick: null, sent: [], all: [], answers: [[200, { ok: true, had: false }]], picks: true, controls: false };
+  const d = window.__day = { block: undefined, guild: undefined, whole: null, rule: null, where: "Covalex Center W9IG05", now: null, tick: null, wait: 0, es: null, gone: false, sent: [], views: [], all: [], answers: [[200, { ok: true, had: false }]], picks: true, controls: false };
   const real = Date.now.bind(Date), st = window.setTimeout.bind(window), rf = window.fetch.bind(window), cp = (x) => JSON.parse(JSON.stringify(x));
   Date.now = () => (d.now !== null ? d.now : real());
-  window.setTimeout = (fn, ms, ...a) => { if (fn && fn.name === "tick") { d.tick = fn; if (d.now !== null) return 0; } return st(fn, ms, ...a); };
-  d.go = (ms) => { d.now = ms; d.tick(); };
+  window.setTimeout = (fn, ms, ...a) => {
+    if (!fn || fn.name !== "tick") return st(fn, ms, ...a);
+    d.tick = fn;
+    clearTimeout(d.wait);
+    return d.now !== null ? 0 : (d.wait = st(() => { if (d.now === null) fn(); }, ms));
+  };
+  const ES = window.EventSource, W = function (url) { return (d.es = new ES(url)); };
+  for (const k of ["CONNECTING", "OPEN", "CLOSED"]) W[k] = ES[k];
+  window.EventSource = W;
+  d.go = (ms) => { d.now = ms; if (d.es && !d.gone) d.es.dispatchEvent(new MessageEvent("keepalive", { data: "15" })); d.tick(); };
   d.stop = () => { if (d.now !== null) { d.now = null; d.tick(); } };
   window.fetch = (url, opt) => {
-    const u = String(url), a = u === "/api/guild" ? d.whole || undefined : u === "/api/daylight" ? (d.answers.length > 1 ? d.answers.shift() : d.answers[0]) : undefined;
+    const u = String(url), a = u === "/api/guild" ? d.whole || undefined : u === "/api/daylight" ? (d.answers.length > 1 ? d.answers.shift() : d.answers[0]) : u === "/api/view" && d.views.length ? d.views.shift() : undefined;
     d.all.push(((opt && opt.method) || "GET") + " " + u);
     if (a === undefined) return rf(url, opt);
     if (u === "/api/daylight") d.sent.push(opt.body);
@@ -227,7 +238,7 @@ READ = r"""
   const mark = (n) => { const m = n.querySelector(".dm"); return m ? m.getAttribute("class").replace("dm dm--", "") : null; };
   const row = (n) => ({ name: tx(n.querySelector(".day__n")), sub: tx(n.querySelector(".day__s")), state: mark(n), word: tx(n.querySelector(".day__word")), clock: tx(n.querySelector(".day__clock")), cut: !vis(n), h: box(n)[1] });
   const w = document.getElementById("s-day"), day = H.querySelector(":scope > .day"), L = document.getElementById("layer"), out = { rows: [], halls: [], panel: null };
-  out.word = vis(w) ? { text: tx(w.querySelector(".dw__t")), state: mark(w), warn: vis(w.querySelector(".i")), mark: vis(w.querySelector(".dm")), title: w.title } : null;
+  out.word = vis(w) ? { text: tx(w.querySelector(".dw__t")), state: mark(w), mark: vis(w.querySelector(".dm")), title: w.title } : null;
   out.name = (() => { const b = document.getElementById("s-loc").getBoundingClientRect(); return [b.x, b.y, b.height]; })();
   if (day) {
     const l = day.querySelector(".day__lead"), t = day.querySelector(".day__trust");
@@ -238,7 +249,7 @@ READ = r"""
     out.halls = Array.from(day.querySelectorAll(".day__halls > .day__row"), row);
     out.more = vis(day.querySelector(".day__more")) ? tx(day.querySelector(".day__more")) : null;
     out.hallsHead = vis(day.querySelector(".day__hh")) ? [tx(day.querySelector(".day__hh .cap > span")), tx(day.querySelector(".day__cnt"))] : null;
-    out.trust = { text: tx(t), title: t.title, bad: t.classList.contains("day__trust--bad") };
+    out.trust = { text: tx(t), title: t.title };
     out.ask = Array.from(day.querySelectorAll(".day__ask > *")).filter(vis).map((n) => (n.tagName === "BUTTON" ? "[" + tx(n) + "]" : tx(n)));
     out.all = vis(day.querySelector(".day__all"));
     out.unsure = day.classList.contains("day--unsure");
@@ -309,7 +320,7 @@ class _Page(unittest.TestCase):
     def setUp(self):
         self.now = int(time.time() * 1000)
         self.frame("P-off")
-        self.js("window.__trk.errs = []; window.__guard.markup = []; window.__day.sent = []; window.__day.answers = [[200, { ok: true, had: false }]]; window.__day.rule = null; window.__day.picks = true; window.__day.controls = false")
+        self.js("window.__trk.errs = []; window.__guard.markup = []; window.__day.sent = []; window.__day.answers = [[200, { ok: true, had: false }]]; window.__day.rule = null; window.__day.picks = true; window.__day.controls = window.__day.gone = false")
 
     def tearDown(self):
         self.js("window.__day.stop()")
@@ -379,7 +390,7 @@ class Words(_Page):
             for w, cap in (("here", "You are here"), ("heading", "Heading to")):
                 with self.subTest(text, why=w):
                     got = self.show("now-foot", block(n, [w9(n, w, kind, m), voss(n)]))
-                    self.assertEqual(got["word"], {"text": text, "state": state, "warn": False, "mark": True, "title": W9 + ": " + text})
+                    self.assertEqual(got["word"], {"text": text, "state": state, "mark": True, "title": W9 + ": " + text})
                     self.assertEqual([got["lead"][k] for k in ("cap", "name", "sub", "state", "word", "fig")], [cap, W9, "Prosperous Mission", state, word, fig])
                     self.assertEqual((got["rows"][0]["word"], got["rows"][0]["state"], got["rows"][0]["sub"]), ("Dark, light in 12 min", "dark", "Track Down Mara Voss · Holcomb Territories"))
                     self.assertRegex(got["lead"]["then"], r"^%s \d+:\d\d [AP]M · \w+ \d+:\d\d [AP]M$" % kind)
@@ -402,7 +413,7 @@ class Words(_Page):
                 self.assertEqual((without["word"], without["panel"]), (None, None))
                 got = self.show(case, b)
                 self.assertEqual((got["panel"], got["keys"]), (None, without["keys"]))
-                self.assertEqual(got["word"], {"text": "Light, about 48 min left", "state": "day", "warn": False, "mark": True, "title": "Invented Shelter: Light, about 48 min left"})
+                self.assertEqual(got["word"], {"text": "Light, about 48 min left", "state": "day", "mark": True, "title": "Invented Shelter: Light, about 48 min left"})
                 self.js("window.__day.go(%d)" % (n + 110 * MIN))              # its next day: 157.7 less 110
                 got = self.js(READ)
                 self.assertEqual((got["word"]["text"], got["panel"]), ("Light, about 47 min left", None))
@@ -410,6 +421,20 @@ class Words(_Page):
         del b["panel"]                                                    # an older service, which knew Nyx I alone
         got = self.show("travel", b)
         self.assertEqual((got["lead"]["name"], got["word"]["text"]), ("Invented Shelter", "Light, about 48 min left"))
+
+    def test_a_night_that_never_gets_dark_and_a_day_that_never_gets_light(self):
+        """Near a pole a place has two of the four changes: "Twilight" from the one to the other, the same before and after its
+        middle, where dusk turns to dawn (`state`) with nothing to say; the time is the change's that comes."""
+        n = self.now
+        for state, (k, then), m in (("dusk", ("sunrise", "sunset"), 24), ("dawn", ("sunrise", "sunset"), 24), ("dawn", ("dark", "light"), 24), ("dusk", ("dark", "light"), 24), ("dusk", ("sunrise", "sunset"), 0)):
+            at = dict(w9(n, "here"), state=state, changes=[[k, n + int((m + 0.5) * MIN)], [then, n + 60 * MIN]])
+            for trust, about in (("worked_out", ""), ("unchecked", "about ")):
+                got, fig = self.show("now-foot", block(n, [at, dict(at, name=SPINE, why="job", job="x")], trust)), (about + "%d min" % m if m else "under 1 min")
+                self.assertEqual((got["word"]["text"], got["lead"]["word"], got["lead"]["fig"], got["lead"]["state"]), ("Twilight, " + fig, "Twilight", fig, "twilight"), (state, k))
+                self.assertEqual((got["rows"][0]["word"], got["rows"][0]["state"]), ("Twilight, " + fig, "twilight"))
+                self.assertRegex(got["rows"][0]["clock"], r"^%s \d+:\d\d [AP]M$" % k)
+                self.assertEqual(self.js("document.querySelector('.dw .dm').getAttribute('class')"), "dm dm--twilight", "the strip's mark too: no arrow")
+                self.assertEqual(self.js("Array.from(document.querySelectorAll('.day__lead .day__bar > i:not(.is-day)'), (i) => i.classList.contains('is-flat')).every(Boolean)"), True, "its bar goes neither down nor up")
 
     def test_a_place_that_is_not_known(self):
         n = self.now
@@ -423,12 +448,12 @@ class Words(_Page):
 
     def test_the_trust(self):
         n = self.now
-        for t, say, bad, unsure in (("checked", "Checked, right to about 3 min", False, False), ("worked_out", "Worked out, right to about 8 min", False, False),
-                                    ("unchecked", "Not checked, up to 30 min off", False, True), ("doubtful", "LAMP went on twice in its daylight", True, True)):
+        for t, say, unsure in (("checked", "Checked, right to about 3 min", False), ("worked_out", "Worked out, right to about 8 min", False),
+                                    ("unchecked", "Not checked, up to 30 min off", True)):
             with self.subTest(t):
                 got, about = self.show("travel", block(n, [w9(n, "here"), voss(n)], t)), "about " if unsure else ""
-                self.assertEqual(got["trust"], {"text": say, "title": TRUST[t]["text"], "bad": bad})
-                self.assertEqual((got["unsure"], got["word"]["warn"], got["word"]["mark"]), (unsure, bad, not bad))
+                self.assertEqual(got["trust"], {"text": say, "title": TRUST[t]["text"]})
+                self.assertEqual((got["unsure"], got["word"]["mark"]), (unsure, True))
                 self.assertEqual((got["word"]["text"], got["lead"]["fig"], got["rows"][0]["word"]), ("Light, %s48 min left" % about, about + "48 min left", "Dark, light in %s12 min" % about))
                 self.assertEqual("sunset about " in got["lead"]["then"], unsure)
 
@@ -470,6 +495,9 @@ class Time(_Page):
             self.js("window.__day.go(%d)" % (n + m * MIN + 700))
             if m in (20, 40, 60):                                             # the service's block of that moment: other states, other halls
                 self.feed(later(b, n + m * MIN + 700))
+            if m == 35:
+                self.js("window.__day.go(%d)" % (n + m * MIN + 1700))         # the next second: the service is still there
+                self.assertFalse(self.js("document.body.classList.contains('is-offline')"), "the test's clock is not a lost service")
             got = self.js(READ)
             bars.add(self.js("document.querySelector('.day__bar').innerHTML"))
             self.assertEqual(self.js("(() => { const k = Array.from(document.querySelectorAll('.day .pbtn')); return [k.length, k.every((x, i) => x === window.__keep[i])]; })()"), [3, True], m)
@@ -632,13 +660,11 @@ class Nothing(_Page):
 
     def test_names_are_text(self):
         n = self.now
-        b = block(n, [dict(w9(n, "here"), name=HOSTILE, sub=HOSTILE), voss(n, HOSTILE)], hall=[(HOSTILE, HOSTILE, "sunset", 5)] * 4, body=HOSTILE, trust="doubtful")
+        b = block(n, [dict(w9(n, "here"), name=HOSTILE, sub=HOSTILE), voss(n, HOSTILE)], hall=[(HOSTILE, HOSTILE, "sunset", 5)] * 4, body=HOSTILE)
         b["trust"] = dict(b["trust"], text=HOSTILE)
         got = self.show("travel", b)
         self.assertEqual((got["lead"]["name"], got["halls"][0]["name"], got["overlap"]), (HOSTILE, HOSTILE, []))
-        self.js("document.querySelector('.day__all').click()")
         self.assertEqual(self.js("[document.querySelectorAll('.day img, #layer img, .si--loc img').length, window.__pwned === undefined]"), [0, True])
-        self.key("Escape")
 
 
 KEPT = {"travel": ["Flight", "Doors"], "now-foot": ["Vitals", "Surroundings"], "combat-foot": ["Vitals"], "mission-foot": ["Vitals"], "cargo-foot": ["Vitals"]}      # DESIGN section 4, one job
@@ -855,6 +881,7 @@ class Buttons(_Page):
         self.assertEqual(before["word"]["text"], "Light, 3 min left")
         at, edge = self.page.center(self.FIRST), "document.querySelector('.day__trust').getBoundingClientRect().right"
         stood = self.js(edge)
+        self.js("window.__day.gone = true")
         for s in (60, 63):                                                    # neither a state nor a keepalive: the page says so
             self.js("window.__day.go(%d)" % (n + s * 1000))
         got = self.js(READ)
@@ -865,123 +892,43 @@ class Buttons(_Page):
         self.js("window.__day.go(%d)" % (n + 2 * MIN + 1000))
         got = self.js(READ)
         self.assertEqual((got["word"]["text"], got["lead"]["fig"], self.js("window.__day.sent")), ("Light, 1 min left", "1 min left", []), "the words go on counting")
-        self.js("window.__day.stop()")
+        self.js("window.__day.gone = false; window.__day.stop()")
         self.assertTrue(self.page.wait("!document.body.classList.contains('is-offline')", 15))
         self.js("window.__trk.errs = []")
 
 
 @F.NEEDS_EDGE
 class Halls(_Page):
-    ALL, CLOSE = ".day__all", ".day__close"
-    FOCUS = "document.activeElement.className"
-    LAST = r"""(() => { const c = document.querySelector('#layer .day__cols').getBoundingClientRect(), r = Array.from(document.querySelectorAll('#layer .day__row')).pop().getBoundingClientRect(),
-      s = document.querySelector('#layer .day').getBoundingClientRect(), hh = document.querySelector('#layer .day__hh').getBoundingClientRect(), hd = document.querySelector('#layer .day__h').getBoundingClientRect(),
-      top = document.elementFromPoint(hh.x + 20, hh.y + hh.height / 2), l = document.getElementById('layer').getBoundingClientRect();
-      return { last: r.bottom <= c.bottom + 1 && r.bottom <= l.bottom, head: hd.top >= s.top && hh.top >= hd.bottom - 1 && hh.top < c.top + 2 && !!top.closest('.day__hh'), inside: s.bottom <= l.bottom + 1,
-               scrolls: document.querySelector('#layer .day__cols').scrollHeight > document.querySelector('#layer .day__cols').clientHeight + 1 }; })()"""
+    """"All halls" is the Daylight section on Nyx I with its guild halls chosen. The places are the test service's own."""
+    SECTION = r"""(() => { const t = (n) => (n ? n.textContent : null), c = document.querySelector(".ds__bar .seg:not(.ds__gf) input:checked");
+      return [t(document.querySelector(".ds__body")), c && t(c.parentNode), document.querySelectorAll(".ds__scroll .ds__row").length]; })()"""
 
-    def setUp(self):
-        super().setUp()
-        self.show("travel", block(self.now, [w9(self.now, "heading"), voss(self.now)]))
+    def section(self, why=None, body="nyx-i"):
+        self.js("window.__day.show('daylight', %s, {readouts: null})" % json.dumps({"view": "daylight", "start": {"body": body, "name": "x", "why": why}, "clocks": {}, "rows": []}))
+        self.assertTrue(self.page.wait("!!document.querySelector('.ds__ax')", 10))
+        return self.js(Halls.SECTION)
 
-    def tearDown(self):
-        self.js("(() => { const b = document.querySelector('#layer .day__close'); if (b) b.click(); })()")
-        super().tearDown()
+    def press(self, status=200):
+        self.js("window.__day.views = [[%d, { ok: %s }]]; window.__day.all = []" % (status, "true" if status == 200 else "false"))
+        # the page takes no second change until the last one is drawn
+        self.page.wait("(() => { const sent = () => window.__day.all.some((x) => x.startsWith('POST')); if (!sent()) document.querySelector('.day__all').click(); return sent(); })()", 5)
+        time.sleep(0.6)                                                 # the page's hold after a change it was told
+        self.assertEqual([x for x in self.js("window.__day.all") if x.startswith("POST")], ["POST /api/view"])
 
-    def open(self):
-        time.sleep(0.05)
-        self.page.click(self.ALL)
-        got = self.js(READ)["layer"]
-        self.assertEqual((got["kind"], got["label"], self.js(self.FOCUS + ".includes('day__close')")), ("halls", "Guild halls", True))
-        return got
-
-    def closed(self, back=True):
-        self.assertIsNone(self.js(READ)["layer"])
-        if back:
-            self.assertTrue(self.js(self.FOCUS + ".includes('day__all')"), "the focus is back on the button")
-
-    def test_all_25_opened_and_closed(self):
-        self.js("window.__day.all = []")
-        got = self.open()
-        self.assertEqual([r["name"] for r in got["rows"]], [h[0] for h in HALLS[:12]] + [HALLS[i][0] for i in (12, 13)] + [h[0] for h in HALLS[14:]])
-        self.assertEqual((got["rows"][0]["word"], got["rows"][24]["word"], got["rows"][0]["sub"]), ("Light, 66 min left", "Dark, light in 55 min", "Keystone Crest"))
-        self.assertEqual({r["h"] for r in got["rows"]} , {got["rows"][0]["h"]})
-        self.js("window.__day.go(%d)" % (self.now + 2 * MIN))
-        self.assertEqual(self.js(READ)["layer"]["rows"][0]["word"], "Light, 64 min left", "its texts tick")
-        self.js("window.__day.stop()")
-        self.page.click(self.CLOSE)
-        self.closed()
-        self.open()
-        self.key("Escape")
-        self.closed()
-        self.assertEqual([x for x in self.js("window.__day.all") if "catalog" in x or "POST" in x], [], "no catalog is loaded for it")
-
-    def test_escape_does_one_thing(self):
-        self.open()
-        self.frame("P-on")
-        self.js("document.getElementById('terminal').focus()")
-        self.key("Escape")
-        self.assertTrue(self.js(READ)["layer"], "the terminal's own key")
-        self.js("document.querySelector('#layer .day__close').focus(); document.getElementById('settings').showModal()")
-        self.key("Escape")
-        self.assertEqual((self.js("document.getElementById('settings').open"), bool(self.js(READ)["layer"])), (False, True), "the pop-up's")
-        self.page.click("#sw-more")
-        self.key("Escape")
-        self.assertEqual((self.js("document.getElementById('panel').hidden"), bool(self.js(READ)["layer"])), (True, True), "the desk panel's")
-        self.key("Escape")
-        self.closed()
-
-    def test_what_happens_under_it(self):
+    def test_the_button_opens_the_section_on_the_halls(self):
         n = self.now
-        self.open()
-        got = self.show("combat-foot", self.job())
-        self.assertEqual(got["layer"]["kind"], "halls", "another view under it leaves it open")
-        self.js("window.__day.picks = false")
-        self.assertEqual(self.feed()["layer"]["kind"], "halls", "it needs no picks")
-        self.js("window.__day.picks = true")
-        self.feed()
-        for gone in (None, block(n, [w9(n, "here")], halls=[])):
-            self.feed(self.job())
-            self.js("(() => { const b = document.querySelector('.day__all'); if (document.getElementById('layer').hidden) b.click(); })()")
-            self.assertTrue(self.js(READ)["layer"])
-            self.feed(gone)
-            self.closed(back=False)
-        self.feed(self.job())
-        self.assertIsNone(self.js(READ)["layer"], "it does not come back by itself")
-        self.open()
-        self.page.click("#sw-more")
-        self.js("Array.from(document.querySelectorAll('#panel button')).find((b) => /^(Ore table|Pick ores)$/.test(b.textContent)).click()")
-        self.assertEqual(self.js(READ)["layer"]["kind"], "table", "another table takes its place")
-        self.js("Array.from(document.querySelectorAll('#layer button')).find((b) => b.textContent === 'Back').click()")
-        self.assertIsNone(self.js(READ)["layer"])
+        for case, b in (("travel", block(n, [w9(n, "heading"), voss(n)])), ("combat-foot", self.job())):
+            self.show(case, b)
+            self.press()
+            self.assertIsNone(self.js(READ)["layer"], "no layer over the view")
+            self.assertEqual(self.section("job", "hurston"), ["Nyx I", "Guild halls25", 25], "whatever body the model would open on")
+        self.show("travel", b)
+        self.assertEqual(self.section("job", "hurston")[0], "Hurston", "once: the next opening is the usual one")
 
-    def test_the_wheel_brings_the_last_hall_with_the_terminal_shown(self):
-        n = self.now
-        for f, scrolls in (("P-on", True), ("L-on", True), ("L-off", None), ("P-off", False)):
-            with self.subTest(f):
-                self.frame(f)
-                self.feed(block(n, [w9(n, "heading"), voss(n)]))
-                self.js("document.querySelector('.day__all').click()")
-                at = self.js(self.LAST)
-                self.assertTrue(at["inside"] and at["head"], at)
-                if scrolls is not None:
-                    self.assertEqual(at["scrolls"], scrolls)
-                x, y = self.page.center("#layer .day__cols")
-                for _ in range(8):
-                    self.page.call("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": 400})
-                self.assertTrue(self.page.wait(self.LAST + ".last", 5), "the last hall is in sight")
-                self.assertTrue(self.js(self.LAST)["head"], "the head and the half hours are still there")
-                got = self.js(READ)
-                self.assertEqual((got["overlap"], got["small"] >= 18, [c for c in got["cutText"] if c not in ("day__s", "day__trust")]), ([], True, []))
-                y0 = self.js("document.querySelector('#layer .day__cols').scrollTop")
-                for trust in ("worked_out", "checked"):                      # a message, and one that draws it again
-                    self.feed(block(n, [w9(n, "heading"), voss(n)], trust))
-                    self.assertEqual(self.js("document.querySelector('#layer .day__cols').scrollTop"), y0, "the scroll place is kept")
-                self.assertTrue(self.js(self.FOCUS + ".includes('day__close')"))
-                self.key("Escape")
-        self.frame("L-off")
-        self.js("document.querySelector('.day__all').click()")
-        self.assertEqual(self.js("(() => { const x = Array.from(document.querySelectorAll('#layer .day__row'), (r) => Math.round(r.getBoundingClientRect().x)); return [new Set(x).size, Array.from(document.querySelectorAll('#layer .day__axis')).filter((a) => a.getClientRects().length).length]; })()"), [2, 2], "two columns, each with its half hours")
+    def test_a_refusal_is_forgotten(self):
+        self.show("travel", block(self.now, [w9(self.now, "heading")]))
+        self.press(503)
+        self.assertEqual(self.section("job", "hurston")[0], "Hurston")
 
 
 @unittest.skipUnless(os.environ.get("DAYLIGHT_CAPTURES"), "pictures only: DAYLIGHT_CAPTURES names their folder")
@@ -1001,7 +948,7 @@ class Captures(_Page):
             ("now-foot-nojobs", "now-foot", block(n, [w9(n, "here")]), full), ("now-foot-hall", "now-foot", block(n, [w9(n, "here", m=11)], ask=both), full), ("combat-foot-onejob", "combat-foot", block(n, one("combat")), full),
             ("combat-foot-herenoted", "combat-foot", block(n, [w9(n, "here", "dark", 5)] + two("combat")[1:], ask=noted), full), ("mission-foot-here", "mission-foot", block(n, two("mission")), full),
             ("mission-foot-onejob", "mission-foot", block(n, one("mission")), full), ("cargo-foot-here", "cargo-foot", block(n, two("cargo")), full), ("cargo-foot-onejob", "cargo-foot", block(n, one("cargo")), full),
-            ("combat-here", "combat", block(n, two("combat")), full), ("combat-foot-checked", "combat-foot", block(n, two("combat"), "checked", ask=both), full), ("combat-foot-doubtful", "combat-foot", block(n, two("combat"), "doubtful", ask=both), full),
+            ("combat-here", "combat", block(n, two("combat")), full), ("combat-foot-checked", "combat-foot", block(n, two("combat"), "checked", ask=both), full),
             ("combat-foot-near", "combat-foot", block(n, [w9(n, "here"), self.camp(SPINE, "2.4 km, Keern Region", "x", self.own("combat")), gen(n)]), full), ("combat-some", "combat-some", block(n, many("combat")), full), ("cargo-some", "cargo-some", block(n, many("cargo")), full), ("combat-many", "combat-many", block(n, many("combat")), full), ("mission-many", "mission-many", block(n, many("mission")), full), ("cargo-many", "cargo-many", block(n, many("cargo")), full)])
         lines = []
 
@@ -1016,16 +963,10 @@ class Captures(_Page):
                 self.show(case, b)
                 time.sleep(0.1)
                 take("%s%s_%s" % (tag, look, f))
-            self.show("travel", plans[0][2])
-            page.js("document.querySelector('.day__all').click()")
-            take("halls-all%s_%s" % (look, f))
-            page.js("(() => { const c = document.querySelector('#layer .day__cols'); c.scrollTop = c.scrollHeight; })()")
-            take("halls-all-end%s_%s" % (look, f))
-            page.js("document.querySelector('.day__close').click()")
         for f in ("P-off", "L-off"):
             self.frame(f)
             for tag, first, t in (("day", w9(n, "here"), "worked_out"), ("dusk", w9(n, "here", "dark", 6), "worked_out"), ("dark", w9(n, "here", "light", 31), "worked_out"), ("dawn", w9(n, "here", "sunrise", 4), "worked_out"),
-                                  ("unchecked", w9(n, "here"), "unchecked"), ("doubtful", w9(n, "here"), "doubtful"), ("unknown", unknown(W9, "Prosperous Mission", **why("here")), "worked_out"), ("last", w9(n, "here", m=0), "worked_out"),
+                                  ("unchecked", w9(n, "here"), "unchecked"), ("unknown", unknown(W9, "Prosperous Mission", **why("here")), "worked_out"), ("last", w9(n, "here", m=0), "worked_out"),
                                   ("long", dict(w9(n, "here"), name=LONG), "worked_out")):
                 page.js("window.__day.where = %s" % json.dumps(first["name"]))
                 self.show("now-foot", block(n, [first, voss(n)], t))

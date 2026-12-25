@@ -6557,7 +6557,7 @@ MODELS = {"now": now_view, "travel": travel_view, "mining": mining_view, "salvag
           "contracts": contracts_view, "crafting": crafting_view, "trade": trade_view,
           # stage EV: the status pages. Not in plan.VIEWS until their page stage, so no pick reaches them yet
           "ship": ship_status, "me": me_status, "game": game_status,
-          "daylight": daylight_view}      # plan T1144: not in plan.VIEWS either, until its page (stage C)
+          "daylight": daylight_view}      # plan T1144: picked by hand, no rule shows it
 
 
 def model(ctx, view, chosen=None):

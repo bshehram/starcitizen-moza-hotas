@@ -3214,16 +3214,16 @@ seated, beside a countdown, and with the fullest Now).
 
 ### The daylight clock on the page (plan T1108, stage P)
 
-`board.daylight` (`STATE.md`) says whether it is light on Nyx I where the user is, where they are heading and at their jobs. Three
-things draw it, all in `web/app.js` under "the daylight clock"; the look is DECISIONS PG-39, the drawing the git-ignored
-`data/design/daylight/`.
+`board.daylight` (`STATE.md`) says whether it is light where the user is, where they are heading and at their jobs: on Nyx I for the
+strip's word and the panel, on every other body for the word alone (`panel` false). All in `web/app.js` under "the daylight clock";
+the look is DECISIONS PG-39, the drawing the git-ignored `data/design/daylight/`. Every other place is the Daylight section's (next heading).
 
 - **When.** `dayHear(b)` reads each message once, before the strip, into `dayNow`, a clean copy (a part of a wrong type is left out). Null
   without a block, with a `turn_min` that is no turn, and outside the game (`RO_OFF_RULES`, as the ship band): then no word, no
-  panel, no room taken, the layer closed, and the page is the one without the key. A job on Nyx I held from Levski gives the panel
+  panel, no room taken, and the page is the one without the key. A job on Nyx I held from Levski gives the panel
   and no word (plan R1).
 - **The strip's word** (`dayWord`, `#s-day` in `.si__top`): on the label's line of the place cell, over the name, which does not move;
-  only when the first row is where the user is heading or stands. A doubtful clock has the triangle in the mark's place.
+  only when the first row is where the user is heading or stands.
 - **The panel** is a block `day` that `dayPut()` adds to the view's own (after `footHands`, before `freeBlocks`): Travel after `dest`; Now
   after the last of `top`, `health`, `here`, `mats`, `con`; Combat, Mission and Cargo before `ctl` or `hands`, else last. Travel and Now
   draw the rows as they come and three halls (`dayPick`: the first two not dark and the first dark one, in the service's order). A
@@ -3232,7 +3232,10 @@ things draw it, all in `web/app.js` under "the daylight clock"; the look is DECI
   other `job` rows; while a jump is under way, or no row holds the id, the rows as they come; with no row, no panel. A row is never
   known by its `place`: that is null for a spot with no name of its own ("Near Spinebreak Farm"), and two rows may have it so.
 - **Time.** `dayLight(place, now, turn)` is pure: each change comes next at `now + ((ms - now) mod turn)`, a whole turn later at its very ms,
-  and the first one says the state. So a page that slept, a clock that jumped and a lost service are right at the next tick. The
+  and the first one says the state. So a page that slept, a clock that jumped and a lost service are right at the next tick.
+  `dayGap()`: near a pole a place has sunrise and sunset alone (never fully dark) or light and dark alone (never fully light), and
+  dusk turns to dawn there with no change to say. So the words ("Twilight, 24 min", with the change that comes), the mark (a half
+  sun with no arrow) and the bar (a flat band, no slope) are one for both, in the panel, the strip, "Job site" and the section. The
   words are written each tick (`setText`: a changed length refits the view, as any live text), the bars and the half hours at a
   new minute or state only. No request comes of time.
 - **Time rebuilds nothing.** The block's data holds only what stands still (names, towns, jobs, how many halls, the trust, `ask`); the
@@ -3246,17 +3249,57 @@ things draw it, all in `web/app.js` under "the daylight clock"; the look is DECI
 - **The two buttons** (`dayAsk`): `POST /api/daylight` through `change()`; the page notes nothing itself, "Noted, 7:47 AM" comes with the next
   message. With the service gone (`body.is-offline`) they are hidden and their room stays. `refusal()` says a 503 whose `error` starts
   with "it could not be saved" in its own words (the other 503s are the log being caught up).
-- **"All halls"** is the tables' layer with the kind `"halls"` (`pkLayerRoot`, `dayHome`; it loads no catalog and needs no `picks` block): one line
-  a hall, built when it opens and again only when its head or the number of halls changes, its texts in `lives.layer`. In one column
-  the two halves are `display: contents`, so the first half's sticky head stays over the whole list; from 1500 px of `view` they are two
-  columns, each with its head. Opening puts the focus on Close, closing puts it back. Escape closes it, but not from inside the
-  terminal, nor over an open pop-up, nor at the press that closes the desk panel.
-- **Tests:** `tests/test_page_daylight.py` (32, about 130 s, Edge; run class by class on Dec 23), and the two of `Captures`, which run only with
+- **"All halls"** (`dayAll`; here, and in "Job site" always) picks the view "Daylight" and sets `ds.want`, so that its next opening is
+  Nyx I with "Guild halls" chosen, wherever the user is; a refusal forgets it. Until Dec 25 it was a layer of its own over the view.
+- **Tests:** `tests/test_page_daylight.py` (34, about 120 s, Edge), and the two of `Captures`, which run only with
   `DAYLIGHT_CAPTURES=<folder>`: the design's pictures by its names, the light look too, and `measured.jsonl` (45 s). On Dec 23
   every panel in them was within 1 px of the design's height in all four frames, with the same readings left on the page [seen].
   A click by the real pointer waits 0.8 s after a redraw (`MOVED_MS`), and a scene that is to show which readings *stay* is drawn
-  without the block first. On `main` and live since the afternoon of Dec 23. One real dawn was compared with the clock that day, before the page was live:
+  without the block first. The page's clock is the test's (`go`), minutes ahead of the last message: so each `go` sends the page a keepalive first
+  (`gone` holds it back). Without it a second tick in the same minute took the service for gone, and its banner hid the ship's band
+  over the panel, 97 px, in 2 of 60 runs; the page itself was right. On `main` and live since the afternoon of Dec 23. One real dawn was compared with the clock that day, before the page was live:
   it said sunrise 12:23 PM at two sites, and the user saw daybreak there at almost 12:23 [told]. No sunset yet.
+
+### The Daylight section (plan T1144, stage C)
+
+The view "daylight", by hand only (`VIEW_LIST` and `plan.VIEWS`, after Travel; no rule shows it): pick one of 27 planets and moons and
+see for each place on it light or dark, for how long, when it changes, the local time and the ground. In `web/app.js` under "the
+Daylight section" (`ds*`), `.ds` in the sheet; the look is DECISIONS PG-44, the drawing the git-ignored `data/design/daylight-section/`
+(its `list`; `halves` and `board` were not chosen).
+
+- **Data.** `GET /api/catalog/daylight` (`dsModel`), fetched when the view is first drawn, then kept. The view's model
+  (`daylight.view`, read by `vDaylight`) brings what moves: the body to open on, every body's clock (`shift_ms`, `trust`) and the
+  user's own rows. Time asks for nothing.
+- **One block that is never redrawn.** `vDaylight` gives `B("ds", "ds", null, dsBuild)`; a message and a second both go through its one
+  live writer, `dsTick()`. Each part (`frame`, `picker`, `head`, `own`, `bar`) has a key of what stands still in it (`dsKeyed`)
+  and is built again only when that differs; the lines are kept by `dsStill`. With another view shown nothing of it runs.
+- **What is picked is page state** (`ds`): the body, Nyx I's chip, the ground, the search, an opened region, how many rows. No request,
+  nothing saved, and no message changes it. The view opens on `start.body` when its `why` is not null, else on the last body
+  picked on this page, else on Nyx I.
+- **A place's light** is `dsLight()`: the four times of the body's day in the catalog and the clock's `shift_ms`, equal to `daylight.light` to
+  the ms (the test holds 440 of them against it). The mark, the words, the bar and the hours are the panel's functions. `dsLocal`:
+  the local time by the place's own sun, down to ten minutes. A search spans bodies with days of 109 to 386 minutes, so all its
+  bars are three hours, and `dsSpread` repeats a change on a shorter day.
+- **The order** (`dsRank`): in light first (dusk and dawn count): always light, then the ones that never get fully dark, then the most light
+  left; always twilight closes them; then the dark ones, the first to get light first. Among the halls that is the
+  service's own order (`daylight._order`). Worked out at a new minute, at a moved clock and at each choice, never while the pointer or
+  the keyboard's focus is in the list (`dsHeld`): nothing slides away under a click. The texts go on.
+- **Lines.** 30 a group, then "Show 30 more". The right column is 20 times the small type for every kind of line, so the bars and
+  the minutes stand in one column and nothing in it is cut. Under the name: the ground with its drawing (trees filled,
+  open ground in lines), the local time, then the quiet line, whose end is cut first: "scattered trees" (`t` 1: models that
+  stand there) or "trees can grow" (`t` 2: a climate where trees live), "mixed ground" (`m`), the job's title, the town. A ground
+  that is the whole body's is said once in the head ("Desert everywhere"), and one no place has reads "Ground ?" there.
+- **The chips.** Nyx I's four (regions, guild halls, hostile sites, all); then the grounds, where the list has two or more. "No trees"
+  keeps the places with a known ground that is neither Forest nor Savanna and has no `t`.
+- **What gives way:** only the list scrolls. In a region under 900 px tall (the terminal shown) go the notes under the bodies, the sentence about
+  the day and the own rows after the first ("+1 more"). From 1500 px of width the bodies and the own rows (four at most) stand
+  left of the list, 880 px wide.
+- **Cost** [seen, Dec 25, Edge headless on this PC, layout included]: a new order of Nyx I's 635 places with 60 lines drawn, once a minute, 31 ms (40
+  at most); a second's tick with 60 lines, 0.7 ms (1.4 at most). A place's line is 66 px upright, a region's 71.
+- **Tests:** `tests/test_page_section_daylight.py` (26, about 65 s, Edge, by class: `Opens`, `Light`, `Order`, `Picks`, `Words`, `States`, `Room`):
+  an invented catalog of four bodies, the real places where it says so. `DAYSECTION_CAPTURES=<folder>` takes the design's scenes
+  by their names (`DAYSECTION_ONLY="nyx halls"` some of them), the light look, `measured.jsonl` and the cost. Built and
+  tested; not yet used in play.
 
 ### The guild jobs on the page (plan T1127, stage P)
 
@@ -3299,7 +3342,7 @@ Nyx I"; the look is DECISIONS PG-40 (way B, one panel "Job site", the user's pic
   `ATargetNeverMade` in `tests/test_page_guild.py`.
 - **A site rated red** has the rule and the table's `drop` alone: the service sends that for the plan and no note, so the page knows
   nothing of it. The rule there is the step's `red` where it has one. **The first site** is the one the view's large line names, by the service too (`job_sites`), unless one is reached.
-- **Tests:** `tests/test_page_guild.py` (52, Edge, each class under 30 s): every scene's message is made by the real parser, state and
+- **Tests:** `tests/test_page_guild.py` (47 and two of pictures, Edge, each class under 30 s): every scene's message is made by the real parser, state and
   board from invented lines, stage S's samples and the real table. `GUILD_CAPTURES=<folder>` writes the design's pictures by its names,
   the light look too. The design's state f (a site not known yet) has no message: the service leaves such a job out. **Not seen on the
   side monitor, nor in play.**

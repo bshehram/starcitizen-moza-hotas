@@ -337,7 +337,7 @@ same on every PC, whatever hardware and bindings you fly with: on other hardware
 settings pop-up leaves them off those views, and their other blocks get the room.
 
 You can always pick a view by hand ([The desk panel](#the-desk-panel-and-hand-picks)), and one
-view, **Crafting**, is never chosen by a rule, nor are the three status pages, **Ship**, **Me** and **Game**:
+view, **Crafting**, is never chosen by a rule, nor are **Daylight** and the three status pages, **Ship**, **Me** and **Game**:
 you pick them yourself. Each view
 fits itself to its window: when room runs out it drops its least important blocks first, and a list
 it shortens says how many rows it left out ("+ 3 more"). Only a very small window makes a view
@@ -360,6 +360,21 @@ your plan's run legs.
 <a href="screenshots/view-travel-portrait.png"><img src="screenshots/view-travel-portrait.png" width="360" alt="The Travel view"></a>
 
 *From a real session with an example plan.*
+
+**Daylight**, by hand only: where it is light. Pick one of 27 planets and moons in Nyx, Stanton and Pyro, and every known place
+on it says whether it is light or dark there, for how many minutes, at what time that changes, the local time by its sun, and what
+kind of ground it stands on, where the game's files say so (desert, forest, snow and so on), with a word about trees. The places in light come first, the ones with the most
+light left at the top, then the dark ones, the first to get light at the top. The bar beside each place is one day there from now
+on: high is light, a slope is dusk or dawn, the line at the foot is dark. Your own places, where you are, where you are heading and your
+job sites, stand over the list. On Nyx I you choose between its eight regions (press one for its places), the guild halls,
+the hostile sites and all of them; elsewhere the list holds every place. **No trees** keeps only open ground, and the search
+field finds a place or a town on any of the bodies.
+
+The times are worked out from the game's own files and are not shown by the game, so they can be a few minutes off. The line beside the
+planet's name says how far to trust them: "Not checked" is a planet nobody has compared with the sky yet, up to 30 minutes off. When
+the sun rises or sets where you stand, buttons such as **Sun is up** set that planet's clock right. In play the same light is said
+over the place's name at the top of the page, and on Nyx I in a **Daylight** panel in Travel, Now and the views of a job, whose button
+**All halls** opens this view on the guild halls. They are new in December 2026.
 
 **Mining**, at a mining spot or in a mining ship: your plan's targets, or your picked ores as cards
 with their best spots and MODULES line (*Without a plan*, above), and the scan readings the

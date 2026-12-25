@@ -4240,11 +4240,12 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
   .blk--free + .blk--free { margin-top: calc(var(--s-4) - var(--s-5)); }
 }
 
-/* ---- the daylight clock (plan T1108 stage P; dayPut, dayWord and dayHome in app.js; DECISIONS PG-39) ---- */
+/* ---- the daylight clock (plan T1108 stage P; dayPut and dayWord in app.js; DECISIONS PG-39) ---- */
 /* The mark: light is a lit lamp, dark an unlit one. Four shapes, so that color is never the only sign: a filled sun; a half
-   sun with an arrow down; a crescent, outline only; a half sun with an arrow up. Not known: a dashed ring. Never amber */
+   sun with an arrow down; a crescent, outline only; a half sun with an arrow up; with no arrow, twilight that goes to neither. Not known: a
+   dashed ring. Never amber */
 .dm { flex: none; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: square; stroke-linejoin: round; }
-.dm--day, .dm--dusk, .dm--dawn { color: var(--c-accent); }
+.dm--day, .dm--dusk, .dm--dawn, .dm--twilight { color: var(--c-accent); }
 .dm__f { fill: currentColor; }
 .dm--dark, .dm--q { color: var(--c-text-3); }
 .dm--q circle { stroke-dasharray: 3.2 3.2; }
@@ -4256,7 +4257,6 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .dw { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; font: 600 var(--t-m)/24px var(--f-ui); font-stretch: var(--w-semi);
       font-variant-numeric: tabular-nums; color: var(--c-text); white-space: nowrap; }
 .dw .dm { font-size: 22px; }
-.dw .i { flex: none; font-size: 20px; color: var(--c-warn); stroke-width: 2.2; stroke-linejoin: round; }
 .dw__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dw--dark, .dw--q { color: var(--c-text-2); }
 
@@ -4271,8 +4271,6 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .day__h > .cap, .day__h > .pbtn { flex: none; white-space: nowrap; }
 .day__trust { display: flex; align-items: center; gap: var(--s-2); margin-left: auto; min-width: 0; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
 .day__trust > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.day__trust--bad { color: var(--c-warn); font-weight: 600; }
-.day__trust .i { flex: none; font-size: 20px; stroke-width: 2.2; stroke-linejoin: round; }
 .day__ask { display: flex; align-items: center; gap: var(--s-2); flex: none; }
 .day__ask .pbtn { white-space: nowrap; }
 .day__here { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
@@ -4334,6 +4332,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
                 background: repeating-linear-gradient(90deg, var(--c-accent) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
 .day__bar > .is-dusk { background: var(--c-accent-dim); clip-path: polygon(0 0, 100% 100%, 0 100%); }
 .day__bar > .is-dawn { background: var(--c-accent-dim); clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.day__bar > :is(.is-dusk, .is-dawn).is-flat { clip-path: polygon(0 55%, 100% 55%, 100% 100%, 0 100%); }      /* never fully dark, or never light: neither up nor down */
 .day__bar::before { content: ""; position: absolute; left: -2px; top: -3px; bottom: -5px; width: 2px; background: var(--c-text); }      /* now */
 .day__bar--q { border-bottom-style: dashed; }
 .day__bar--q::before { display: none; }
@@ -4351,24 +4350,128 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
   .day__cols--two > .day__halls > .day__hh { margin-top: 0; border-top: 0; min-height: var(--t-3xl); }
 }
 
-/* All the halls (the tables' layer, kind "halls"): one line a hall, 48 px. All 25 stand in portrait with the terminal hidden;
-   anywhere shorter the list scrolls under the head and the half hours. A sticky head stays only within its parent, so in one
-   column the two halves are no boxes of their own and the second one's head is not drawn */
-.dayall { flex: 1 1 auto; min-height: 0; height: 100%; }
-.dayall > .day { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
-.dayall .day__h { flex: none; }
-.dayall .day__cols { display: block; flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--c-line-2) transparent; }
-.dayall .day__halls { display: contents; }
-.dayall .day__halls > .day__hh { position: sticky; top: 0; z-index: 1; margin-top: 0; border-top: 0; background: var(--c-pane); }
-.dayall .day__hh--second { display: none; }
-.dayall .day__row { padding: 3px 0; }
-.dayall .day__bar { height: 12px; margin-top: 4px; }
-.dayall .day__line { grid-column: 2; display: flex; gap: var(--s-2); min-width: 0; align-items: baseline; }
-.dayall .day__line .day__s { flex: 1 1 0; }
+/* ---- The Daylight section (plan T1144, stage C; `ds` in app.js; DECISIONS PG-44) -------------------------------------------
+   Upright: the bodies to pick from, then one pane with the body's head, the user's own rows, the chips and the list. Wide:
+   the first three left of the list. The list alone scrolls.
+   Two clocks, two places: the local time belongs to the place and stands under its name, the PC's time belongs to the change
+   and stands over its bar. They are never beside each other, and each has its word. */
+.v.v--daylight { height: 100%; min-height: 0; }
+.v--daylight > .ds { flex: 1 1 0; }
+.ds { --ds-r: calc(20 * var(--t-s)); display: flex; flex-direction: column; gap: var(--s-3); min-height: 0; min-width: 0; font-variant-numeric: tabular-nums; }
+/* the right column has one width for every row, own rows and an opened region's too: every bar stands under the last one's, the
+   hours over the list hold for all, and no count is cut. It holds "Getting light, about 203 min" beside "sunrise 10:15 PM" */
+.ds__side { display: contents; }
+.ds__main { --fill: var(--c-pane); display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; min-width: 0; padding: var(--s-2) var(--s-5) var(--s-2); }
+
+/* the bodies: a line a system (Stanton two), a planet before its moons, a hair line between families */
+.dsp { --fill: var(--c-pane); flex: none; display: grid; gap: 2px; padding: var(--s-1) var(--s-5) var(--s-2); }
+.dsp__sys { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: start; column-gap: var(--s-2); }
+.dsp__sys > .cap { line-height: 42px; }
+.dsp__sys--first { grid-template-columns: 96px minmax(0, 1fr) 380px; align-items: center; }
+.dsp__sys--first .dsp__fams { align-items: center; }
+.dsp__fams { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); min-width: 0; }
+.dsp__fam { display: flex; }
+.dsp__fam + .dsp__fam { padding-left: var(--s-3); background: linear-gradient(var(--c-line-2), var(--c-line-2)) no-repeat 0 50% / 1px 24px; }
+.dsp__b { min-height: 42px; margin: 0; padding: 0 10px; border: 0; border-radius: 0; background: none; color: var(--c-text-2); cursor: pointer; white-space: nowrap;
+          font: 400 var(--t-s)/1 var(--f-ui); font-stretch: var(--w-semi); }
+.dsp__b--planet { color: var(--c-text); font-weight: 600; }
+.dsp__b:hover { color: var(--c-text); box-shadow: inset 0 -1px 0 var(--c-br); }
+.dsp__b i { font-style: normal; font-weight: 400; color: var(--c-accent); }
+.dsp__b.is-on { color: var(--c-text); font-weight: 600; background: var(--c-bg); box-shadow: inset 0 0 0 1px var(--c-line-2), inset 0 -3px 0 var(--c-accent); cursor: default; }
+.dsp__note { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-cond); line-height: 1.2; }
+.dsp > .dsp__note { padding-left: 114px; }
+.dsp__sys .dsp__note { padding-left: var(--s-3); }
+.ds .dsp__find { flex: none; width: 100%; height: 44px; min-width: 0; padding: 0 var(--s-3); }
+:is(.dsp__b, .ds__open):focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+
+/* the body picked: its name, the clock's trust in full, and in the same 44 px the two buttons */
+.ds__h { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s-5); align-items: center; padding-bottom: var(--s-2); }
+.ds__body { font: 600 var(--t-2xl)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .01em; white-space: nowrap; }
+.ds__t { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-4); min-height: 44px; min-width: 0; }
+.ds__trust { display: flex; align-items: center; gap: var(--s-2); min-width: 0; color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.ds__trust .i { flex: none; font-size: 22px; stroke-width: 2.2; color: var(--c-text-3); }
+.ds__trust--checked .i { color: var(--c-ok); }
+.ds__say { grid-column: 1 / -1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--s-4); color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.25; }
+.ds__whole { flex: none; color: var(--c-text); }
+
+/* the chips, the ground's under them, or what a search found */
+.ds__bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); padding: var(--s-2) 0 2px; }
+.ds__bar .seg { flex-wrap: wrap; row-gap: var(--s-1); }
+.ds__bar .seg__b { flex: 0 0 auto; height: auto; min-height: 44px; padding: 0 var(--s-4); gap: var(--s-2); letter-spacing: .06em; }
+.ds__bar .seg__b small { color: var(--c-text-3); font-size: var(--t-s); font-weight: 400; letter-spacing: 0; }
+.ds__gf .seg__b { padding: 0 11px; letter-spacing: .02em; text-transform: none; font-weight: 500; }
+.ds__found { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.ds__found b { color: var(--c-text); font-weight: 600; }
+.ds__none { padding: var(--s-5) 0; color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+
+/* a line: the place on the left, its light on the right. Both boxes of lines keep the scroll bar's room, drawn or not */
+.ds__own, .ds__scroll { overflow-x: hidden; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--c-line-2) transparent; }
+.ds__own { flex: none; overflow-y: hidden; border-top: var(--hair-2); border-bottom: var(--hair-2); }
+.ds__scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+.ds__list { position: relative; }
+.ds__row { display: grid; grid-template-columns: minmax(0, 1fr) var(--ds-r); column-gap: var(--s-4); min-width: 0; padding: 4px 0 6px; border-top: var(--hair); }
+.ds__row .day__at { align-items: center; }
+.ds__row .day__at > .dm { width: 1.25em; height: 1.25em; }
+.ds__nl { grid-column: 2; display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }
+.ds__nl > .day__n { flex: 0 1 auto; }
+.ds__tag { flex: none; color: var(--c-accent); font: 500 var(--t-s)/1 var(--f-ui); font-stretch: var(--w-semi); }
+.ds__row .day__v { font-size: var(--t-s); line-height: calc(1.12 * var(--t-l)); }
+.ds__row .day__word b { font-size: var(--t-l); line-height: 1; }
+.ds__row .day__bar { height: 14px; margin-top: 5px; }
+.ds__row--big .day__n { font-size: var(--t-l); font-weight: 600; line-height: 1.1; }
+.ds__row--big .day__bar { height: 20px; }
+.ds .is-unsure .day__word b { color: var(--c-text-2); }      /* the clock is not sure: "about", and a step down in color */
+/* under the name, in columns that can be read down the list: the ground, the local time, then the quiet line, whose town is cut first */
+.ds__u { grid-column: 2; min-width: 0; color: var(--c-text-2); font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); white-space: nowrap; }
+.ds__u { display: grid; grid-template-columns: 6.3em 5.4em minmax(0, 1fr); align-items: center; }
+.ds__u--nog { grid-template-columns: 5.4em minmax(0, 1fr); }
+.day__at > .ds__town { grid-column: 2; font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); white-space: nowrap; }
+.ds__g { display: inline-flex; align-items: center; gap: 6px; color: var(--c-text); }
+.ds__g > span { align-self: baseline; }      /* the word gives the base line, not its drawing */
+.ds__g.is-q { color: var(--c-text-3); }
+.ds__gi { flex: none; width: 1.1em; height: 1.1em; fill: none; stroke: var(--c-text-2); stroke-width: 1.9; stroke-linecap: square; stroke-linejoin: round; }
+.ds__gi--trees { fill: var(--c-text); stroke: var(--c-text); }
+.ds__loc { color: var(--c-text-3); }
+.ds__loc b { font-weight: 500; color: var(--c-text); }
+.ds__town { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--c-text-3); }
+.ds__tr { color: var(--c-text-2); }
+.ds__open { justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--c-text-3); cursor: pointer; white-space: pre;
+            font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
+.ds__open .i { flex: none; font-size: 20px; }
+.ds__open .is-up { transform: rotate(180deg); }
+.ds__row--region { cursor: pointer; }
+.ds__row--region:hover .ds__open { color: var(--c-text); }
+
+/* the hours stay at the top, the group's head under them, an opened region's line under that for as long as its places last */
+.ds__ax { position: sticky; top: 0; z-index: 4; height: 30px; padding-left: calc(100% - var(--ds-r)); background: var(--c-pane); }
+.ds__ax .day__axis { margin-top: 0; }
+.ds__hh { position: sticky; top: 30px; z-index: 3; display: grid; align-items: center; height: 34px; background: var(--c-pane); }
+.ds__hh .cap { display: flex; align-items: baseline; gap: var(--s-3); color: var(--c-text); }
+.ds__hh + .ds__row, .ds__hh + .ds__grp > .ds__row:first-child { border-top-color: var(--c-line-2); }
+.ds__own > .ds__row:first-child { border-top: 0; }
+.ds__grp > .is-open { position: sticky; top: 64px; z-index: 2; background: var(--c-pane); }
+.ds__kids { padding-left: var(--s-5); border-left: 2px solid var(--c-accent-dim); margin-bottom: var(--s-3); }
+.ds__more { margin: var(--s-3) 0; }
+
+/* no places yet, or none to be had: the user's own rows alone */
+.ds--bare > .ds__main { gap: var(--s-4); }
+
+/* wide (landscape, the terminal hidden) */
+.ds__plus { display: none; padding: 2px 0; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
 @container view (min-width: 1500px) {
-  .dayall .day__cols { display: grid; }
-  .dayall .day__halls { display: block; min-width: 0; }
-  .dayall .day__hh--second { display: grid; }
+  .ds:not(.ds--bare) { display: grid; grid-template-columns: 880px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); column-gap: var(--s-5); }
+  .ds__side { display: flex; flex-direction: column; gap: var(--s-4); min-height: 0; }
+  .dsp__sys--first { grid-template-columns: 96px minmax(0, 1fr) 330px; }      /* the first system's note beside its body, "heading to" too */
+  .ds__about { --fill: var(--c-pane); padding: var(--s-3) var(--s-5) var(--s-4); }
+  .ds__main { padding-top: var(--s-1); padding-bottom: var(--s-1); }      /* so that Nyx I's eight regions stand */
+  .dsp__fam + .dsp__fam { padding-left: 0; background: none; }      /* Pyro on one line */
+  .ds__own > .ds__row:nth-child(n + 5) { display: none; }
+  .ds__plus--wide { display: block; }
+}
+/* short (the terminal shown): the notes under the bodies, the sentence about the day, the own rows after the first */
+@container view (max-height: 900px) and (max-width: 1499px) {
+  .dsp__note, .ds__day, .ds__own > .ds__row:nth-child(n + 2) { display: none; }
+  .ds__plus--short { display: block; }
 }
 
 /* ---- The guild jobs on Nyx I (plan T1127, stage P; app.js, "the guild jobs") ------------------------------------------------

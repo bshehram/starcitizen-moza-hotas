@@ -272,11 +272,11 @@ class ThePanel(_Guild):
         m["daylight"] = None                                          # no daylight block: the light is the guild's own (T1149); its halls go
         self.js("window.__day.stop()")
         p = self.put(m)["panel"]
-        self.assertEqual((p["light"][:2], p["trust"], p["buttons"]), (got[:2], said(m["guild"]), ["Guild jobs"]))
+        self.assertEqual((p["light"][:2], p["trust"], p["buttons"]), (got[:2], said(m["guild"]), ["Guild jobs", "All halls"]))
         for clock in (None, {"key": "nyx-i", "turn_min": "148.8"}):   # an older service, or no clock: the rest stands
             m["guild"]["daylight"] = clock
             p = self.put(m)["panel"]
-            self.assertEqual((p["light"], p["trust"], p["buttons"], p["big"], p["name"]), (["q", "Light", "?"], None, ["Guild jobs"], GO, "Biter's Quarters"))
+            self.assertEqual((p["light"], p["trust"], p["buttons"], p["big"], p["name"]), (["q", "Light", "?"], None, ["Guild jobs", "All halls"], GO, "Biter's Quarters"))
 
     def test_the_light_is_the_sites_own_from_another_planet(self):
         """T1149: a job on Nyx I while the user stands on Yela, whose day is 109.2 minutes, not 148.8: the sites' light by their own
@@ -296,11 +296,15 @@ class ThePanel(_Guild):
                 self.assertEqual((p["light"][0], int(p["light"][2])), (want[0][0], left[0]))
                 self.assertEqual([(r[3].split(",")[0], int(re.search(r"(\d+) min", r[3]).group(1))) for r in p["rows"]],
                                  [({"day": "Light", "dusk": "Getting dark", "dark": "Dark", "dawn": "Getting light"}[want[1][0]], left[1])])
-                self.assertEqual((p["trust"], p["buttons"]), (said(m["guild"]), ["Guild jobs"]))
+                self.assertEqual((p["trust"], p["buttons"]), (said(m["guild"]), ["Guild jobs", "All halls"]))
         self.js("window.__day.stop()")
         del m["guild"]["daylight"]                                    # with no clock of its own never by another planet's
         p = self.put(m)["panel"]
-        self.assertEqual((p["light"], p["rows"][0][3], p["trust"], p["buttons"]), (["q", "Light", "?"], "Light ?", None, ["Guild jobs"]))
+        self.assertEqual((p["light"], p["rows"][0][3], p["trust"], p["buttons"]), (["q", "Light", "?"], "Light ?", None, ["Guild jobs", "All halls"]))
+        self.js("window.__day.views = [[200, { ok: true }]]; window.__day.all = []; document.querySelector('.gj .day__all').click()")
+        time.sleep(0.6)
+        self.assertIn("POST /api/view", self.js("window.__day.all"), "the halls from another planet")
+        self.assertEqual(D.Halls.section(self, "here", "hurston"), ["Nyx I", "Guild halls25", 25])
         m = self.make("c-two")                                        # on Nyx I: the buttons are of the same planet
         m["daylight"]["ask"] = D.ask("sunset")
         self.assertEqual(self.put(m)["panel"]["buttons"], ["Guild jobs", "All halls", "Sun is down"])

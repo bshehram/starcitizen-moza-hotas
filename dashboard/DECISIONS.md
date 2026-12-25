@@ -42,7 +42,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-43
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-44
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-23 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
@@ -1740,7 +1740,7 @@ halls in a job's view (neither Vitals nor Surroundings had room). *Ours, open to
 - in a job's view the large row is that job's site, and the place the user stands at is not said again (the strip has it);
 - a job's view with no contract has the three halls, as Travel has: Combat came up by itself on arrival and the halls were gone (the user, Dec 23, about 3:01 PM: "i liked it
   showing the daylight times in all the other places too and then it just compressed" **[told]**). "No halls" is for a job; Vitals still goes first;
-- the ground stands beside the town ("Liar's Ford · Desert"), in the panel, All halls and the job site's panel, by the game's word for each place, one word for all of a region:
+- the ground stands beside the town ("Liar's Ford · Desert"), in the panel, All halls (since PG-44 the Daylight section) and the job site's panel, by the game's word for each place, one word for all of a region:
   the user lost the M80 at Stomper's Mine, a forest site ("the turrets can shoot me throiugh trees but i cant shoot them through trees", Dec 23, 4:14 PM **[told]**);
 - a hall counts as "in light" in dusk and dawn too, until it is dark;
 - a checked clock says "Checked, right to about 3 min"; the service's whole sentence is the text's title (it is too long beside
@@ -1798,6 +1798,26 @@ forest, else harder. The names are the short guide's (SC Guide, "Mercenary Guild
 stands in a site's note where it had room, worked out from walls and houses, not from hills and trees. *Gone:* PG-42's ground rating, its card, "Ursa" and "M80" beside a job's name, the fixed line in the clock's place and
 `flying`: the turrets' clock runs as before T1141. The way on the ground is in SC Guide alone. *The page:* the names stand as one text in the size of the highlights, not in two columns, so that the four jobs of the best hall show whole in portrait; the
 large "On the ground" stands on two lines, as tall as the one word; in the highlights the jobs to leave, then the turrets' cards give way in a small frame (the terminal open). *Ours, open to change:* the words and the reasons.
+
+**PG-44. A Daylight section: pick a planet or a moon, see where it is light (Dec 24 and 25; plan T1144).** *Why:* "add a daylight or time zone page/section liek we have for everything else in SC
+DASHBOARD and so i can select a planet and see what places to go to and what current time/daylgiht/dark it is there" (the user, Dec 24) **[told]**, and the ground of each place with it, for turrets shoot through trees (PG-39).
+*The user's pick, from pictures, Dec 24:* **layout A, one list**: the bodies on top, the user's own places, then the places in light and the dark ones, every minute and time in a column. It costs the smallest
+figures of the three. *Turned down:* B, light and dark side by side (the most places at once; no hours over the bars, and an opened region does not open in its place), and C, the day board, whose bar is
+the line (larger minutes, and the shape says it first; the times stand in no column). *Different from the picture, after a look at all 43 of A's:*
+- one right column of a fixed width for every line, so that no minute is cut ("light in about 21 ..." in the picture); only the figure is large, "Dark, light in" and "about" are small;
+- the figure is a step larger on places too, as large as on regions;
+- 30 lines a group and "Show 30 more" (60 in all in the picture, which hid the dark places behind the light ones), and the counts are of all, not of the drawn;
+- in landscape the left column is 880 px and the search field 330, so that Stanton takes two lines and the note about Levski stands beside Nyx I.
+
+*"All halls" opens the section* on Nyx I with the guild halls chosen; the layer of its own is gone. *The ground's words* are the game's, one word a place; trees are drawn filled, open ground in lines, and **"No trees"** is one chip, because trees are what
+the user picks by. "Scattered trees" (models that stand there) and "trees can grow" (a climate where trees live) are two claims, never one for the other. *Mended on Dec 25, from the first pictures with the real places:*
+- a place that never gets fully dark said "Getting dark, about 24 min" beside its sunrise. It says "Twilight, about 24 min", before and after the middle of the night, with a half sun without an arrow and a flat band in the bar; the panel, the strip and "Job site" too;
+- the places that are always light come first, then the ones that never get fully dark, then by the light left; the two were mixed by name. Always twilight (three places) closes the group;
+- the search field says "A place or town, anywhere", for "any body" reads as anybody.
+
+*Ours, open to change:* these words; "Local time goes by its sun, highest at noon."; "its place is not known" for a camp with no place; the order that waits while the pointer is in the list, and not for the focus a click left; a press inside the list that
+opens in the order it stands in. The frame keeps its height while the places are read or could not be. *Cut:* only the town, a long job's title and one very long name, whole in their titles. *Gone with this plan:* a press of LAMP no longer counts as "it is dark" ("me pressing lamp was just messing around", the user, Dec 24
+**[told]**), and with it the clock's state "doubtful". How it is built: `CLAUDE.md`, "The Daylight section".
 
 ## 6. Settings: color, light look, layout
 
