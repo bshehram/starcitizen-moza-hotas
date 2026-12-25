@@ -13,7 +13,7 @@
   <options type="joystick" instance="2" Product="MOZA MTQ Throttle Panel  {1101346E-0000-0000-0000-504944564944}">
     <flight_view_pitch invert="1"/>  <!-- Inverts camera-look PITCH (MTQ Left Module mini-stick Y axis / v_view_pitch). If pitch does NOT flip after a profile reload this element name is wrong - fall back to inverting js2_y in MOZA Pithouse (nothing else uses that axis). -->
   </options>
-  <options type="gamepad" instance="1" Product="Controller (Gamepad)"/>  <!-- the Xbox controller, as the game's own saved profile names it (seen 2026-12-14); no options set. Its two custom blocks: the hand-held tractor beam's (tractor_beam map, reference/ISSUES.md item 39) and the hand mining tool's (player and mining maps, item 44) -->
+  <options type="gamepad" instance="1" Product="Controller (Gamepad)"/>  <!-- the Xbox controller, as the game's own saved profile names it (seen 2026-12-14); no options set. Its two custom blocks: the hand-held tractor beam's (tractor_beam map, reference/ISSUES.md item 39) and the hand mining tool's (player map, item 44) -->
 
   <modifiers />
 
@@ -613,15 +613,10 @@
   <!-- ================================================================ -->
   <!-- XBOX CONTROLLER, ON FOOT - THE HAND MINING TOOL (OreBit)         -->
   <!-- ================================================================ -->
-  <!-- The controller's second custom block (Dec 24, 2026, the user's word; reference/ISSUES.md item 44), written, not loaded. The mining tool has two beams: Fire (Mine) = attack1 and Fire (Gather) = attackSecondary [game: its control hints]. In stock both sit on RT; on the mouse they are the left and right button. RT keeps attack1 (stock, so no line here). -->
+  <!-- The controller's second custom block (Dec 24, 2026, the user's word; reference/ISSUES.md item 44), loaded the same evening. The mining tool has two beams: Fire (Mine) = attack1 and Fire (Gather) = attackSecondary [game: its control hints]. In stock both sit on RT; on the mouse they are the left and right button. RT keeps attack1 (stock, so no line here). The laser power (weapon_change_mining_throttle) stays on Left Alt + mouse wheel: the game refused a controller line for it, as it has no gamepad slot in the game's file. -->
   <actionmap name="player">
     <action name="attackSecondary">
       <rebind input="gp1_triggerl_btn"/>  <!-- Xbox controller, on foot: LT - Tool - Secondary Fire: the mining tool's gather beam (stock RT, shared with the mining beam). LT is also aim / scan (zoom) in stock, as the right mouse button is both. The action is every hand tool's second function, so these move from RT to LT with it: repair on the salvage tool, aim at self on the medical tools, detach on the tractor beam [game]. No mode named: stock is all. Item 44 -->
-    </action>
-  </actionmap>
-  <actionmap name="mining">
-    <action name="weapon_change_mining_throttle">
-      <rebind input="gp1_shoulderl+thumbry"/>  <!-- Xbox controller, on foot: LB + right stick up / down - the hand mining tool's laser power (stock Left Alt + mouse wheel). TRIAL: the game's file gives this action no gamepad slot, and it refused such an action once (tractor_beam_rotate_y, item 39), so it may drop this line. In zero-g the same move also strafes up / down. Item 44 -->
     </action>
   </actionmap>
 

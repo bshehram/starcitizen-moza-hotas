@@ -844,6 +844,11 @@ STATUS = [
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."}]},
     {'Control': 'js1 15', 'Part': 'salvage', 'Status': 'unverified', 'Quote': [
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."}]},
+    {'Control': 'js1 16', 'Part': None, 'Status': 'flown', 'When': '2026-12-24', 'Quote': [
+        {'In': '§4 Weapons', 'Text': ("The gimbal toggle's press mode is confirmed in a ship both ways by the dashboard's recording of 2026-12-24 "
+                                      "(locked at 6:49 PM and unlocked at 6:51 PM, each less than a second after the press).")},
+        {'In': 'reference/ISSUES.md item 43', 'Text': ("The gimbal toggle is confirmed in a ship both ways by the dashboard's recording of that "
+                                                       "session, in the M80.")}]},
     {'Control': 'js1 16', 'Part': 'salvage', 'Status': 'unverified', 'Quote': [
         {'In': '§4 Salvage', 'Text': ('Salvage bank on the MHG right hat (since 2026-11-26): ↑ focus all · ← / → focus '
                                      'left / right · ↓ flip the beam axis · press = gimbal reset, with fire left / right '
