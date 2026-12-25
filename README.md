@@ -117,8 +117,9 @@ Product GUIDs as written in the profile:
 > The Xbox controller runs on the game's stock layout, with one exception, a trial since
 > December 14: a small block of controller bindings for the hand-held tractor beam (the MaxLift,
 > the multi-tool's tractor head), in the same tractor-beam map of `MOZA.xml`, and since
-> December 15 Interaction Mode moved from RB to Y, so that RB carries the beam's push alone. It
-> is the only custom part of the controller.
+> December 15 Interaction Mode moved from RB to Y, so that RB carries the beam's push alone. Since
+> December 24 there is a second small block, for the hand mining tool: the gather beam on LT and,
+> as a trial, the laser power on LB + right stick (written, not loaded yet).
 
 > **⚠ Device-instance fragility.** `js1`/`js2` are assigned by the order the game enumerates USB
 > devices. If Windows re-enumerates them (port change, hub, reconnect order) the two sticks can
@@ -405,10 +406,11 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
 ## Status
 
 - **XML parsing — passing.** `MOZA.xml` is well-formed (`xmllint --noout MOZA.xml` is clean):
-  144 actions across 23 action maps — on the rig, 124 bindings plus 16 clears (12 of game
+  146 actions across 25 action maps — on the rig, 124 bindings plus 16 clears (12 of game
   defaults, and 4 that empty slots an earlier version of the profile filled), and on the Xbox
   controller 3 bindings and 5 clears for the hand-held tractor beam (a trial since December 14;
-  its fourth layout, loaded December 15 and working on foot). The game keeps a single input per action for each kind of device, so no action
+  its fourth layout, loaded December 15 and working on foot) and 2 bindings for the hand mining
+  tool (December 24, not loaded yet). The game keeps a single input per action for each kind of device, so no action
   carries two joystick inputs; four actions carry one joystick and one controller line (the
   tractor beam's push, pull and rotation reset, and Interaction Mode).
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
@@ -459,8 +461,11 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     (each press toggles), the speed limiter and G-safe presses of the two encoders, all five
     inputs of the COM hat, and the camera-view press of the left module's mini-stick. The cargo
     jettison on A1 stays a hold.
-  - The hand-held tractor beam on the Xbox controller, a trial and the controller's only custom
-    bindings: on the stock layout the beam has no way to turn a box, and pulling or pushing on RB
+  - The hand mining tool on the Xbox controller (December 24, not loaded yet): RT mines, LT gathers,
+    and as a trial LB + right stick up / down changes the laser power. The game may refuse the power
+    line, because its action has no controller slot. LT also takes over the other hand tools' second
+    function (repair, aim at self, detach).
+  - The hand-held tractor beam on the Xbox controller, a trial: on the stock layout the beam has no way to turn a box, and pulling or pushing on RB
     jerks. The third layout (loaded the morning of December 15) put the pull back on LB, held,
     and took rotation off the controller again (the profile clears the lines the earlier layouts
     added); the LB pull is smooth now, and so is the push on a held Y. The fourth layout, loaded

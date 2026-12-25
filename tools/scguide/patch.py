@@ -14,6 +14,7 @@ unchanged (STEPS, in the order of root CLAUDE.md section 7 and plan 4.8):
    8 tools/guide.py kb diff
    9 tools/guide.py build
   10 tools/guide.py check
+  11 tools/hud_hints.py refresh         the ship HUD's hints with their keys, made anew when installed
 With --online, after those (ONLINE): build_reference.py --fetch (UEX's commodity prices),
 build_reference.py --fetch-pay (SCMDB's pay estimates) and guide.py ref fetch uex-items.
 
@@ -44,6 +45,7 @@ STEPS = [
     (['tools/guide.py', 'kb', 'diff'], True),
     (['tools/guide.py', 'build'], True),
     (['tools/guide.py', 'check'], True),
+    (['tools/hud_hints.py', 'refresh'], True),
 ]
 ONLINE = [
     (['dashboard/reference/build_reference.py', '--fetch'], True),

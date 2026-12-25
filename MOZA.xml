@@ -13,7 +13,7 @@
   <options type="joystick" instance="2" Product="MOZA MTQ Throttle Panel  {1101346E-0000-0000-0000-504944564944}">
     <flight_view_pitch invert="1"/>  <!-- Inverts camera-look PITCH (MTQ Left Module mini-stick Y axis / v_view_pitch). If pitch does NOT flip after a profile reload this element name is wrong - fall back to inverting js2_y in MOZA Pithouse (nothing else uses that axis). -->
   </options>
-  <options type="gamepad" instance="1" Product="Controller (Gamepad)"/>  <!-- the Xbox controller, as the game's own saved profile names it (seen 2026-12-14); no options set. Its one custom block is the hand-held tractor beam's, in the tractor_beam map (reference/ISSUES.md item 39) -->
+  <options type="gamepad" instance="1" Product="Controller (Gamepad)"/>  <!-- the Xbox controller, as the game's own saved profile names it (seen 2026-12-14); no options set. Its two custom blocks: the hand-held tractor beam's (tractor_beam map, reference/ISSUES.md item 39) and the hand mining tool's (player and mining maps, item 44) -->
 
   <modifiers />
 
@@ -595,7 +595,7 @@
       <rebind input="js1_ "/>  <!-- clears stock js1_button4 (MHG upper thumb) -->
       <rebind input="gp1_shoulderl" activationMode="all"/>  <!-- Xbox controller, on foot: LB, held - pull the held object closer while LB is held: back on the stock button at the user's word (Dec 15, in game, committed 9:20 AM: the RB pull of Dec 14 was jerky, they preferred the stock LB pull, which was smooth [told]). RB is also Interaction Mode on a hold in stock [game], the likely cause of the jerk [inferred]. Mode all, as Y's push (a stream of 0.1 m steps while held), named because a rebind without a mode keeps the one the game holds (CLAUDE.md S2.5). Part of the controller block below (item 39) -->
     </action>
-    <!-- XBOX CONTROLLER, ON FOOT - THE HAND-HELD TRACTOR BEAM (the MaxLift, the multi-tool's tractor head). TRIAL (reference/ISSUES.md item 39). The one controller block in this file: the rest of the controller stays on the game's stock layout (CLAUDE.md S1). Since Dec 15, about 10:05 AM, at the user's word, three gp1_ rebinds: RB held pushes and LB held pulls, as in stock (both mode all), and Interaction Mode is on Y (player_choice, above), so RB carries the push alone: held RB was both Interaction Mode and the beam, the likely cause of the jerk the user felt on RB [inferred]. From the reload after 9:20 AM until 10:05 AM Y pushed (smoothly [told]) and LB pulled (smoothly [told]); the RB pull of Dec 14 was jerky [told]. Rotation is off the pad again, as in stock (keyboard R and the mouse): the LB hold, LB + right stick turn and roll, and LB + A reset are CLEARS (gp1_ ), which empty the gamepad slots the game still holds from the load of Dec 14 at 7:37 PM (loading is an overlay, CLAUDE.md S2.5). Load from the Options menu (Control Profiles > Load), with the dialog's GamePad row set to "1: N/A", the controller (CLAUDE.md S2.5). History: layout 1 (Y and X a step a press, roll on LB + RB) loaded Dec 14 4:13 PM; layout 2 (Y / RB held, rotation on LB) loaded Dec 14 7:37 PM, tried on foot Dec 15. Detach and throw stay on B and the right mouse button; RT lets go as in stock. -->
+    <!-- XBOX CONTROLLER, ON FOOT - THE HAND-HELD TRACTOR BEAM (the MaxLift, the multi-tool's tractor head). TRIAL (reference/ISSUES.md item 39). One of the two controller blocks in this file, beside the hand mining tool's (item 44): the rest of the controller stays on the game's stock layout (CLAUDE.md S1). Since Dec 15, about 10:05 AM, at the user's word, three gp1_ rebinds: RB held pushes and LB held pulls, as in stock (both mode all), and Interaction Mode is on Y (player_choice, above), so RB carries the push alone: held RB was both Interaction Mode and the beam, the likely cause of the jerk the user felt on RB [inferred]. From the reload after 9:20 AM until 10:05 AM Y pushed (smoothly [told]) and LB pulled (smoothly [told]); the RB pull of Dec 14 was jerky [told]. Rotation is off the pad again, as in stock (keyboard R and the mouse): the LB hold, LB + right stick turn and roll, and LB + A reset are CLEARS (gp1_ ), which empty the gamepad slots the game still holds from the load of Dec 14 at 7:37 PM (loading is an overlay, CLAUDE.md S2.5). Load from the Options menu (Control Profiles > Load), with the dialog's GamePad row set to "1: N/A", the controller (CLAUDE.md S2.5). History: layout 1 (Y and X a step a press, roll on LB + RB) loaded Dec 14 4:13 PM; layout 2 (Y / RB held, rotation on LB) loaded Dec 14 7:37 PM, tried on foot Dec 15. Detach and throw stay on B and the right mouse button; RT lets go as in stock. -->
     <action name="tractor_beam_rotate">
       <rebind input="gp1_ "/>  <!-- Xbox controller: CLEAR of the LB rotate hold of Dec 14 (LB pulls again, Dec 15, the user's word). Stock: R on the keyboard, nothing on the pad -->
     </action>
@@ -607,6 +607,21 @@
     </action>
     <action name="tractor_beam_rotate_z_down">
       <rebind input="gp1_ "/>  <!-- Xbox controller: CLEAR of the LB + right stick down roll of Dec 14 (rotation off the pad, Dec 15). Stock: mouse wheel down, nothing on the pad -->
+    </action>
+  </actionmap>
+
+  <!-- ================================================================ -->
+  <!-- XBOX CONTROLLER, ON FOOT - THE HAND MINING TOOL (OreBit)         -->
+  <!-- ================================================================ -->
+  <!-- The controller's second custom block (Dec 24, 2026, the user's word; reference/ISSUES.md item 44), written, not loaded. The mining tool has two beams: Fire (Mine) = attack1 and Fire (Gather) = attackSecondary [game: its control hints]. In stock both sit on RT; on the mouse they are the left and right button. RT keeps attack1 (stock, so no line here). -->
+  <actionmap name="player">
+    <action name="attackSecondary">
+      <rebind input="gp1_triggerl_btn"/>  <!-- Xbox controller, on foot: LT - Tool - Secondary Fire: the mining tool's gather beam (stock RT, shared with the mining beam). LT is also aim / scan (zoom) in stock, as the right mouse button is both. The action is every hand tool's second function, so these move from RT to LT with it: repair on the salvage tool, aim at self on the medical tools, detach on the tractor beam [game]. No mode named: stock is all. Item 44 -->
+    </action>
+  </actionmap>
+  <actionmap name="mining">
+    <action name="weapon_change_mining_throttle">
+      <rebind input="gp1_shoulderl+thumbry"/>  <!-- Xbox controller, on foot: LB + right stick up / down - the hand mining tool's laser power (stock Left Alt + mouse wheel). TRIAL: the game's file gives this action no gamepad slot, and it refused such an action once (tractor_beam_rotate_y, item 39), so it may drop this line. In zero-g the same move also strafes up / down. Item 44 -->
     </action>
   </actionmap>
 
