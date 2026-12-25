@@ -34,6 +34,7 @@
 .bp-k small { color: var(--c-text-3); font-size: 1em; font-weight: 400; }
 .bp-k:hover:enabled { color: var(--c-text); box-shadow: inset 0 -1px 0 var(--c-br); }
 .bp-k.is-on, .bp-k.is-on:hover { color: var(--c-text); font-weight: 600; background: var(--c-bg); box-shadow: inset 0 0 0 1px var(--c-line-2), inset 0 -3px 0 var(--c-accent); cursor: default; }
+.bp-kind.is-on > .bp-k--whole:not(.is-on) { box-shadow: inset 0 -3px 0 var(--c-accent-dim); }      /* the kind whose part is picked */
 .bp-kinds.is-off .bp-k.is-on { color: var(--c-text-2); background: none; box-shadow: inset 0 0 0 1px var(--c-line-2); cursor: pointer; }      /* letters in the search: it looks everywhere */
 .bp-k:disabled { color: var(--c-text-3); opacity: .6; cursor: default; }
 
@@ -72,8 +73,8 @@
 .bp-need i { font-style: normal; color: var(--c-text-3); }
 .bp-need.is-hit > b { color: var(--c-accent); font-weight: 600; }
 .bp-by { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); }
-.bp-g { display: inline-flex; align-items: baseline; gap: 6px; color: var(--c-text); }
-.bp-g .i { align-self: center; font-size: 1.1em; color: var(--c-accent); }
+.bp-g { display: inline-flex; align-items: flex-start; gap: 6px; color: var(--c-text); }
+.bp-g .i { margin-top: .14em; font-size: 1.1em; color: var(--c-accent); }
 .bp-g small { font-size: 1em; color: var(--c-text-2); }
 .bp-g.is-no { color: var(--c-text-3); }
 .bp-g.is-no .i { color: var(--c-text-3); stroke-dasharray: 2.6 2.8; }

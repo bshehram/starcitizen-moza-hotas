@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en-US">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-8gIOeTpoXqDonov9IbJWhqUOXNYFQH37D/K2yxC0EnI='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-oWyqu734xqPQ+C+FkDSnkWBZPBMI6UpgCyR5onDFJAY='; img-src data:; base-uri 'none'; form-action 'none'">
 <meta charset="utf-8">
 <!-- Written by tools/pages.py out of dashboard/web: change it there, then run "python tools/pages.py build". -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -328,8 +328,8 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
   .pg__more { margin-block: -4px; }
   .bar { padding-block: 4px; }
 }
-/* letters twice as large on a phone: the bar on two lines, nothing stays at the top. Not 20em: that is a phone of 320 px in plain letters */
 @media (max-width: 22em) { .pg__of { display: none; } }      /* the head on one line beside a long name, on a 320 px phone too */
+/* letters twice as large on a phone: the bar on two lines, nothing stays at the top. Not 20em: that is a phone of 320 px in plain letters */
 @media (max-width: 19.99em) {
   :root { --stick: 0px; }
   .bar { position: relative; grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }

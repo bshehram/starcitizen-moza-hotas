@@ -129,8 +129,8 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
   .pg__more { margin-block: -4px; }
   .bar { padding-block: 4px; }
 }
-/* letters twice as large on a phone: the bar on two lines, nothing stays at the top. Not 20em: that is a phone of 320 px in plain letters */
 @media (max-width: 22em) { .pg__of { display: none; } }      /* the head on one line beside a long name, on a 320 px phone too */
+/* letters twice as large on a phone: the bar on two lines, nothing stays at the top. Not 20em: that is a phone of 320 px in plain letters */
 @media (max-width: 19.99em) {
   :root { --stick: 0px; }
   .bar { position: relative; grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }

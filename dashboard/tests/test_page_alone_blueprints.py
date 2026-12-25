@@ -130,6 +130,13 @@ class Picks(_Blueprints):
         self.assertEqual((at["at"], at["sizes"]), ("#kind=armor", []), "a size goes with its kind")
         self.assertEqual(self.press(".bp-con input:not(:checked)")["at"], "#kind=armor&from=contract")
 
+    def test_with_a_giver_set_no_switch_asks_for_a_contract(self):
+        seen = "[...document.querySelectorAll('.bp-bar, .bp-con, .bp-sizes')].map((n) => n.getClientRects().length > 0)"
+        for tail, want in (("", [True, True, False]), ("#by=citizens-for-prosperity", [False, False, False]), ("#by=headhunters&kind=ship-weapons", [True, False, True])):
+            with self.subTest(tail=tail):
+                self.open(tail)
+                self.assertEqual(self.js(seen), want, "the line, the contract's switch, the sizes")
+
     def test_nothing_together_has_its_ways_back(self):
         gadgets = {n["what"] for r in self.data["rows"] if r["kind"] == "gadgets" for n in r["needs"]}
         m = next(m for m in self.data["materials"] if m["name"] not in gadgets)

@@ -159,11 +159,13 @@
     setText(bxU.say, say + ", " + bxMany(list.length, "model"));
   }
   function bxDrawSwitches() {
-    show(bxU.switches, !bx.q && bxList.length > 0);
     const all = bxSet("from");
+    show(bxU.from.node, !bx.by);                               // all that a giver gives comes from a contract
     bxU.from.put([{ v: false, name: "All", n: bxCount(all) }, { v: true, name: "From a contract", n: all.reduce((n, x) => n + x.of.filter((o) => o.jobs.length).length, 0) }], bx.from);
     const has = bx.kind && BX_SHIP.includes(bx.kind.kind) ? bxOne(bxSet("size").map((x) => x.r.size)) : [];
-    show(bxU.size.node, has.length > 1 || !!bx.size);
+    const sizes = has.length > 1 || !!bx.size;
+    show(bxU.size.node, sizes);
+    show(bxU.switches, !bx.q && bxList.length > 0 && (sizes || !bx.by));
     bxU.size.put([{ v: null, name: "Any size" }, ...bxSizes.filter((s) => has.includes(s) || s === bx.size).map((s) => ({ v: s, name: s }))], bx.size);
   }
 

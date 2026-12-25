@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en-US">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-v1zg9FTIMDQYof1SMpYhJlxf/h8bCQ6AiLMHU0Ea4pU='; style-src 'sha256-CUf5v4UfPhKKJ6cR7ypisjmaDu+tUrEY2+XQzpVzezw='; img-src 'self' data:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LsBkSLNQLa59NLsboTHXYX45Grswx/62IE8wUSuTpWA='; style-src 'sha256-8rT8gBT4goucRjz0orA9CzyY2UyPf4OcCbJb/GrMsho='; img-src 'self' data:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta charset="utf-8">
 <!-- Written by tools/pages.py out of dashboard/web: change it there, then run "python tools/pages.py build". -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -328,8 +328,8 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
   .pg__more { margin-block: -4px; }
   .bar { padding-block: 4px; }
 }
-/* letters twice as large on a phone: the bar on two lines, nothing stays at the top. Not 20em: that is a phone of 320 px in plain letters */
 @media (max-width: 22em) { .pg__of { display: none; } }      /* the head on one line beside a long name, on a 320 px phone too */
+/* letters twice as large on a phone: the bar on two lines, nothing stays at the top. Not 20em: that is a phone of 320 px in plain letters */
 @media (max-width: 19.99em) {
   :root { --stick: 0px; }
   .bar { position: relative; grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
@@ -371,6 +371,7 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
 .bp-k small { color: var(--c-text-3); font-size: 1em; font-weight: 400; }
 .bp-k:hover:enabled { color: var(--c-text); box-shadow: inset 0 -1px 0 var(--c-br); }
 .bp-k.is-on, .bp-k.is-on:hover { color: var(--c-text); font-weight: 600; background: var(--c-bg); box-shadow: inset 0 0 0 1px var(--c-line-2), inset 0 -3px 0 var(--c-accent); cursor: default; }
+.bp-kind.is-on > .bp-k--whole:not(.is-on) { box-shadow: inset 0 -3px 0 var(--c-accent-dim); }      /* the kind whose part is picked */
 .bp-kinds.is-off .bp-k.is-on { color: var(--c-text-2); background: none; box-shadow: inset 0 0 0 1px var(--c-line-2); cursor: pointer; }      /* letters in the search: it looks everywhere */
 .bp-k:disabled { color: var(--c-text-3); opacity: .6; cursor: default; }
 
@@ -409,8 +410,8 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
 .bp-need i { font-style: normal; color: var(--c-text-3); }
 .bp-need.is-hit > b { color: var(--c-accent); font-weight: 600; }
 .bp-by { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); }
-.bp-g { display: inline-flex; align-items: baseline; gap: 6px; color: var(--c-text); }
-.bp-g .i { align-self: center; font-size: 1.1em; color: var(--c-accent); }
+.bp-g { display: inline-flex; align-items: flex-start; gap: 6px; color: var(--c-text); }
+.bp-g .i { margin-top: .14em; font-size: 1.1em; color: var(--c-accent); }
 .bp-g small { font-size: 1em; color: var(--c-text-2); }
 .bp-g.is-no { color: var(--c-text-3); }
 .bp-g.is-no .i { color: var(--c-text-3); stroke-dasharray: 2.6 2.8; }
@@ -1030,11 +1031,13 @@ a { color: var(--c-accent); text-underline-offset: 3px; text-decoration-thicknes
     setText(bxU.say, say + ", " + bxMany(list.length, "model"));
   }
   function bxDrawSwitches() {
-    show(bxU.switches, !bx.q && bxList.length > 0);
     const all = bxSet("from");
+    show(bxU.from.node, !bx.by);                               // all that a giver gives comes from a contract
     bxU.from.put([{ v: false, name: "All", n: bxCount(all) }, { v: true, name: "From a contract", n: all.reduce((n, x) => n + x.of.filter((o) => o.jobs.length).length, 0) }], bx.from);
     const has = bx.kind && BX_SHIP.includes(bx.kind.kind) ? bxOne(bxSet("size").map((x) => x.r.size)) : [];
-    show(bxU.size.node, has.length > 1 || !!bx.size);
+    const sizes = has.length > 1 || !!bx.size;
+    show(bxU.size.node, sizes);
+    show(bxU.switches, !bx.q && bxList.length > 0 && (sizes || !bx.by));
     bxU.size.put([{ v: null, name: "Any size" }, ...bxSizes.filter((s) => has.includes(s) || s === bx.size).map((s) => ({ v: s, name: s }))], bx.size);
   }
 
