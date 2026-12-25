@@ -139,6 +139,20 @@ def message(log, t, view, now, game=True):
     return {"view": view, "model": m, "guild": near(json.loads(json.dumps(got["guild"])), d), "daylight": near(json.loads(json.dumps(got["daylight"])), d), "where": got["strip"]["where"]["text"]}
 
 
+def said(guild):
+    """The trust line of the guild block's own clock, as the page words it."""
+    t = guild["daylight"]["trust"]
+    return "Not checked, up to %d min off" % t["err_min"] if t["state"] == "unchecked" else t["text"]
+
+
+def from_yela(now):
+    """"c-two" with the user at a shelter on Yela, by test_daylight's own table of a few planets."""
+    with unittest.mock.patch.object(REF, "day_sites", return_value=td.FAR):
+        log = Log().job(20, 0, CRASH, "Crash the Party", SHINER, GLORY)
+        log.at(100, "Stanton2c_EMShelter_KossoBasin")
+        return message(log, 200, "combat", now)
+
+
 READ = r"""
 (() => {
   const H = document.getElementById("view-host"), V = document.getElementById("view"), L = document.getElementById("layer"), vis = (n) => !!n && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
@@ -255,10 +269,41 @@ class ThePanel(_Guild):
         self.assertAlmostEqual(int(got[2]), (s["changes"][0][1] - self.now) // 60000, delta=1)
         self.js("window.__day.go(%d)" % (s["changes"][0][1] + 1000))
         self.assertNotEqual(self.js(READ)["panel"]["light"][0], s["state"], "at the change the next state, with no message")
-        m["daylight"] = None                                          # no daylight block: no light, no trust, no halls
+        m["daylight"] = None                                          # no daylight block: the light is the guild's own (T1149); its halls go
         self.js("window.__day.stop()")
         p = self.put(m)["panel"]
-        self.assertEqual((p["light"], p["trust"], p["buttons"], p["big"]), (None, None, ["Guild jobs"], GO))
+        self.assertEqual((p["light"][:2], p["trust"], p["buttons"]), (got[:2], said(m["guild"]), ["Guild jobs"]))
+        for clock in (None, {"key": "nyx-i", "turn_min": "148.8"}):   # an older service, or no clock: the rest stands
+            m["guild"]["daylight"] = clock
+            p = self.put(m)["panel"]
+            self.assertEqual((p["light"], p["trust"], p["buttons"], p["big"], p["name"]), (["q", "Light", "?"], None, ["Guild jobs"], GO, "Biter's Quarters"))
+
+    def test_the_light_is_the_sites_own_from_another_planet(self):
+        """T1149: a job on Nyx I while the user stands on Yela, whose day is 109.2 minutes, not 148.8: the sites' light by their own
+        planet's clock hours on, and nothing of Yela's: not its trust, not the buttons on what they see there."""
+        m = from_yela(self.now)
+        self.assertEqual([(d["key"], d["turn_min"]) for d in (m["daylight"], m["guild"]["daylight"])], [("yela", 109.2), ("nyx-i", 148.8)])
+        m["daylight"].update(trust=D.TRUST["checked"], ask=D.ask("sunset"))
+        sites = m["guild"]["jobs"][0]["sites"]
+        self.put(m)
+        for minutes in (0, 60, 115, 170, 400):
+            with self.subTest(minutes=minutes):
+                at = self.now + minutes * 60000 + 500
+                self.js("window.__day.go(%d)" % at)
+                p = self.js(READ)["panel"]
+                want = [td.rule({"c": [dict(map(tuple, s["changes"]))[k] for k in td.CYCLE]}, 0, at, 148.8 * 60000) for s in sites]
+                left = [max(1, int((ch[0][1] - at) // 60000)) for _, ch in want]
+                self.assertEqual((p["light"][0], int(p["light"][2])), (want[0][0], left[0]))
+                self.assertEqual([(r[3].split(",")[0], int(re.search(r"(\d+) min", r[3]).group(1))) for r in p["rows"]],
+                                 [({"day": "Light", "dusk": "Getting dark", "dark": "Dark", "dawn": "Getting light"}[want[1][0]], left[1])])
+                self.assertEqual((p["trust"], p["buttons"]), (said(m["guild"]), ["Guild jobs"]))
+        self.js("window.__day.stop()")
+        del m["guild"]["daylight"]                                    # with no clock of its own never by another planet's
+        p = self.put(m)["panel"]
+        self.assertEqual((p["light"], p["rows"][0][3], p["trust"], p["buttons"]), (["q", "Light", "?"], "Light ?", None, ["Guild jobs"]))
+        m = self.make("c-two")                                        # on Nyx I: the buttons are of the same planet
+        m["daylight"]["ask"] = D.ask("sunset")
+        self.assertEqual(self.put(m)["panel"]["buttons"], ["Guild jobs", "All halls", "Sun is down"])
 
     def test_two_sites_and_the_view_of_each_kind(self):
         for view in ("combat", "mission", "cargo"):
@@ -676,7 +721,8 @@ class Room(_Guild):
         for scene in ("a-one", "c-two", "h-note", "i-two", "d-m8", "e-leavejob"):
             got = self.scene(scene)
             self.assertEqual((got["free"][:1], got["over"], bool(got["panel"]["rule"])), (["Vitals"], False, True), scene)
-            self.sound(got, "day__trust")
+            self.sound(got, "day__trust", "day__trust NO TITLE")          # cut beside the longest prize: its title has it in the service's words
+            self.assertRegex(self.js("document.querySelector('#view-host .gj .day__trust').title"), r"right to about \d+ min$|may be up to \d+ min off$", scene)
 
     def test_the_plans_lines_go_for_vitals_the_last_first(self):
         m = self.make("a-one")                                        # two lines and a note

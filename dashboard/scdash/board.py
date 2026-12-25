@@ -41,7 +41,8 @@ rebuilds it when the state changed or when that moment has passed, and not every
 
 - `hints["daylight"]` (plan T1108): what was seen of day and night, as the service judged it
   (`daylight.judge`), and whether the page may ask; the payload's `daylight` block is made with it, and
-  with None as the clock stands with nothing seen.
+  with None as the clock stands with nothing seen. On the views' context as `ctx.daylight` (the hint when
+  it is an object, else None), for the Daylight section's model (plan T1144).
 
 Plan DX (§5.3): an alert whose key the user dismissed is left out of `alerts` before the cut to six,
 and listed as {"kind", "level"} in `alerts_dismissed` (the session recording keeps it); the `plan`
@@ -167,6 +168,8 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     ctx = views.Ctx(state, plan_obj, facts, now, tz, timers)
     ctx.rig = rig                                  # stage M2: the operator mode, for the views (stage M3)
     ctx.trade = trade                              # plan T943 TD3: Cargo's `desk` and `run`, Travel's `run_there`
+    dl = hints.get("daylight") if isinstance(hints, dict) else None
+    ctx.daylight = dl if isinstance(dl, dict) else None      # plan T1144: the day and night clocks, for the Daylight section
     ctx.stats_limits = hints.get("stats_limits") if isinstance(hints, dict) else None    # plan T1049 7.3: the Game page's marks
     # PLAN T277 §4.5: the picks block, in its own guard, before the model (the views read it as ctx.picks).
     ctx.picks = _guarded(problems, "picks", lambda: pickslib.block(ctx, u["picks"], hints), pickslib.empty_block())
@@ -192,11 +195,11 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     ro = _guarded(problems, "readouts", lambda: views.readouts(ctx), None)
     # Plan T1108: day and night on a planet's ground; a fault in it costs its block alone (R11).
     day, day_ms = _guarded(problems, "daylight", lambda: daylight.block(
-        ctx, hints.get("daylight") if isinstance(hints, dict) else None,
+        ctx, ctx.daylight,
         lambda c: (views._contract_id(c), views._contract_title(c))), (None, None))
     # Plan T1127: the Mercenary Guild jobs' strategy, for the jobs held and at a guild hall; a fault costs it alone (R9).
     guild, guild_ms = _guarded(problems, "guild", lambda: guildjobs.block(
-        ctx, hints.get("daylight") if isinstance(hints, dict) else None,
+        ctx, ctx.daylight,
         lambda c: (views._contract_id(c), views._contract_title(c)), views.current_objective), (None, None))
     run = current_run(plan_obj)
     # Every worded time switches from "10:24 PM" to "Nov 26, 10:24 PM" at local midnight, so the

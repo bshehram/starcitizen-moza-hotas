@@ -22,6 +22,7 @@ from . import bestspots
 from . import catalog
 from . import catalogs
 from . import config
+from . import daylight                                  # plan T1144: the Daylight section's model
 from . import hold as holdlib
 from . import ledger as ledgerlib
 from . import modules
@@ -93,6 +94,7 @@ class Ctx:
         self.keys = None              # stage K4: {"snap": keys.Snapshot or None, "word": KY-M6's}, set by board.build
         self.hands = None             # stage K4: the payload's `hands` block, set by board.build before the model
         self.trade = None             # plan T943 TD3: the service's `hints["trade"]` (a dict), set by board.build
+        self.daylight = None          # plan T1144: the service's `hints["daylight"]` (a dict), set by board.build
         self.stats_limits = None      # stage EV: the stats panel's pairs (`config.stats_limits`), None the recommended ones
 
     def when(self, t):
@@ -6543,12 +6545,19 @@ def trade_view(ctx):
             "margins": _guard(lambda: _trade_margins(ctx, t)), "off": None}
 
 
+def daylight_view(ctx):
+    """The Daylight section (plan T1144): the body to open on, every body's clock and the user's own rows. The places are
+    the catalog's (`GET /api/catalog/daylight`), and the page counts by itself: nothing here moves `next_change_ms`."""
+    return daylight.view(ctx, ctx.daylight, lambda c: (_contract_id(c), _contract_title(c)))
+
+
 MODELS = {"now": now_view, "travel": travel_view, "mining": mining_view, "salvage": salvage_view,
           "combat": combat_view, "cargo": cargo_view, "mission": mission_view, "refinery": refinery_view,
           "selling": selling_view, "preflight": preflight_view, "idle": idle_view,
           "contracts": contracts_view, "crafting": crafting_view, "trade": trade_view,
           # stage EV: the status pages. Not in plan.VIEWS until their page stage, so no pick reaches them yet
-          "ship": ship_status, "me": me_status, "game": game_status}
+          "ship": ship_status, "me": me_status, "game": game_status,
+          "daylight": daylight_view}      # plan T1144: not in plan.VIEWS either, until its page (stage C)
 
 
 def model(ctx, view, chosen=None):

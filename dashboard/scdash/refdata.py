@@ -581,7 +581,7 @@ class RefData:
         self._prices = None
         self._prices_lower = None
         self._positions = None                     # locations.json: place -> (x, y, z) in meters (T534)
-        self._daylight = None                      # daylight.json: body -> its row (plan T1108)
+        self._daylight = None                      # daylight.json: (body -> its row, body -> its places), plans T1108, T1144
         self._day_sites = None                     # (a names table, the daylight.Sites made of it)
         self._guild = None                         # (guild_jobs.json as `guildjobs.clean` gives it, or None,) (plan T1127)
         self._price_systems = None                 # a price row's place -> its system (the terminals)
@@ -1120,14 +1120,18 @@ class RefData:
 
     def daylight_bodies(self):
         """daylight.json's `bodies` (plan T1108), read once: a body's place key -> its row, one that cannot be worked
-        with left out; {} with no table."""
+        with left out (`checked_change` null is a row: a body never checked in the game); {} with no table."""
+        return self._daylight_table()[0]
+
+    def _daylight_table(self):
         if self._daylight is None:
             data = _load(self.folder / "daylight.json")
-            rows = data.get("bodies") if isinstance(data, dict) else None
+            rows, places = (data.get(x) if isinstance(data, dict) else None for x in ("bodies", "places"))
             self._daylight = {k: v for k, v in (rows.items() if isinstance(rows, dict) else ()) if isinstance(v, dict)
-                              and all(isinstance(v.get(x), str) and v[x] for x in ("name", "system", "checked_change"))
+                              and all(isinstance(v.get(x), str) and v[x] for x in ("name", "system"))
+                              and (v.get("checked_change", 0) is None or isinstance(v.get("checked_change"), str) and v["checked_change"])
                               and all(_finite(v.get(x)) for x in ("hours", "star_lon", "star_lat", "start_deg", "err_min"))
-                              and v["hours"] > 0}
+                              and v["hours"] > 0}, places
             self._note("daylight", isinstance(rows, dict))
         return self._daylight
 
@@ -1135,7 +1139,7 @@ class RefData:
         """The places of the names table `names` on those bodies (`daylight.Sites`), built once per table."""
         if self._day_sites is None or self._day_sites[0] is not names.table:
             from . import daylight
-            self._day_sites = (names.table, daylight.Sites(names, self.daylight_bodies()))
+            self._day_sites = (names.table, daylight.Sites(names, *self._daylight_table()))
         return self._day_sites[1]
 
     def guild_jobs(self):

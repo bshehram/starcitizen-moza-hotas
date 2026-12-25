@@ -1,17 +1,19 @@
-"""Day and night on a planet's ground (plan T1108, stage S): the sun's math, what was seen, and `board.daylight`.
+"""Day and night on the ground of every planet and moon (plans T1108 and T1144): the sun's math, what was seen,
+`board.daylight`, the Daylight section's model and its catalog of places.
 
 dashboard/STATE.md, "`daylight`", has the shapes. A body turns once in `hours` on the real clock, the same on every
-server seen; `reference/daylight.json` has that, the sun's direction and the angle its longitude 0 started from, and
-the names table has each place's position on its body (`local`). So whether it is light at a place, and when that
-changes, is arithmetic: a place's four changes are each at a fixed hour angle.
+server seen; `reference/daylight.json` has that, the sun's direction and the angle its longitude 0 started from. Each
+place's position on its body is in the names table (`local`: Nyx I's) or in that file's `places` (every other body's).
+So whether it is light at a place, and when that changes, is arithmetic: a place's four changes are each at a fixed hour
+angle.
 
     turn = 360 * (t - 60 * shift - EPOCH) / (3600 * hours)
     H    = wrap180(star_lon - start_deg - turn - lon)       +90 morning horizon, 0 noon, -90 evening: H FALLS with time
 
 The start angle is good to some minutes, and a patch can move it. What the user sees corrects it: a line of
 data/daylight.jsonl for each sunrise, sunset, first light or last light told to Claude (`scdash.py sun saw`) or pressed
-on the page, and for each time LAMP went on in a ship where the clock says it is day (`lamp_on`). `judge()` makes the
-shift, its error and the clock's word of trust from those of the running build.
+on the page. `judge()` makes the shift, its error and the clock's word of trust from those of the running build, for the
+body they were seen on alone. (Until Dec 24, 2026 LAMP going on counted too; those lines, `lamp_on`, are passed over.)
 
 Where a job is comes from its map marker, which the log gives in the planet's own frame when the job is taken (T1119,
 `State.marker_spot`): a place of the table, or a spot of its own, "Near ..." the closest one.
@@ -22,15 +24,21 @@ no time zone is in the math; the words take the caller's.
 import json
 import math
 import os
+import re
 from pathlib import Path
 
+from .catalog import encode
 from .words import short_day
 
 EPOCH = 1577836800.0                 # 2020-01-01T00:00:00Z, where `start_deg` is told for
 TWILIGHT = -12.0                     # the sun's height at first and last light: at -11.5 the user called it sunrise starting [told, Dec 23, 2026]
 # each change: the sun's height, and the side of the day (+1 morning, H above 0; -1 evening)
 CHANGES = {"light": (TWILIGHT, 1), "sunrise": (0.0, 1), "sunset": (0.0, -1), "dark": (TWILIGHT, -1)}
-LAMP_ON = "lamp_on"
+HOME = "nyx-i"                       # the section's body with nothing else to go by
+SYSTEMS = ("Nyx", "Stanton", "Pyro")
+BODIES, SITES = frozenset(("planet", "moon")), frozenset(("outpost", "landing zone"))     # kinds of the names table
+STILL = ({"name": "Levski", "system": "Nyx", "say": "no day or night there"},               # places with no turn to go by
+         {"name": "Fuego", "system": "Pyro", "say": "it does not turn: always light or always dark, which one is not known"})
 
 NAME = "daylight.jsonl"              # in the data folder: append only, a line a sighting
 MAX_READ = 1 << 20                   # its newest part, at most this much, is read
@@ -40,10 +48,7 @@ NEWEST = 6                           # sightings that count (R6), and how far of
 FAR_MIN, WILD_MIN = 37.0, 12.0       # ... from the model; from the median of three or more
 SEEN_ERR = {"sunrise": 4.0, "sunset": 4.0, "light": 6.0, "dark": 6.0}
 MODEL_ERR, LEAST_ERR, UNCHECKED_ERR = 5.0, 3, 30
-LAMP_HEIGHT = 3.0                    # LAMP says something only with the sun this far above or below the horizon
-LAMP_APART = 600.0                   # ... and two of them only this many seconds apart, both of the last day (R7)
-LAMP_KEEP_S = 86400.0
-ASK_S = 900.0                        # the page may ask this long before and after a change
+ASK_S = 900.0                        # the page may ask this long before and after a change, or as long as the clock may be off
 AGAIN_S = 1200.0                     # the same change at the same place, told again this soon, is one sighting
 MAX_ROWS = 8
 SAME_M = 300.0                       # a job's marker this close to a place is that place's, and two markers are one spot
@@ -88,9 +93,20 @@ def angles(body, lat):
     return out
 
 
+def local_time(body, lon, now, shift=0.0):
+    """The hour by the place's own sun, "14:20": noon is the sun at its highest, a turn has 24 of them. In steps of 10
+    minutes: on Nyx I a local hour is 6 real minutes, and the clock is not good to less (plan T1144 A2)."""
+    n = int((12.0 - hour_angle(body, lon, now, shift) / 15.0) % 24.0 * 6.0 + 1e-6) % 144
+    return "%02d:%02d" % (n // 6, n % 6 * 10)
+
+
 def _first(body, lon, angle, shift):
     """A time the place was at this hour angle; it is there again after each whole turn."""
     return EPOCH + 60.0 * shift + 10.0 * body["hours"] * wrap180(body["star_lon"] - body["start_deg"] - lon - angle)
+
+
+def _turn_ms(body):
+    return int(round(3600000.0 * body["hours"]))
 
 
 def _next_ms(body, lon, angle, now_ms, shift):
@@ -113,11 +129,16 @@ def near(body, site, change, t, shift=0.0):
     return first + round((t - first) / turn) * turn
 
 
+def no_light():
+    """A row's light where it is not known."""
+    return dict(dict.fromkeys(("state", "next", "next_ms", "then", "then_ms")), changes=[])
+
+
 def light(body, site, now, shift=0.0):
     """({"state", "next", "next_ms", "then", "then_ms", "changes"}, the time in ms this holds until) at a place.
     The state goes by the changes themselves, so it is the new one at the very ms a change is given for."""
     if site.angles is None:
-        return dict(dict.fromkeys(("state", "next", "next_ms", "then", "then_ms")), changes=[]), None
+        return no_light(), None
     now_ms = math.floor(now * 1000.0)
     when = {n: _next_ms(body, site.lon, a, now_ms, shift) for n, a in site.angles.items() if a is not None}
     alt, h = height(body, site.lon, site.lat, now, shift), hour_angle(body, site.lon, now, shift)
@@ -138,61 +159,112 @@ def light(body, site, now, shift=0.0):
 LANDS = frozenset(("alpine", "arctic", "beach", "desert", "forest", "grass", "mountains", "swamp"))   # the table's `land` words
 
 
+def ground(land):
+    """A `land` word of the table as the page says it, or None: a place's (`Site.ground`), or a whole body's (its row's)."""
+    return land.capitalize() if isinstance(land, str) and land in LANDS else None
+
+
 class Site:
     """A place of the table; or a marker's spot away from all of them, with `place` None (`Sites.spot`)."""
-    __slots__ = ("place", "name", "sub", "kind", "body", "town", "region", "hall", "land", "at", "lon", "lat", "angles")
+    __slots__ = ("place", "name", "sub", "kind", "body", "town", "region", "hall", "hostile", "land", "at", "lon", "lat", "angles")
 
     @property
     def under(self):
-        """The line under the name: the town or the region, then the ground ("Liar's Ford · Desert")."""
-        return " · ".join(x for x in (self.sub, self.land and self.land.capitalize()) if x) or None
+        """The line under the name: the town or the region, then the ground ("Liar's Ford · Desert"); where a body has the
+        name twice, the position ("69° N, 179° E")."""
+        return " · ".join(x for x in (self.sub, self.ground) if x) or None
+
+    @property
+    def ground(self):
+        """The ground as the page says it ("Desert"), or None: not known."""
+        return ground(self.land)
+
+
+def _line(text):
+    return " ".join(text.replace("’", "'").split())
 
 
 def _fold(text):
-    return " ".join(text.replace("’", "'").casefold().split())
+    return _line(text.casefold())
+
+
+NUMBER = re.compile(r"[A-Za-z]+([0-9]+)([a-z]?)")            # a body's own code: Stanton2, Pyro5a, nyx1
 
 
 class Sites:
-    """The places on the bodies that have a row in daylight.json, from the names table (`RefData.day_sites` keeps one)."""
+    """The places with a position on the ground of the bodies that have a row in daylight.json (`RefData.day_sites` keeps
+    one): the names table's, `places` (that file's: {body: {place: [x, y, z]}}) telling where one is that has no `local`."""
 
-    def __init__(self, names, bodies):
+    def __init__(self, names, bodies, places=None):
         self.bodies = bodies
-        self._on = {(b["system"], b["name"]): key for key, b in bodies.items()}
-        self.by_place, self._of, self._named, outposts = {}, {}, {}, {}
+        on, spots = {(b["system"], b["name"]): key for key, b in bodies.items()}, places if isinstance(places, dict) else {}
+        self.by_place, self._of, self._named, by_name, twice, number, left = {}, {}, {}, {}, {}, {}, []
         for code, e in names.table.items():
-            body = self._on.get((e.get("system"), e.get("body")))
+            body, kind = on.get((e.get("system"), e.get("body"))), e.get("kind")
             if body is None:
                 continue
-            self._of[code] = body
-            if e.get("kind") == "planet" or not isinstance(e.get("name"), str) or not isinstance(e.get("place"), str):
+            if kind in BODIES:
+                self._of[code] = body
+                n = NUMBER.fullmatch(code)
+                if n:
+                    number[body] = int(n[1]), n[2]
                 continue
+            if not isinstance(e.get("name"), str) or not isinstance(e.get("place"), str):
+                continue
+            if e["place"] in self.by_place:                  # another code of the same place
+                self._of[code] = self.by_place[e["place"]].body
+                continue
+            own = lonlat(e.get("local")) is not None
+            spot = e["local"] if own else spots[body].get(e["place"]) if isinstance(spots.get(body), dict) else None
+            at = lonlat(spot)
+            if at is None:                                   # a station, a belt, a Lagrange point: over the body, not on it
+                left.append((code, e["place"]))
+                continue
+            self._of[code] = body
             s = Site()
-            s.town = names.town(code) if e.get("kind") == "settlement" else None
+            s.town = names.town(code) if kind == "settlement" else None
             s.place, s.body, s.name = e["place"], body, (s.town and s.town["map"]) or e["name"]
             s.sub = e["name"] if s.name != e["name"] else next(
                 (x for x in (e.get("town"), e.get("region")) if isinstance(x, str) and x), None)
-            s.kind, s.region = e.get("kind"), e["region"] if isinstance(e.get("region"), str) else None
-            s.hall = s.kind == "outpost" and e.get("guild_hall") is True
-            s.land = e["land"] if isinstance(e.get("land"), str) and e["land"] in LANDS else None
-            at = lonlat(e.get("local"))
-            s.at = tuple(float(v) for v in e["local"]) if at else None
-            s.lon, s.lat = at or (None, None)
-            s.angles = angles(bodies[body], s.lat) if at else None
+            s.kind, s.region = kind, e["region"] if isinstance(e.get("region"), str) else None
+            s.hall, s.hostile = kind == "outpost" and e.get("guild_hall") is True, e.get("stance") == "hostile"
+            s.land = e.get("land")
+            s.at, (s.lon, s.lat) = tuple(float(v) for v in spot), at
+            s.angles = angles(bodies[body], s.lat)
             self.by_place[s.place] = s
-            if e.get("kind") == "outpost":
-                outposts[_fold(e["name"])] = s.place
+            twice.setdefault((body, _fold(s.name)), []).append(s)
+            if kind in SITES:
+                by_name.setdefault(_fold(e["name"]), []).append((s.place, None if own else _line(e["name"])))
             for n in {_fold(n) for n in (s.place, s.name, e["name"])}:
-                self._named.setdefault(n, []).append((e.get("kind") != "outpost", s.place))
-        self._outposts = sorted(outposts.items(), key=lambda x: (-len(x[0]), x[0]))
+                self._named.setdefault(n, []).append((kind not in SITES, s.place))
+        self._of.update((code, self.by_place[place].body) for code, place in left if place in self.by_place)
+        for same in twice.values():
+            for s in same if len(same) > 1 else ():
+                s.sub = s.sub or "%d° %s, %d° %s" % (abs(round(s.lat)), "S" if s.lat < 0 else "N", abs(round(s.lon)), "W" if s.lon < 0 else "E")
+        # a name two places have ("Derelict Outpost") names neither of them
+        self._outposts = sorted(((n, *of[0]) for n, of in by_name.items() if len(of) == 1), key=lambda x: (-len(x[0]), x[0]))
         self._told, self._spots = {}, {}
-        self.halls = {b: sorted((s for s in self.by_place.values() if s.hall and s.body == b), key=lambda s: s.name)
-                      for b in bodies}
-        self._ground = {b: [s for s in self.by_place.values() if s.at and s.kind != "region" and s.body == b] for b in bodies}
+        self.order = sorted(bodies, key=lambda b: (SYSTEMS.index(bodies[b]["system"]) if bodies[b]["system"] in SYSTEMS else len(SYSTEMS),
+                                                   number.get(b, (math.inf, "")), bodies[b]["name"]))       # a planet, then its moons
+        self.places = {b: [s for s in self.by_place.values() if s.kind != "settlement" and s.body == b] for b in bodies}
+        for of in self.places.values():
+            if not any(s.region for s in of):                # Nyx I's stand in the table's order, by region and town
+                of.sort(key=lambda s: (s.name.lower(), s.place))
+        self.halls = {b: sorted((s for s in of if s.hall), key=lambda s: s.name) for b, of in self.places.items()}
+        self._ground = {b: [s for s in self.by_place.values() if s.kind != "region" and s.body == b] for b in bodies}
         self._radii = {b: (min(r), max(r)) for b, of in self._ground.items() for r in [[math.hypot(*s.at) for s in of]] if r}
 
     def body_of(self, code):
-        """The body with a clock a location code is on, or None."""
+        """The body with a clock a location code is on the ground of, or the body itself; None for what is over it."""
         return self._of.get(code)
+
+    def body_named(self, text):
+        """The body of this name, or None."""
+        return next((k for k, b in self.bodies.items() if _fold(b["name"]) == _fold(text)), None)
+
+    def called(self, text):
+        """The places of this name or id, the sites before the towns."""
+        return [self.by_place[p] for _, p in sorted(set(self._named.get(_fold(text), ())))]
 
     def named(self, text):
         """The place of this name (a site before the town it is in), or None: no such name, or two of them."""
@@ -204,14 +276,18 @@ class Sites:
         t = _fold(text)
         return sorted({self.by_place[p].name for n, v in self._named.items() if t and t in n for _, p in v})[:most]
 
-    def told(self, text):
-        """The place of the longest outpost's name that stands whole in this text, with the name's length; or None."""
-        if text not in self._told:
+    def told(self, text, body=None):
+        """The place of the longest site's name that stands whole in this text, with the name's length; or None. With
+        `body` a place on that one alone. Many names away from Nyx I are plain words ("Fetch", "Elsewhere", "The Yard"):
+        such a name counts in its own letters only, and one of a single word only after another word."""
+        if (text, body) not in self._told:
             if len(self._told) >= 300:
                 self._told.clear()
-            t = _fold(text)
-            self._told[text] = next(((len(n), p) for n, p in self._outposts if _whole(n, t)), None)
-        return self._told[text]
+            t, own = _fold(text), _line(text)
+            self._told[text, body] = next(((len(n), p) for n, p, exact in self._outposts
+                                           if (_whole(n, t) if exact is None else _whole(exact, own, " " not in exact))
+                                           and (body is None or self.by_place[p].body == body)), None)
+        return self._told[text, body]
 
     def spot(self, key, pos):
         """Where a map marker at `pos` (x, y, z in meters from the center of the body `key`) is: the place of the table
@@ -226,13 +302,13 @@ class Sites:
 
     def _spot(self, key, pos):
         by = [(math.dist(s.at, pos), s.place, s) for s in self._ground[key]]
-        close = min((x for x in by if x[0] <= SAME_M), key=lambda x: (x[2].kind != "outpost", x[0]), default=None)
+        close = min((x for x in by if x[0] <= SAME_M), key=lambda x: (x[2].kind not in SITES, x[0]), default=None)
         if close:
             return close[2]
         far, _, next_to = min(by, key=lambda x: x[:2])
         far = "%d m" % round(far, -1) if far < 950 else "%.1f km" % (far / 1000.0)
         s = Site()
-        s.place, s.kind, s.body, s.town, s.region, s.hall, s.at = None, "spot", key, None, next_to.region, False, pos
+        s.place, s.kind, s.body, s.town, s.region, s.hall, s.hostile, s.at = None, "spot", key, None, next_to.region, False, False, pos
         s.name, s.sub = "Near " + next_to.name, ", ".join(x for x in (far, s.region) if x)
         s.land = next_to.land
         s.lon, s.lat = lonlat(pos)
@@ -240,11 +316,12 @@ class Sites:
         return s
 
 
-def _whole(name, text):
+def _whole(name, text, after=False):
+    """Does `name` stand whole in `text`? With `after`, only where a word comes before it in the same sentence."""
     i = text.find(name)
     while i >= 0:
         j = i + len(name)
-        if not text[i - 1:i].isalnum() and not text[j:j + 1].isalnum():
+        if not text[i - 1:i].isalnum() and not text[j:j + 1].isalnum() and (not after or text[:i].rstrip()[-1:].isalnum()):
             return True
         i = text.find(name, i + 1)
     return False
@@ -258,19 +335,19 @@ def here(state, sites):
     if body is None:
         return None
     codes, kind = [loc["code"]], state.names.entry(loc["code"]).get("kind")
-    if kind in ("planet", "region"):
+    if kind in BODIES or kind == "region":
         g = state.ground_now() or {}
         codes = [g.get("at"), g.get("town"), g.get("region")] + codes
     for code in codes:
         s = sites.by_place.get(state.names.place(code)) if code and sites.body_of(code) == body else None
-        if s is not None and s.angles:
+        if s is not None:
             return s.place
     return None
 
 
 def stands(state, sites):
     """`here`, where what the user sees can be held against the clock: None with the region alone known, whose middle is up
-    to 6 minutes of sun from its sites (a town's is within one). So nothing is asked there, and LAMP tells nothing."""
+    to 6 minutes of sun from its sites (a town's is within one). So nothing is asked there."""
     place = here(state, sites)
     return None if place is None or sites.by_place[place].kind == "region" else place
 
@@ -306,12 +383,12 @@ def jobs(state, sites):
 def _job_site(state, sites, c):
     """Where a contract's work is (T1119), or None. First the map marker of an objective not done yet; then the longest name
     that stands in the words of one; then, the work having gone on where the last marker was, that; then a name in the
-    words of an objective that is done."""
-    told = [(o.get("state") == "active",) + f for o in c["objectives"] if isinstance(o.get("text"), str)
-            for f in [sites.told(o["text"])] if f]
-    is_open, _, place = max(told, default=(False, 0, None))
+    words of an objective that is done. A name counts only on the marker's body, when there is one."""
     m = state.marker_spot(c)
     key = sites.body_of(m["planet"]) if m else None
+    told = [(o.get("state") == "active",) + f for o in c["objectives"] if isinstance(o.get("text"), str)
+            for f in [sites.told(o["text"], key)] if f]
+    is_open, _, place = max(told, default=(False, 0, None))
     at = sites.spot(key, m["pos"]) if key else None
     if at is not None and (m["open"] or not is_open):
         return at
@@ -350,11 +427,10 @@ class Sightings:
             raw = raw[1:]                                    # its first line is cut
         out, skipped = [], 0
         for line in raw:
-            got = _sighting(line, sites) if line.strip() else None
+            got = _sighting(line, sites) if line.strip() else {}
             if got:
                 out.append(got)
-            elif line.strip():
-                skipped += 1
+            skipped += got is None
         return out, skipped
 
     def add(self, t, place, saw, by, change):
@@ -380,23 +456,27 @@ class Sightings:
 
 
 def _sighting(line, sites):
+    """A line of the file, None when it is not one of ours, {} for an old line that no longer counts."""
     try:
         x = json.loads(line.decode("utf-8"))
+        if x["saw"] == "lamp_on":
+            return {}
         ok = (type(x["t"]) is int and 0 < x["t"] < 4102444800000 and x["place"] in sites.by_place
-              and (x["saw"] in SEEN_ERR or x["saw"] == LAMP_ON) and isinstance(x["by"], str) and isinstance(x["change"], str))
+              and x["saw"] in SEEN_ERR and isinstance(x["by"], str) and isinstance(x["change"], str))
         return {k: x[k] for k in ("t", "place", "saw", "by", "change")} if ok else None
     except (ValueError, KeyError, TypeError, RecursionError):
         return None
 
 
-def judge(lines, sites, key, change, now):
-    """The clock of the body `key` on the build `change` (R6, R7): {"shift" in minutes, "err_min", "state", "saw",
-    "seen_t"}, the last two the newest sunrise or sunset that counts. LAMP counts for LAMP_KEEP_S: `doubtful` ends."""
+def judge(lines, sites, key, change):
+    """The clock of the body `key` on the build `change` (R6): {"shift" in minutes, "err_min", "state", "saw", "seen_t"},
+    the last two the newest sunrise or sunset that counts. What was seen on another body says nothing about this one, not
+    even one of the same hours: at 4.7 each moved, or not, by itself."""
     body = sites.bodies[key]
     mine = [x for x in lines if change is not None and x["change"] == change and sites.by_place[x["place"]].body == key]
-    home = change is not None and change == body["checked_change"]
+    home = change is not None and change == body["checked_change"]       # never where it is null: nobody has checked it yet
     seen = []
-    for x in sorted((x for x in mine if x["saw"] in SEEN_ERR), key=lambda x: x["t"])[-NEWEST:]:
+    for x in sorted(mine, key=lambda x: x["t"])[-NEWEST:]:
         at = near(body, sites.by_place[x["place"]], x["saw"], x["t"] / 1000.0)
         if at is not None and abs(x["t"] / 1000.0 - at) <= FAR_MIN * 60.0:
             seen.append(((x["t"] / 1000.0 - at) / 60.0, x))
@@ -410,28 +490,11 @@ def judge(lines, sites, key, change, now):
         total = sum(a for a, _ in w)
         shift = sum(a * m for a, m in w) / total
         err = max(LEAST_ERR, math.ceil(total ** -0.5 - 1e-9))
-    last = max((x["t"] for _, x in seen), default=0)
-    lamps = {1: [], -1: []}                                  # LAMP on in the clock's day, and in its night
-    for x in mine:
-        if x["saw"] == LAMP_ON and x["t"] > last and now - x["t"] / 1000.0 < LAMP_KEEP_S:
-            s = sites.by_place[x["place"]]
-            alt = height(body, s.lon, s.lat, x["t"] / 1000.0, shift) if s.angles else 0.0
-            if abs(alt) > LAMP_HEIGHT:
-                lamps[1 if alt > 0 else -1].append(x["t"] / 1000.0)
-    twice = {k: bool(v) and max(v) - min(v) >= LAMP_APART for k, v in lamps.items()}
-    sun = [x for _, x in seen if x["saw"] in ("sunrise", "sunset")]
-    state = "checked" if sun else "worked_out" if home or seen or twice[-1] else "unchecked"
-    if state == "worked_out" and not seen:
+    elif home:
         err = body["err_min"]
-    return {"shift": round(shift, 3), "err_min": err, "state": "doubtful" if twice[1] else state,
+    sun = [x for _, x in seen if x["saw"] in ("sunrise", "sunset")]
+    return {"shift": round(shift, 3), "err_min": err, "state": "checked" if sun else "worked_out" if home or seen else "unchecked",
             "saw": sun[-1]["saw"] if sun else None, "seen_t": sun[-1]["t"] / 1000.0 if sun else None}
-
-
-def lamp_tells(clock, body, site, t):
-    """Is LAMP going on here now worth a line (R8)? With the clock's sun well up it speaks against the clock; on a build
-    nothing has checked yet it speaks for it with the sun well down."""
-    alt = height(body, site.lon, site.lat, t, clock["shift"])
-    return alt > LAMP_HEIGHT or (clock["state"] == "unchecked" and alt < -LAMP_HEIGHT)
 
 
 def trust(clock, tz=None):
@@ -440,9 +503,20 @@ def trust(clock, tz=None):
     if state == "checked":
         text = "%s seen %s: right to about %d min" % (clock["saw"].capitalize(), short_day(clock["seen_t"], tz), err)
     else:
-        text = {"worked_out": "Worked out, right to about %d min" % err, "unchecked": "Not checked since the patch",
-                "doubtful": "LAMP went on twice in its daylight"}[state]
+        text = {"worked_out": "Worked out, right to about %d min", "unchecked": "Not checked on this build: may be up to %d min off"}[state] % err
     return {"state": state, "text": text, "err_min": err}
+
+
+def clock_of(hint, sites, key, change):
+    """The clock of the body `key`: the one in the service's `hints["daylight"]` (`hint`), else as it stands with nothing seen."""
+    return ((hint.get("clocks") if isinstance(hint, dict) else None) or {}).get(key) or judge((), sites, key, change)
+
+
+def face(sites, key, clock, tz=None):
+    """A clock as the page takes it, in `board.daylight` and in `board.guild` alike: whose it is, the turn a change comes round
+    by, and its trust."""
+    body = sites.bodies[key]
+    return {"key": key, "body": body["name"], "turn_min": round(body["hours"] * 60.0, 1), "trust": trust(clock, tz)}
 
 
 # ------------------------------------------------------------------------------ the page's block
@@ -457,37 +531,46 @@ def _row(sites, s, now, shift):
     return dict({"place": s.place, "name": s.name, "sub": s.under}, **lit), until
 
 
+def _order(r):
+    """Those with light first, the most of it left at the top (light for good heads them), then the dark ones, the first to
+    get light at the top (R4), and last what is in twilight for good. Light: not `dark`, until the change `dark`."""
+    at = dict((n, ms) for n, ms in r["changes"])
+    if r["state"] is None or (not at and r["state"] in ("dusk", "dawn")):
+        return 2, 0.0, r["name"]
+    if r["state"] != "dark":
+        return 0, -at.get("dark", math.inf), r["name"]
+    return 1, at.get("light", math.inf), r["name"]
+
+
+def listing(sites, key, now, shift):
+    """[a row a place of the body `key`, but its towns], in the halls' order."""
+    return sorted((_row(sites, s, now, shift)[0] for s in sites.places[key]), key=_order)
+
+
 def halls(sites, key, now, shift):
-    """([a row a guild hall], the time in ms the first of them holds until): those with light first, the most of it left
-    at the top, then the dark ones, the first to get light at the top (R4). Light: not `dark`, until the change `dark`."""
-    out = [row(sites, s.place, now, shift) for s in sites.halls[key]]
-
-    def order(r):
-        at = dict((n, ms) for n, ms in r["changes"])
-        if r["state"] is None:
-            return 2, 0.0, r["name"]
-        if r["state"] != "dark":
-            return 0, -at.get("dark", math.inf), r["name"]
-        return 1, at.get("light", math.inf), r["name"]
-    return sorted((r for r, _ in out), key=order), min((u for _, u in out if u), default=None)
+    """([a row a guild hall], the time in ms the first of them holds until), in `_order`."""
+    out = [_row(sites, s, now, shift) for s in sites.halls[key]]
+    return sorted((r for r, _ in out), key=_order), min((u for _, u in out if u), default=None)
 
 
-def ask(sites, place, now, shift, told=()):
+def ask(sites, place, now, shift, told=(), err_min=0):
     """({"place", "options", "noted"} or None, when that changes in ms): the changes the page may ask about here, each from
-    ASK_S before it to ASK_S after it (R10). `noted`: {an offered change: the ms it was last told for here}, for AGAIN_S, as
-    long as `Sightings.had` takes it for the same one; `told`: [(place, change, ms)], pressed or told to Claude."""
+    ASK_S before it to ASK_S after it (R10), or by as much as the clock may be off (`err_min`); of more than two the two
+    nearest to now. `noted`: {an offered change: the ms it was last told for here}, for AGAIN_S, as long as `Sightings.had`
+    takes it for the same one; `told`: [(place, change, ms)], pressed or told to Claude."""
     s = sites.by_place[place]
-    body, now_ms, options, edges = sites.bodies[s.body], math.floor(now * 1000.0), [], []
-    for name, angle in (s.angles or {}).items():
-        if angle is None:
-            continue
-        nxt = _next_ms(body, s.lon, angle, now_ms, shift)
-        for ms in (nxt - int(round(3600000.0 * body["hours"])), nxt):
-            start, end = ms - int(ASK_S * 1000), ms + int(ASK_S * 1000)
-            if start <= now_ms < end:
-                options.append((ms, name))
-            edges += [e for e in (start, end) if e > now_ms]
-    names, noted, again = [n for _, n in sorted(options)], {}, int(AGAIN_S * 1000)
+    body, now_ms, times, wide = sites.bodies[s.body], math.floor(now * 1000.0), [], int(max(ASK_S, 60.0 * err_min) * 1000)
+    for name, angle in s.angles.items():
+        if angle is not None:
+            nxt = _next_ms(body, s.lon, angle, now_ms, shift)
+            times += [(nxt - _turn_ms(body), name), (nxt, name)]
+    times.sort()
+    options = [x for x in times if x[0] - wide <= now_ms < x[0] + wide]
+    options = sorted(sorted(options, key=lambda x: (abs(x[0] - now_ms), -x[0]))[:2])
+    edges = [e for ms, _ in times for e in (ms - wide, ms + wide)]
+    edges += [(a + b + 1) // 2 for (a, _), (b, _) in zip(times, times[2:]) if b - a <= 2 * wide]     # the nearest two are others from there
+    edges = [e for e in edges if e > now_ms]
+    names, noted, again = [n for _, n in options], {}, int(AGAIN_S * 1000)
     for where, saw, ms in told:
         if where == place and saw in names and abs(now_ms - ms) < again:
             noted[saw] = max(ms, noted.get(saw, ms))
@@ -495,42 +578,99 @@ def ask(sites, place, now, shift, told=()):
     return {"place": place, "options": names, "noted": noted} if names else None, min(edges, default=None)
 
 
+class _Around:
+    """Where the user is heading, is and works, and every body's clock: what `block` and `view` are both made of. `hint`: the
+    service's {"clocks": {body: judge()}, "ask": may the page ask, "told": as `ask` takes it}, or None: the clocks with
+    nothing seen."""
+
+    def __init__(self, ctx, hint):
+        self.now, st = ctx.now, ctx.state
+        self.sites, self.build = ctx.ref.day_sites(st.names), st.session["build"]
+        self.hint = hint if isinstance(hint, dict) else {}
+        self.to_body, self.to = heading(st, self.sites, ctx.f.jump)
+        loc = st.location
+        self.at_body = self.sites.body_of(loc["code"]) if loc and loc["left"] is None else None
+        self.at, self.work = here(st, self.sites), jobs(st, self.sites)
+        self.job_body = self.work[0][1].body if self.work else None
+
+    def clock(self, key):
+        return clock_of(self.hint, self.sites, key, self.build)
+
+    def rows(self, named, key=None):
+        """[(a site, its row, the time in ms that holds until)], no site twice: where the user is heading, where they are and
+        the sites of their jobs; on the body `key` alone when it is given."""
+        out, seen, at_site, of = [], set(), {}, self.sites.by_place.get
+        for c, s in self.work:                               # every contract whose site a row is, whatever the row's why
+            at_site.setdefault(s, []).append(named(c)[0])
+        for why, s, c in [("heading", of(self.to), None), ("here", of(self.at), None)] + [("job", s, c) for c, s in self.work]:
+            if s is None or s in seen or (key is not None and s.body != key) or len(out) >= MAX_ROWS:
+                continue
+            seen.add(s)
+            r, holds = _row(self.sites, s, self.now, self.clock(s.body)["shift"])
+            if why == "here" and s.kind == "settlement":
+                r["name"] = "Near " + r["name"]             # the log says the town, not which of its sites
+            cid, title = named(c) if c else (None, None)
+            out.append((s, dict(r, why=why, job=title, contract=cid, contracts=at_site.get(s, [])), holds))
+        return out
+
+
 def block(ctx, hint, named):
-    """`board.daylight` and the ms it holds until: ({...}, ms), or (None, None) where it has nothing to say (R1).
-    `hint`: the service's {"clocks": {body: judge()}, "ask": may the page ask, "told": as `ask` takes it}, or None: the
-    clock with nothing seen.
-    `named`: a contract's (id, title) as the views send them."""
-    st = ctx.state
-    sites = ctx.ref.day_sites(st.names)
-    if not sites.bodies:
-        return None, None
-    to_body, to = heading(st, sites, ctx.f.jump)
-    loc = st.location
-    at_body = sites.body_of(loc["code"]) if loc and loc["left"] is None else None
-    work = jobs(st, sites)
-    key = to_body or at_body or (work[0][1].body if work else None)
+    """`board.daylight` and the ms it holds until: ({...}, ms), or (None, None) where it has nothing to say (R1): one body's,
+    of the jump under way, else where the user is, else of their newest job. `hint` as `_Around` takes it. `named`: a
+    contract's (id, title) as the views send them."""
+    a = _Around(ctx, hint)
+    sites, key = a.sites, a.to_body or a.at_body or a.job_body
     if key is None:
         return None, None
-    hint = hint if isinstance(hint, dict) else {}
-    clock = (hint.get("clocks") or {}).get(key) or judge((), sites, key, st.session["build"], ctx.now)
-    shift, at = clock["shift"], here(st, sites)
-    rows, seen, until, at_site = [], set(), [], {}
-    for c, s in work:                                        # every contract whose site a row is, whatever the row's why
-        at_site.setdefault(s, []).append(named(c)[0])
-    of = sites.by_place.get
-    for why, s, c in [("heading", of(to), None), ("here", of(at), None)] + [("job", s, c) for c, s in work]:
-        if s is None or s in seen or s.body != key or len(rows) >= MAX_ROWS:
-            continue
-        seen.add(s)
-        r, holds = _row(sites, s, ctx.now, shift)
-        if why == "here" and s.kind == "settlement":
-            r["name"] = "Near " + r["name"]                 # the log says the town, not which of its sites
-        cid, title = named(c) if c else (None, None)
-        rows.append(dict(r, why=why, job=title, contract=cid, contracts=at_site.get(s, [])))
-        until.append(holds)
-    all_halls, holds = halls(sites, key, ctx.now, shift)
-    asks = hint.get("ask") is True and of(at) in seen and stands(st, sites) == at
-    asked, edge = ask(sites, at, ctx.now, shift, hint.get("told") or ()) if asks else (None, None)
-    body = sites.bodies[key]
-    return {"body": body["name"], "turn_min": round(body["hours"] * 60.0, 1), "trust": trust(clock, ctx.tz),
-            "rows": rows, "halls": all_halls, "ask": asked}, min((x for x in until + [holds, edge] if x), default=None)
+    clock, rows = a.clock(key), a.rows(named, key)
+    all_halls, holds = halls(sites, key, ctx.now, clock["shift"])
+    asks = a.hint.get("ask") is True and any(s.place == a.at for s, _, _ in rows) and stands(ctx.state, sites) == a.at
+    asked, edge = ask(sites, a.at, ctx.now, clock["shift"], a.hint.get("told") or (), clock["err_min"]) if asks and a.at else (None, None)
+    return dict(face(sites, key, clock, ctx.tz), panel=bool(sites.halls[key]), rows=[r for _, r, _ in rows], halls=all_halls, ask=asked), \
+        min((x for x in [u for _, _, u in rows] + [holds, edge] if x), default=None)
+
+
+# ------------------------------------------------------------------------------ the Daylight section (plan T1144)
+
+def view(ctx, hint, named):
+    """The section's model: the body to open on and why, every body's clock, and the user's own rows on any body. The page
+    works out all the other places from the catalog, and every time to come by itself."""
+    a = _Around(ctx, hint)
+    sites, st, now_ms = a.sites, ctx.state, math.floor(ctx.now * 1000.0)
+    if not sites.bodies:
+        return {"view": "daylight", "unavailable": True}
+    known = [st.location and st.location["code"]] + [b and b["name"] for b in (st.body, st.near)]
+    last = next((k for k in map(sites.body_of, known) if k), None)       # the ground they left, or were last near
+    key, why = next(((k, w) for k, w in ((a.to_body, "heading"), (a.at_body, "here"), (a.job_body, "job"), (last, "last")) if k),
+                    (HOME if HOME in sites.bodies else sites.order[0], None))
+    clocks = {k: a.clock(k) for k in sites.order}
+    return {"view": "daylight", "start": {"body": key, "name": sites.bodies[key]["name"], "why": why},
+            "clocks": {k: {"shift_ms": int(round(c["shift"] * 60000)), "trust": trust(c, ctx.tz)} for k, c in clocks.items()},
+            "rows": [dict(r, body=s.body, ground=s.ground, noon_ms=_next_ms(sites.bodies[s.body], s.lon, 0.0, now_ms, clocks[s.body]["shift"]))
+                     for s, r, _ in a.rows(named)]}
+
+
+def catalog(sites):
+    """(bytes, rev) of `GET /api/catalog/daylight`: every place but the towns, by body, with the time of day its four changes
+    and its noon come at: at every t = c + shift_ms (mod turn_ms), t in ms since 1970. No shift and no trust is in it: they
+    move, and come with `view`."""
+    return encode({"still": STILL, "bodies": [
+        dict({"key": k, "name": sites.bodies[k]["name"], "system": sites.bodies[k]["system"], "turn_ms": _turn_ms(sites.bodies[k])},
+             **_ground_of(ground(sites.bodies[k].get("land"))), places=[_entry(sites.bodies[k], s) for s in sites.places[k]])
+        for k in sites.order if sites.places[k]]})
+
+
+def _ground_of(word):
+    return {"g": word} if word else {}
+
+
+def _entry(body, s):
+    def comes(angle):
+        return None if angle is None else int(round(1000.0 * _first(body, s.lon, angle, 0.0))) % _turn_ms(body)
+    out = {"p": s.place, "n": s.name, "k": "hall" if s.hall else {"region": "region", "landing zone": "city"}.get(s.kind, "site")}
+    out.update((k, v) for k, v in (("s", s.sub), ("g", s.ground), ("r", s.region), ("h", 1 if s.hostile else None)) if v)
+    out["c"], out["z"] = [comes(s.angles[n]) for n in CHANGES], comes(0.0)
+    if out["c"] == [None] * 4:                               # no change ever: the sun stays in one band
+        alt = height(body, s.lon, s.lat, EPOCH)
+        out["a"] = "day" if alt >= 0 else "dusk" if alt >= TWILIGHT else "dark"
+    return out

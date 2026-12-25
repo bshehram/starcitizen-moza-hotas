@@ -177,10 +177,10 @@ def main(argv=None):
     pl.add_argument("--live", help="the game's LIVE folder (%s)" % LIVE_DEFAULT)
     pl.add_argument("--data", help="the data folder (default dashboard/data)")
 
-    su = sub.add_parser("sun", help="is it light there: day and night on Nyx I, where the user is and at the guild halls, "
-                                    "or at one place; `saw` notes a sunrise or sunset seen (plan T1108)")
+    su = sub.add_parser("sun", help="is it light there: day and night where the user is and at Nyx I's guild halls, at one place, "
+                                    "or at a planet's or moon's places; `saw` notes a sunrise or sunset seen (plan T1108)")
     su.add_argument("what", nargs="*", metavar="PLACE | saw CHANGE",
-                    help="a place's name, or `saw` and one of light, sunrise, sunset, dark")
+                    help="a place's name, a planet's or moon's, or `saw` and one of light, sunrise, sunset, dark")
     su.add_argument("--at", metavar="PLACE", help="saw: where (default: where the running service has the user)")
     su.add_argument("--time", metavar='"7:20 AM"', help="with saw, when it was; with a place, the time asked about; this PC's time (default: now)")
     su.add_argument("--date", metavar="YYYY-MM-DD",
@@ -1032,6 +1032,9 @@ def cmd_places(args):
 SUN_STATES = {"day": "light", "dusk": "getting dark", "dark": "dark", "dawn": "getting light", None: "not known"}
 
 
+SUN_ROWS = 60                        # a planet's places in the terminal, at most
+
+
 def _sun_line(r, now, tail=""):
     from scdash.words import clock
     nexts = ["%s %s (%d min)" % (name, clock(ms / 1000.0, seconds=False), (ms / 1000.0 - now) // 60)
@@ -1067,9 +1070,10 @@ def _sun_time(args, now, seen=True):
 
 
 def cmd_sun(args):
-    """Plan T1108 R9: `sun` prints the running service's places and the guild halls, `sun "<place>"` one place, now or at
-    `--time`; `sun saw` adds a line to data/daylight.jsonl, which the service takes in within seconds. Reads the service's
-    state over its GET; with none running the clock is worked out here, for the installed build."""
+    """Plans T1108 R9 and T1144: `sun` prints the running service's places and the guild halls, `sun "<place>"` one place,
+    now or at `--time`, `sun "<planet or moon>"` its places, those with light first and the most of it left at the top;
+    `sun saw` adds a line to data/daylight.jsonl, which the service takes in within seconds. Reads the service's state over
+    its GET; with none running the clock is worked out here, for the installed build."""
     from scdash import daylight, refdata, service
     from scdash.words import clean_all, day_clock
     if args.what[:1] != ["saw"]:
@@ -1097,12 +1101,16 @@ def cmd_sun(args):
     def place_of(text):
         place = sites.named(text)
         if place is None:
+            same = sites.called(text)
+            if same:
+                raise SystemExit("%d places are called %r: say which by its id: %s" % (len(same), text, "; ".join(
+                    "%s (%s, %s)" % (s.place, sites.bodies[s.body]["name"], s.under) for s in same)))
             like = sites.like(text)
             raise SystemExit("no place called %r%s" % (text, ": did you mean %s?" % ", ".join(like) if like else ""))
         return place
 
     def clock_of(place):
-        return daylight.judge(seen.lines, sites, sites.by_place[place].body, change, now)
+        return daylight.judge(seen.lines, sites, sites.by_place[place].body, change)
     if args.what[:1] == ["saw"]:
         if len(args.what) != 2 or args.what[1] not in daylight.CHANGES:
             raise SystemExit("saw takes one of: %s" % ", ".join(daylight.CHANGES))
@@ -1127,23 +1135,36 @@ def cmd_sun(args):
                                           " It was noted before too, within 20 minutes: both count." if twice else ""))
         print("The sun runs %+.1f min against the model (it was %+.1f). %s." % (clock["shift"], before, daylight.trust(clock)["text"]))
         return 0
+    skipped = " Lines passed over in %s: %d." % (paths.daylight.name, seen.skipped) if seen.skipped else ""
+    if args.what and sites.body_named(" ".join(args.what)):
+        key, when = sites.body_named(" ".join(args.what)), _sun_time(args, now, seen=False)
+        clock = daylight.judge(seen.lines, sites, key, change)
+        print("%s%s, one turn in %.1f min. %s.%s" % ("At %s: " % day_clock(when) if args.time else "", sites.bodies[key]["name"],
+                                                     sites.bodies[key]["hours"] * 60, daylight.trust(clock)["text"], skipped))
+        rows = daylight.listing(sites, key, when, clock["shift"])
+        for r in rows[:SUN_ROWS]:
+            local = daylight.local_time(sites.bodies[key], sites.by_place[r["place"]].lon, when, clock["shift"])
+            print("  %s, local %s" % (_sun_line(r, when), local))
+        if len(rows) > SUN_ROWS:
+            print("  %d more" % (len(rows) - SUN_ROWS))
+        return 0
     if args.what:
         place = place_of(" ".join(args.what))
         clock, when = clock_of(place), _sun_time(args, now, seen=False)
         print(("At %s: " % day_clock(when) if args.time else "") + _sun_line(daylight.row(sites, place, when, clock["shift"])[0], when))
         print(daylight.trust(clock)["text"] + ".")
         return 0
-    key = next((k for k, b in sites.bodies.items() if b["name"] == board.get("body")), next(iter(sites.bodies)))
-    clock = daylight.judge(seen.lines, sites, key, change, now)
-    print("%s, one turn in %.1f min. %s.%s" % (sites.bodies[key]["name"], sites.bodies[key]["hours"] * 60, daylight.trust(clock)["text"],
-                                               " Lines passed over in %s: %d." % (paths.daylight.name, seen.skipped) if seen.skipped else ""))
+    key = next((k for k, b in sites.bodies.items() if b["name"] == board.get("body")), next((k for k in sites.order if sites.halls[k]), sites.order[0]))
+    clock = daylight.judge(seen.lines, sites, key, change)
+    print("%s, one turn in %.1f min. %s.%s" % (sites.bodies[key]["name"], sites.bodies[key]["hours"] * 60, daylight.trust(clock)["text"], skipped))
     if not info["healthy"]:
         print("The service is not running: where you are is not known.")
     for r in board.get("rows") or ():
         tail = {"heading": ", heading there", "here": ", here"}.get(r["why"], ", job %s" % r["job"])
         at = dict(daylight.row(sites, r["place"], now, clock["shift"])[0], name=r["name"]) if r["place"] else r    # a job's own spot
         print("  " + _sun_line(at, now, tail))
-    print("The guild halls:")
+    if sites.halls[key]:
+        print("The guild halls:")
     for r in daylight.halls(sites, key, now, clock["shift"])[0]:
         print("  " + _sun_line(r, now))
     return 0

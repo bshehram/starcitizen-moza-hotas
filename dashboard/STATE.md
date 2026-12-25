@@ -83,7 +83,7 @@ itself. `state.alerts`, `state.timers`, `state.plan` and `state.view` stay empty
 | `readouts` | object or null | The telemetry stream's readings, worded (below, "`readouts`"). Null with no stream model, and in the payload that failed to build. |
 | `picks` | object | The user's picks (PLAN T277 stage P1; below, "`picks`"). Never null: a payload that failed to build carries the empty block. |
 | `last` | object or null | Since plan T539 stage K2: the last known state, from the closing state the recorder keeps (below, "`last`"): the balance, the last ship and its fuel, each with its time. The page's strip shows its balance while the game starts, until the live one comes (the hand-over); the idle model's `last_known` is the same object. Null with no hint, when neither a balance nor a ship can be worded, and in the payload that failed to build. |
-| `daylight` | object or null | Since plan T1108: is it light where the user is, where they are heading and at their jobs on Nyx I, and until when (below, "`daylight`"). Null where it has nothing to say. |
+| `daylight` | object or null | Since plan T1108: is it light where the user is, where they are heading and at their jobs, on Nyx I and since plan T1144 on every planet and moon that turns, and until when (below, "`daylight`"). Null where it has nothing to say. |
 | `guild` | object or null | Since plan T1127: the strategy for the Mercenary Guild's jobs held, and at a guild hall the jobs worth taking (below, "`guild`"). Null where it has nothing to say. |
 | `problems` | list of strings | Parts that failed and were left empty, such as `"model: KeyError"`, `"now: not a usable time"`, or `"build: KeyError"` when the whole payload fell back to an empty Now view. Empty normally. The service logs them; the page can ignore them. |
 
@@ -562,18 +562,20 @@ An invented example:
 
 ### `daylight`
 
-Plan T1108 (`scdash/daylight.py`; `reference/daylight.json` has each body's turn and start angle, today Nyx I's alone).
-Null unless the location (not left) or the quantum target under way is on such a body, or an active contract has its
-site there; null too when anything in it fails (`problems` names `daylight`). All times are absolute, in ms: the page
+Plans T1108 and T1144 (`scdash/daylight.py`; `reference/daylight.json` has each body's turn, its start angle and, but for Nyx I,
+where its places are). A place counts when it has a position on its body's ground: a station, a belt or a Lagrange point over
+Hurston is not on Hurston. Null unless the location (not left) or the quantum target under way is on such a body, or an
+active contract has its site there; it is one body's, the first of those that holds; null too when anything in it fails (`problems` names `daylight`). All times are absolute, in ms: the page
 counts down by itself, and `next_change_ms` never lies past the next change of any row or hall, or a change of `ask`.
 
 | Key | Notes |
 | --- | --- |
-| `body`, `turn_min` | "Nyx I", 148.8: one day and night |
-| `trust` | `{"state", "text", "err_min"}`: `checked` ("Sunrise seen Dec 23: right to about 3 min"), `worked_out` ("Worked out, right to about 8 min"), `unchecked` (no sighting since a patch; 30 min) or `doubtful` ("LAMP went on twice in its daylight") |
+| `key`, `body`, `turn_min` | "nyx-i", the body's place id; "Nyx I"; 148.8: one day and night |
+| `panel` | True on a body with guild halls, so Nyx I; else false: the page then draws the strip's word alone and no panel (missing: true). The guild job's panel has its own clock (`guild.daylight`) |
+| `trust` | `{"state", "text", "err_min"}`: `checked` ("Sunrise seen Dec 23: right to about 3 min"), `worked_out` ("Worked out, right to about 8 min"), or `unchecked` ("Not checked on this build: may be up to 30 min off": no sighting on this build, or `checked_change` null, a body nobody has checked) |
 | `rows` | At most 8, no place twice, in this order: `why` `heading` (the quantum target), `here`, `job` (the active contracts, the most recently touched first; "A job's site" below) |
-| `halls` | The body's guild halls (25 on Nyx I): those with light first, the most of it left at the top, then the dark ones, the first to get light at the top. Light: any state but `dark`, until the change `dark` |
-| `ask` | `{"place", "options", "noted"}` or null: the changes the page may ask about, from 15 min before to 15 min after each, only where the user is, and not with the region alone known; never in a replay. `noted`: `{"sunset": ms}`, the offered changes already told for this place (pressed or `sun saw`), for 20 min: a press in that time saves nothing new |
+| `halls` | The body's guild halls (25 on Nyx I, `[]` elsewhere): those with light first, the most of it left at the top, then the dark ones, the first to get light at the top. Light: any state but `dark`, until the change `dark` |
+| `ask` | `{"place", "options", "noted"}` or null: the changes the page may ask about, from 15 min before to 15 min after each, or by the clock's `err_min` when that is more (30 on a body not checked); of more than two the two nearest to now, in the order of their times; only where the user is, and not with the region alone known; never in a replay. `noted`: `{"sunset": ms}`, the offered changes already told for this place (pressed or `sun saw`), for 20 min: a press in that time saves nothing new |
 
 A hall is `{"place", "name", "sub", "state", "next", "next_ms", "then", "then_ms", "changes"}`; a row has `why`, `job`,
 `contract` and `contracts` too: `contracts` holds the ids of all active contracts whose site the row is, whatever its `why`
@@ -583,7 +585,7 @@ A hall is `{"place", "name", "sub", "state", "next", "next_ms", "then", "then_ms
 the very ms of a change the state is the new one. `sub` is the place's town, or its region, then the ground there by the game's
 word for the place ("Liar's Ford · Desert"; Alpine, Arctic, Beach, Desert, Forest, Grass, Mountains, Swamp). `here` is the place itself, else
 the town the user is in or toward ("Near ...", with or without a name on the star map), else the region; the planet alone
-gives no row. A region's middle is up to 6 minutes of sun from its sites, so there nothing is asked, LAMP tells nothing and
+gives no row. A region's middle is up to 6 minutes of sun from its sites, so there nothing is asked and
 `sun saw` asks where. `job` is the contract's title
 and `contract` its id as the job views send it (`contract.id`: the mission id, else `title:` and the title); both null on the
 other rows, also when the user is at the job's site or heading there.
@@ -598,16 +600,19 @@ own: `place` is null**, `name` "Near Spinebreak Farm" (the closest site or town)
 Keern Region"), and the light is the spot's. Two jobs with spots within 300 m of each other share a row, as two at one site do.
 
 **The clock.** `data/daylight.jsonl` (git-ignored, append only) has a line a sighting: `{"t": ms, "place", "saw", "by", "change"}`,
-`saw` one of the four changes or `lamp_on`, `by` `claude` (`scdash.py sun saw`), `page` (the POST) or `lamp`, `change` the
-build. A line that is not one, or names a place not in the table, is passed over and counted (`status.daylight.skipped`). The
-service looks at the file every 5 s. Only the running build's lines count, the newest six; each says how many minutes the sun
+`saw` one of the four changes, `by` `claude` (`scdash.py sun saw`) or `page` (the POST), `change` the
+build. A `lamp_on` line, from before Dec 24, 2026, when LAMP going on counted, is passed over. Any other line that is not one, or names a place not in the table, is passed over and counted (`status.daylight.skipped`). The
+service looks at the file every 5 s. Only the running build's lines count, each for its own body alone, the newest six; each says how many minutes the sun
 is late, a sunrise or sunset to 4 min, `light` and `dark` to 6, beside the model itself (0, to 5 min) on the build in
 `checked_change`; one more than 37 min off, or more than 12 from the median of three or more, is dropped. The weighted
-mean is the shift. **LAMP** going on in a ship (the stream's `light_amplification`, False and then True in its next reading;
-never in a replay or while the log is caught up) leaves a line only when the clock's sun is more than 3 degrees up, or
-on an unchecked build more than 3 degrees down: two of the first at least 10 min apart since the last sighting make the
-clock `doubtful`, two of the second `worked_out`. A LAMP line counts for 24 hours, so `doubtful` ends by itself (the service
-judges again every 10 min).
+mean is the shift.
+
+**The Daylight section's model** (`daylight.view`, as `views.MODELS["daylight"]`; no pick reaches it before its page): `{"view":
+"daylight", "start": {"body", "name", "why"}, "clocks": {key: {"shift_ms", "trust"}}, "rows"}`, or `{"view", "unavailable": true}`
+with no table. `start`: the body of the jump under way (`heading`), else where the user is (`here`), else the first active
+contract's site (`job`), else the last ground known (`last`), else Nyx I with `why` null. `clocks`: every body's, `trust` as above.
+`rows`: as `rows` above (one function makes both), but on every body at once, each also with `body` (its key), `ground` ("Desert", the
+second half of `sub`, or null) and `noon_ms`, its next noon. None of it moves `next_change_ms`: the page counts by itself.
 
 `hints["daylight"]` is `{"ask": bool, "clocks": {body: daylight.judge()}, "told": [(place, change, ms)]}` or None; `status.daylight` is
 `{"sightings", "skipped", "clocks"}`. The session recording gets a `svc` line "universe clock" once a recording and again when
@@ -629,6 +634,7 @@ never moves `next_change_ms`; the light at the jobs' sites does, as `daylight`'s
 | `more` | How many are left out |
 | `fire_s` | After how many seconds on private property the first shot came at the earliest, the clock running or not (stage P) |
 | `clock` | `{"in_ms", "fire_s", "late_s"}` or null: since when the user is on private property (the time of the game's notice "Entering Private Property"), and between which seconds the first shot came. The page counts by itself |
+| `daylight` | `{"key", "body", "turn_min", "trust"}` or null (T1149): the clock of the planet the jobs' sites are on (the first site's), wherever the user is, with the same keys and made by the same function as `board.daylight`'s (`daylight.face`), which may be another planet's at that moment. The page turns the sites' changes round by it alone and shows its `trust`; without it a site reads "Light ?". The buttons on what the user sees and "All halls" are `board.daylight`'s, drawn in the guild job's panel only while its `key` is this one. Null with no job held |
 | `hall` | `{"name", "jobs", "leave", "tip"}` or null: on foot at a guild hall (never while on private property, for the log can go on naming the hall the user flew from), the jobs worth taking (`take` "yes") in the table's order, less those held, each `{"id", "name", "prize", "what", "go", "harder", "ground", "why", "leave"}` (how the names on offer are gone in for, T1142: `go` and `harder` by air, `ground` on the ground, each a phrase, a list of names or null, `why` the reason of each; `leave` a phrase, only where this hall is not the place for the job, else null); the names of the jobs to leave; what to do with a bad site |
 
 A job is `{"contract", "id", "name", "take", "prize", "why", "step", "rule", "plan", "missing", "sites"}`. `contract` is the id as the job
@@ -648,8 +654,8 @@ and wherever the log does not settle it. The end of a wait moves `next_change_ms
 read to the end (`hints["caught_up"]`) or the game does not run, a wait is judged at the last line's time and moves nothing.
 
 A site is `{"place", "name", "sub", "at", "rate", "turrets", "generators", "open", "note"}` and the light there, `state`, `next`,
-`next_ms`, `then`, `then_ms` and `changes`, as a row of `daylight` has them and by the same clock (null, `changes` `[]`, where the
-position is not known): `place`, `name` and `sub` as in
+`next_ms`, `then`, `then_ms` and `changes`, as a row of `daylight` has them and by the clock in this block's own `daylight` (null, `changes` `[]`, where the
+position is not known, or on another planet than that clock's): `place`, `name` and `sub` as in
 `daylight` (`place` null for a spot away from every site); `rate` "green", "yellow" or "red" for the site's own step, by the job's way (on the ground no turret counts; null with a table that has no such rating); `turrets`
 `[["FOS-M3", 1], ["FOS-M1", 1]]`, the largest first, by the name the ship's target display shows, `[]` with none; `generators` how many
 there are; `open` how many guard spots are in the open; `note` one line for the step (where the terminal is). `rate` to `note`
@@ -2944,6 +2950,18 @@ bool, a text, 7.0, a 0 and an 8, the scales' eighth word "No content like this y
 - `picks.contracts.items[]`: `taken`, the row's `text` over the pick's part, or null.
 - A contract block's `brief.taken` ('Guild hall: ...' or null); `brief.needs` adds ' and Mercenary Guild Contractor (1,550)'; `payout.rep` adds ', +100 with Mercenary Guild'. `brief.site` of a board contract: `where` from the template's hand word, `own` whose site the job picks ('An outlaws' site', 'Not an outlaws' site', 'A neutral site', else "?"), `candidates` null. On foot an unknown `where` reads "?" (toned on Combat as any "?" there); off foot a contract with no word has no `site`.
 - The giver of a notice board's contract: 'Notice board' (`state._generator_words`).
+
+### The daylight catalog (`GET /api/catalog/daylight`)
+
+Plan T1144 (`daylight.catalog`; built once a run, 177 KB; 503 with why like the others). Public game data only: `{"rev", "still":
+[{"name", "system", "say"}], "bodies": [{"key", "name", "system", "turn_ms", "g"?, "places"}]}`, Nyx I first, then Stanton's and Pyro's planets by
+the game's numbering, each before its moons. A place: `p` its id, `n` its name, `k` `region`, `hall`, `site` or `city`, `s` the town (or, for
+a name its body has twice, the position "69° N, 179° E"), `g` its ground as the page says it ("Desert"), `r` its region, `h` 1 at a hostile site of
+Nyx I (each of these four only where there is one); `c` light, sunrise, sunset, dark: the ms in [0, turn_ms) each comes at, null where it
+never does, `z` noon; `a`, only with all four null: `day`, `dusk` or `dark` for good. A change comes at every `t = c + shift_ms` (mod `turn_ms`), t in ms
+since 1970, so its next one is `now + ((c + shift_ms - now) mod turn_ms)`; shift and trust come with the view's model. The towns are not
+in it (each site says its own), and `still` names the two places with people and no day. Local time: `12 + 24 * ((now - z - shift_ms) mod
+turn_ms) / turn_ms` hours, shown down to 10 minutes (`daylight.local_time`).
 
 ### The shop catalog (`GET /api/catalog/shops`)
 

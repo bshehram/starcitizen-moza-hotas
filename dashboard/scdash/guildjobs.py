@@ -213,12 +213,6 @@ def _step(job, row, c):
 
 # ------------------------------------------------------------------------------ the page's block
 
-def _light(ctx, sites, s, hint):
-    """(the light at a site, as a row of `board.daylight` has it, the ms it holds until), by the same clock as that block's."""
-    clock = (hint.get("clocks") or {}).get(s.body) or daylight.judge((), sites, s.body, ctx.state.session["build"], ctx.now)
-    return daylight.light(sites.bodies[s.body], s, ctx.now, clock["shift"])
-
-
 def _site_out(table, job, c, s, at):
     row = table["sites"].get(s.place)
     step = _step(job, row, c)
@@ -316,12 +310,16 @@ def block(ctx, hint, named, large):
         due = kill and kill.due(at)
         if due and at == ctx.now:                            # with the clock held a wait ends at the log's next line
             until.append(math.ceil(due * 1000))
+    # The light has the clock of the planet the sites are on, wherever the user is: `board.daylight` may be another body's (T1149).
+    key = jobs[0][2][0][0].body if jobs else None            # one planet's: a site on another has no light here
+    clock = daylight.clock_of(hint, sites, key, ctx.state.session["build"]) if key else None
     for x, (_, _, on) in zip(out, jobs):
         for r, (s, _) in zip(x["sites"], on):
-            lit, holds = _light(ctx, sites, s, hint if isinstance(hint, dict) else {})
+            lit, holds = daylight.light(sites.bodies[key], s, ctx.now, clock["shift"]) if s.body == key else (daylight.no_light(), None)
             r.update(lit)
             until.append(holds)
     since = ctx.state.trespass                               # None with no job: at a hall nobody is on private property
     return {"jobs": out, "more": max(0, len(jobs) - MAX_JOBS), "fire_s": table["fire_s"],     # the page says it before the clock runs too
+            "daylight": daylight.face(sites, key, clock, ctx.tz) if key else None,
             "clock": None if since is None else {"in_ms": int(round(since * 1000)), "fire_s": table["fire_s"], "late_s": table["late_s"]},
             "hall": hall}, min((x for x in until if x), default=None)

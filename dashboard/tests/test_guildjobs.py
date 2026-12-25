@@ -92,6 +92,11 @@ def lit(place, now, shift=0.0):
     return daylight.light(td.NYX_I, SITES.by_place[place], now, shift)[0]
 
 
+def clock(change):
+    """`board.guild.daylight` on a build with nothing seen of the light."""
+    return {"key": "nyx-i", "body": "Nyx I", "turn_min": 148.8, "trust": daylight.trust(daylight.judge((), SITES, "nyx-i", change))}
+
+
 def guild(state, now, user=None, game=True):
     got = board.build(state, None, user, now, game, td.PST)
     assert not got["problems"], got["problems"]
@@ -129,12 +134,12 @@ class Log(td.Log):
         self.state.ref = ref
         self.planet(4)
 
-    def mark(self, t, mission, contract, place, objective="o0"):
+    def mark(self, t, mission, contract, place, objective="o0", zone=td.NYX_NUMBER):
         at = SITES.by_place[place].at if isinstance(place, str) else place
         return self.line(t, "[Notice] <CLocalMissionPhaseMarker::CreateMarker> Creating objective marker: missionId [%s], generator "
                             "name [EckhartSecurity_CareerBoard], contract [%s], contractDefinitionId[%s], objectiveId [%s], "
                             "markerEntityId [6906], zoneHostId [%s], position [x: %f, y: %f, z: %f] [Team_MissionFeatures][Missions]"
-                         % ((mission, contract, td.JOB_B, objective, td.NYX_NUMBER) + tuple(at)))
+                         % ((mission, contract, td.JOB_B, objective, zone) + tuple(at)))
 
     def take(self, t, mission, contract, title, *places):
         for i, place in enumerate(places):
@@ -178,7 +183,7 @@ class TheSitesOfAJob(unittest.TestCase):
                                  **lit(place, utc("23T20:13:39"))}
                                 for place, name, n in (("liberated-fort-elias", ELIAS, 24),
                                                        ("moraine-depot-of-dedication-vi", DEDICATION, 20))]}],
-            "more": 0, "fire_s": 9, "clock": None, "hall": None})
+            "more": 0, "fire_s": 9, "clock": None, "hall": None, "daylight": clock("13468618")})      # the sample's build
         # tracked now, "Go to" for both: the same sites, first the one in the view's large line
         self.assertEqual(short(s.guild("23T20:16:30")), [("crash-the-party", "target", [(DEDICATION, False, "green"), (ELIAS, False, "green")])])
 
@@ -198,9 +203,42 @@ class TheSitesOfAJob(unittest.TestCase):
         with mock.patch.object(board.daylight, "block", return_value=(None, None)):
             alone = board.build(state, None, None, now, True, td.PST, hints={"daylight": hint})
         self.assertEqual(alone["next_change_ms"], first)
-        away = types.SimpleNamespace(body="nyx-i", angles=None, lon=None, lat=None)
-        ctx = types.SimpleNamespace(state=state, now=now)
-        self.assertEqual(guildjobs._light(ctx, SITES, away, {}), (dict(dict.fromkeys(keys), changes=[]), None))
+        self.assertEqual((alone["guild"], alone["guild"]["daylight"]), (got["guild"], {k: got["daylight"][k] for k in ("key", "body", "turn_min", "trust")}), "its own clock, the same as the block's")
+
+    def test_the_clock_is_the_sites_own_wherever_the_user_is(self):
+        """T1149: on the page a change of the light comes round by the clock that came with it, and `board.daylight` may be another planet's."""
+        hint = td.clocks(shift=7.0)
+        hint["clocks"]["daymar"] = {"shift": -12.0, "err_min": 3, "state": "checked", "saw": "sunset", "seen_t": utc("24T01:00:00")}
+        at = {"nyx": (td.W9_CODE, "nyx-i"), "levski": (None, "nyx-i"), "daymar": (td.MINLO, "daymar"), "jump": ("Stanton2b", "daymar"), "hurston": (td.LORVILLE, "hurston")}
+        for case, (code, body) in at.items():
+            with self.subTest(case), mock.patch.object(REF, "day_sites", return_value=td.FAR):
+                log = Log()
+                log.move(5, tp.LEVSKI)
+                log.take(20, JOBS[0], "CB_MG_R_Eckhart_MultiKillHVT_M", "Crash the Party", "liberated-fort-elias", "moraine-depot-of-dedication-vi")
+                if code:
+                    (log.to if case == "jump" else log.at)(30, code)
+                got = log.board(100, hint)
+                self.assertEqual((got["problems"], got["daylight"]["key"]), ([], body))
+                self.assertEqual(got["guild"]["daylight"], dict(clock(None), trust=daylight.trust(hint["clocks"]["nyx-i"])))
+                keys = ("state", "next", "next_ms", "then", "then_ms", "changes")
+                sites = got["guild"]["jobs"][0]["sites"]
+                self.assertEqual([{k: s[k] for k in keys} for s in sites], [lit(s["place"], log.now, 7.0) for s in sites])
+                self.assertEqual(len(sites), 2)
+
+    def test_a_site_on_another_planet_has_no_light(self):
+        """No guild job has one; a clock turns one planet's changes alone."""
+        with mock.patch.object(REF, "day_sites", return_value=td.FAR):
+            log = Log()
+            log.planet(6, "OOC_Stanton_2b_Daymar", "900000000073")
+            log.mark(20, JOBS[0], "CB_MG_R_Eckhart_MultiKillHVT_M", "liberated-fort-elias", "o0")
+            log.mark(20, JOBS[0], "CB_MG_R_Eckhart_MultiKillHVT_M", td.FAR.by_place["minlo-spire"].at, "o1", zone="900000000073")
+            log.notice(20, "Contract Accepted:  Crash the Party", JOBS[0])
+            got = log.board(100, td.clocks())
+            self.assertEqual(got["problems"], [])
+            here, there = got["guild"]["jobs"][0]["sites"]
+            self.assertEqual((here["place"], there["place"], got["guild"]["daylight"]["key"]), ("liberated-fort-elias", "minlo-spire", "nyx-i"))
+            self.assertEqual({k: there[k] for k in daylight.no_light()}, {"state": None, "next": None, "next_ms": None, "then": None, "then_ms": None, "changes": []})
+            self.assertEqual(here["changes"], lit("liberated-fort-elias", log.now)["changes"])
 
     def test_open_until_go_to_is_done_then_at(self):
         s = Sample("one_target.log")
@@ -480,7 +518,7 @@ class AtAHall(unittest.TestCase):
         log = Log()
         log.on_foot_at(30, td.W9_CODE)
         got = log.guild(100)
-        self.assertEqual(got, {"jobs": [], "more": 0, "fire_s": 9, "clock": None, "hall": {
+        self.assertEqual(got, {"jobs": [], "more": 0, "fire_s": 9, "clock": None, "daylight": None, "hall": {
             "name": "Covalex Center W9IG05",
             "jobs": [{"id": "chase-down", "name": "Chase Down", "prize": "EE16 16x scope", "what": "What it is.",
                       "go": "Nearly any small site", "harder": ["Ratbag's Mine"], "ground": "A target with an M8", "why": {"harder": "Two M1"}, "leave": None},

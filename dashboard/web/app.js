@@ -1328,21 +1328,28 @@
     ch.sort((a, b) => a[1] - b[1]);
     return { name: x.name, sub: pkStr(x.sub), state: ch.length && DAY_SAY.has(x.state) ? x.state : null, changes: ch };
   }
+  function dayClock(d) {               // a planet's clock (board.daylight's, or the guild jobs' own): its turn in ms, its trust; or null
+    if (!roObj(d) || !num(d.turn_min) || d.turn_min < DAY_TURN[0] || d.turn_min > DAY_TURN[1]) return null;
+    const t = roObj(d.trust) ? d.trust : {}, text = pkStr(t.text) || "", off = num(t.err_min) ? Math.round(t.err_min) + " min" : null;
+    return {                           // `say`: the head's short form, for its line stands beside the buttons; the whole text is its title
+      key: pkStr(d.key), body: pkStr(d.body), turn: Math.round(d.turn_min * DAY_MIN),
+      trust: { bad: t.state === "doubtful", text: text, say: off && t.state === "checked" ? "Checked, right to about " + off : off && t.state === "unchecked" ? "Not checked, up to " + off + " off" : text },
+      unsure: t.state === "unchecked" || t.state === "doubtful",
+    };
+  }
   function dayHear(b) {
     dayNow = null;
-    const d = b && !(roObj(b.view) && RO_OFF_RULES.has(b.view.rule)) && roObj(b.daylight) ? b.daylight : null;
-    if (!d || !num(d.turn_min) || d.turn_min < DAY_TURN[0] || d.turn_min > DAY_TURN[1]) return;
+    const d = b && !(roObj(b.view) && RO_OFF_RULES.has(b.view.rule)) && roObj(b.daylight) ? b.daylight : null, c = dayClock(d);
+    if (!c) return;
     const list = (xs, most, more) => (Array.isArray(xs) ? xs.map((x) => { const p = dayPlace(x); return p && more ? more(p, x) : p; }).filter(Boolean).slice(0, most) : []);
-    const t = roObj(d.trust) ? d.trust : {}, text = pkStr(t.text) || "", a = roObj(d.ask) && Array.isArray(d.ask.options) ? d.ask : null;
-    dayNow = {
-      body: pkStr(d.body), turn: Math.round(d.turn_min * DAY_MIN),
-      trust: { bad: t.state === "doubtful", text: text, say: t.state === "checked" && num(t.err_min) ? "Checked, right to about " + Math.round(t.err_min) + " min" : text },
-      unsure: t.state === "unchecked" || t.state === "doubtful",
+    const a = roObj(d.ask) && Array.isArray(d.ask.options) ? d.ask : null;
+    dayNow = Object.assign(c, {
+      panel: d.panel !== false,        // false: a body without guild halls, whose light the strip's word tells alone (plan T1144)
       rows: list(d.rows, DAY_ROWS, (p, x) => (DAY_WHY.has(x.why) ? Object.assign(p, { why: x.why, job: x.why === "job" ? pkStr(x.job) : null, ids: Array.isArray(x.contracts) ? x.contracts : [] }) : null)),
       halls: list(d.halls, DAY_HALLS_MAX),
       // [what was seen, when it was told or null], in the service's order
       ask: a ? Array.from(new Set(a.options.filter((k) => DAY_ASK.has(k))), (k) => [k, roObj(a.noted) && num(a.noted[k]) ? a.noted[k] : null]) : [],
-    };
+    });
   }
 
   /* A place's light at `now`: its state, and its changes with the times they next come at, in order. At the very ms of a
@@ -1552,7 +1559,7 @@
      the site of the job it shows (the row whose `contracts` holds its id) with that job's title, then the other jobs'
      sites, no halls, and nothing without a row; while a jump is under way, or no row holds the id, the rows as they come. */
   function dayPut(name, m, list) {
-    if (!dayNow || !DAY_VIEWS.has(name) || !Array.isArray(list)) return list;
+    if (!dayNow || !dayNow.panel || !DAY_VIEWS.has(name) || !Array.isArray(list)) return list;
     const after = DAY_VIEWS.get(name), c = !after && roObj(m.contract) && pkStr(m.contract.id) ? m.contract : null;
     let rows = dayNow.rows;
     const own = c && rows.length && rows[0].why !== "heading" ? rows.find((r) => r.ids.includes(c.id)) : null;
@@ -1636,7 +1643,8 @@
      ratings and the turrets are the message's: this part words only its own labels, and what it does not know reads "?".
      - One helper, gjHear(), reads each message into `gjNow`, a clean copy; outside the game (RO_OFF_RULES) it is null.
      - gjPut() adds the blocks to a view's own, after dayPut(): `gj`, the job's panel ("Job site", gjPanel), which stands in the
-       daylight panel's place in a job's view (its light, its trust, its buttons are the same functions), and one line a site over
+       daylight panel's place in a job's view (its light, its trust, its buttons are the same functions; the light and the trust by
+       the guild's own clock, gjDay(), so right wherever the user is; the buttons only while the daylight is the same planet's), and one line a site over
        it in Travel; `gjhall`, the board's list (gjHall), only while the strip's place is that hall; `gjwhole`, the highlights
        (gjWhole), in Contracts with nothing held: in play only whole and beside every row of the tracker's. Else they are a
        layer of the tables' kind ("guild", gjHome) behind the button in that view's head.
@@ -1653,6 +1661,8 @@
   const GJ_SECONDS = 60;               // the seconds count to here, then the words alone
   const GJ_JOB_VIEWS = new Set(["combat", "mission", "cargo"]);
   let gjNow = null;                    // the newest message's block, clean, or null
+  const gjDay = () => (gjNow ? gjNow.day : null);   // the clock of the planet the jobs' sites are on, never `dayNow`'s: that is of the user's (T1149)
+  const GJ_NO_LIGHT = Object.freeze({ state: null, changes: [] });   // a site with no clock to go by: "Light ?"
   let gjIdle = false;                  // no game runs: a view picked by hand keeps the rule's name
   let gjShown = [];                    // the sites the panel draws, from the newest block: what its live writers read
   const gw = { cat: null, cstate: "none", cerr: "", cseq: 0 };   // the highlights: fetched once, when first drawn (catFetch)
@@ -1684,7 +1694,7 @@
       rule: pkStr(j.rule), plan: gjTexts(j.plan, GJ_LINES), missing: gjMissing(j.missing), sites: rows(j.sites).map(gjSite).filter(Boolean).slice(0, GJ_SITES) })).filter((j) => j.sites.length);
     const where = roObj(b.strip) && roObj(b.strip.where) ? b.strip.where.text : null;     // the log can go on naming a hall the user left
     gjNow = {
-      jobs: jobs, more: num(g.more) && g.more > 0 ? Math.floor(g.more) : 0, fire: fire,
+      jobs: jobs, more: num(g.more) && g.more > 0 ? Math.floor(g.more) : 0, fire: fire, day: dayClock(g.daylight),
       clock: num(c.in_ms) && Math.abs(c.in_ms) < 8e15 && fire ? c.in_ms : null,
       hall: l && l.name === where ? { name: l.name, leave: gjTexts(l.leave, GJ_LIST), tip: pkStr(l.tip),
         jobs: rows(l.jobs).filter((j) => pkStr(j.name)).slice(0, 12).map((j) => ({ name: j.name, prize: pkStr(j.prize), what: pkStr(j.what), board: gjBoard(j) })) } : null,
@@ -1752,8 +1762,8 @@
       box.appendChild(fresh(countRow(h("div", "gj__row", r.take === "leave" ? gjRate("", "red", GJ_LEAVE) : r.take && r.turrets ? gjRate("", r.rate) : h("p", "gj__rate"),
         gjTip(h("p", "gj__rn", r.name, r.job ? h("i", "", " · " + r.job) : null)), gjTip(h("p", "gj__rt", gjTur(r.turrets))), lit), GJ_CUT.site), GJ_CUT.site));
       if (live) live.push((now) => {
-        const p = gjShown[from + i];
-        if (p) setText(lit, dayNow ? dayWords(dayLight(p, now, dayNow.turn), now, dayNow.unsure).text : "Light ?");
+        const p = gjShown[from + i], c = gjDay();
+        if (p) setText(lit, c ? dayWords(dayLight(p, now, c.turn), now, c.unsure).text : "Light ?");
       });
     });
     box.appendChild(moreLine("p", "day__more", "below", more));
@@ -1761,24 +1771,24 @@
   }
 
   // ---- the panel with a job held. Its drawing is this one function and the style sheet's "the job's panel"
-  /* d: { job, prize, take ("wait": its target is not made yet), still (then no clock of the turrets, till it runs), rule, plan, words (gjWord's), sites (the first is the one at hand), more, day: the daylight's head or null, travel } */
+  /* d: { job, prize, take ("wait": its target is not made yet), still (then no clock of the turrets, till it runs), rule, plan, words (gjWord's), sites (the first is the one at hand), more, day: the light's trust (or null) and the daylight's buttons, null in a jump, travel } */
   function gjPanel(d, live) {
     const s = d.sites[0], rest = d.sites.slice(1), words = d.words.map(gjWord);
     if (d.travel) {                    // in a jump: a line a site, no clock and no plan yet
       return cut(h("section", "", h("div", "day__h", gjTip(h("h2", "cap gj__cap", d.job)), gjPrize(d.prize), gjButton()), words,
         d.take === "leave" && d.rule ? cut(h("p", "gj__why", d.rule), GJ_CUT.plan) : null, gjRows(d.sites, d.more, null, 0)), GJ_CUT.panel);
     }
-    const day = d.day, trust = day ? h("p", "day__trust" + (day.trust.bad ? " day__trust--bad" : ""), day.trust.bad ? icon("warn") : null, h("span", "", day.trust.say)) : null;
+    const day = d.day, trust = day.trust ? h("p", "day__trust" + (day.trust.bad ? " day__trust--bad" : ""), day.trust.bad ? icon("warn") : null, h("span", "", day.trust.say)) : null;
     if (trust && day.trust.text) trust.title = day.trust.text;
-    const head = h("div", "day__h", h("h2", "cap", "Job site"), gjPrize(d.prize), gjButton(), day && day.all ? dayButton("day__all pbtn--quiet", null, "All halls", dayOpen) : null, trust, day ? dayAsk(day) : null);
+    const head = h("div", "day__h", h("h2", "cap", "Job site"), gjPrize(d.prize), gjButton(), day.all ? dayButton("day__all pbtn--quiet", null, "All halls", dayOpen) : null, trust, dayAsk(day));
     const under = [s.sub, s.open !== null ? s.open + (s.open === 1 ? " guard spot outdoors" : " guard spots outdoors") : null].filter(Boolean).join(" · ");
-    const lead = day ? dayLead({ name: s.name, why: "job", job: null, sub: null }) : null, clock = gjClock(s);
-    if (lead) live.push((now) => { if (dayNow && gjShown[0]) lead.put(gjShown[0], now, dayNow.turn, dayNow.unsure); });
+    const lead = dayLead({ name: s.name, why: "job", job: null, sub: null }), clock = gjClock(s);
+    live.push((now) => { const c = gjDay(); if (gjShown[0]) lead.put(c ? gjShown[0] : GJ_NO_LIGHT, now, c ? c.turn : 0, !!c && c.unsure); });
     live.push(clock.put);
     const room = Math.max(1, GJ_LINES - Math.max(0, rest.length - 1));       // three lines, one less for each site past the second
     return cut(h("section", "", head, words, h("div", "gj__body",
       h("div", "gj__l", h("div", "gj__top", h("div", "gj__site", gjTip(h("p", "gj__n", s.name)), under ? gjTip(h("p", "gj__s", under)) : null, gjVerdict(d, s)),
-                          lead ? h("div", "gj__light", ...lead.node.lastElementChild.childNodes) : h("div", "")), d.still ? null : clock.node),
+                          h("div", "gj__light", ...lead.node.lastElementChild.childNodes)), d.still ? null : clock.node),
       h("div", "gj__r", gjPlan(d.rule, d.plan.slice(0, s.note ? room - 1 : room), s.note), gjRows(rest, d.more, live, 1)))), GJ_CUT.panel);
   }
 
@@ -1840,7 +1850,8 @@
      contract: with none in the block (a job elsewhere, or more than three guild jobs held) the daylight panel stays as it is. */
   function gjPut(name, m, list) {
     if (!Array.isArray(list)) return list;
-    const out = list.filter(Boolean), at = (k) => out.findIndex((b) => b.key === k), unsure = dayNow && dayNow.unsure ? " day--unsure" : "";
+    const out = list.filter(Boolean), at = (k) => out.findIndex((b) => b.key === k), clock = gjDay(), unsure = clock && clock.unsure ? " day--unsure" : "";
+    const here = dayNow && dayNow.panel && (!clock || dayNow.key === clock.key) ? dayNow : null;     // the daylight, while it is of the same planet
     const inJob = GJ_JOB_VIEWS.has(name), id = inJob && roObj(m.contract) ? pkStr(m.contract.id) : null, jobs = gjNow ? gjNow.jobs : [];
     const own = name === "travel" ? jobs[0] : id ? jobs.find((j) => j.contract === id) : null;
     const foot = () => { const i = out.findIndex((b) => b.key === "ctl" || b.key === "hands"); return i >= 0 ? i : out.length; };
@@ -1851,7 +1862,7 @@
       const d = { travel: !inJob, job: own.name, prize: own.prize, take: wait ? "wait" : own.take, still: wait && !gjNow.clock, rule: wait ? null : leave ? own.why : own.rule, plan: wait ? [] : own.plan, more: gjNow.more,
                   words: [own].concat(jobs.filter((j) => j !== own)).filter((j) => j.missing).map((j) => Object.assign({ job: j === own ? null : j.name }, j.missing)),
                   sites: sites.map(([s, j, title], i) => ({ name: s.name, sub: s.sub, rate: s.rate, turrets: s.turrets, open: s.open, note: wait && !i ? null : s.note, take: j.take, job: title })),
-                  day: inJob && dayNow ? { trust: dayNow.trust, ask: dayNow.ask, away: !dayNow.rows.length || dayNow.rows[0].why !== "here", all: dayNow.halls.length > 0 } : null };
+                  day: inJob ? { trust: clock && clock.trust, ask: here ? here.ask : [], away: !here || !here.rows.length || here.rows[0].why !== "here", all: !!here && here.halls.length > 0 } : null };
       if (main && main.data && main.data.brief) out[at("main")] = Object.assign({}, main, { data: Object.assign({}, main.data, { brief: null }) });   // it says less than the panel
       const day = at("day"), blk = B("gj", "gj frame" + unsure, d, gjPanel);
       if (day >= 0) out.splice(day, inJob ? 1 : 0, blk); else out.splice(inJob ? foot() : at("dest") + 1, 0, blk);

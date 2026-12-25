@@ -81,7 +81,7 @@ def halls(now, which=None):
 
 
 TRUST = {"checked": {"state": "checked", "text": "Sunrise seen Dec 23: right to about 3 min", "err_min": 3}, "worked_out": {"state": "worked_out", "text": "Worked out, right to about 8 min", "err_min": 8},
-         "unchecked": {"state": "unchecked", "text": "Not checked since the patch", "err_min": 30}, "doubtful": {"state": "doubtful", "text": "LAMP went on twice in its daylight", "err_min": 8}}
+         "unchecked": {"state": "unchecked", "text": "Not checked on this build: may be up to 30 min off", "err_min": 30}, "doubtful": {"state": "doubtful", "text": "LAMP went on twice in its daylight", "err_min": 8}}
 
 
 def block(now, rows, trust="worked_out", hall=None, ask=None, **over):
@@ -391,6 +391,26 @@ class Words(_Page):
         self.assertIsNone(got["word"])
         self.assertEqual((got["lead"]["cap"], got["lead"]["name"]), ("Job site", SPINE))
 
+    def test_another_planets_light_is_the_strips_word_alone(self):
+        """T1144: a body without guild halls, here with a day of 109.2 minutes: the word by its own turn, and no panel."""
+        n = self.now
+        at = dict(w9(n, "here"), name="Invented Shelter", sub=None, changes=[[k, n + int((m + 0.5) * MIN)] for k, m in (("sunset", 48), ("dark", 56), ("light", 95), ("sunrise", 103))])
+        b = block(n, [at], "unchecked", (), key="yela", body="Yela", panel=False, turn_min=109.2)
+        for case in ("travel", "now-foot", "combat-none-foot"):
+            with self.subTest(case):
+                without = self.show(case, None)
+                self.assertEqual((without["word"], without["panel"]), (None, None))
+                got = self.show(case, b)
+                self.assertEqual((got["panel"], got["keys"]), (None, without["keys"]))
+                self.assertEqual(got["word"], {"text": "Light, about 48 min left", "state": "day", "warn": False, "mark": True, "title": "Invented Shelter: Light, about 48 min left"})
+                self.js("window.__day.go(%d)" % (n + 110 * MIN))              # its next day: 157.7 less 110
+                got = self.js(READ)
+                self.assertEqual((got["word"]["text"], got["panel"]), ("Light, about 47 min left", None))
+                self.js("window.__day.stop()")
+        del b["panel"]                                                    # an older service, which knew Nyx I alone
+        got = self.show("travel", b)
+        self.assertEqual((got["lead"]["name"], got["word"]["text"]), ("Invented Shelter", "Light, about 48 min left"))
+
     def test_a_place_that_is_not_known(self):
         n = self.now
         no_change = dict(w9(n, "here"), changes=[])
@@ -404,7 +424,7 @@ class Words(_Page):
     def test_the_trust(self):
         n = self.now
         for t, say, bad, unsure in (("checked", "Checked, right to about 3 min", False, False), ("worked_out", "Worked out, right to about 8 min", False, False),
-                                    ("unchecked", "Not checked since the patch", False, True), ("doubtful", "LAMP went on twice in its daylight", True, True)):
+                                    ("unchecked", "Not checked, up to 30 min off", False, True), ("doubtful", "LAMP went on twice in its daylight", True, True)):
             with self.subTest(t):
                 got, about = self.show("travel", block(n, [w9(n, "here"), voss(n)], t)), "about " if unsure else ""
                 self.assertEqual(got["trust"], {"text": say, "title": TRUST[t]["text"], "bad": bad})

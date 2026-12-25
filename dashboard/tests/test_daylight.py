@@ -1,8 +1,9 @@
-"""Day and night on Nyx I (plan T1108, stage S; T1119): the sun's math, the sightings, `board.daylight` with each job's
-site from its map marker, the service, the command.
+"""Day and night on every planet and moon (plans T1108, stage S, T1119 and T1144, stage B): the sun's math, the sightings,
+`board.daylight` with each job's site from its map marker, the Daylight section's catalog and model, the service, the command.
 
-The bodies' figures, the places and the times something was seen are the plan's (`Fixtures`, `TheUsersMorning`); the log
-lines are invented, in the real lines' shape. Run:
+The bodies' figures, the places and the times something was seen are the plans'; the log lines are invented, in the real
+lines' shape. `FAR` is a small table made here of bodies beside Nyx I; `EveryBody.test_the_real_table` reads the generator's
+own. Run:
     python -m unittest discover -s dashboard/tests -p "test_daylight.py"
 """
 import io
@@ -25,7 +26,7 @@ import scdash_testlib as lib  # noqa: E402,F401  (the browser tripwire)
 import test_place_numbers as tp  # noqa: E402
 import test_service_helpers  # noqa: E402,F401  (it switches the actions step off)
 import test_recordread as trr  # noqa: E402
-from scdash import board, config, daylight, events, recordread, service  # noqa: E402
+from scdash import board, config, daylight, events, recordread, refdata, rules, service, views  # noqa: E402
 from scdash.refdata import RefData  # noqa: E402
 from scdash.state import MAX_PLANETS, MAX_SPOTS  # noqa: E402
 
@@ -33,6 +34,7 @@ PST = timezone(timedelta(hours=-8))
 SITES = tp.REF.day_sites(tp.NAMES)
 NYX_I = SITES.bodies["nyx-i"]
 BUILD = NYX_I["checked_change"]
+UNCHECKED = "Not checked on this build: may be up to 30 min off"
 W9, W9_CODE = "covalex-center-w9ig05", "location_ht_a_habitation_xl_hub_001 (Covalex Center W9IG05)"
 FARM, FARM_CODE = "spinebreak-farm", "location_ht_a_agriculture_s_002 (Spinebreak Farm)"
 CYCLE = ["light", "sunrise", "sunset", "dark"]
@@ -70,6 +72,12 @@ class TheSun(unittest.TestCase):
             ((2.48, 11.573, 8.542, 117.481), 120, -60, "2027-03-01T03:00:00", 12.157, 20.777),
             ((3.11, 128.202, 5.596, 178.718), -77.5, 30, "2026-12-23T15:15:00", 53.608, 34.065),
             ((3.11, 124.767, 0, 178.718), -77.5, 30, "2026-12-23T15:15:00", 50.173, 33.688),
+            # T1144: VerseTime's figures for the same minute (FINDINGS section 2)
+            ((4.12, -121.8835, 3.9563, 221.621), 38.846, 48.042, "2026-12-25T03:20:00", -86.428, 5.328),
+            ((1.82, 11.5301, 8.5030, 1.832), 146.0, -0.171, "2026-12-25T03:20:00", 149.852, -58.833),
+            ((6.43, 128.4123, 5.5870, 175.383), 59.713, 43.691, "2026-12-25T03:20:00", 108.122, -9.009),
+            ((2.42, 16.7702, 0.0, 346.794), 114.340, 33.829, "2026-12-25T03:20:00", 47.537, 34.113),
+            ((2.37, 84.8971, 0.0, 317.295), -125.456, 20.966, "2026-12-25T03:20:00", -175.802, -68.636),
             (NYX, -152.6945, -49.3619, "2026-12-23T14:09:50", -94.453, -2.899),
             (NYX, -152.6945, -49.3619, "2026-12-23T15:15:00", 107.885, -11.538),
             (NYX, -152.6945, -49.3619, "2026-12-23T15:20:00", 95.789, -3.766))
@@ -149,16 +157,11 @@ def seen(saw, t, place=W9, change=BUILD, by="claude"):
     return {"t": int(round(t * 1000)), "place": place, "saw": saw, "by": by, "change": change}
 
 
-def lamp(t, change=BUILD):
-    return seen("lamp_on", t, change=change, by="lamp")
-
-
 class TheSightings(unittest.TestCase):
-    """R6 to R8: what moves the clock, and what it is worth."""
+    """R6: what moves the clock, and what it is worth."""
 
-    def judge(self, *lines, change=BUILD, after=60):
-        now = max((x["t"] / 1000 for x in lines), default=MORNING) + after
-        return daylight.judge(lines, SITES, "nyx-i", change, now)
+    def judge(self, *lines, change=BUILD):
+        return daylight.judge(lines, SITES, "nyx-i", change)
 
     def test_one_sunrise_six_minutes_late(self):
         got = self.judge(seen("sunrise", SUNRISE + 360))
@@ -193,48 +196,27 @@ class TheSightings(unittest.TestCase):
 
     def test_a_new_build_is_unchecked_until_something_is_seen_on_it(self):
         old = seen("sunrise", SUNRISE + 360)
-        self.assertEqual(self.judge(), {"shift": 0.0, "err_min": 8, "state": "worked_out", "saw": None, "seen_t": None})
-        self.assertEqual(daylight.trust(self.judge())["text"], "Worked out, right to about 8 min")
+        self.assertEqual(self.judge(), {"shift": 0.0, "err_min": NYX_I["err_min"], "state": "worked_out", "saw": None, "seen_t": None})
+        self.assertEqual(daylight.trust(self.judge())["text"], "Worked out, right to about %d min" % NYX_I["err_min"])
         got = self.judge(old, change="99")
         self.assertEqual((got["state"], got["shift"], got["err_min"]), ("unchecked", 0.0, 30))
-        self.assertEqual(daylight.trust(got)["text"], "Not checked since the patch")
+        self.assertEqual(daylight.trust(got)["text"], UNCHECKED)
         got = self.judge(old, seen("sunset", SUNSET - 600, change="99"), change="99")
         self.assertAlmostEqual(got["shift"], -10, delta=0.01, msg="the model has no weight on a build it was not checked on")
         self.assertEqual((got["state"], got["err_min"]), ("checked", 4))
         got = self.judge(seen("dark", SUNSET + 460, change="99"), change="99")
         self.assertEqual((got["state"], got["err_min"]), ("worked_out", 6))
 
-    def test_lamp_twice_in_the_clocks_daylight(self):
+    def test_old_lamp_lines_change_nothing_and_are_no_fault(self):
+        """The user, Dec 24: "me pressing lamp was just messing around". Their file has such lines."""
         noon = (SUNRISE + SUNSET) / 2
-        self.assertEqual(self.judge(lamp(noon), lamp(noon + 9 * 60))["state"], "worked_out")
-        got = self.judge(lamp(noon), lamp(noon + 11 * 60))
-        self.assertEqual((got["state"], daylight.trust(got)["text"]), ("doubtful", "LAMP went on twice in its daylight"))
-        self.assertEqual(self.judge(lamp(noon), lamp(noon + 660), seen("sunset", SUNSET))["state"], "checked", "seen since: settled")
-        self.assertEqual(self.judge(seen("sunrise", SUNRISE), lamp(noon), lamp(noon + 660))["state"], "doubtful")
-        night = SUNSET + 2000
-        self.assertEqual(self.judge(lamp(night), lamp(night + 660))["state"], "worked_out")
-        self.assertEqual(self.judge(lamp(SUNSET - 60), lamp(SUNSET - 720))["state"], "worked_out", "too low a sun to tell")
-
-    def test_lamp_counts_for_a_day(self):
-        noon, day = (SUNRISE + SUNSET) / 2, 86400
-        two = lamp(noon), lamp(noon + 660)
-        self.assertEqual(self.judge(*two, after=day - 661)["state"], "doubtful")
-        self.assertEqual(self.judge(*two, after=day - 659)["state"], "worked_out", "the first of the two is a day old")
-        turns = 10 * NYX_I["hours"] * 3600                                                          # a day later, at noon
-        self.assertEqual(self.judge(lamp(noon), lamp(noon + turns))["state"], "worked_out", "never twice in one day")
-        self.assertEqual(self.judge(seen("sunrise", SUNRISE), after=9 * day)["state"], "checked", "what was seen stays")
-
-    def test_lamp_in_the_clocks_night_on_a_new_build(self):
-        night = SUNSET + 2000
-        self.assertEqual(self.judge(lamp(night, "99"), lamp(night + 540, "99"), change="99")["state"], "unchecked")
-        got = self.judge(lamp(night, "99"), lamp(night + 600, "99"), change="99")
-        self.assertEqual((got["state"], got["err_min"]), ("worked_out", 8))
-
-    def test_when_lamp_is_worth_a_line(self):
-        s, noon, night = SITES.by_place[W9], (SUNRISE + SUNSET) / 2, SUNSET + 2000
-        home, new = self.judge(), self.judge(change="99")
-        self.assertEqual([daylight.lamp_tells(c, NYX_I, s, t) for c in (home, new) for t in (noon, night, SUNSET + 30)],
-                         [True, False, False, True, True, False])
+        with tempfile.TemporaryDirectory(prefix="scdash-day-") as d:
+            f = daylight.Sightings(Path(d) / daylight.NAME)
+            f.path.write_text("".join(json.dumps(seen("lamp_on", t, by="lamp")) + "\n" for t in (noon, noon + 700, SUNSET + 2000, SUNSET + 2700)),
+                              encoding="ascii")
+            f.add(SUNRISE, W9, "sunrise", "claude", BUILD)
+            f.refresh(SITES)
+            self.assertEqual((f.lines, f.skipped), ([seen("sunrise", SUNRISE)], 0))
 
     def test_the_file(self):
         with tempfile.TemporaryDirectory(prefix="scdash-day-") as d:
@@ -331,12 +313,27 @@ def off(place, meters, turn=330.0):
 
 
 def farmland():
-    """A log at Levski, on a server whose sign-in has named the planets."""
+    """A log at Levski, on a server whose sign-in has named the planets; Pyro5e, Fuego, does not turn: it has no clock."""
     log = Log()
     log.planet(5)
-    log.planet(5, "OOC_Stanton_1_Hurston", "900000000071")
+    log.planet(5, "Pyro5e", "900000000071")
     log.move(10, tp.LEVSKI)
     return log
+
+
+def nyx_state():
+    """`daylight` and `next_change_ms` of the board for a log with something of everything: a jump under way, the user at a
+    hall minutes after its sunset, which they pressed, a job at a place and one at a spot of its own."""
+    log = farmland()
+    log.camp(JOB_A, off(FARM, 2380))
+    log.camp(JOB_B, SITES.by_place["raven-s-lab"].at, 25, "Missing: Another")
+    log.at(30, W9_CODE)
+    down = daylight.near(NYX_I, SITES.by_place[W9], "sunset", log.state.session["start"] + 9000)
+    t = int(down - log.state.session["start"])
+    log.to(t + 60, next(c for c, e in tp.NAMES.table.items() if e.get("place") == "nam-s-hub"), "900000000150")
+    got = log.board(t + 120, dict(clocks(3.0), told=[(W9, "sunset", int(down * 1000) + 30000)]))
+    assert not got["problems"], got["problems"]
+    return {k: got[k] for k in ("daylight", "next_change_ms")}
 
 
 class TheJobs(unittest.TestCase):
@@ -394,7 +391,7 @@ class TheJobs(unittest.TestCase):
 
     def test_only_a_planets_own_frame_is_a_spot(self):
         """The number of the marker's zone has to be the planet's by the log's own word: a town's frame is not, nor is
-        another planet's, whose ground can be as far from its center; and it stands on the ground."""
+        another body's, whose ground can be as far from its center; and it stands on the ground."""
         at = SITES.by_place[FARM].at
         for zone, pos in (("900000000072", (9227.5, 5550.3, 575.3)), ("900000000072", at), ("900000000071", at),
                           (NYX_NUMBER, tuple(v * 1.05 for v in at)), (NYX_NUMBER, (9227.5, 5550.3, 575.3))):
@@ -525,7 +522,7 @@ class TheBoard(unittest.TestCase):
         self.assertEqual([(r["place"], r["why"], r["name"], r["sub"], r["job"], r["contract"]) for r in got["rows"]],
                          [(W9, "heading", "Covalex Center W9IG05", "Prosperous Mission · Forest", None, None)])
         self.assertEqual((got["body"], got["turn_min"], got["ask"]), ("Nyx I", 148.8, None))
-        self.assertEqual(got["trust"], {"state": "unchecked", "text": "Not checked since the patch", "err_min": 30})
+        self.assertEqual(got["trust"], {"state": "unchecked", "text": UNCHECKED, "err_min": 30})
         r, now_ms = got["rows"][0], log.now * 1000
         self.assertEqual({k: r[k] for k in ("state", "next", "next_ms", "then", "then_ms", "changes")},
                          daylight.light(NYX_I, SITES.by_place[W9], log.now)[0])
@@ -595,7 +592,7 @@ class TheBoard(unittest.TestCase):
         body, w9 = SITES.bodies["nyx-i"], SITES.by_place[W9]
         t = daylight.near(body, w9, "sunset", SUNSET)
         ms = int(t * 1000)
-        told = [(W9, "sunset", ms - 5000), (W9, "sunset", ms), (FARM, "dark", ms), (W9, "lamp_on", ms), (W9, "sunrise", ms)]
+        told = [(W9, "sunset", ms - 5000), (W9, "sunset", ms), (FARM, "dark", ms), (W9, "sunrise", ms)]
         got, edge = daylight.ask(SITES, W9, t + 60, 0.0, told)
         self.assertEqual((got["noted"], got["options"]), ({"sunset": ms}, ["sunset", "dark"]))
         early = [(W9, "sunset", ms - 600000)]                      # told ten minutes before the clock's own sunset
@@ -607,10 +604,11 @@ class TheBoard(unittest.TestCase):
     def test_the_longest_name_that_stands_whole(self):
         self.assertEqual(SITES.told("Go to Spinebreak Farm")[1], FARM)
         self.assertEqual(SITES.told("clear SPINEBREAK FARM, then leave")[1], FARM)
-        for text in ("Go to Spinebreak Farms", "Go to XSpinebreak Farm", "Go to Last Landings", ""):
+        for text in ("Go to Spinebreak Farms", "Go to XSpinebreak Farm", "Go to Everus Harbor", ""):
             self.assertIsNone(SITES.told(text), text)
-        longest = max((s for s in SITES._outposts), key=lambda x: len(x[0]))
-        self.assertEqual(SITES.told("Nam's Hub or %s" % longest[0])[1], longest[1])
+        for names in ([x for x in SITES._outposts if x[2] is None], SITES._outposts):        # Nyx I's, and all of them, in their own letters
+            longest = max(names, key=lambda x: len(x[0]))
+            self.assertEqual(SITES.told("Nam's Hub or %s" % (longest[2] or longest[0]))[1], longest[1])
         self.assertEqual(SITES.told("Go to Nam’s Hub")[1], "nam-s-hub")
 
     def test_on_the_ground_by_town_and_region(self):
@@ -749,14 +747,308 @@ class TheBoard(unittest.TestCase):
         self.assertIsNotNone(got["strip"])
 
 
-class Stream:
-    """The stream's reader as `_dl_turn` uses it."""
+def ground(lon, lat, r):
+    la, lo = math.radians(lat), math.radians(lon)
+    return [round(r * math.cos(la) * math.cos(lo)), round(r * math.cos(la) * math.sin(lo)), round(r * math.sin(la))]
 
-    def __init__(self):
-        self.r = None
 
-    def readings(self):
-        return self.r, None, None
+def far_row(name, system, *figures):
+    return dict(body(*figures), name=name, system=system, err_min=30, checked_change=None)
+
+
+D1, D2, D3 = ("pyro2-outpost-col-m-drlct-otpst-occ-00%d" % i for i in (1, 2, 3))              # "Derelict Outpost" on Monox
+FAR = daylight.Sites(
+    tp.NAMES,
+    {"terminus": far_row("Terminus", "Pyro", 2.87, -45.2282, 0.0, 126.18), "yela": far_row("Yela", "Stanton", 1.82, 11.5301, 8.5030, 1.832),
+     "daymar": far_row("Daymar", "Stanton", 2.48, 11.5734, 8.5423, 117.482), "monox": far_row("Monox", "Pyro", 3.11, 124.7702, 0.0, 178.721),
+     "hurston": far_row("Hurston", "Stanton", 2.48, 174.1869, 12.8843, 117.481), "nyx-i": NYX_I,
+     "cellin": far_row("Cellin", "Stanton", 4.45, 11.8238, 8.5096, 30.531)},
+    {"hurston": {"lorville": ground(-113.617, 34.864, 1000000), "zephyr": ground(10, 85, 1000100)},
+     "daymar": {"minlo-spire": ground(-81.060, 45.710, 295000), "kudre-ore": ground(20, 10, 295100)},
+     "cellin": {"fetch": ground(5, 5, 260000)}, "yela": {"kosso-basin-aid-shelter": ground(40, -20, 313000)},
+     "monox": {D1: ground(179, 69, 455000), D2: ground(153, -44, 455000), D3: "nowhere"}, "terminus": "nothing"})
+MINLO, LORVILLE = "FOB_Abandoned_Stanton2b_FOB1", "Stanton1_Lorville"                                          # codes
+
+
+def rule(p, shift_ms, now_ms, turn):
+    """The page's own arithmetic on a catalog's place (plan T1144, C9 and C10): (its state, [[change, ms]] in order)."""
+    if "a" in p:
+        return p["a"], []
+    c = dict(zip(CYCLE, p["c"]))
+    ch = sorted(([k, now_ms + ((x + shift_ms - now_ms) % turn or turn)] for k, x in c.items() if x is not None), key=lambda x: x[1])
+    st = {"sunset": "day", "dark": "dusk", "light": "dark", "sunrise": "dawn"}[ch[0][0]]
+    for k, a, z, was, half in (("dark", "sunset", "sunrise", "dawn", "dusk"), ("sunset", "light", "dark", "dusk", "dawn")):
+        if c[k] is None and st == was:                     # no change tells the middle of the night, or noon
+            st = half if (now_ms - c[a] - shift_ms) % turn < ((c[z] - c[a]) % turn) / 2 else was
+    return st, ch
+
+
+class EveryBody(unittest.TestCase):
+    """Plan T1144, stage B: the planets and moons beside Nyx I."""
+
+    def setUp(self):
+        p = mock.patch.object(tp.REF, "day_sites", return_value=FAR)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def model(self, log, t, hint=None):
+        now = log.state.session["start"] + t
+        _, facts = rules.choose(log.state, None, None, True, None, PST)
+        ctx = views.Ctx(log.state, None, facts, now, PST, [])
+        ctx.daylight = hint
+        return views.model(ctx, "daylight")
+
+    def test_what_is_on_the_ground_of_a_body(self):
+        for code, key in ((LORVILLE, "hurston"), ("Lorville", "hurston"), ("Stanton1", "hurston"), (MINLO, "daymar"), ("Stanton2b", "daymar"),
+                          ("Everus Harbor", None), ("RR_HUR_LEO", None), ("RR_HUR_L1", None), ("HDMS-Edmond", None), ("Nyx_Levski", None), (W9_CODE, "nyx-i")):
+            self.assertEqual(FAR.body_of(code), key, code)
+        self.assertFalse({"hdms-edmond", "everus-harbor", D3} & set(FAR.by_place), "no position, no site")
+        self.assertEqual([s.place for s in FAR.places["daymar"]], ["kudre-ore", "minlo-spire"])
+        self.assertEqual(FAR.order, ["nyx-i", "hurston", "cellin", "daymar", "yela", "monox", "terminus"])
+        self.assertEqual([FAR.by_place[p].under for p in (D1, D2, "minlo-spire")], ["69° N, 179° E", "44° S, 153° E", None])
+        self.assertEqual([k for k, h in FAR.halls.items() if h], ["nyx-i"])
+
+    def test_a_station_over_a_body_is_on_no_ground(self):
+        log = Log()
+        log.at(30, "RR_HUR_LEO")
+        self.assertIsNone(log.day(100))
+        self.assertEqual(self.model(log, 100)["start"], {"body": "nyx-i", "name": "Nyx I", "why": None})
+
+    def test_a_jump_to_a_moon(self):
+        log = Log()
+        log.move(10, tp.LEVSKI)
+        log.to(30, MINLO)
+        got = log.day(40)
+        self.assertEqual([(r["place"], r["name"], r["why"]) for r in got["rows"]], [("minlo-spire", "Minlo Spire", "heading")])
+        self.assertEqual((got["key"], got["body"], got["panel"], got["halls"], got["turn_min"]), ("daymar", "Daymar", False, [], 148.8))
+        want = daylight.light(FAR.bodies["daymar"], FAR.by_place["minlo-spire"], log.now)[0]
+        self.assertEqual({k: got["rows"][0][k] for k in want}, want)
+        log = Log()
+        log.at(30, LORVILLE)
+        self.assertEqual([(r["name"], r["why"]) for r in log.day(100)["rows"]], [("Lorville", "here")], "a city is a site, not a town")
+        log.to(110, "Stanton2b", "900000000150")
+        got = log.day(120)
+        self.assertEqual((got["key"], got["rows"]), ("daymar", []), "to the moon alone")
+
+    def test_nyx_i_says_what_it_said(self):
+        """A block as it was before T1144 (`nyx_state`, run on that code): only `key` and `panel` are new. Its times come of the
+        game's positions: after a patch that moves a place of Nyx I the file is written anew."""
+        was = json.loads((HERE / "daylight_fixture.json").read_text(encoding="utf-8"))
+        sites = daylight.Sites(tp.NAMES, dict(FAR.bodies, **{"nyx-i": dict(NYX_I, start_deg=117.481)}))
+        with mock.patch.object(tp.REF, "day_sites", return_value=sites):
+            got = json.loads(json.dumps(nyx_state()))
+        self.assertEqual((got["daylight"].pop("key"), got["daylight"].pop("panel")), ("nyx-i", True))
+        self.assertEqual(got, was)
+        self.assertTrue(was["daylight"]["ask"]["noted"] and len(was["daylight"]["rows"]) == 4, "it has something of all")
+
+    def test_a_job_on_a_moon_while_on_nyx_i(self):
+        log = farmland()
+        log.planet(20, "OOC_Stanton_2b_Daymar", "900000000073")
+        log.at(30, W9_CODE)
+        log.marker(100, JOB_A, FAR.by_place["minlo-spire"].at, zone="900000000073")
+        log.job(100, JOB_A, "Clear It", "Go There")
+        self.assertEqual([(r["place"], r["why"]) for r in log.day(110)["rows"]], [(W9, "here")])
+        got = self.model(log, 110, clocks(4.0))
+        self.assertEqual(got["start"], {"body": "nyx-i", "name": "Nyx I", "why": "here"})
+        self.assertEqual([(r["body"], r["place"], r["why"], r["contract"], r["job"]) for r in got["rows"]],
+                         [("nyx-i", W9, "here", None, None), ("daymar", "minlo-spire", "job", JOB_A, "Clear It")])
+        for r, shift in zip(got["rows"], (4.0, 0.0)):
+            on, s = FAR.bodies[r["body"]], FAR.by_place[r["place"]]
+            self.assertAlmostEqual(daylight.hour_angle(on, s.lon, r["noon_ms"] / 1000, shift), 0, delta=0.001)
+            self.assertTrue(0 < r["noon_ms"] / 1000 - log.now <= on["hours"] * 3600)
+            self.assertEqual(r["changes"], daylight.light(on, s, log.now, shift)[0]["changes"])
+        self.assertEqual([(r["sub"], r["ground"]) for r in got["rows"]], [("Prosperous Mission · Forest", "Forest"), (None, None)])
+        self.assertEqual(list(got["clocks"]), FAR.order)
+        self.assertEqual((got["clocks"]["nyx-i"]["shift_ms"], got["clocks"]["daymar"]),
+                         (240000, {"shift_ms": 0, "trust": {"state": "unchecked", "text": UNCHECKED, "err_min": 30}}))
+
+    def test_the_body_the_section_opens_on(self):
+        log = Log()
+        self.assertEqual(self.model(log, 5)["start"], {"body": "nyx-i", "name": "Nyx I", "why": None})
+        log.job(6, JOB_A, "Take It There", "Go to Kudre Ore")
+        self.assertEqual(self.model(log, 10)["start"], {"body": "daymar", "name": "Daymar", "why": "job"})
+        log.at(30, LORVILLE)
+        self.assertEqual(self.model(log, 100)["start"], {"body": "hurston", "name": "Hurston", "why": "here"})
+        log.to(110, "Stanton2c_EMShelter_KossoBasin", "900000000150")
+        self.assertEqual(self.model(log, 120)["start"], {"body": "yela", "name": "Yela", "why": "heading"})
+        log = Log()
+        log.at(30, LORVILLE)
+        log.state.location["left"] = log.state.session["start"] + 105
+        self.assertEqual(self.model(log, 110)["start"], {"body": "hurston", "name": "Hurston", "why": "last"})
+        with mock.patch.object(tp.REF, "day_sites", return_value=daylight.Sites(tp.NAMES, {})):
+            self.assertEqual(self.model(log, 110), {"view": "daylight", "unavailable": True})
+
+    def test_what_a_jobs_words_name(self):
+        """No name two places have; a name away from Nyx I only in its own letters, one of a single word after another word."""
+        for text, place in (("Go to Derelict Outpost", None), ("Go to Kudre Ore", "kudre-ore"), ("Clear out Kudre Ore.", "kudre-ore"),
+                            ("find some kudre ore", None), ("Go to Fetch", "fetch"), ("Fetch the crate", None), ("Go. Fetch it", None),
+                            ("go fetch the crate", None), ("Deliver to Lorville", "lorville"), ("Clear SPINEBREAK FARM", FARM)):
+            self.assertEqual((FAR.told(text) or (0, None))[1], place, text)
+        self.assertIsNone(FAR.named("Derelict Outpost"))
+        self.assertEqual([s.place for s in FAR.called("derelict outpost")], [D1, D2])
+        log = Log()
+        log.job(5, JOB_A, "Clear It", "Go to Derelict Outpost")
+        self.assertIsNone(log.day(20))
+
+    def test_words_count_only_on_the_markers_body(self):
+        for name, want in (("Lorville", "minlo-spire"), ("Kudre Ore", "kudre-ore")):               # Lorville is on Hurston
+            log = farmland()
+            log.planet(15, "OOC_Stanton_2b_Daymar", "900000000073")
+            log.marker(20, JOB_A, FAR.by_place["minlo-spire"].at, "o0", zone="900000000073")
+            log.job(20, JOB_A, "Pick It Up", "Go There", "Bring it to " + name)
+            log.done(30, JOB_A, "Go There", "o0")
+            self.assertEqual([r["place"] for r in log.day(40)["rows"]], [want])
+
+    def test_a_sighting_settles_its_own_body_alone(self):
+        """Hurston and Daymar have the same hours, and at 4.7 one moved 14 minutes, the other 29."""
+        at = daylight.near(FAR.bodies["daymar"], FAR.by_place["minlo-spire"], "sunset", MORNING)
+        lines = [seen("sunset", at + 25 * 60, "minlo-spire")]
+        day, hur = (daylight.judge(lines, FAR, k, BUILD) for k in ("daymar", "hurston"))
+        self.assertAlmostEqual(day["shift"], 25.0, delta=0.001, msg="a body never checked has no weight of its own")
+        self.assertEqual((day["state"], day["err_min"]), ("checked", 4))
+        self.assertEqual(hur, {"shift": 0.0, "err_min": 30, "state": "unchecked", "saw": None, "seen_t": None})
+        self.assertEqual(daylight.judge(lines, FAR, "daymar", None)["state"], "unchecked", "null is no build")
+
+    def test_a_change_25_minutes_off_is_asked_about_and_corrects_the_clock(self):
+        s, on = FAR.by_place["minlo-spire"], FAR.bodies["daymar"]
+        log = Log()
+        log.at(30, MINLO)
+        start = log.state.session["start"]
+        down = daylight.near(on, s, "sunset", start + 9000)
+        hint = {"ask": True, "clocks": {"daymar": daylight.judge((), FAR, "daymar", BUILD)}, "told": []}
+        for off_min, asks in ((-31, False), (-25, True), (0, True), (25, True)):
+            got = log.day(down + off_min * 60 - start, hint)["ask"]
+            self.assertEqual("sunset" in (got or {"options": ()})["options"], asks, off_min)
+        clock = daylight.judge([seen("sunset", down + 1500, "minlo-spire", by="page")], FAR, "daymar", BUILD)
+        hint = {"ask": True, "clocks": {"daymar": clock}, "told": []}
+        got = log.day(down + 1501 - start, hint)
+        self.assertEqual((got["trust"]["state"], got["trust"]["err_min"], got["rows"][0]["state"]), ("checked", 4, "dusk"))
+        self.assertIsNone(log.day(down - start, hint)["ask"], "a clock good to 4 minutes asks 15 before, no more")
+
+    def test_of_more_than_two_changes_the_two_nearest(self):
+        """A short night: four changes in the window. The two asked about are the nearest at every moment, in the order of their
+        times, and the board is told when they turn into others."""
+        on = FAR.bodies["yela"]
+        s = spot(on, 0, 68)
+        s.body = "yela"
+        with mock.patch.dict(FAR.by_place, {"short": s}):
+            up = daylight.near(on, s, "sunrise", MORNING)
+            at = sorted((round(daylight.near(on, s, n, up - 900) * 1000), n) for n in CYCLE)
+            self.assertLess(at[-1][0] - at[0][0], 60 * 60000)
+            now_ms, pairs = at[0][0] - 1200000, []
+            while now_ms < at[-1][0] + 1200000:
+                got, edge = daylight.ask(FAR, "short", now_ms / 1000 + 1e-5, 0.0, (), 30)
+                for t in (now_ms, edge - 1):
+                    near2 = sorted(sorted((x for x in at if x[0] - 1800000 <= t < x[0] + 1800000), key=lambda x: (abs(x[0] - t), -x[0]))[:2])
+                    self.assertEqual(got["options"], [n for _, n in near2], "they hold until the edge")
+                pairs.append(tuple(got["options"]))
+                now_ms = edge
+            self.assertEqual({len(p) for p in pairs[1:-1]}, {2})
+            self.assertGreaterEqual(len(set(pairs)), 4)
+
+    def test_the_local_time(self):
+        on, s = FAR.bodies["daymar"], FAR.by_place["minlo-spire"]
+        noon = daylight._first(on, s.lon, 0.0, 5.0)
+        turn = on["hours"] * 3600
+        for part, want in ((0, "12:00"), (0.25, "18:00"), (0.5, "00:00"), (0.75, "06:00"), (0.5972, "02:10"), (0.5975, "02:20"), (-0.001, "11:50")):
+            self.assertEqual(daylight.local_time(on, s.lon, noon + part * turn, 5.0), want, part)
+
+    def rule_holds(self, sites):
+        """The page's arithmetic from the catalog is `light()`'s own, for every place."""
+        raw, rev = daylight.catalog(sites)
+        doc, n = json.loads(raw), 0
+        self.assertEqual((doc["rev"], [b["key"] for b in doc["bodies"]]), (rev, [k for k in sites.order if sites.places[k]]))
+        for b in doc["bodies"]:
+            on = sites.bodies[b["key"]]
+            self.assertEqual((type(b["turn_ms"]), b["turn_ms"] / 3600000), (int, on["hours"]))
+            for p in b["places"]:
+                s = sites.by_place[p["p"]]
+                for shift in (0.0, 7.3, -12.0):
+                    for k in range(12 if None in p["c"] else 1):
+                        now = 1798175456.778 + k * on["hours"] * 301
+                        now_ms = math.floor(now * 1000)
+                        want = daylight.light(on, s, now, shift)[0]
+                        state, changes = rule(p, shift * 60000, now_ms, b["turn_ms"])
+                        self.assertEqual([c for c, _ in changes], [c for c, _ in want["changes"]], p)
+                        self.assertTrue(all(abs(a - z) <= 2 for (_, a), (_, z) in zip(changes, want["changes"])), p)
+                        self.assertEqual("dusk" if "a" in p and want["state"] == "dawn" else want["state"], state, (p, k))
+                        noon = now_ms + (p["z"] + shift * 60000 - now_ms) % b["turn_ms"]
+                        self.assertAlmostEqual(daylight.hour_angle(on, s.lon, noon / 1000, shift), 0, delta=0.001)
+                        n += 1
+        return doc, n
+
+    def test_the_catalog(self):
+        doc, _ = self.rule_holds(FAR)
+        self.assertEqual(doc["still"], [{"name": "Levski", "system": "Nyx", "say": "no day or night there"},
+                                        {"name": "Fuego", "system": "Pyro", "say": "it does not turn: always light or always dark, which one is not known"}])
+        by = {b["key"]: b for b in doc["bodies"]}
+        self.assertNotIn("terminus", by, "no place, no row")
+        self.assertEqual({k: by["hurston"][k] for k in ("name", "system", "turn_ms")}, {"name": "Hurston", "system": "Stanton", "turn_ms": 8928000})
+        lor, zep = by["hurston"]["places"]
+        self.assertEqual((lor["p"], lor["n"], lor["k"], set(lor)), ("lorville", "Lorville", "city", {"p", "n", "k", "c", "z"}))
+        self.assertEqual((zep["k"], zep["a"], zep["c"]), ("site", "day", [None] * 4))
+        self.assertEqual([(p["n"], p["s"]) for p in by["monox"]["places"]], [("Derelict Outpost", "69° N, 179° E"), ("Derelict Outpost", "44° S, 153° E")])
+        nyx = {p["p"]: p for p in by["nyx-i"]["places"]}
+        self.assertEqual({k: sum(1 for p in nyx.values() if p["k"] == k) for k in ("region", "hall", "site", "city")},
+                         {k: sum(1 for s in SITES.by_place.values() if s.body == "nyx-i" and s.kind == kind and s.hall is hall)
+                          for k, kind, hall in (("region", "region", False), ("hall", "outpost", True), ("site", "outpost", False), ("city", "", False))})
+        self.assertEqual({p for p, x in nyx.items() if x.get("h") == 1},
+                         {e["place"] for e in tp.NAMES.table.values() if e.get("stance") == "hostile" and e["kind"] != "settlement"})
+        self.assertFalse(any("g" in b for b in doc["bodies"]))
+        with mock.patch.dict(FAR.bodies["daymar"], land="desert"):
+            self.assertEqual([b.get("g") for b in json.loads(daylight.catalog(FAR)[0])["bodies"]][3], "Desert", "one word for all of it")
+        if NYX_I["start_deg"] == 117.481:                    # the plan's own sample
+            self.assertEqual(nyx["covalex-complex-u3qn17"],
+                             {"p": "covalex-complex-u3qn17", "n": "Covalex Complex U3QN17", "k": "hall", "s": "Rising Park", "g": "Desert", "r": "Planters Claim",
+                              "c": [1859325, 2158822, 6622822, 6922320], "z": 4390822})
+            self.assertEqual(nyx["planters-claim"], {"p": "planters-claim", "n": "Planters Claim", "k": "region", "g": "Desert",
+                                                     "c": [1875901, 2175311, 6639311, 6938721], "z": 4407311})
+
+    def test_near_a_pole(self):
+        """Without some of the four changes the state goes by the others; without all it is one for good."""
+        hur = FAR.bodies["hurston"]
+        for on, lat, gone, a in ((hur, 70, ("light", "dark"), None), (hur, -80, ("sunrise", "sunset"), None), (hur, 85, CYCLE, "day"),
+                                 (hur, -90, CYCLE, "dark"), (body(2.48, 0, -5, 0), 88, CYCLE, "dusk")):
+            s = daylight.Site()
+            s.place, s.name, s.sub, s.kind, s.body, s.region, s.hall, s.hostile, s.land = "p", "P", None, "outpost", "x", None, False, False, None
+            s.lon, s.lat, s.angles = 30.0, lat, daylight.angles(on, lat)
+            sites = types.SimpleNamespace(bodies={"x": on}, places={"x": [s]}, order=["x"], by_place={"p": s})
+            doc, n = self.rule_holds(sites)
+            p = doc["bodies"][0]["places"][0]
+            self.assertEqual(([k for k, c in zip(CYCLE, p["c"]) if c is None], p.get("a"), n), ([k for k in CYCLE if k in gone], a, 36), lat)
+
+    def test_the_order_of_a_list(self):
+        rows = [{"name": n, "state": s, "changes": c} for n, s, c in (
+            ("always dusk", "dusk", []), ("dark long", "dark", [["light", 900], ["dark", 950]]), ("dark for good", "dark", []),
+            ("little left", "dusk", [["dark", 100], ["light", 700]]), ("dark short", "dark", [["light", 200], ["dark", 990]]),
+            ("much left", "day", [["sunset", 300], ["dark", 400]]), ("always light", "day", []), ("no dark", "dawn", [["sunrise", 50], ["sunset", 800]]))]
+        self.assertEqual([r["name"] for r in sorted(rows, key=daylight._order)],
+                         ["always light", "no dark", "much left", "little left", "dark short", "dark long", "dark for good", "always dusk"])
+
+    def test_a_body_nobody_has_checked_is_a_row(self):
+        rows = {"hurston": FAR.bodies["hurston"], "daymar": {k: v for k, v in FAR.bodies["daymar"].items() if k != "checked_change"},
+                "yela": dict(FAR.bodies["yela"], checked_change="")}
+        with tempfile.TemporaryDirectory(prefix="scdash-day-") as d:
+            (Path(d) / "daylight.json").write_text(json.dumps({"bodies": rows, "places": {"hurston": {"lorville": [1, 2, 3]}}}), encoding="utf-8")
+            ref = RefData(d)
+            self.assertEqual(ref.daylight_bodies(), {"hurston": FAR.bodies["hurston"]})
+            self.assertEqual({p: s.at for p, s in ref.day_sites(tp.NAMES).by_place.items()}, {"lorville": (1.0, 2.0, 3.0)})
+
+    def test_the_real_table(self):
+        at = utc("2026-12-25T03:20:00")
+        for place, key, lon, lat, h, alt in (("lorville", "hurston", -113.617, 34.864, -104.516, -4.188), ("new-babbage", "microtech", 38.846, 48.042, -86.428, 5.328),
+                                             ("rock-bottom", "lyria", 59.713, 43.691, 108.122, -9.009), ("minlo-spire", "daymar", -81.060, 45.710, 60.313, 26.636),
+                                             ("lazarus-transport-hub-phoenix-i", "pyro-i", 114.340, 33.829, 47.537, 34.113)):
+            s = SITES.by_place[place]
+            self.assertEqual(s.body, key)
+            for got, want in ((s.lon, lon), (s.lat, lat), (daylight.hour_angle(SITES.bodies[key], s.lon, at), h), (daylight.height(SITES.bodies[key], s.lon, s.lat, at), alt)):
+                self.assertAlmostEqual(got, want, delta=0.02, msg=place)
+        self.assertEqual(SITES.by_place["kosso-basin-aid-shelter"].body, "yela")
+        doc, _ = self.rule_holds(SITES)
+        self.assertEqual((len(doc["bodies"]), sum(len(b["places"]) for b in doc["bodies"])), (27, 1166))
+        gaps = [p for b in doc["bodies"] for p in b["places"] if None in p["c"]]
+        self.assertEqual((len(gaps), sorted(p["a"] for p in gaps if "a" in p)), (19, ["day"] * 4 + ["dusk"] * 3))
+        self.assertLess(len(daylight.catalog(SITES)[0]), 200000)
 
 
 class TheService(unittest.TestCase):
@@ -775,8 +1067,7 @@ class TheService(unittest.TestCase):
         svc = service.Service(self.data, None, settings, notes=notes, names=tp.NAMES, mode=mode)
         self.addCleanup(lambda: [h.close() for h in list(svc.log.handlers)])
         svc.reader = types.SimpleNamespace(state=self.log.state, follower=types.SimpleNamespace(sessions=1, offset=0))
-        svc.game_running, svc._first_read_done, svc._user_loaded, svc.readouts = True, True, True, Stream()
-        svc._ro_model = {"stale": False}
+        svc.game_running, svc._first_read_done, svc._user_loaded = True, True, True
         self.now = self.down
         svc.clock = types.SimpleNamespace(now=lambda: self.now, anchor=lambda: {"rate": 1.0})
         return svc
@@ -785,74 +1076,8 @@ class TheService(unittest.TestCase):
         path = self.data / daylight.NAME
         return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
 
-    def turn(self, svc, lamp="same", busy=False, mono=1000.0):
-        if lamp != "same":
-            svc.readouts.r = None if lamp == "gone" else {"light_amplification": lamp}
-        svc._dl_turn(busy, self.now, mono)
-
-    def test_lamp_from_off_to_on_and_nothing_else(self):
-        svc = self.service()
-        self.now = self.down - 1800                                                    # high sun: LAMP speaks against the clock
-        self.turn(svc, False)
-        self.turn(svc, True)
-        self.assertEqual(self.lines(), [seen("lamp_on", self.now, by="lamp")])
-        self.turn(svc, "same")
-        for lamp_now in (None, True, "gone", True, False, None, True):                 # no reading, or a seat left, is no "off"
-            self.turn(svc, lamp_now)
-        self.assertEqual(len(self.lines()), 1)
-        self.now += 700
-        self.turn(svc, False)
-        self.turn(svc, True)
-        self.assertEqual(len(self.lines()), 2)
-        self.assertEqual(svc.board_hints["daylight"]["clocks"]["nyx-i"]["state"], "doubtful")
-        self.now = self.down + 2000                                                    # the clock's night: as it should be
-        self.turn(svc, False)
-        self.turn(svc, True)
-        self.assertEqual(len(self.lines()), 2)
-
-    def test_lamp_never_in_a_replay_nor_while_the_log_is_read_nor_away(self):
-        svc = self.service("replay")
-        self.now = self.down - 1800
-        self.assertFalse(self.turn(svc, False) or svc.board_hints["daylight"]["ask"])
-        self.turn(svc, True)
-        svc = self.service()
-        self.now = self.down - 1800
-        self.turn(svc, False)
-        self.turn(svc, True, busy=True)
-        self.turn(svc, "same")                                                         # it was on when the log was done
-        self.turn(svc, False)
-        self.log.state.location["left"] = self.now
-        self.turn(svc, True)
-        self.assertEqual(self.lines(), [])
-
-    def test_lamp_never_with_the_game_gone_nor_with_the_region_alone(self):
-        svc = self.service()
-        self.now = self.down - 1800
-        self.turn(svc, False)
-        svc.game_running = False                                                       # the stream's last reading lives on
-        self.turn(svc, True)
-        svc.game_running = True
-        self.turn(svc, False)
-        with mock.patch.object(daylight, "here", return_value="keern-region"):
-            self.turn(svc, True)
-        self.assertEqual(self.lines(), [])
-        self.turn(svc, False)
-        self.turn(svc, True)
-        self.assertEqual(len(self.lines()), 1, "and as ever after that")
-
-    def test_lamps_word_is_a_day_old_with_no_new_line(self):
-        svc = self.service()
-        self.now = self.down - 1800
-        with open(self.data / daylight.NAME, "w", encoding="ascii") as f:
-            f.writelines(json.dumps(lamp(self.now - back)) + "\n" for back in (700, 0))
-        self.turn(svc)
-        self.assertEqual(svc.board_hints["daylight"]["clocks"]["nyx-i"]["state"], "doubtful")
-        before = svc._board_inputs()
-        self.now += 86400 - 700 - service.DL_AGE_SECONDS
-        self.assertEqual(svc._board_inputs(), before)
-        self.now += 2 * service.DL_AGE_SECONDS
-        self.assertNotEqual(svc._board_inputs(), before, "so the board is built again")
-        self.assertEqual(svc.board_hints["daylight"]["clocks"]["nyx-i"]["state"], "worked_out")
+    def turn(self, svc, mono=1000.0):
+        svc._dl_turn(mono)
 
     def test_the_page_hears_of_the_newest_fifty(self):
         with open(self.data / daylight.NAME, "w", encoding="ascii") as f:
@@ -959,9 +1184,30 @@ class TheService(unittest.TestCase):
         self.assertEqual((svc.board_hints["daylight"], svc.board["daylight"]), (None, None))
         self.assertIsNotNone(svc.board["strip"])
         svc = self.service()
-        with mock.patch.object(svc.readouts, "readings", side_effect=KeyError("x")), mock.patch.object(svc, "_error") as said:
+        with mock.patch.object(svc._dl, "refresh", side_effect=KeyError("x")), mock.patch.object(svc, "_error") as said:
             self.turn(svc)
         said.assert_called_once_with("the daylight clock")
+
+    def test_the_catalog_is_built_once_and_a_fault_costs_it_alone(self):
+        svc, routes = self.service(), {}
+        svc.terminal = None
+        svc._register(types.SimpleNamespace(route=lambda m, path, do, guard: routes.update({(m, path): (do, guard)}), stream=lambda *a: None))
+        get, guard = routes["GET", "/api/catalog/daylight"]
+        self.assertIs(guard, service.READ)
+        self.assertEqual(get(None)[0], 503, "not built yet")
+        others = [mock.patch.object(service.catalogslib, "build_" + n, return_value=(b"{}", "r")) for n in ("contracts", "goods", "blueprints")]
+        for p in others + [mock.patch.object(service.shoplib, "build_shops", return_value=(b"{}", "r"))]:
+            p.start()
+            self.addCleanup(p.stop)
+        with mock.patch.object(daylight, "catalog", side_effect=KeyError("x")):
+            svc._build_catalogs()
+        self.assertEqual((get(None), svc._api_guild(None)[0]), ((503, {"error": "the catalog could not be built: KeyError"}), 200))
+        svc = self.service()
+        svc._build_catalogs()
+        status, (raw, kind, _) = svc._api_catalog_daylight(None)
+        self.assertEqual((status, kind), (200, "application/json; charset=utf-8"))
+        self.assertEqual(raw, daylight.catalog(SITES)[0])
+        self.assertEqual(svc.catalogs["daylight"]["rev"], json.loads(raw)["rev"])
 
     def test_the_first_board_has_the_sightings(self):
         daylight.Sightings(self.data / daylight.NAME).add(self.down + 300, W9, "sunset", "claude", BUILD)
@@ -1056,10 +1302,35 @@ class TheCommand(unittest.TestCase):
         got = self.run_it("Covalex Center W9IG05")
         self.assertRegex(got[0], r"^Covalex Center W9IG05 \(Prosperous Mission · Forest\): dark, light \d+:\d\d [AP]M \(14 min\), "
                                  r"sunrise \d+:\d\d [AP]M \(22 min\)$")
-        self.assertEqual(got[1], "Worked out, right to about 8 min.")
+        self.assertEqual(got[1], "Worked out, right to about %d min." % NYX_I["err_min"])
         self.assertEqual(self.run_it("covalex", "center", "w9ig05"), got)
         with self.assertRaisesRegex(SystemExit, "did you mean Spinebreak Farm, Spinebreak Survey Site"):
             self.run_it("Spinebreak")
+
+    def test_a_planets_places(self):
+        with mock.patch.object(refdata.RefData, "day_sites", lambda ref, names: FAR):
+            got = self.run_it("daymar")
+            self.assertEqual((got[0], len(got)), ("Daymar, one turn in 148.8 min. %s." % UNCHECKED, 3))
+            want = [(r["name"], daylight.local_time(FAR.bodies["daymar"], FAR.by_place[r["place"]].lon, MORNING))
+                    for r in daylight.listing(FAR, "daymar", MORNING, 0.0)]
+            for line, (name, local) in zip(got[1:], want):
+                self.assertRegex(line, r"^  %s: [a-z ]+, \w+ \d+:\d\d [AP]M \(\d+ min\), \w+ \d+:\d\d [AP]M \(\d+ min\), local %s$" % (name, local))
+            self.assertTrue(self.run_it("Daymar", "--time", "9:00 PM")[0].startswith("At "))
+            got = self.run_it("Nyx", "I")
+            self.assertEqual((len(got), got[-1]), (62, "  583 more"))
+            self.assertTrue(self.run_it("Lorville")[0].startswith("Lorville: "))
+            with self.assertRaisesRegex(SystemExit, "2 places are called 'Derelict Outpost': say which by its id: %s \\(Monox, 69° N, 179° E\\); %s" % (D1, D2)):
+                self.run_it("Derelict Outpost")
+            self.assertTrue(self.run_it(D1)[0].startswith("Derelict Outpost (69° N, 179° E): "))
+            self.assertTrue(self.run_it()[0].startswith("Nyx I, "), "by itself: the planet of the guild halls")
+            self.run_it("saw", "dark", "--at", "Kudre Ore")
+            self.assertEqual(self.lines(), [seen("dark", MORNING, "kudre-ore")])
+            log = Log()
+            with mock.patch.object(tp.REF, "day_sites", return_value=FAR):
+                log.at(30, LORVILLE)
+                self.msg = {"state": {"session": {"build": BUILD}}, "board": {"daylight": log.day(100)}}
+            got = self.run_it()
+            self.assertEqual((got[0][:9], got[1][:18], len(got)), ("Hurston, ", "  Lorville, here: ", 2))
 
     def test_one_place_at_a_time_asked_about(self):
         local = datetime.fromtimestamp(SUNRISE)
@@ -1133,7 +1404,7 @@ class TheCommand(unittest.TestCase):
         log.at(30, W9_CODE)
         self.msg = {"state": {"session": {"build": "77"}}, "board": {"daylight": log.day(100)}}
         got = self.run_it()
-        self.assertEqual(got[0], "Nyx I, one turn in 148.8 min. Not checked since the patch.")
+        self.assertEqual(got[0], "Nyx I, one turn in 148.8 min. %s." % UNCHECKED)
         self.assertTrue(got[1].startswith("  Covalex Center W9IG05 (Prosperous Mission · Forest), here: dark, light "), got[1])
         self.assertEqual((got[2], len(got)), ("The guild halls:", 28))
         self.run_it("saw", "dark")

@@ -109,7 +109,7 @@ from . import closing as closinglib                         # plan T539 §5.8: t
 from . import ffb as ffblib                                 # plan T693 stage B3b-1: force feedback
 from . import tradedesk as tradelib                         # plan T943 stage TD2: the trade desk
 from . import hold as holdlib                               # plan T964 stage SW3: the hold, by the log
-from . import daylight as daylightlib                       # plan T1108: day and night on Nyx I
+from . import daylight as daylightlib                       # plans T1108, T1144: day and night on every planet and moon
 from . import guildjobs as guildlib                          # plan T1127: the Mercenary Guild jobs' strategy
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
@@ -199,7 +199,6 @@ RIG_PRESS_WAIT_SECONDS = 0.05                    # ... and a press waiting for t
 REC_OFF_WORDS = "record.enabled is false in %s" % config.CONFIG_NAME
 REC_LOOK_SECONDS = 1.0
 REC_KEYS_SECONDS = 10.0
-DL_AGE_SECONDS = 600                 # plan T1108 R7: the daylight clocks are judged again this often, for the LAMP lines a day old
 UNIVERSE_RATE = 6                    # R12: the universe's clock runs this many times the real one [seen: 6.001 over 8 minutes, Dec 23]
 UNIVERSE_MOVED_MS = 60000            # ... and what is left of it after that is recorded again when it moved by more than this
 # The only texts a mark from window.py or terminal.py may carry (`_rec_event`): fixed words.
@@ -1850,8 +1849,7 @@ class Service:
                             "daylight": None}             # plan T1108: the daylight clocks (`_dl_judge`)
         self._dl = daylightlib.Sightings(self.paths.daylight)
         self._dl_next = 0.0                       # the next look at the file (mono)
-        self._dl_key = None                       # (the file's version, the build, the 10 minutes) the clocks were judged for
-        self._dl_lamp = None                      # LAMP in the stream's last reading, None when it gave none
+        self._dl_key = None                       # (the file's version, the build) the clocks were judged for
         self._last_read = False                   # last.json read since the recorder's switch went on
         self._last_taken = None                   # the Recorder.closing() object last taken (by identity)
         self._last_live = False                   # a build drew a live balance since the game appeared
@@ -1897,7 +1895,7 @@ class Service:
         # Stage FW3: the contract and goods catalogs, built once per run by `_build_catalogs`, each
         # None before that, then as `catalog` ({"bytes", "rev", "error", "took_ms"}); stage AC1 adds the
         # blueprint catalog.
-        self.catalogs = {"contracts": None, "goods": None, "blueprints": None, "shops": None, "guild": None}
+        self.catalogs = {"contracts": None, "goods": None, "blueprints": None, "shops": None, "guild": None, "daylight": None}
         self._save_now = False           # a change from the page: save state.json on this turn
         self._save_failing = False       # the last save of state.json raised: retried at the loop's pace only
         self._save_lock = threading.Lock()  # one writer of state.json at a time, never under self._lock
@@ -2256,6 +2254,7 @@ class Service:
         srv.route("GET", "/api/catalog/contracts", self._api_catalog_contracts, READ)   # stage FW3
         srv.route("GET", "/api/catalog/goods", self._api_catalog_goods, READ)
         srv.route("GET", "/api/catalog/shops", self._api_catalog_shops, READ)
+        srv.route("GET", "/api/catalog/daylight", self._api_catalog_daylight, READ)       # plan T1144
         srv.route("GET", "/api/catalog/blueprints", self._api_catalog_blueprints, READ)
         srv.route("GET", "/api/guild", self._api_guild, READ)            # plan T1127: the guild jobs' whole strategy
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
@@ -3200,8 +3199,8 @@ class Service:
     # ------------------------------------------------------------------ the contract and goods catalogs (stage FW3)
 
     def _build_catalogs(self):
-        """Build the contract, goods, blueprint and shop catalogs once per run (`catalogs.build_contracts`,
-        `catalogs.build_goods`, `catalogs.build_blueprints`, `shops.build_shops`, with the views' `RefData` and this
+        """Build the contract, goods, blueprint, shop, guild and daylight catalogs once per run (`catalogs.build_contracts`,
+        `catalogs.build_goods`, `catalogs.build_blueprints`, `shops.build_shops`, `guildjobs.make`, `daylight.catalog`, with the views' `RefData` and this
         service's place names), right after the ore catalog in `start_reading`, before the first board
         is built and with the loop's lock free; only the results are set under it, with
         `board_hints["catalog_revs"]`. A catalog that cannot be built leaves its rev null and its route
@@ -3217,7 +3216,8 @@ class Service:
                            ("goods", lambda: catalogslib.build_goods(ref, names)),
                            ("blueprints", lambda: catalogslib.build_blueprints(ref)),
                            ("shops", lambda: shoplib.build_shops(ref)),
-                           ("guild", lambda: guildlib.make(ref))):               # plan T1127: `GET /api/guild`
+                           ("guild", lambda: guildlib.make(ref)),                # plan T1127: `GET /api/guild`
+                           ("daylight", lambda: daylightlib.catalog(ref.day_sites(names)))):      # plan T1144
             t0 = time.perf_counter()
             try:
                 data, rev = make()
@@ -3247,6 +3247,11 @@ class Service:
         """GET /api/guild: how to open a site and every guild job's strategy, as built at the start, or 503 with why
         (STATE.md; plan T1127)."""
         return self._serve_catalog("guild")
+
+    def _api_catalog_daylight(self, req):
+        """GET /api/catalog/daylight: every place on the ground by planet and moon, and the time of its day each change of
+        light comes at, as built at the start, or 503 with why (STATE.md, "The daylight catalog"; plan T1144)."""
+        return self._serve_catalog("daylight")
 
     def _api_catalog_contracts(self, req):
         """GET /api/catalog/contracts: one row per contract family, as built at the start, or 503 with
@@ -5952,7 +5957,7 @@ class Service:
         self._rig_turn()                               # stage M2: after the stream's turn (its seat is this turn's)
         self._last_turn()                              # plan T539 §5.8: the closing state's hint, before the board is judged
         self._td_turn()                                # plan T943 stage TD2: the balance, the pin's steps, the hint
-        self._dl_turn(busy, now, mono)                 # plan T1108: the sightings' file, LAMP going on, the hint
+        self._dl_turn(mono)                            # plan T1108: the sightings' file, the hint
         if busy:
             # Catching up on a large log (a restart mid-session): a half-read state is not sent,
             # or an alert that ended an hour ago (a downing) would flash up again for a moment.
@@ -6882,46 +6887,34 @@ class Service:
 
     # ------------------------------------------------------------------ day and night (plan T1108, daylight.py)
 
-    def _dl_turn(self, busy, now, mono):
-        """The sightings' file looked at (one stat every LOOK_SECONDS), the clocks judged again when it or the build
-        changed, and LAMP going on: False, then True, in the stream's next reading; never in a replay or while the log
-        is still being read (R8). A fault costs the clock's news for the turn only."""
+    def _dl_turn(self, mono):
+        """The sightings' file looked at (one stat every LOOK_SECONDS), and the clocks judged again when it or the build
+        changed. A fault costs the clock's news for the turn only."""
         try:
-            sites = self.reader.state.ref.day_sites(self.names)
-            live = self.mode == "live" and not busy and self.game_running and self._ro_model is not None
-            lamp, was = ((self.readouts.readings()[0] if live else None) or {}).get("light_amplification"), self._dl_lamp
-            self._dl_lamp = lamp
             if mono >= self._dl_next:
                 self._dl_next = mono + daylightlib.LOOK_SECONDS
-                self._dl.refresh(sites)
+                self._dl.refresh(self.reader.state.ref.day_sites(self.names))
             self._dl_judge()
-            place = daylightlib.stands(self.reader.state, sites) if lamp is True and was is False else None
-            if place is not None:
-                s = sites.by_place[place]
-                if daylightlib.lamp_tells(self.board_hints["daylight"]["clocks"][s.body], sites.bodies[s.body], s, now):
-                    self._dl_add(sites, now, place, daylightlib.LAMP_ON, "lamp")
         except Exception:                              # noqa: BLE001 - the turn goes on without it
             self._error("the daylight clock")
 
     def _dl_judge(self):
-        """`hints["daylight"]`, judged when the sightings or the build changed, and every DL_AGE_SECONDS for the LAMP lines
-        that are a day old by then; asked where the build's inputs are read (`_hints`), so the first board has it too. A
-        fault leaves the hint None: the block then has its own (R11)."""
-        change, now = self.reader.state.session["build"], self.clock.now()
-        key = (self._dl.version, change, int(now // DL_AGE_SECONDS))
-        if key == self._dl_key:
+        """`hints["daylight"]`, judged when the sightings or the build changed; asked where the build's inputs are read
+        (`_hints`), so the first board has it too. A fault leaves the hint None: the block then has its own (R11)."""
+        change = self.reader.state.session["build"]
+        if (self._dl.version, change) == self._dl_key:
             return
         clocks = None
         try:
             sites = self.reader.state.ref.day_sites(self.names)
             if not self._dl.version:
                 self._dl.refresh(sites)
-            clocks = {k: daylightlib.judge(self._dl.lines, sites, k, change, now) for k in sites.bodies}
+            clocks = {k: daylightlib.judge(self._dl.lines, sites, k, change) for k in sites.bodies}
         except Exception:                              # noqa: BLE001 - costs the clock, never the board
             self._error("judging the daylight clock")
-        told = [(x["place"], x["saw"], x["t"]) for x in self._dl.lines[-50:] if x["saw"] in daylightlib.CHANGES]
+        told = [(x["place"], x["saw"], x["t"]) for x in self._dl.lines[-50:]]
         self.board_hints["daylight"] = None if clocks is None else {"ask": self.mode == "live", "clocks": clocks, "told": told}
-        self._dl_key = (self._dl.version,) + key[1:]                          # the version as read just now
+        self._dl_key = (self._dl.version, change)                             # the version as read just now
 
     def _dl_add(self, sites, now, place, saw, by):
         """One sighting of the running build saved and the clocks judged with it. True when it was written; may raise

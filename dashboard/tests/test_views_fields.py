@@ -25,6 +25,7 @@ import tempfile
 import unittest
 from datetime import timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 import scdash_testlib as lib          # noqa: F401 - puts the package on the path
 import test_readouts_fields as tf
@@ -74,11 +75,13 @@ def state_of(sample, n=None):
 
 
 def payload(view, m, rig=None, sample=None):
-    """`board.build`'s payload with `view` picked by hand, five seconds after the state's last event."""
+    """`board.build`'s payload with `view` picked by hand, five seconds after the state's last event; without the daylight,
+    which every planet and moon has since T1144 (Cargo's sample stands at Orison) and which moves `next_change_ms`."""
     st = state_of(*(sample or SAMPLE_OF[view]))
     now = st.session["last_t"] + 5
     pk = board.pick(st, None, view, True, now, readouts=m, rig=rig)
-    p = board.build(st, None, {"view": pk}, now, True, TZ, readouts=m, rig=rig)
+    with mock.patch.object(board.daylight, "block", return_value=(None, None)):
+        p = board.build(st, None, {"view": pk}, now, True, TZ, readouts=m, rig=rig)
     if p["view"]["name"] != view or p["problems"]:
         raise AssertionError("%s: the payload is %r with %r" % (view, p["view"], p["problems"]))
     return p
@@ -99,7 +102,7 @@ NEWER = {"brief": ("taken",), "catalog_revs": ("shops",), "model": ("site",)}
 def older(p):
     """The payload without what came after the pins: `brief.taken`, where a board contract is taken (T1076), the shop
     catalog's revision and Now's `site`, the place's services (T1079), all of 2026-12-19; and `daylight` (plan T1108)
-    and `guild` (plan T1127), both of 2026-12-23 and null on every one of these boards (`digest`)."""
+    and `guild` (plan T1127), both of 2026-12-23 and null on every one of these boards (`payload`, `digest`)."""
     if isinstance(p, dict):
         return {k: older({x: y for x, y in v.items() if x not in NEWER.get(k, ())} if isinstance(v, dict) else v) for k, v in p.items()}
     return [older(x) for x in p] if isinstance(p, list) else p
