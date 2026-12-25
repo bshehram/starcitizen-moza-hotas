@@ -1,0 +1,25 @@
+{
+ "name": "Ores · Star Citizen",
+ "short_name": "Ores",
+ "description": "Every ore of Star Citizen: where it is found and at what odds, by planet, moon, belt and station, what its rocks read on the scanner and which refinery gives the most of it.",
+ "lang": "en-US",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#070A0F",
+ "theme_color": "#070A0F",
+ "icons": [
+  {
+   "src": "../icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any maskable"
+  },
+  {
+   "src": "../icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}

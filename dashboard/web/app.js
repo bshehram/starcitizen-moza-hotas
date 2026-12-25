@@ -3844,6 +3844,7 @@
      figure, date and name is the model's: the page lays them out with its fixed words. */
   const FACT_CUT = { most: 2.9, quality: 2.8, modules: 2.75, found: 2.7, best: 2.7, spots: 2.7, crafts: 2.6, sell: 2.5 };
 
+  // [alone: ores]
   /* An ore's best spots (T525, T536; DECISIONS PG-21, option B), as the
      model sends them (`best_spots`, STATE.md "Best spots"): ranked by the model, the page ranks
      nothing and words only its fixed labels. bsOf(x): the block with its spots (three at most), or
@@ -3899,6 +3900,7 @@
     });
     return h("div", "bsl", head, h("dd", "", note, h("ol", "bsl__list", rows)));
   }
+  // [alone: end]
   /* A half card's BEST line, in FOUND's place (the design's compact line, both options): each spot
      with its body and, outside the place's system, its system in brackets and its share, then "+N
      more"; "Not in <system>:" first, quiet, when none is in the place's system. Two lines at most,
@@ -7993,8 +7995,10 @@
   // [alone: kit]
   const pkStr = (x) => (typeof x === "string" && x ? x : null);
   // [alone: end]
+  // [alone: ores]
   const pkObj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : null);
   const pkCmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  // [alone: end]
   function pkPlace() {
     const pl = pk.p ? pkObj(pk.p.place) : null;
     return pl && pkStr(pl.spot) ? pl : null;
@@ -8056,6 +8060,7 @@
              places: a.places.filter((s) => pkObj(s) && pkStr(s.system) && Array.isArray(s.groups)) };
   }
 
+  // [alone: table]
   /* <otab> The table component (NP-R47). Its
      builders name no column: they read a spec {columns, id(row), name(row), can(row), open(rows, ctx),
      marked(ctx)} whose columns each carry `key` (what a click on its head sorts by), `head` (its words),
@@ -8070,8 +8075,9 @@
      quality: the contract table's tier; null for none, the goods table's), `lines(row, ctx)` (lines of the row's own right under its first
      line, before the second: the contract table's site lines; a row's extra lines go here),
      `under(row, ctx)` (a block of the row's own under its second line and above the lowest quality:
-     the ore table's open spot list, T536), `rowCls(row, ctx)` (one more class for the row) and `most` (the word of
-     its limit in the refused row's line: "Four" for the blueprint table; none reads "Six"). A cell whose class holds
+     the ore table's open spot list, T536), `rowCls(row, ctx)` (one more class for the row), `most` (the word of
+     its limit in the refused row's line: "Four" for the blueprint table; none reads "Six") and
+     `ticks: false` (no tick box and no head over it: a page that stands alone picks nothing). A cell whose class holds
      `clamp1` or `clamp2` has its whole text in its title. The tick, the refused
      seventh and the lowest-quality choice belong to the component: `st` is {sort, draft [{id, q}],
      refused, keep(row)}, and `on` hears {tick(id, name, e), quality(id, q), sort(column, e)}. A ticked
@@ -8118,7 +8124,7 @@
       else b.addEventListener("click", (e) => on.sort(c, e));
       return b;
     };
-    const n = h("div", "otab__cols", h("span", ""), otabFirst(cols).map((c) => head(c, c.head, c.hcls)));
+    const n = h("div", "otab__cols", spec.ticks === false ? null : h("span", ""), otabFirst(cols).map((c) => head(c, c.head, c.hcls)));
     const two = cols.filter((c) => c.line2).sort((a, b) => b.line2.drop - a.line2.drop);
     if (two.length) n.appendChild(h("div", "otab__cols2", two.map((c) => head(c, c.line2.label, "colh--quiet" + (c.line2.hcls ? " " + c.line2.hcls : "")))));
     return n;
@@ -8157,7 +8163,7 @@
     tick.addEventListener("click", (e) => { e.preventDefault(); if (can) on.tick(id, spec.name(r), e); });
     const more = spec.rowCls ? spec.rowCls(r, ctx) : "";
     const row = h("div", "orow" + (at >= 0 ? " orow--picked" : "") + (can ? "" : " orow--nopick") + (refused ? " orow--refused" : "")
-                  + (more ? " " + more : ""), tick, otabFirst(cols).map((c) => otabCell(c, r, ctx)));
+                  + (more ? " " + more : ""), spec.ticks === false ? null : tick, otabFirst(cols).map((c) => otabCell(c, r, ctx)));
     row.dataset.id = id;
     const own = spec.lines ? spec.lines(r, ctx) : null;
     if (own) row.appendChild(own);
@@ -8190,14 +8196,16 @@
   function otabRefresh(spec, tb, ctx) {
     for (const it of tb.items) {
       otabFirst(tb.cols).forEach((c, i) => {
-        const old = it.el.children[i + 1];
+        const old = it.el.children[i + (spec.ticks === false ? 0 : 1)];
         const now = otabCell(c, it.r, ctx);
         if (old && (old.textContent !== now.textContent || old.className !== now.className)) old.replaceWith(now);
       });
     }
   }
   /* </otab> */
+  // [alone: end]
 
+  // [alone: ores]
   // ---- the ore table: its columns (the only code that reads a catalog row's cells) and its rules
   const pkNum = (s) => {              // a worded figure as a number: "3,570" -> 3570
     if (typeof s !== "string") return null;
@@ -8274,6 +8282,7 @@
     const key = ctx.system && Object.prototype.hasOwnProperty.call(all, ctx.system) ? ctx.system : "";
     return Object.prototype.hasOwnProperty.call(all, key) ? bsOf(all[key]) : null;
   }
+  // [alone: end]
   function orePicked(xs, key) {        // the stored picks' own best spots by ore (`picks.ores[i].best_spots`), or another key's
     const m = new Map(), k = key || "best_spots";
     for (const x of Array.isArray(xs) ? xs : []) if (pkObj(x) && pkStr(x.ore) && k in x) m.set(x.ore, x[k]);
@@ -8291,6 +8300,7 @@
     return h("div", "omod omod--row", h("span", "cap omod__k", "Modules"), modValue(modWords(m), "line"));
   }
   const orePickedMods = (xs) => orePicked(xs, "modules");   // the stored picks' own modules by ore
+  // [alone: ores]
   function oreUnder(r, ctx) {          // an open row's spot list, then its MODULES line
     return add(document.createDocumentFragment(), [spotList(oreSpots(r, ctx)), oreMods(r, ctx)]);
   }
@@ -8300,6 +8310,7 @@
                       here: (r, ctx) => !!oreHere(r, ctx), mode: (r) => r.mode,
                       under: (r, ctx) => (oreIsOpen(r, ctx) ? oreUnder(r, ctx) : null),
                       rowCls: (r, ctx) => (oreIsOpen(r, ctx) ? "orow--open" : "") };
+  // [alone: end]
   function oreToggle(e) {              // a click on an ore's name: its list opens, or closes; one open at a time
     const cell = e.target && e.target.closest ? e.target.closest(".orow__ore") : null;
     const row = cell ? cell.closest(".orow") : null;

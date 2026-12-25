@@ -191,7 +191,9 @@ button, input { font: inherit; color: inherit; }
 
 /* Bounded text: one line with an ellipsis, or clamped to two, three or four lines (four: Now's "Here"
    line only, plan T390 TY-R11). */
+/* [alone: ores] */
 .clamp1 { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* [alone: end] */
 .clamp2, .clamp3, .clamp4 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
 .clamp2 { -webkit-line-clamp: 2; }
 .clamp3 { -webkit-line-clamp: 3; }
@@ -1444,7 +1446,9 @@ body.is-offline .band { display: none; }
               color: var(--c-text-3); }
 .ofact > dd { display: grid; gap: 2px; min-width: 0; }
 .ofact b { color: var(--c-text); font-weight: 500; }
+/* [alone: ores] */
 .fdate { color: var(--c-text-3); font-weight: 400; white-space: nowrap; }
+/* [alone: end] */
 .ofacts:not(:has(.ofact:not(.is-cut))) { display: none; }
 .ofacts__col:not(:has(.ofact:not(.is-cut))) { display: none; }
 .ofacts:has(> .ofacts__col:only-child) { grid-template-columns: minmax(0, 1fr); }
@@ -1453,6 +1457,7 @@ body.is-offline .band { display: none; }
    in, with the build's wrapper): the spot list across a card under the two columns (in FOUND's place, a kind
    the fit drops and puts back whole at FOUND's level), and in the ore table under an open row's second line.
    No new color, type size or line width: every value is a token the stylesheet already has. */
+/* [alone: ores] */
 .bq { color: var(--c-text-3); font-weight: 400; }            /* quiet words inside a value */
 .bsl__bonus b.pos { color: var(--c-ok); }
 .bsl__bonus b.neg { color: var(--c-bad); }
@@ -1486,6 +1491,7 @@ body.is-offline .band { display: none; }
 .bsl__share, .bsl__d { text-align: right; }
 .bsl__share { color: var(--c-text); }
 .bsl__ref { overflow: hidden; text-overflow: ellipsis; }
+/* [alone: end] */
 
 /* T552, T559: an ore's mining modules, the MODULES line (DECISIONS PG-22; the design's option B
    "ladder", its stylesheet taken in). On a card an .ofact (the label column and value type of SELL, CRAFTS,
@@ -2824,6 +2830,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .suggest > p { flex: 1 1 auto; min-width: 0; }
 .suggest b { color: var(--c-text); font-weight: 500; }
 
+/* [alone: ores] */
 /* the column heads: sortable, one line; the sorted one in the text color with its direction */
 .otab__cols, .orow { display: grid; column-gap: var(--s-4); align-items: baseline;
   grid-template-columns: 40px minmax(0, 1.5fr) minmax(0, .95fr) minmax(0, 1fr) 72px minmax(0, 1.55fr); }
@@ -2880,12 +2887,15 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .ochev { font-size: 18px; margin-left: var(--s-2); vertical-align: -3px; color: var(--c-text-3); }
 .orow--open .ochev { transform: rotate(180deg); color: var(--c-accent); }
 .orow > .bsl { grid-column: 2 / -1; margin-top: var(--s-2); justify-self: start; max-width: 100%; }
+/* [alone: end] */
 /* T552: the MODULES line under the open row's spot list, the label as the list's head has it */
 .orow > .omod { grid-column: 2 / -1; display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; max-width: 100%;
                 margin-top: var(--s-1); font-size: var(--t-s); font-stretch: var(--w-semi); color: var(--c-text-2); }
 .orow > .omod .omod__k { flex: none; letter-spacing: .16em; text-transform: uppercase; }
 .orow > .omod .omod__v { flex: 0 1 auto; }
+/* [alone: ores] */
 .orow--open { background: var(--c-pane); }
+/* [alone: end] */
 .orow--open.orow--picked { box-shadow: inset 3px 0 0 var(--c-accent); }
 /* [alone: kit] */
 .otab__state { padding: var(--s-6) 0; }
@@ -2919,9 +2929,11 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
   .orow .orow__wide { display: block; }
   .orow__tier--mode.orow__tierw { visibility: hidden; }
 }
+/* [alone: ores] */
 .orow__crafts1, .orow__wide { display: none; color: var(--c-text-2); font-size: var(--t-s); }
 .orow__wide.num { text-align: right; }
 .colh1, .colhw { display: none; }
+/* [alone: end] */
 @container view (min-width: 1040px) { .colh1 { display: inline-flex; } .colh2-crafts { display: none; } }
 @container view (min-width: 1700px) { .colhw { display: inline-flex; } }
 

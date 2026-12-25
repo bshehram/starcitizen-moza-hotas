@@ -67,9 +67,11 @@ LOOK = r"""((phone) => {
     for (const n of kids) if (rect(n).left < -1 || rect(n).right > W + 1 || n.scrollWidth > n.clientWidth + 1) say("cut", n);
     if (box === head) kids.forEach((n, i) => { for (const m of kids.slice(0, i)) if (over(rect(n), rect(m))) say("over", n); });
   }
+  // a text in a box with a scroll of its own ends where the box does
+  const seen = (n) => { const r = rect(n), out = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; for (let p = n.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) out.bottom = Math.min(out.bottom, rect(p).bottom); return out; };
   for (const y of [0, 1e6]) {
     scrollTo(0, y);
-    for (const n of texts) if (n.closest("main")) for (const m of foot.children) if (over(rect(n), rect(m))) say("the foot over", n);
+    for (const n of texts) if (n.closest("main")) for (const m of foot.children) if (over(seen(n), rect(m))) say("the foot over", n);
   }
   if (rect(foot).bottom > innerHeight + 1) out.push("the foot cannot be reached");
   scrollTo(0, 0);
