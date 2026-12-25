@@ -1,4 +1,13 @@
-  // ---- Daylight on a page of its own (tools/pages.py): the section, the planet in the address, the clock
+  /* ---- Daylight on a page of its own (tools/pages.py): what the dashboard gives this section, given here with no service;
+     the section, the planet in the address, the clock. */
+  const dayNow = null, dayAsk = () => null;                 // the user's own place, and the buttons that tell the service of it
+  function catFetch(S, path, model, notWords, draw) {       // app.js's own, but the answer is here already
+    S.cseq += 1;
+    S.cat = model(DATA.catalog);
+    S.cstate = S.cat ? "held" : "failed";
+    S.cerr = S.cat ? "" : notWords;
+    draw();
+  }
   const inAddress = () => { const k = location.hash.slice(1).toLowerCase(); return DATA.catalog.bodies.some((b) => b.key === k) ? k : null; };
   const first = inAddress(), live = [], block = vDaylight({ start: first ? { body: first, why: "link" } : {}, clocks: DATA.clocks, rows: [] })[0];
   const tick = () => { for (const f of live) guarded("tick", () => f(nowMs())); };

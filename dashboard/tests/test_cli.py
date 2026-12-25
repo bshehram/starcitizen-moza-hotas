@@ -969,9 +969,15 @@ class PageCommand(unittest.TestCase):
         self.assertTrue(h.wait_until(lambda: service.instance_info(svc.paths)["healthy"], 15), "the instance came up")
         return svc
 
+    NOT_BUILT = "not built, run python tools/pages.py build"
+
     def listed(self, now):
-        self.assertEqual(self.page(), (0, ["daylight", "  Dashboard   " + self.web, "  File        " + self.file.as_uri(),
-                                           "  Opens now   " + now]))
+        """The list: the page of these tests, then the table's others, which this folder has not."""
+        want = ["daylight", "  Dashboard   " + self.web, "  File        " + self.file.as_uri(), "  Opens now   " + now]
+        for name in ("ores", "blueprints"):
+            want += [name, "  Dashboard   " + self.web.replace("daylight", name),
+                     "  File        " + self.file.as_uri().replace("daylight", name), "  Opens now   nothing: " + self.NOT_BUILT]
+        self.assertEqual(self.page(), (0, want))
         self.assertEqual(self.opened, [], "the list opens nothing")
 
     def test_without_a_service_the_file(self):
@@ -1013,17 +1019,16 @@ class PageCommand(unittest.TestCase):
         self.assertEqual(self.opened, [self.file.as_uri()] * 2)
 
     def test_an_unknown_name(self):
-        for name in ("ores", "Daylight", "/daylight", "daylight/", "", ".."):
-            self.assertEqual(self.page(name), (2, ["There is no page called %r. The pages: daylight." % name]))
+        for name in ("contracts", "Daylight", "/daylight", "daylight/", "", ".."):
+            self.assertEqual(self.page(name), (2, ["There is no page called %r. The pages: daylight, ores, blueprints." % name]))
         self.assertEqual(self.opened, [])
 
     def test_a_page_not_built(self):
         self.file.unlink()
-        build = "not built, run python tools/pages.py build"
-        self.assertEqual(self.page("daylight"), (1, ["The page daylight cannot be opened: " + build]))
-        self.listed("nothing: " + build)
+        self.assertEqual(self.page("daylight"), (1, ["The page daylight cannot be opened: " + self.NOT_BUILT]))
+        self.listed("nothing: " + self.NOT_BUILT)
         self.up()                                                   # nor by a service, whose address is a 404 then
-        self.assertEqual(self.page("daylight"), (1, ["The page daylight cannot be opened: " + build]))
+        self.assertEqual(self.page("daylight"), (1, ["The page daylight cannot be opened: " + self.NOT_BUILT]))
         self.assertEqual(self.opened, [])
 
     def test_no_browser(self):

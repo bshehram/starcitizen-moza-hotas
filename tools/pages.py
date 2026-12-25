@@ -1,6 +1,6 @@
 """The pages that stand alone: one section of the dashboard as one HTML file with everything in it (plan T1160).
 
-    python tools/pages.py build     makes every page of SECTIONS and writes docs/<name>/index.html where it differs
+    python tools/pages.py build     makes the page of every section and writes docs/<name>/index.html where it differs
     python tools/pages.py check     writes nothing: exit 0 "current", exit 10 with the pages that would change
 
 Such a page opens from disk by a double click, from any web host and from the dashboard's service. It needs no Python, no
@@ -9,28 +9,35 @@ service and no game, and it asks nobody for anything: its own policy forbids it 
 **One source.** Its script and its style are cut from dashboard/web/app.js and style.css at each build, so a section and its
 page cannot drift apart: tools/test_pages.py fails until `build` was run and docs/ committed. What is cut stands between two
 comment lines of its own, `// [alone: <part>]` and `// [alone: end]` (in the style sheet the same words in `/* */`), in the
-file's order. Around it stand the files of dashboard/web/alone/: page.html (the frame), host.js before the parts (what the
-dashboard gives them there), the section's own script after them, alone.css last.
+file's order. Around it stand the files of dashboard/web/alone/: page.html (the frame), host.js before the parts (what every
+page's script may use), the section's own script after them, alone.css after the parts of the style, the section's own last.
 
 **What stops a build** (`Refused`: nothing is written, exit 1, each fault with its file and line):
 - a name the page's script uses, that app.js declares at its top level and this script does not declare where it is used
   (`Script.missing`): it would fail only when that line runs. A name the script declares twice at its top;
-- a mark with no end or no start, a part no section has, a section's part the file has not, a part of the style sheet whose
-  braces or comments do not close;
-- a word that sends or keeps something (NEVER), the end of its own element in the script or the style, an icon the sprite
-  has not.
+- a mark with no end or no start, a part no section has, a section's part marked in neither file, a part of the style sheet
+  whose braces or comments do not close;
+- a word that sends or keeps something (NEVER; host.js alone may hold those of HOST_MAY), another host named in the script,
+  the end of its own element in the script or the style, an icon the sprite has not;
+- a section's file with a field missing or of the wrong kind, and whatever its `data` says is wrong (ValueError).
+
+**A section** is one file, tools/alone/<name>.py: its name is the page's address, its fields are those of FIELDS, its `data`
+gives what the page shows. With it go its marks in app.js and style.css, its script web/alone/<name>.js and, when it has rules
+of its own, web/alone/<name>.css. Nothing else names a section but the service's table (scdash/server.py, `PAGES`).
 
 **The data** comes from tracked files alone: nothing of dashboard/data/ is opened, and no date of the run is written, so the
-same sources give the same bytes. A new section is an entry of SECTIONS, its marks, its script in web/alone/ and a function
-for its data.
+same sources give the same bytes.
 
-Standard library, no Data.p4k, about a second. Tests: tools/test_pages.py (no browser), dashboard/tests/test_page_alone.py.
+Standard library, no Data.p4k, about a second. Tests, no browser: tools/test_pages.py, and tools/test_pages_<name>.py for a
+section's data; in one: dashboard/tests/test_page_alone.py, and test_page_alone_<name>.py.
 """
 import argparse
 import base64
 import bisect
+import functools
 import hashlib
 import html
+import importlib.util
 import json
 import os
 import re
@@ -42,16 +49,38 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "dashboard" / "web"
 ALONE = WEB / "alone"
+HERE = ROOT / "tools" / "alone"                                     # a section a file
 DOCS = ROOT / "docs"
 BESIDE = {".gitattributes": b"* text eol=lf\n*.png binary\n",      # the pages' bytes are the same in every checkout
           ".nojekyll": b""}                                         # GitHub's pages serve the folder as it is
 END = "end"
 MARK = re.compile(r"\s*(?://\s*\[alone: (\S+)\]|/\*\s*\[alone: (\S+)\]\s*\*/)\s*")
-NEVER = ("fetch(", "EventSource", "XMLHttpRequest", "WebSocket", "sendBeacon", "import(", "document.cookie", "localStorage",
-         "sessionStorage", "indexedDB")
+NEVER = ("fetch(", "EventSource", "XMLHttpRequest", "WebSocket", "sendBeacon", "import(", "importScripts", "document.cookie",
+         "cookieStore", "localStorage", "sessionStorage", "indexedDB", "caches", "serviceWorker", "Worker(")
+HOST_MAY = ("localStorage", "serviceWorker")                 # host.js alone: the last address of an installed page, its copy for offline
+ELSEWHERE = re.compile(r"https?://(?!www\.w3\.org/)[^\s\"'`]*")       # another host in a script; w3.org names SVG, and is never asked
+STYLED = re.compile(r"setAttribute\(\s*[\"'`]style|\bstyle=")          # the page's policy refuses a style attribute
 
 Piece = namedtuple("Piece", "part path line text")           # `line`: where its first line stands in the file `path`
-Section = namedtuple("Section", "title description parts icons script data")
+
+# What a section's file gives. A text is one line that is not empty; `texts` is a tuple of them.
+_text = lambda v: isinstance(v, str) and v.strip() == v != "" and "\n" not in v
+_texts = lambda v: isinstance(v, tuple) and all(_text(x) for x in v)
+_credits = lambda v: isinstance(v, tuple) and all(_texts(c) and len(c) == 3 and c[2].startswith("https://") for c in v)
+FIELDS = {
+    "ORDER": (lambda v: type(v) is int, "a whole number: its place on the front page"),
+    "NAME": (_text, "a line of text: the page's head"),
+    "TITLE": (_text, "a line of text: its <title>"),
+    "DESCRIPTION": (_text, "a line of text: one or two sentences"),
+    "LINE": (_text, "a line of text: its sentence on the front page"),
+    "PARTS": (lambda v: _texts(v) and v, "a tuple of the marks it takes, one at least"),
+    "ICONS": (_texts, "a tuple of names in the sprite"),
+    "OLD": (_text, "a line of text: what a newer build means for it"),
+    "NOTES": (_texts, "a tuple of sentences"),
+    "CREDITS": (_credits, "a tuple of (what, whose, an https:// address)"),
+    "data": (callable, "a function of (ref, names)"),
+}
+Section = namedtuple("Section", ["key"] + [f.lower() for f in FIELDS])
 
 
 class Refused(Exception):
@@ -92,11 +121,12 @@ def cut(path, text, known):
     return out
 
 
-def parts_of(pieces, wanted, path):
+def parts_of(files, wanted):
+    """The wanted parts of each file's pieces. A part may stand in one file alone, and must stand in one."""
     for name in wanted:
-        if not any(p.part == name for p in pieces):
-            raise Refused("%s: no part %s is marked" % (path, name))
-    return [p for p in pieces if p.part in wanted]
+        if not any(p.part == name for pieces in files for p in pieces):
+            raise Refused("no part %s is marked in app.js or in style.css" % name)
+    return [[p for p in pieces if p.part in wanted] for pieces in files]
 
 
 _CSS = re.compile(r"/\*.*?\*/|\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|(/\*|[{}])", re.S)
@@ -314,6 +344,19 @@ def script_of(pieces, app_names):
     return text
 
 
+def words_of(pieces):
+    """Refuses a word that sends or keeps, another host and a style attribute, with the file and the line of each."""
+    faults = []
+    for p in pieces:
+        never = [w for w in NEVER if not (w in HOST_MAY and p.path.endswith("/alone/host.js"))]
+        found = [(p.text.index(w), "may not hold %s" % w) for w in never if w in p.text]
+        found += [(m.start(), "names another host, %s" % m[0]) for m in ELSEWHERE.finditer(p.text)]
+        found += [(m.start(), "sets a style attribute, which the page's policy refuses") for m in STYLED.finditer(p.text)]
+        faults += ["%s:%d: the page's script %s" % (p.path, p.line + p.text.count("\n", 0, at), says) for at, says in sorted(found)]
+    if faults:
+        raise Refused("\n".join(faults))
+
+
 # ---------------------------------------------------------------- the page
 
 def sprite_of(index, icons):
@@ -337,24 +380,29 @@ def as_json(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
 
 
-def render(name, section, extra=""):
+def render(section, extra=""):
     """The page of a section, as text. `extra`: one more piece of script at the end (the tests')."""
     known = {p for s in SECTIONS.values() for p in s.parts} | set(section.parts)
     app, sheet, index = (read(WEB / n) for n in ("app.js", "style.css", "index.html"))
-    js = parts_of(cut("dashboard/web/app.js", app, known), section.parts, "dashboard/web/app.js")
-    css = parts_of(cut("dashboard/web/style.css", sheet, known), section.parts, "dashboard/web/style.css")
-    own = lambda n: Piece("", "dashboard/web/alone/" + n, 1, read(ALONE / n))
-    script = script_of([own("host.js"), *js, own(section.script), Piece("", "extra", 1, extra)], Script(app, whole(app)).top())
-    style = "\n" + "".join([closed(p).text for p in css] + [colors(), closed(own("alone.css")).text])
+    js, css = parts_of([cut("dashboard/web/app.js", app, known), cut("dashboard/web/style.css", sheet, known)], section.parts)
+
+    def own(name):
+        if not (ALONE / name).is_file():
+            raise Refused("dashboard/web/alone/%s: there is no such file, and tools/alone/%s.py needs it" % (name, section.key))
+        return Piece("", "dashboard/web/alone/" + name, 1, read(ALONE / name))
+    pieces = [own("host.js"), *js, own(section.key + ".js"), Piece("", "extra", 1, extra)]
+    words_of(pieces)
+    script = script_of(pieces, Script(app, whole(app)).top())
+    last = [own("alone.css")] + ([own(section.key + ".css")] if (ALONE / (section.key + ".css")).is_file() else [])
+    style = "\n" + "".join([closed(p).text for p in css] + [colors()] + [closed(p).text for p in last])
     for text, ends, what in ((script, r"</script|<!--", "script"), (style, r"</style", "style")):
-        bad = [w for w in NEVER if w in text] if what == "script" else []
-        bad += re.findall(ends, text, re.I)
+        bad = re.findall(ends, text, re.I)
         if bad:
             raise Refused("the page's %s may not hold %s" % (what, ", ".join(bad)))
     icon = re.search(r'<link rel="icon"[^>]*href="data:[^>]*>', index)
     return string.Template(read(ALONE / "page.html")).substitute(
-        policy=policy(script, style), title=html.escape(section.title), description=html.escape(section.description), name=name,
-        icon=icon[0] if icon else "", style=style, sprite=sprite_of(index, section.icons), data=as_json(section.data()), script=script)
+        policy=policy(script, style), title=html.escape(section.title), description=html.escape(section.description), name=section.key,
+        icon=icon[0] if icon else "", style=style, sprite=sprite_of(index, section.icons), data=as_json(data_of(section)), script=script)
 
 
 def _scdash():
@@ -369,35 +417,72 @@ def colors():
     return theme.sheet(*(theme.derive(theme.DEFAULT_BASE, look)["tokens"] for look in (theme.DARK, theme.LIGHT)), "system")[1]
 
 
-def daylight_data():
-    """Every place and every body's clock as it stands with nothing seen: no sighting of anybody's is read."""
+# ---------------------------------------------------------------- the sections
+
+def section_of(path):
+    """The section of one file of tools/alone/, its fields looked at."""
+    says = "tools/alone/%s: " % path.name
+    if not re.fullmatch(r"[a-z][a-z-]*", path.stem):
+        raise Refused(says + "a section's name is its address: small letters and hyphens, a letter first")
+    spec = importlib.util.spec_from_file_location("alone_" + path.stem.replace("-", "_"), path)
+    mod = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(mod)
+    except Exception as e:
+        raise Refused("%sit cannot be read: %s: %s" % (says, type(e).__name__, e))
+    bad = ["%s%s %s" % (says, f, "is missing: " + what if not hasattr(mod, f) else "is not " + what)
+           for f, (good, what) in FIELDS.items() if not hasattr(mod, f) or not good(getattr(mod, f))]
+    if bad:
+        raise Refused("\n".join(bad))
+    return Section(path.stem, *(getattr(mod, f) for f in FIELDS))
+
+
+def sections(folder=HERE):
+    """{name: its section} of every file of `folder`, in the order the front page names them."""
+    out = sorted((section_of(p) for p in sorted(folder.glob("*.py"))), key=lambda s: s.order)
+    for a, b in zip(out, out[1:]):
+        if a.order == b.order:
+            raise Refused("tools/alone/%s.py and %s.py: both have the ORDER %d" % (a.key, b.key, a.order))
+    return {s.key: s for s in out}
+
+
+@functools.lru_cache(maxsize=1)
+def sources():
+    """(the dashboard's reference tables, its names of places), read once for all pages. The tracked files alone: the prices
+    and the pay stand at a path with no file, the fleet is the table's own."""
     _scdash()
-    from scdash import daylight, refdata
+    from scdash import refdata
     from scdash.names import LocationNames
-    ref = refdata.RefData(prices=ROOT / "docs" / "none", fleet=refdata.OWN_FLEET)       # neither is opened for this
-    sites = ref.day_sites(LocationNames.load(ref.folder / "locations.json"))
-    meta = json.loads(read(ref.folder / "daylight.json"))["_meta"]
-    clocks = {}
-    for key in sites.order:
-        c = daylight.judge((), sites, key, meta["change"])
-        clocks[key] = {"shift_ms": int(round(c["shift"] * 60000)), "trust": daylight.trust(c)}
-    return {"schema": 1, "build": {"version": meta["build"], "change": meta["change"]},
-            "catalog": json.loads(daylight.catalog(sites)[0]), "clocks": clocks}
+    ref = refdata.RefData(prices=ROOT / "docs" / "none" / "prices.json", fleet=refdata.OWN_FLEET)
+    return ref, LocationNames.load(ref.folder / "locations.json")
 
 
-SECTIONS = {
-    "daylight": Section(
-        title="Daylight on every planet and moon · Star Citizen",
-        description="Is it light there now, and until when? Every place on the planets and moons of Star Citizen, with its local time and its ground.",
-        parts=("kit", "daylight"), icons=("check", "clock", "down", "find", "x"), script="daylight.js", data=daylight_data),
-}
+def data_of(section):
+    """What the page shows, of the shape every page's data has."""
+    says = "tools/alone/%s.py: " % section.key
+    try:
+        data = section.data(*sources())
+    except ValueError as e:
+        raise Refused(says + str(e))
+    build = data.get("build") if isinstance(data, dict) and data.get("schema") == 1 else None
+    if not isinstance(build, dict) or set(build) != {"version", "change"} or not all(_text(v) for v in build.values()):
+        raise Refused(says + 'its data is a dict with "schema": 1 and "build": {"version": ..., "change": ...}')
+    return data
+
+
+try:
+    SECTIONS, BROKEN = sections(), None                     # name -> Section, of every file in tools/alone/
+except Refused as fault:
+    SECTIONS, BROKEN = {}, fault                            # said when a page is to be made, not at an import
 
 
 # ---------------------------------------------------------------- the commands
 
 def pages():
     """{the file: its bytes} of every page and of the two files beside them, made and checked before any is written."""
-    return {**{DOCS / name / "index.html": render(name, s).encode("utf-8") for name, s in SECTIONS.items()},
+    if BROKEN:
+        raise BROKEN
+    return {**{DOCS / name / "index.html": render(s).encode("utf-8") for name, s in SECTIONS.items()},
             **{DOCS / name: data for name, data in BESIDE.items()}}
 
 

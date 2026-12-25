@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en-US">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Pkbk9GVrurbaGXvs0gBwfUYLF0cwu9240wRwAuRpsts='; style-src 'sha256-mgzm3b/c6GWMA4x2MzdDGavpXO9HWqSqI67oDobhU+g='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-aG/XijnWTt/R3IVg8cuai0YFuUOXUouM0qsV8ILBqqU='; style-src 'sha256-Yu8sSRwqTwE0R07mzTHKR0HvdYE9Ao3pZi3s2WXAmjM='; img-src data:; base-uri 'none'; form-action 'none'">
 <meta charset="utf-8">
 <!-- Written by tools/pages.py out of dashboard/web: change it there, then run "python tools/pages.py build". -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -367,7 +367,7 @@ button, input { font: inherit; color: inherit; }
   .ds__plus--short { display: block; }
 }
 :root{--theme-rev:r5479b5c9e9fa;color-scheme:light dark;--c-bg:light-dark(#EFF4FC,#070A0F);--c-pane:light-dark(#E9EFFB,#0C1017);--c-pane-2:light-dark(#E3EAF7,#11161E);--c-term:light-dark(#EDF2FC,#090C13);--c-line:light-dark(#D4DDEE,#1B212D);--c-line-2:light-dark(#BAC5DC,#2A3345);--c-br:light-dark(#7E8CA7,#525F78);--c-text:light-dark(#12151A,#E7EBF3);--c-term-text:light-dark(#1F232A,#D6DBE5);--c-text-2:light-dark(#363D4B,#AEB7C7);--c-text-3:light-dark(#444C5E,#98A2B6);--c-accent:light-dark(#002BCE,#83ABFF);--c-accent-dim:light-dark(#8DA0C6,#3E4E6F);}
-/* The frame of a page that stands alone (tools/pages.py puts this last): what the dashboard's own frame gives a view. */
+/* The frame of a page that stands alone (tools/pages.py puts it after the parts; a section's own rules follow): what the dashboard's own frame gives a view. */
 .view { container: view / size; height: 100vh; height: 100dvh; padding: 16px; }
 .v { display: flex; flex-direction: column; }
 </style>
@@ -380,19 +380,11 @@ button, input { font: inherit; color: inherit; }
 <script>
 (function () {
   "use strict";
-  /* What the dashboard gives its sections, given here with no service (tools/pages.py puts this before the parts it cuts out
-     of app.js, and all of it in one function). Nothing is asked for and nothing is kept: what a page shows is in the page. */
+  /* What every page's script may use, before the parts cut out of app.js and the section's own (tools/pages.py puts all of it
+     in one function). Nothing is asked for and nothing is kept: what a page shows is in the page. */
   const DATA = JSON.parse(document.getElementById("data").textContent);
   const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });       // the visitor's own form
   const nowMs = () => Date.now();
-  const dayNow = null, dayAsk = () => null;                 // the user's own place, and the buttons that tell the service of it
-  function catFetch(S, path, model, notWords, draw) {       // app.js's own, but the answer is here already
-    S.cseq += 1;
-    S.cat = model(DATA.catalog);
-    S.cstate = S.cat ? "held" : "failed";
-    S.cerr = S.cat ? "" : notWords;
-    draw();
-  }
   let liveResized = null;              // during the tick's view texts: false, then true once one changed its length
   function setText(node, text) {
     if (node.textContent !== text) {
@@ -963,7 +955,16 @@ button, input { font: inherit; color: inherit; }
     return [B("ds", "ds", null, dsBuild)];
   }
   const pkStr = (x) => (typeof x === "string" && x ? x : null);
-  // ---- Daylight on a page of its own (tools/pages.py): the section, the planet in the address, the clock
+  /* ---- Daylight on a page of its own (tools/pages.py): what the dashboard gives this section, given here with no service;
+     the section, the planet in the address, the clock. */
+  const dayNow = null, dayAsk = () => null;                 // the user's own place, and the buttons that tell the service of it
+  function catFetch(S, path, model, notWords, draw) {       // app.js's own, but the answer is here already
+    S.cseq += 1;
+    S.cat = model(DATA.catalog);
+    S.cstate = S.cat ? "held" : "failed";
+    S.cerr = S.cat ? "" : notWords;
+    draw();
+  }
   const inAddress = () => { const k = location.hash.slice(1).toLowerCase(); return DATA.catalog.bodies.some((b) => b.key === k) ? k : null; };
   const first = inAddress(), live = [], block = vDaylight({ start: first ? { body: first, why: "link" } : {}, clocks: DATA.clocks, rows: [] })[0];
   const tick = () => { for (const f of live) guarded("tick", () => f(nowMs())); };

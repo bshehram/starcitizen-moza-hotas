@@ -134,6 +134,8 @@ RIG_SCAN_MAX = 10000                         # entries looked at in web/rig/: a 
 # MAX_PAGE_FILE_BYTES; one that is not there (not built) is a 404.
 PAGES = {
     "/daylight": "daylight/index.html",
+    "/ores": "ores/index.html",
+    "/blueprints": "blueprints/index.html",
 }
 MAX_PAGE_FILE_BYTES = 2 * 1024 * 1024
 
