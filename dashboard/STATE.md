@@ -2975,6 +2975,8 @@ people and no day. Local time: `12 + 24 * ((now - z - shift_ms) mod turn_ms) / t
 `now + ((z + shift_ms + (hour - 12) / 24 * turn_ms - now) mod turn_ms)`, and where that moment, or the one a turn before it, is no more than the clock's
 `trust.err_min` minutes from now, it is about now. The list has those first, the nearest to now at the top, then the soonest first; the light beside each is the
 light at that moment, and the minute shown is the full one after it, so that at that minute it is that time there.
+The page asks for whole hours (`dsWhen` in `web/app.js`), equal to `at_local` to the ms. A place with no local time (`z` null; none today) stands last there. A place about
+now whose moment is 5 minutes off or more, as happens on a body not checked, says its count too: "22:00 in about 24 min", "22:00 about 24 min ago".
 
 ### The shop catalog (`GET /api/catalog/shops`)
 

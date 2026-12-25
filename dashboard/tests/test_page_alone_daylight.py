@@ -4,9 +4,10 @@ What is true of every page is in test_page_alone.py; the base class and its help
 - `Opens`: the bodies, the regions, the light as the service works it out; the search; the clock's tick. `Fits`: what stands on
   the first screen of every layout, what is picked through all of them, the hours over the bars for a visitor of another country.
   `Phone`: the picker's button, the end of an opened region. `Copy`: a place's name, on every place and on no region.
+- `Hour`: a local time wanted, on a phone and through every layout; what each line says is held in test_page_section_daylight.
 - `Address`: what is picked in the `#`, both ways, and through a reload. `Clock`: a sleep, midnight, a change of summer time,
   three days on end, a pointer left on the list. `Rules`: no rule of style.css that dresses the section stands outside the
-  marks. `Sun`: every place's light and local time, to the ms, against scdash/daylight.py.
+  marks. `Sun`: every place's light and local time, and when it is each of the 24 hours there, to the ms, against scdash/daylight.py.
 
 The clock is the test's (`Date.now`). The page is read as the dashboard's own section is (test_page_section_daylight.READ).
 Skipped without Edge. Run: `python -m unittest discover -s dashboard/tests -p "test_page_alone_daylight.py"`.
@@ -214,6 +215,85 @@ class Phone(_Day):
         self.assertEqual(self.js("document.querySelector('.ds__close').getClientRects().length"), 0, "a phone's alone: elsewhere its line stays in sight")
 
 
+class Hour(_Day):
+    def tearDown(self):
+        self.page.size(1280, 900)
+        super().tearDown()
+
+    def hour(self, n):
+        return self.press("[data-k='hour/%s']" % n)
+
+    def lines(self, at, key, hour, now):
+        """The drawn lines, in the order they stand in, are `daylight.at_local`'s: the first of its list, each with its words and times."""
+        err = pages.data_of(pages.SECTIONS["daylight"])["clocks"][key]["trust"]["err_min"]
+        spots = [NAMED[key, r["name"]] for r in at["rows"]]
+        want = [S.by_hour(key, s, hour, now, err=err, unsure=key != "nyx-i") for s in spots]
+        for r, w in zip(at["rows"], want):
+            self.assertEqual((r["word"], r["clock"], r["then"], r["says"]), (w["word"], w["clock"], w["then"], w["says"]), (r["name"], hour, now))
+        return [w["rank"] for w in want]
+
+    def test_on_a_phone(self):
+        self.page.size(390, 844)
+        shown = "(() => { const g = document.querySelector('.ds__gf').getBoundingClientRect(), p = document.querySelector('.ds__gf :checked').parentNode.getBoundingClientRect(); return p.left >= g.left - 1 && p.right <= g.right + 1; })()"
+        for ground in ("swamp", "mountains", "desert"):
+            self.open("#nyx-i&show=halls&ground=" + ground)
+            self.assertTrue(self.js(shown), "the picked ground is slid into sight: %s" % ground)
+        self.assertEqual(self.js("Array.from(document.querySelectorAll('.dst__at > *')).filter((n) => n.getClientRects().length).map((n) => n.textContent)"), ["Local time", ""], "beside the ground's words: short ones")
+        at = self.press(".dst__at")
+        self.assertEqual((len(at["hours"]), at["time"]), (24, ["any", False, True]))
+        self.assertEqual(self.js("Array.from(new Set(Array.from(document.querySelectorAll('.dst__h'), (n) => Math.round(n.getBoundingClientRect().top)))).length"), 4, "four lines of six")
+        at = self.hour(22)
+        self.assertEqual((at["hours"], at["time"]), ([], ["22:00", True, False]))
+        ranks = self.lines(at, "nyx-i", 22, T0)
+        self.assertEqual(ranks, sorted(ranks))
+        self.assertEqual({r["ground"] for r in at["rows"]}, {"Desert"})
+        self.page.size(844, 390)
+        self.press(".dst__at")
+        self.assertEqual(self.js("Array.from(new Set(Array.from(document.querySelectorAll('.dst__h'), (n) => Math.round(n.getBoundingClientRect().top)))).length"), 2, "on its side two of twelve")
+
+    def test_nothing_scrolls_sideways_and_every_button_is_wide_enough(self):
+        for size in list(SIGHT) + [(280, 600)]:
+            self.page.size(*size)
+            for tail in ("#nyx-i", "#nyx-i&show=halls", "#hurston", "#monox"):
+                for more in ("", "&local=20"):
+                    self.open(tail + more)
+                    if size in SMALL and size[0] < 900:
+                        self.js("document.documentElement.style.setProperty('--f-ui', 'system-ui, sans-serif')")
+                    for step in (None, ".dst__at"):
+                        at = self.press(step) if step else self.read()
+                        with self.subTest(size=size, tail=tail + more, open=bool(step)):
+                            self.assertLessEqual(self.js("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+                            if size[0] >= 320:
+                                self.assertEqual([b for b in at["bad"] if b not in ("past seg__b", "past ")], [])
+                                self.assertEqual([c for c in at["cut"] if not c.startswith("ds__town")], [])
+                                self.assertEqual(at["small"], SMALL.get(size, 18))
+                            self.assertGreaterEqual(self.js("Math.min(...Array.from(document.querySelectorAll('.dst button, .dst__h'), (n) => n.getBoundingClientRect().height))"), 44)
+                            self.assertGreaterEqual(self.js("Math.min(...Array.from(document.querySelectorAll('.dst button, .dst__h'), (n) => n.getBoundingClientRect().width))"), 32)
+
+    def test_it_stays_through_every_layout_and_every_body(self):
+        self.page.size(390, 844)
+        self.open("#nyx-i&show=hostile&ground=no-trees&local=22")
+        has = lambda at: (at["time"], at["chips"], at["grounds"], [r["name"] for r in at["rows"]])
+        want = has(self.read())
+        for w, h in ((844, 390), (860, 900), (1280, 900), (1920, 1080), (1080, 1920), (390, 844)):
+            self.page.size(w, h)
+            self.assertEqual(has(self.read()), want, (w, h))
+        self.page.size(1280, 900)
+        for name, key in (("Hurston", "hurston"), ("Lyria", "lyria"), ("Yela", "yela")):
+            at = self.press(".dsp__b", name)
+            self.assertEqual((at["body"], at["time"][0]), (name, "22:00"))
+            ranks = self.lines(at, key, 22, T0)
+            self.assertEqual(ranks, sorted(ranks))
+
+    def test_after_a_sleep_and_through_a_day_no_odd_word(self):
+        self.open("#hurston&local=22")
+        for minutes in list(range(1, 151, 6)) + [8 * 60, 80 * 60]:
+            at = self.go(T0 + 60 * minutes)
+            ranks = self.lines(at, "hurston", 22, T0 + 60 * minutes)
+            self.assertEqual(ranks, sorted(ranks), "%d min on: the nearest to now, then the soonest" % minutes)
+            self.assertIsNone(re.search(r"NaN|undefined|null|Invalid|-\d", " ".join(r["word"] + " " + r["clock"] for r in at["rows"])))
+
+
 class Copy(_Day):
     CLIP = "Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { %s window.__clip = t; } } }); window.__clip = null;"
     SAYS = "(() => { const b = document.querySelector('.ds__copy'); return [b.textContent, document.querySelector('.ds__row').offsetHeight, getSelection().toString(), window.__clip]; })()"
@@ -303,6 +383,31 @@ class Address(_Day):
         self.assertEqual(tail(), "#nyx-i&show=all", "not the search")
         self.assertEqual(self.js("history.length"), n, "Back leaves the page")
 
+    def test_the_local_time_stands_in_it(self):
+        for tail, time_ in (("#hurston&local=22", "22:00"), ("#hurston&local=5", "05:00"), ("#hurston&local=05", "05:00"), ("#hurston&local=0", "00:00"), ("#hurston&local=00", "00:00"), ("#Nyx-I&Local=23&show=halls", "23:00"),
+                            ("#hurston&local=24", "any"), ("#hurston&local=-1", "any"), ("#hurston&local=x", "any"), ("#hurston&local=1e1", "any"), ("#hurston&local=022", "any"), ("#hurston&local=22:00", "any"), ("#hurston&local=", "any"), ("#hurston&local", "any")):
+            at = self.open(tail)
+            self.assertEqual((at["time"], at["heads"][0][0] in ("In light", "Dark")), ([time_, time_ != "any", False], time_ == "any"), tail)
+            self.assertEqual(self.js("location.hash"), tail, "opening writes nothing")
+        self.open("#nyx-i&show=halls&ground=desert")
+        for css, want in ((".dst__at", ""), ("[data-k='hour/22']", "&local=22"), (".dst__at", "&local=22"), ("[data-k='hour/5']", "&local=05"), (".dst__at", "&local=05"), ("[data-k='hour/5']", ""), (".dst__at", ""), ("[data-k='hour/0']", "&local=00"), (".dst__x", "")):
+            self.press(css)
+            self.assertEqual(self.js("location.hash"), "#nyx-i&show=halls&ground=desert" + want, css)
+        self.open("#nyx-i&open=planters-claim&local=3")
+        self.assertEqual(sum(r["kid"] for r in self.read()["rows"]), 30)
+        self.press(".dst__at")
+        self.press("[data-k='hour/4']")
+        self.assertEqual((self.js("location.hash"), sum(r["kid"] for r in self.read()["rows"])), ("#nyx-i&local=04&open=planters-claim", 30), "an opened region stays open")
+        self.assertEqual((self.press(".dsp__b", "Hurston")["time"][0], self.js("location.hash")), ("04:00", "#hurston&local=04"))
+        self.press(".dst__at")
+        self.js("location.hash = '#yela&local=12'")
+        self.assertTrue(self.page.wait("document.querySelector('.ds__body').textContent === 'Yela' && document.querySelector('.dst__at b').textContent === '12:00' && !document.querySelector('.dst__hours')", 3), "changed by hand")
+        was = [(r["name"], r["word"]) for r in self.read()["rows"]]
+        self.js("window.__old = 1")
+        self.page.call("Page.reload")
+        self.assertTrue(self.page.wait("!window.__old && document.readyState === 'complete' && !!document.querySelector('.ds__row')", 10))
+        self.assertEqual([(r["name"], r["word"]) for r in self.read()["rows"]], was, "and through a reload")
+
     def test_one_changed_by_hand_is_followed(self):
         self.open("#hurston")
         for tail, body, rows in (("#yela", "Yela", None), ("#nowhere", "Nyx I", 8), ("#nyx-i&show=halls", "Nyx I", 25), ("#yela", "Yela", None), ("#nyx-i&open=planters-claim", "Nyx I", 38), ("", "Nyx I", 8)):
@@ -321,7 +426,7 @@ class Address(_Day):
                 if css:
                     self.press(css, text)
                 self.js("scrollBy(0, 433)")
-                time.sleep(0.4)                              # an address may be written a moment after a scroll
+                self.page.wait("history.state && history.state.y === Math.round(scrollY)", 2)      # it is written a moment after a scroll
                 has = lambda: (lambda at: (at["body"], at["chips"], at["grounds"], [(r["name"], r["word"], r["kid"]) for r in at["rows"]], self.js("Math.round(scrollY)"), self.js("location.hash")))(self.read())
                 was = has()
                 self.js("window.__old = 1")
@@ -453,7 +558,7 @@ class Rules(_Day):
         self.open()
         found = set()
         for step in (lambda: None, lambda: self.js("document.querySelector('.ds__row--region').click()"), lambda: self.press(".ds__bar .seg__b", "All"), lambda: self.press(".ds__gf .seg__b", "No trees"),
-                     lambda: self.press(".dsp__b", "Hurston"), lambda: self.press(".dsp__b", "Lyria"), lambda: self.find("mill"), lambda: self.find("covalax")):
+                     lambda: self.press(".dst__at"), lambda: self.press("[data-k='hour/22']"), lambda: self.press(".dsp__b", "Hurston"), lambda: self.press(".dsp__b", "Lyria"), lambda: self.find("mill"), lambda: self.find("covalax")):
             step()
             found |= self.left_out(".ds", self.LEFT)
         self.assertEqual(found, set(), "put it between the marks, or say in LEFT why the page needs it not")
@@ -461,14 +566,14 @@ class Rules(_Day):
 
 
 class Sun(_Day):
-    """The page's own `dsLight` and `dsLocal`, handed out by one more line of script, against the service's arithmetic."""
+    """The page's own `dsLight`, `dsLocal`, `dsWhen` and `dsSort`, handed out by one more line of script, against the service's arithmetic."""
 
     @classmethod
     def setUpClass(cls):
         d = tempfile.TemporaryDirectory()
         cls.addClassCleanup(d.cleanup)
         cls.file = Path(d.name).resolve() / "index.html"
-        cls.file.write_bytes(pages.render(pages.SECTIONS["daylight"], "  window.sun = { light: dsLight, local: dsLocal, data: DATA };\n").encode("utf-8"))
+        cls.file.write_bytes(pages.render(pages.SECTIONS["daylight"], "  window.sun = { light: dsLight, local: dsLocal, when: dsWhen, data: DATA, order: (key, hour, now) => { const b = ds.cat.by.get(key); ds.hour = hour; try { return dsSort(b.places.map((e) => dsItem(b, e)), now).map((x) => [x.id.slice(key.length + 1), x.rank]); } finally { ds.hour = null; } } };\n").encode("utf-8"))
         super().setUpClass()
 
     def test_every_place_at_six_moments_of_a_day(self):
@@ -491,6 +596,33 @@ class Sun(_Day):
                         bad.append((key, p, t, read, want))
         self.assertEqual(count, 1166)
         self.assertEqual(bad[:5], [], "%d of %d differ" % (len(bad), count * len(times)))
+
+    def test_when_it_is_each_of_the_24_hours_and_in_what_order(self):
+        """Nyx I's clock, Hurston's (not checked: 30 min) and Lyria's (the longest day of all): every place of theirs, at three moments."""
+        self.assertEqual(max((k for k in SITES.order if SITES.places[k]), key=lambda k: SITES.bodies[k]["hours"]), "lyria")
+        clocks = pages.data_of(pages.SECTIONS["daylight"])["clocks"]
+        self.assertEqual([clocks[k]["trust"]["err_min"] for k in ("nyx-i", "hurston", "lyria")], [NYX["err_min"], 30, 30])
+        self.open()
+        times, about = [int(T0), int(T0) + 14461, int(T0) + 3 * 86400 + 17], 0
+        for key in ("nyx-i", "hurston", "lyria"):
+            body, shift, err = SITES.bodies[key], clocks[key]["shift_ms"], clocks[key]["trust"]["err_min"]
+            got = self.js("""(() => { const b = sun.data.catalog.bodies.find((x) => x.key === "%s"), out = [];
+                for (const t of %s) for (let h = 0; h < 24; h++) out.push([b.places.map((e) => { const w = sun.when(e.z, b.turn_ms, %d, %d, h, t * 1000); return [w.at, w.is]; }), sun.order(b.key, h, t * 1000)]);
+                return out; })()""" % (key, json.dumps(times), shift, err * MIN))
+            for i, (when, order) in enumerate(got):
+                t, hour = times[i // 24], i % 24
+                want = [DL.at_local(body, s.lon, hour, t, shift / 60000.0, err) for s in SITES.places[key]]
+                self.assertEqual([tuple(w) for w in when], want, (key, hour, t))
+                rows = DL.local_listing(SITES, key, hour, t, shift / 60000.0, err)
+                self.assertEqual(order, [[r["place"], 0 if r["now"] else 1] for r in rows], (key, hour, t))
+                about += sum(now for _, now in want)
+        self.assertGreater(about, 1000)
+        # a day shorter than twice what the clock may be off (none today): the one just over and the next are both near, and the nearer one counts
+        short = dict(SITES.bodies["yela"], hours=40 / 60.0)
+        s, turn = SITES.places["yela"][0], DL._turn_ms(short)
+        noon = DL._next_ms(short, s.lon, 0.0, int(T0) * 1000, 0.0)
+        at = [int(T0) + 97 * k for k in range(30)]
+        self.assertEqual([tuple(w) for w in self.js("%s.map((t) => { const w = sun.when(%d, %d, 0, %d, 12, t * 1000); return [w.at, w.is]; })" % (json.dumps(at), noon, turn, 30 * MIN))], [DL.at_local(short, s.lon, 12, t, 0.0, 30) for t in at])
 
 
 del _Day                                       # a base class, not a test

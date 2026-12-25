@@ -1819,6 +1819,11 @@ the user picks by. "Scattered trees" (models that stand there) and "trees can gr
 opens in the order it stands in. The frame keeps its height while the places are read or could not be. *Cut:* only the town, a long job's title and one very long name, whole in their titles. *Gone with this plan:* a press of LAMP no longer counts as "it is dark" ("me pressing lamp was just messing around", the user, Dec 24
 **[told]**), and with it the clock's state "doubtful". How it is built: `CLAUDE.md`, "The Daylight section".
 
+*A local time to look for (Dec 25; T1179's design, T1180):* somebody asked on issue #2 for "another parameter to target a desired local time", and the user said yes to it **[told]**. "Local time" opens all 24
+hours of a day, with midnight, dawn, noon and dusk named; with one picked a line's large figure is how long until it is that hour there, the soonest first, and the hour is framed on its bar. "About now" is as wide as the
+clock may be off, and says that width in clock times. *Turned down:* eight steps of three hours (larger to touch, and none of them is 22:00). *Ours, open to change:* another body keeps the hour, for it is a wish of the
+person's and not of the planet's, and a new opening of the section starts without one; a place about now on a planet not checked says its count too ("22:00 in about 24 min"), for a bare "about now" would stand beside "local 18:00".
+
 **PG-45. Single sections as pages that stand alone (Dec 25; plans T1160, T1165).** *Why:* somebody asked for the daylight section by itself, in a
 browser, on issue #2 of the repo, and the user: "ok go ahead with all four pages" **[told]**: Daylight, Ores, Blueprints, Contracts. One HTML file a page, made by
 `tools/pages.py` out of this page's own code, so the two cannot drift apart. *The user's:* the four, that all four are done before the web address is given out, and each page's look, from pictures.

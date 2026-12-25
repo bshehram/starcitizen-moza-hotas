@@ -5,7 +5,7 @@ A page is one file, so it can also be downloaded and opened with a double click.
 
 | Page | What it answers |
 | --- | --- |
-| **[Daylight](https://bshehram.github.io/starcitizen-moza-hotas/daylight/)** | Is it light there now, and until when? Every place on the planets and moons, with its local time and the ground it stands on. |
+| **[Daylight](https://bshehram.github.io/starcitizen-moza-hotas/daylight/)** | Is it light there now, and until when? Every place on the planets and moons, with its local time and the ground it stands on. Or pick a local time, such as 22:00, and see where it is that soonest. |
 | **[Ores](https://bshehram.github.io/starcitizen-moza-hotas/ores/)** | Where is this ore found, and at what odds? |
 | **[Blueprints](https://bshehram.github.io/starcitizen-moza-hotas/blueprints/)** | What does this blueprint take to craft, and which jobs give it? |
 | **[Contracts](https://bshehram.github.io/starcitizen-moza-hotas/contracts/)** | You hold a contract's title: can one player do it, who is hostile there, which rank does it ask, and what does it give? |

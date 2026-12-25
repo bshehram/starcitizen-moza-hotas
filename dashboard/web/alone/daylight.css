@@ -199,3 +199,30 @@
   .ds__ax { position: relative; top: 0; }
   .ds__bar .seg:not(.ds__gf) { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---- the local time wanted. On a phone the control and the ground's words share a line, and the words slide beside it; with no
+   words, or beside a search, it has the line alone. Its hours: four lines of six, each headed by its name; wide, two of twelve */
+@media (max-width: 53.74em), (max-height: 31em) {
+  .ds__bar > .dst, .ds__bar > .dst:first-child { order: 0; grid-column: 1 / -1; margin: 0; }      /* the second: as strong as the dashboard's own rule */
+  .dst__at { flex: 1; padding: 0 8px 0 12px; font-size: var(--t-s); }
+  .dst__at .i { margin-left: auto; }
+  .dst__at b { font-size: var(--t-m); }
+  .ds__bar:has(> .ds__gf) { grid-template-columns: auto minmax(0, 1fr); }
+  .ds__bar:has(> .ds__gf) > .seg:not(.ds__gf) { grid-column: 1 / -1; }
+  .ds__bar:has(> .ds__gf) > .dst { grid-column: 1; }
+  .ds__bar > .ds__gf { order: 0; grid-column: 2; margin-left: 0; padding-left: 0; }
+  .ds__bar:has(> .ds__gf) > .dst:not(.is-set) b, .ds__bar:has(> .ds__gf) > .is-set .dst__w { display: none; }      /* "Local time"; set, "Local 22:00" */
+  .dst__hours { grid-column: 1 / -1; grid-template-columns: 1.9fr repeat(5, minmax(0, 1fr)); }
+  .dst__h { font-size: var(--t-s); }
+  .dst__h--named { justify-content: space-between; padding: 0 10px 0 12px; }
+}
+@media (min-width: 40em) and (max-width: 53.74em), (min-width: 40em) and (max-height: 31em) {
+  .dst__hours { grid-template-columns: 2.1fr repeat(5, 1fr) 2.1fr repeat(5, 1fr); }
+}
+@media (max-width: 19.99em) {
+  .ds__bar:has(> .ds__gf) { grid-template-columns: minmax(0, 1fr); }
+  .ds__bar:has(> .ds__gf) > .dst, .ds__bar > .ds__gf { grid-column: 1; }
+  .dst__hours { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .dst__h--named { grid-column: 1 / -1; }
+  .day__word { white-space: normal; }
+}

@@ -6,6 +6,8 @@ ones with a gap, the ones with one light for good, and others. The clock stands:
 
 - `Opens`: which body, by each `why`; what a message leaves alone; the pick; "Back to Live". `Light`: state, minutes, times, local time.
 - `Order`: the groups, their counts, "Show 30 more", nothing moves under the pointer. `Picks`: chips, ground, "No trees", a region, the search.
+- `Hour`: a local time wanted (T1180): the control and its 24 hours, each line and its order against `daylight.at_local`, the light the hour does not
+  promise, the frame on the bar, what lets the hour go and what does not, a place with no local time, the four frames.
 - `Words`: the ground, the trees, the marks, names as text. `States`: reading, failed, gone, unchecked. `Room`: what fits in the four frames.
 - `Captures`: only with DAYSECTION_CAPTURES naming a folder: the design's scenes with the real places, and `measured.jsonl`.
 
@@ -14,6 +16,7 @@ The browser tests skip without Edge. Run: `python -m unittest discover -s dashbo
 import json
 import math
 import os
+import re
 import time
 import unittest
 import unittest.mock
@@ -115,12 +118,15 @@ READ = r"""
   const row = (n) => { const b = n.querySelector(".day__bar").getBoundingClientRect(), t = n.querySelector(".ds__town"), m = n.querySelector(".dm").getAttribute("class");
     return { name: tx(n.querySelector(".day__n")), tag: tx(n.querySelector(".ds__tag")), state: m.replace("dm dm--", ""), word: tx(n.querySelector(".day__word")), clock: tx(n.querySelector(".day__clock")), local: vis(n.querySelector(".ds__loc")) ? tx(n.querySelector(".ds__loc b")) : null,
       ground: tx(n.querySelector(".ds__g")), woods: !!n.querySelector(".ds__gi--trees"), quiet: vis(t) ? tx(t) : null, tip: t && t.title, trees: tx(n.querySelector(".ds__tr")), open: tx(n.querySelector(".ds__open")), kid: !!n.closest(".ds__kids"), big: n.classList.contains("ds__row--big"),
-      bar: [r1(b.left), r1(b.right)], h: r1(n.getBoundingClientRect().height), seen: vis(n), parts: Array.from(n.querySelectorAll(".day__bar > i"), (i) => [i.className, +i.style.getPropertyValue("--a"), +i.style.getPropertyValue("--z")]), ticks: n.querySelectorAll(".day__tick").length }; };
+      bar: [r1(b.left), r1(b.right)], h: r1(n.getBoundingClientRect().height), seen: vis(n), parts: Array.from(n.querySelectorAll(".day__bar > i"), (i) => [i.className, +i.style.getPropertyValue("--a"), +i.style.getPropertyValue("--z")]), ticks: n.querySelectorAll(".day__tick").length,
+      says: n.querySelector(".day__word").title, then: vis(n.querySelector(".day__odd")) ? n.querySelector(".day__odd .dm").getAttribute("class").replace("dm dm--", "") : null,
+      want: Array.from(n.querySelectorAll(".day__want"), (i) => (i.classList.contains("is-past") ? "past" : [+i.style.getPropertyValue("--a"), +i.style.getPropertyValue("--z")])) }; };
   const S = q(".ds__scroll"), V = document.getElementById("view"), out = { wide: vis(q(".ds__about")), over: V.classList.contains("is-over"), body: vis(q(".ds__body")) ? tx(q(".ds__body")) : null, trust: vis(q(".ds__trust")) ? tx(q(".ds__trust")) : null, checked: !!q(".ds__trust--checked"),
     whole: tx(q(".ds__whole")), day: vis(q(".ds__day")) ? tx(q(".ds__day")) : null, ask: all(".day__ask > *").filter(vis).map(tx), on: all(".dsp__b.is-on").map(tx), marks: all(".dsp__b").map(tx).filter((t) => t.includes(" · ")), bodies: all(".dsp__b").length, notes: all(".dsp__note").filter(vis).map(tx),
     chips: all(".ds__bar .seg:not(.ds__gf) .seg__b").map((n) => tx(n) + (n.querySelector("input").checked ? "*" : "")), grounds: all(".ds__gf .seg__b").map((n) => tx(n) + (n.querySelector("input").checked ? "*" : "")), found: vis(q(".ds__found")) ? tx(q(".ds__found")) : null, none: tx(q(".ds__none")),
     heads: all(".ds__hh .cap").map((n) => [n.firstChild.data, tx(n.querySelector(".day__cnt"))]), more: all(".ds__more").map(tx), plus: all(".ds__plus").filter(vis).map(tx), state: tx(q(".vfail__t")), why: tx(q(".vfail__sub")), again: vis(q(".otab__state .pbtn")),
-    own: all(".ds__own > .ds__row").map(row), rows: S && S.isConnected ? Array.from(S.querySelectorAll(".ds__row"), row) : [], top: S ? S.scrollTop : 0, list: S && S.isConnected ? [r1(S.getBoundingClientRect().top), S.clientHeight] : null, axis: all(".ds__ax .day__axis > span").map(tx), q: q(".dsp__find input") ? q(".dsp__find input").value : null };
+    own: all(".ds__own > .ds__row").map(row), rows: S && S.isConnected ? Array.from(S.querySelectorAll(".ds__row"), row) : [], top: S ? S.scrollTop : 0, list: S && S.isConnected ? [r1(S.getBoundingClientRect().top), S.clientHeight] : null, axis: all(".ds__ax .day__axis > span").map(tx), q: q(".dsp__find input") ? q(".dsp__find input").value : null,
+    time: q(".dst") ? [tx(q(".dst__at b")), !!q(".dst__x"), q(".dst__at").getAttribute("aria-expanded") === "true"] : null, hours: all(".dst__h").map((n) => tx(n) + (n.getAttribute("aria-pressed") === "true" ? "*" : "")) };
   if (S && S.isConnected) { const s = S.getBoundingClientRect(); out.sight = Array.from(S.querySelectorAll(".ds__row")).filter((n) => { const b = n.getBoundingClientRect(); return b.top >= s.top - 1 && b.bottom <= s.bottom + 1; }).length; }
   // no text under 18 px, no text past its box but the quiet line and the names, no part over another, nothing past the section
   let small = 99; const cut = [], bad = [], box = R.getBoundingClientRect();
@@ -262,6 +268,24 @@ def clock(ms):
 
 def read4(r):
     return r["state"], r["word"], r["clock"], r["local"]
+
+
+def by_hour(key, s, hour, now, shift=0.0, err=30, unsure=True):
+    """What a place's line says with a local hour wanted, by `daylight.at_local`: the words, the times over its bar, the mark where the hour promises
+    another light and its word, the hour's start on the bar as a share of a turn, and where the line stands in the order."""
+    body, now_ms = SITES.bodies[key], math.floor(now * 1000)
+    ms, about = DL.at_local(body, s.lon, hour, now, shift, err)
+    n, full = abs(ms - now_ms) // MIN, -(-ms // MIN) * MIN
+    flat = about and n < 5
+    past = ms < now_ms and not flat
+    word = "%02d:00 " % hour + ("about now" if flat else ("" if past else "in ") + ("under " if n < 1 else "about " if unsure else "") + "%d min" % max(1, n) + (" ago" if past else ""))
+    a, b = clock(full - err * MIN), clock(full + err * MIN)
+    light = DL.light(body, s, max(ms, now_ms) / 1000.0, shift)[0]
+    look = light["state"] if light["state"] in ("day", "dark") else "twilight"
+    wish = "dark" if hour >= 20 or hour < 4 else "day" if 7 <= hour < 17 else look
+    says = None if look == wish else {"day": "always light", "twilight": "always twilight", "dark": "always dark"}[look] if not light["changes"] else {"day": "light", "dark": "dark"}.get(look, look) + " then"
+    return {"word": word, "clock": (a[:-3] if a[-2:] == b[-2:] else a) + " to " + b if about else "at " + clock(full), "then": None if look == wish else look, "says": word + (", " + says if says else ""),
+            "at": (ms - now_ms) / DL._turn_ms(body), "rank": (not about, abs(ms - now_ms), s.name)}
 
 
 class TheShape(unittest.TestCase):
@@ -546,6 +570,210 @@ class Picks(_Page):
         self.assertEqual((got["found"], got["none"], got["rows"]), ("No place with “covalax”", "No place or town has that in its name.", []))
         got = self.pick("Yela")
         self.assertEqual((got["q"], got["body"], len(got["rows"])), ("", "Yela", 6), "a body picked ends the search")
+
+
+@F.NEEDS_EDGE
+class Hour(_Page):
+    """A local time wanted. Nyx I's clock may be 8 min off in this model, every other one 30."""
+
+    def hour(self, n):
+        """That hour of the 24, or "off", pressed; the hours are opened first where they are shut."""
+        if n != "off" and not self.js("!!document.querySelector('.dst__hours')"):
+            self.press(".dst__at", "Local time", True)
+        self.assertTrue(self.js("(() => { const n = document.querySelector('[data-k=\"hour/%s\"]'); if (n) n.click(); return !!n; })()" % n))
+        return self.go()
+
+    def lines(self, rows, spots, key, hour, **clock_):
+        """The drawn lines are those places in the order of at_local's list, each with its words, its times and its mark."""
+        want = {s.name: by_hour(key, s, hour, self.t, **clock_) for s in spots}
+        self.assertEqual([r["name"] for r in rows], sorted((s.name for s in spots), key=lambda n: want[n]["rank"])[:len(rows)], (key, hour, self.t))
+        for r in rows:
+            self.assertEqual({k: r[k] for k in ("word", "clock", "then", "says")}, {k: want[r["name"]][k] for k in ("word", "clock", "then", "says")}, (key, r["name"], hour, self.t))
+        return sum(not w["rank"][0] for w in want.values())
+
+    def test_the_control_and_the_24_hours_it_opens(self):
+        got = self.show()
+        self.assertEqual((got["time"], got["hours"], self.js("document.querySelector('.dst__at').textContent")), (["any", False, False], [], "Local time any"))
+        got = self.press(".dst__at", "Local time any")
+        self.assertEqual((got["time"], got["hours"]), (["any", False, True], [{0: "Midnight", 6: "Dawn", 12: "Noon", 18: "Dusk"}.get(i, "") + "%02d" % i for i in range(24)]))
+        self.assertEqual(got["heads"][0][0], "In light", "opening asks nothing")
+        got = self.press(".dst__at", "Local time any")
+        self.assertEqual((got["time"], got["hours"]), (["any", False, False], []), "the button closes them, nothing picked")
+        got = self.hour(22)
+        self.assertEqual((got["time"], got["hours"]), (["22:00", True, False], []), "a pick closes them")
+        self.assertEqual([h[0] for h in got["heads"]], ["About 22:00 now", "22:00 later"][-len(got["heads"]):])
+        self.assertEqual([h for h in self.press(".dst__at", "Local time 22:00")["hours"] if h.endswith("*")], ["22*"])
+        got = self.hour(0)
+        self.assertEqual((got["time"], got["rows"][0]["word"][:6]), (["00:00", True, False], "00:00 "), "midnight is an hour")
+        for off in (0, "off"):
+            self.hour(0) if self.go()["time"][0] == "any" else None
+            got = self.hour(off)
+            self.assertEqual((got["time"], [h[0] for h in got["heads"]], got["rows"][0]["want"]), (["any", False, False], ["In light", "Dark"], []), "pressed again, or by its x: %s" % off)
+        self.assertEqual([x for x in self.js("window.__day.all") if "catalog" not in x], [], "it asks the service nothing")
+
+    def test_the_keyboard(self):
+        self.show()
+        on = "[document.activeElement.className, !!document.querySelector('.dst__hours')]"
+        self.press(".dst__at", "Local time any")
+        self.js("document.querySelector('[data-k=\"hour/22\"]').focus()")
+        self.hour(22)
+        self.assertEqual(self.js(on), ["dst__at", False], "after a pick it stands on the control")
+        self.press(".dst__at", "Local time 22:00")
+        self.js("document.querySelector('[data-k=\"hour/5\"]').focus()")
+        self.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+        self.assertEqual((self.js(on), self.go()["time"][0]), (["dst__at", False], "22:00"), "Escape closes them, nothing picked")
+        self.js("document.querySelector('.dst__x').focus()")
+        self.hour("off")
+        self.assertEqual(self.js(on), ["dst__at", False])
+        self.assertEqual(self.js("Array.from(document.querySelectorAll('.dst button'), (n) => n.getAttribute('aria-label') || n.textContent)"), ["Local time any"])
+
+    def test_each_line_and_its_order_are_the_services(self):
+        self.show()
+        halls, some = [s for s in SPOTS["nyx-i"] if s.hall], 0
+        self.press(".ds__bar .seg__b", "Guild halls", True)
+        for hour in (22, 0, 5, 12):
+            for minutes in (0, 7, 40, 26 * 60 + 11):
+                self.t = T0 + 60.0 * minutes
+                got = self.hour(hour) if self.go()["time"][0] != "%02d:00" % hour else self.go()
+                n = self.lines(got["rows"], halls, "nyx-i", hour, err=8, unsure=False)
+                want = [["About %02d:00 now" % hour, "%d place%s" % (n, "s, the nearest first" if n > 1 else "")]] if n else []
+                self.assertEqual(got["heads"], want + [["%02d:00 later" % hour, "%d places, the soonest first" % (25 - n)]])
+                some += n
+        self.assertGreater(some, 10, "places it is about that hour at were among them")
+        for name in ("Hurston", "Lyria"):                    # not checked: 30 min off, wide enough for a count beside "about now"
+            self.pick(name)
+            for minutes in (0, 95):
+                self.lines(self.go(minutes)["rows"], SPOTS[name.lower()], name.lower(), 12)
+        for form in (r"12:00 about \d+ min ago", r"12:00 in about [5-9] min", "12:00 about now"):      # just over or near by a clock not sure of itself, and flat
+            minutes = next(m for m in range(400) if any(re.fullmatch(form, by_hour("lyria", s, 12, T0 + 60 * m)["word"]) for s in SPOTS["lyria"]))
+            got = self.go(minutes)
+            self.lines(got["rows"], SPOTS["lyria"], "lyria", 12)
+            self.assertEqual((got["heads"][0][0], [bool(re.fullmatch(form, r["word"])) for r in got["rows"]].count(True) > 0), ("About 12:00 now", True), form)
+
+    def test_a_shifted_clock_and_the_users_own_rows(self):
+        """A sighting moved the clock by 7 min: the list and the user's rows, whose times come with the message, agree."""
+        s = [WHERE["nyx-i", "Hall %02d" % i] for i in (3, 9)]
+        rows = [own("nyx-i", s[0], "here", shift=7.0), own("nyx-i", s[1], "job", "An invented job", shift=7.0)]
+        self.show(model(rows, why="here", trust="checked", shift=7.0))
+        self.press(".ds__bar .seg__b", "Guild halls", True)
+        got = self.hour(22)
+        self.lines(got["rows"], [x for x in SPOTS["nyx-i"] if x.hall], "nyx-i", 22, shift=7.0, err=3, unsure=False)
+        for r, x in zip(got["own"], s):
+            want = by_hour("nyx-i", x, 22, self.t, 7.0, 3, False)
+            self.assertEqual((r["word"], r["clock"]), (want["word"], want["clock"]))
+
+    def test_a_light_the_hour_does_not_promise(self):
+        """The real places whose sun never sets, or never fully: a mark after the count, and its word in the line's title."""
+        self.catalog, seen = json.loads(DL.catalog(SITES)[0]), set()
+        self.show(model(keys=SITES.places))
+        for name, hour in (("Hurston", 22), ("Hurston", 12), ("microTech", 0), ("Cellin", 22), ("Cellin", 12), ("Cellin", 5)):
+            key = name.lower()
+            self.pick(name)
+            got = self.hour(hour) if self.go()["time"][0] != "%02d:00" % hour else self.go()
+            while got["more"]:
+                got = self.press(".ds__more", "Show", True)
+            self.lines(got["rows"], SITES.places[key], key, hour)
+            seen |= {(r["then"], r["says"].split(", ")[-1]) for r in got["rows"] if r["then"]}
+        self.assertLessEqual({("day", "always light"), ("twilight", "always twilight"), ("twilight", "twilight then")}, seen)
+
+    def test_the_hour_is_framed_on_the_bar(self):
+        self.show()
+        self.pick("Lyria")
+        self.hour(12)
+        begun = next(m for m in range(400) if any(-1 / 30 < by_hour("lyria", s, 12, T0 + 60 * m)["at"] < -1 / 80 for s in SPOTS["lyria"]))      # what is left of the hour is framed
+        for minutes in (0, 95, 200, begun):
+            for r in self.go(minutes)["rows"]:
+                a = by_hour("lyria", WHERE["lyria", r["name"]], 12, self.t)["at"]
+                near = [[max(0, x), x + 1 / 24] for x in (a, a + 1) if 0 < x + 1 / 24 <= 1]
+                self.assertEqual(len(r["want"]), len(near), (r["name"], r["word"]))
+                for got, want in zip(r["want"], near):
+                    self.assertLess(max(abs(got[0] - want[0]), abs(got[1] - want[1])), 0.0002, "%s: one hour of the 24, from when it is that hour there" % r["name"])
+        self.hour("off")
+        self.find("post")                                    # three hours: Yela turns in 109 min, Lyria in 386
+        rows, twice, later = self.hour(12)["rows"], 0, 0
+        for r in rows:
+            twice += len(r["want"]) > 1
+            later += r["want"] == ["past"]
+            if "past" in r["want"]:
+                self.assertGreater(int(re.search(r"about (\d+) min", r["word"]).group(1)), 150, "later than the bar's end")
+        self.assertGreater(twice, 0)
+        self.assertGreater(later, 0)
+
+    def test_what_lets_the_hour_go(self):
+        self.show()
+        self.press(".ds__bar .seg__b", "All", True)
+        self.press(".ds__gf .seg__b", "Desert")
+        got = self.hour(22)
+        self.assertEqual((got["chips"][-1], "Desert*" in got["grounds"]), ("All115*", True), "it goes with the others")
+        for m in (model(body="yela", why="heading"), model([own("yela", SPOTS["yela"][0], "here")], "yela", "here", "checked")):
+            self.press(".dst__at", "Local time 22:00") if m["rows"] else None
+            got = self.show(m)
+        self.assertEqual((got["time"], len(got["hours"])), (["22:00", True, True], 24), "no message takes it, or shuts the hours")
+        self.press(".dst__at", "Local time 22:00")
+        got = self.pick("Lyria")
+        self.assertEqual((got["time"][0], got["grounds"][0], got["rows"][0]["word"][:5]), ("22:00", "Any ground*", "22:00"), "another body keeps the hour, and drops the ground")
+        self.pick("Nyx I")
+        got = self.press(".ds__bar .seg__b", "Regions", True)
+        self.assertEqual([r["name"][:8] for r in got["rows"]], ["Invented"] * 2)
+        self.press(".ds__row--region", "Invented North", True)
+        got = self.hour(6)
+        self.assertEqual((got["time"][0], sum(r["kid"] for r in got["rows"])), ("06:00", 30), "an opened region stays open")
+        kids = [s for s in SPOTS["nyx-i"] if s.region == "Invented North"]
+        self.lines([r for r in got["rows"] if r["kid"]], kids, "nyx-i", 6, err=3, unsure=False)      # the last message's clock is checked
+        got = self.find("hall 0")
+        self.assertEqual((got["time"][0], got["rows"][0]["word"][:5]), ("06:00", "06:00"), "so does a search")
+        self.press(".dst__at", "Local time 06:00")
+        self.other()
+        got = self.show()
+        self.assertEqual((got["time"], got["hours"], got["heads"][0][0]), (["any", False, False], [], "In light"), "the section opened anew asks for none")
+
+    def test_time_changes_words_and_no_line(self):
+        self.show()
+        self.press(".ds__bar .seg__b", "Guild halls", True)
+        self.hour(22)
+        self.press(".dst__at", "Local time 22:00")
+        marks = "Array.from(document.querySelectorAll('.ds__list .ds__row, .dst, .dst__h'))"
+        self.js("%s.forEach((n) => { n.__mine = true; })" % marks)
+        self.point(".ds__row")
+        was = self.go()
+        got = self.go(40)
+        self.assertEqual([r["name"] for r in got["rows"]], [r["name"] for r in was["rows"]], "the pointer in the list: the order waits")
+        for r in got["rows"]:
+            self.assertEqual(r["word"], by_hour("nyx-i", WHERE["nyx-i", r["name"]], 22, self.t, err=8, unsure=False)["word"], "and the words go on")
+        self.point()
+        self.lines(self.go()["rows"], [s for s in SPOTS["nyx-i"] if s.hall], "nyx-i", 22, err=8, unsure=False)
+        for minutes in range(41, 200, 7):
+            self.go(minutes)
+        self.assertEqual(self.js("%s.filter((n) => !n.__mine).length" % marks), 0, "every line and every button is the one that stood there")
+        self.assertIsNone(re.search(r"NaN|undefined|null|-\d", " ".join(r["word"] + " " + r["clock"] for r in self.go()["rows"])))
+
+    def test_a_place_with_no_local_time_stands_last(self):
+        """No place of today's tables is without one."""
+        self.assertEqual([s.name for v in SITES.places.values() for s in v if s.angles is None], [])
+        cat = catalog({"yela": SPOTS["yela"]})
+        del cat["bodies"][0]["places"][2]["z"]
+        name, self.catalog = SPOTS["yela"][2].name, cat
+        lost = dict(own("yela", SPOTS["yela"][0], "job", "Missing Survey Team", known=False), name="Survey Camp", noon_ms=None, **DL.no_light())
+        self.show(model([lost], "yela", "job", keys=("yela",)))
+        got = self.hour(22)
+        self.assertEqual((got["heads"][-1], got["rows"][-1]["name"], got["rows"][-1]["local"], got["rows"][-1]["want"]), (["No local time", "1 place"], name, None, []))
+        self.assertEqual(got["rows"][-1]["word"], ahead("yela", SPOTS["yela"][2], self.t, unsure=True)[1], "its light, as with no hour wanted")
+        self.assertEqual((got["own"][0]["word"], got["own"][0]["clock"]), ("Light ?", ""))
+        self.assertNotRegex(self.js("document.querySelector('.ds').textContent"), "NaN|undefined|null")
+
+    def test_what_fits_in_the_four_frames(self):
+        self.show(model([own("nyx-i", WHERE["nyx-i", "Hall 01"], "heading"), own("nyx-i", WHERE["nyx-i", "Hall 02"], "job", "Track Down Mara Voss")], why="here"))
+        for body, chip in (("Nyx I", "Regions"), ("Nyx I", "All"), ("Hurston", None), ("Lyria", None)):
+            self.pick(body)
+            if chip:
+                self.press(".ds__bar .seg__b", chip, True)
+            for f in BF.FRAMES:
+                self.frame(f)
+                for step in (lambda: self.go(), lambda: self.press(".dst__at", "Local time", True), lambda: self.hour(20), lambda: self.press(".dst__at", "Local time", True), lambda: self.hour("off"), lambda: self.press(".dst__at", "Local time", True)):
+                    got, tag = step(), (body, chip, f)
+                    self.assertEqual((got["bad"], got["tall"], got["over"], [c for c in got["cut"] if not c.startswith(("ds__town", "day__n"))]), ([], 0, False, []), (tag, got["time"]))
+                    self.assertGreaterEqual((got["small"], got["sight"]), (18, 1), (tag, got["time"]))
+                    self.assertGreaterEqual(self.js("Math.min(...Array.from(document.querySelectorAll('.dst button, .dst__h'), (n) => n.getBoundingClientRect().height))"), 44)
 
 
 @F.NEEDS_EDGE

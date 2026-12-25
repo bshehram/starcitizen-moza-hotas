@@ -384,6 +384,11 @@ job sites, stand over the list. On Nyx I you choose between its eight regions (p
 the hostile sites and all of them; elsewhere the list holds every place. **No trees** keeps only open ground, and the search
 field finds a place or a town on any of the bodies.
 
+**Local time** turns the question around: "I want 22:00 where I land." Pick one of the 24 hours, and each place says how long until it
+is that hour there and when that is by your own clock, the soonest first. A place that is there about now stands on top, with the
+stretch of minutes it may be, as wide as the times may be off. The hour is framed on each bar, so you see whether it is light then;
+where the sun never sets, a small sun beside the time says so. The hour goes together with everything else you pick.
+
 <a href="screenshots/daylight-portrait.png"><img src="screenshots/daylight-portrait.png" width="380" alt="The Daylight view on Nyx I: its guild halls, the ones in light first, each with its ground, its local time and the minutes until that changes"></a>
 
 *Over a sample log, the view opened by hand.*

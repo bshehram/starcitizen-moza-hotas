@@ -3277,7 +3277,7 @@ Daylight section" (`ds*`), `.ds` in the sheet; the look is DECISIONS PG-44, the 
 - **One block that is never redrawn.** `vDaylight` gives `B("ds", "ds", null, dsBuild)`; a message and a second both go through its one
   live writer, `dsTick()`. Each part (`frame`, `picker`, `head`, `own`, `bar`) has a key of what stands still in it (`dsKeyed`)
   and is built again only when that differs; the lines are kept by `dsStill`. With another view shown nothing of it runs.
-- **What is picked is page state** (`ds`): the body, Nyx I's chip, the ground, the search, an opened region, how many rows. No request,
+- **What is picked is page state** (`ds`): the body, Nyx I's chip, the ground, the local time, the search, an opened region, how many rows. No request,
   nothing saved, and no message changes it. The view opens on `start.body` when its `why` is not null, else on the last body
   picked on this page, else on Nyx I.
 - **A place's light** is `dsLight()`: the four times of the body's day in the catalog and the clock's `shift_ms`, equal to `daylight.light` to
@@ -3295,12 +3295,18 @@ Daylight section" (`ds*`), `.ds` in the sheet; the look is DECISIONS PG-44, the 
   that is the whole body's is said once in the head ("Desert everywhere"), and one no place has reads "Ground ?" there.
 - **The chips.** Nyx I's four (regions, guild halls, hostile sites, all); then the grounds, where the list has two or more. "No trees"
   keeps the places with a known ground that is neither Forest nor Savanna and has no `t`.
+- **A local time wanted** (`ds.hour`, 0 to 23, or null: ask with `=== null`, for 0 is midnight; T1180, the drawing the git-ignored `data/design/daylight-time/`).
+  `dsHours()` makes the control (`.dst`) and, while `ds.hours` is true, the 24 hours; both are in the key of the `bar`. `dsWhen()` is `daylight.at_local`'s sum
+  and rule, held to the ms against it for every place of three bodies and all 24 hours (`STATE.md`, "When it is a wanted hour there"); an item's `when(now)`
+  gives it, `dsSoon()` its words, `dsNear()` its place in the order, `dsOdd()` the mark after the figure where the hour promises another light, and
+  `dayBar`'s last argument the frame. With no hour the line, the order and the bar are as they were. The chip, a search and another body keep it; the ground goes with the
+  body, as before; `dsBuild` (the section opened anew) starts with none. Time changes a line's words in place and no node, and the order by the same rule as ever.
 - **What gives way:** only the list scrolls. In a region under 900 px tall (the terminal shown) go the notes under the bodies, the sentence about
   the day and the own rows after the first ("+1 more"). From 1500 px of width the bodies and the own rows (four at most) stand
   left of the list, 880 px wide.
 - **Cost** [seen, Dec 25, Edge headless on this PC, layout included]: a new order of Nyx I's 635 places with 60 lines drawn, once a minute, 31 ms (40
   at most); a second's tick with 60 lines, 0.7 ms (1.4 at most). A place's line is 66 px upright, a region's 71.
-- **Tests:** `tests/test_page_section_daylight.py` (26, about 65 s, Edge, by class: `Opens`, `Light`, `Order`, `Picks`, `Words`, `States`, `Room`):
+- **Tests:** `tests/test_page_section_daylight.py` (37, about 90 s, Edge, by class: `Opens`, `Light`, `Order`, `Picks`, `Hour`, `Words`, `States`, `Room`):
   an invented catalog of four bodies, the real places where it says so. `DAYSECTION_CAPTURES=<folder>` takes the design's scenes
   by their names (`DAYSECTION_ONLY="nyx halls"` some of them), the light look, `measured.jsonl` and the cost. Built and
   tested; not yet used in play.

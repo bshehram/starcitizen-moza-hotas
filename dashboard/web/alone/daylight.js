@@ -32,7 +32,7 @@
     if (dsaWas > top) window.scrollTo(0, top);              // the bar stands where it stood; the page moves under it
   });
 
-  // ---- the address: #hurston, or #nyx-i&show=halls&ground=desert&open=planters-claim. Not the search
+  // ---- the address: #hurston&local=22, or #nyx-i&show=halls&ground=desert&open=planters-claim. Not the search
   const DSA_SHOW = new Map([["halls", DS_HALLS], ["hostile", "Hostile sites"], ["all", "All"]]);       // none: the regions
   const dsaWord = (s) => s.toLowerCase().replace(/ /g, "-");
   const dsaRegions = (b, chip) => chip === DS_REGIONS && b.places.some((e) => e.k === "region");
@@ -40,11 +40,11 @@
     const b = ds.cat.by.get(alone.address.first) || ds.cat.by.get(DS_HOME), part = alone.address.get, nyx = dsaRegions(b, DS_REGIONS);
     const chip = (nyx && DSA_SHOW.get(part("show"))) || DS_REGIONS, regions = nyx && chip === DS_REGIONS, region = regions ? b.by.get(part("open")) : null;
     return { body: b.key, chip: chip, ground: (!regions && [DS_NO_TREES].concat(b.places.map((e) => e.g)).find((g) => g && dsaWord(g) === part("ground"))) || null,
-             open: region && region.k === "region" ? b.key + "/" + region.p : null, more: null, q: "" };
+             open: region && region.k === "region" ? b.key + "/" + region.p : null, more: null, q: "", hour: /^([01]?\d|2[0-3])$/.test(part("local") || "") ? Number(part("local")) : null, hours: false };
   }
   function dsaWrite() {                                     // every choice but the search; opening the page writes nothing
     const b = dsBody(), show = dsaRegions(b, DS_REGIONS) ? Array.from(DSA_SHOW.keys()).find((k) => DSA_SHOW.get(k) === ds.chip) : null;
-    alone.address.set(b.key, { show: show || null, ground: ds.ground && !dsaRegions(b, ds.chip) ? dsaWord(ds.ground) : null, open: ds.open ? ds.open.slice(b.key.length + 1) : null });
+    alone.address.set(b.key, { show: show || null, ground: ds.ground && !dsaRegions(b, ds.chip) ? dsaWord(ds.ground) : null, local: ds.hour === null ? null : two(ds.hour), open: ds.open ? ds.open.slice(b.key.length + 1) : null });
   }
 
   // ---- where the page stands after a choice. `under`: what of the list itself stays at the top, beside the bar

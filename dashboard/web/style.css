@@ -4356,6 +4356,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .day__clock { color: var(--c-text-2); font-size: var(--t-s); }
 .day__q, .day__word b.day__q { color: var(--c-text-3); }
 .day__word b.day__q { font-weight: 400; }
+.day__odd { margin-left: 8px; }      /* the light at the hour wanted, where the hour promises another: a sun at 22:00 */
+.day__odd .dm { width: 1.3em; height: 1.3em; vertical-align: -.28em; }
 .day__more { padding: var(--s-1) 0; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
 
 /* the halls: their own small head; their rows one step quieter. The fit took every row: the head goes with the last */
@@ -4383,6 +4385,10 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .day__bar::before { content: ""; position: absolute; left: -2px; top: -3px; bottom: -5px; width: 2px; background: var(--c-text); }      /* now */
 .day__bar--q { border-bottom-style: dashed; }
 .day__bar--q::before { display: none; }
+/* a local hour wanted (the Daylight section's): framed, as wide as it is there, a line at each side as "now" has one and one over them; hollow, for the
+   light to show through. Later than the bar's end: an arrow at the end */
+.day__want { position: absolute; top: -4px; bottom: -5px; left: calc(var(--a) * 100%); width: calc((var(--z) - var(--a)) * 100%); min-width: 5px; border: 2px solid var(--c-text); border-bottom: 0; }
+.day__want.is-past { left: auto; right: 0; top: 50%; bottom: auto; width: 0; min-width: 0; margin-top: -6px; border: 6px solid transparent; border-right-width: 0; border-left: 8px solid var(--c-text); }
 /* the clock's half hours, printed under the first bar and once more over the halls; a hair line up through each bar */
 .day__axis { position: relative; height: 1.1em; margin-top: 5px; color: var(--c-text-3); font: 400 var(--t-s)/1.1 var(--f-ui); font-stretch: var(--w-cond); font-variant-numeric: tabular-nums; }
 .day__hh .day__axis { margin-top: 0; }
@@ -4452,6 +4458,27 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .ds__found { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
 .ds__found b { color: var(--c-text); font-weight: 600; }
 .ds__none { padding: var(--s-5) 0; color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+
+/* the local time wanted: a button over the bars, at the right end of the chips' line or, with no chips, of the ground's; with an hour set an x
+   joined to it. Pressed, the 24 hours under all of the filters: midnight, dawn, noon and dusk by their names, each at the head of six */
+.dst { flex: none; display: flex; margin-left: auto; }
+.dst__at, .dst__x, .dst__h { display: flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; padding: 0 11px; border: 1px solid var(--c-line-2); border-radius: 0; background: var(--c-pane); color: var(--c-text-3); cursor: pointer; white-space: nowrap;
+                            font: 500 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.dst__at { gap: 7px; }
+.dst__at b { font-weight: 500; color: var(--c-text-2); }
+:is(.dst__at, .dst__x) .i { font-size: 20px; }
+.dst.is-open > .dst__at { color: var(--c-text); }
+.dst.is-open > .dst__at .i { transform: rotate(180deg); }
+.dst__x { width: 44px; margin-left: -1px; padding: 0; color: var(--c-text-2); }
+.dst__hours { flex: 1 0 100%; display: grid; grid-template-columns: 2.1fr repeat(5, 1fr) 2.1fr repeat(5, 1fr); padding: 0 1px 1px 0; }
+.dst__h { margin: 0 -1px -1px 0; padding: 0 var(--s-1); color: var(--c-text-2); }
+.dst__h--named { gap: 7px; color: var(--c-text); font-weight: 600; }
+:is(.dst__at, .dst__x, .dst__h):hover { position: relative; z-index: 1; color: var(--c-text); border-color: var(--c-br); }
+:is(.dst.is-set > .dst__at, .dst__h[aria-pressed="true"]) { position: relative; z-index: 1; color: var(--c-text); background: var(--c-bg); box-shadow: inset 0 -3px 0 var(--c-accent); }      /* the chips' picked mark */
+:is(.dst.is-set > .dst__at b, .dst__h[aria-pressed="true"]) { font-weight: 600; color: var(--c-text); }
+:is(.dst__at, .dst__x, .dst__h):focus-visible { position: relative; z-index: 2; outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.ds__bar > .dst:first-child { order: 1; }
+.ds__bar > .dst__hours { order: 2; }
 
 /* a line: the place on the left, its light on the right. Both boxes of lines keep the scroll bar's room, drawn or not */
 .ds__own, .ds__scroll { overflow-x: hidden; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--c-line-2) transparent; }

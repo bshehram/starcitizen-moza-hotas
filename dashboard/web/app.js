@@ -1453,8 +1453,8 @@
     const n = h("div", "day__bar");
     n.setAttribute("aria-hidden", "true");
     let was = null;
-    return { node: n, put: (l, now, turn, step = DAY_HALF_HOUR) => {
-      const key = [Math.floor(now / DAY_MIN), turn, step, l.state].concat(...l.changes).join();
+    return { node: n, put: (l, now, turn, step = DAY_HALF_HOUR, want = null) => {      // want: a local hour to be framed (dsWhen)
+      const key = [Math.floor(now / DAY_MIN), turn, step, want && want.at, l.state].concat(...l.changes).join();
       if (key === was) return;
       was = key;
       n.classList.toggle("day__bar--q", !l.state);
@@ -1467,6 +1467,11 @@
         if (s !== "dark" && to > from) kids.push(dayShare(h("i", "is-" + s + flat), (from - now) / turn, (to - now) / turn));
         from = to;
         s = DAY_AFTER.get(k);
+      }
+      if (want) {                      // each time the hour stands whole on the bar, and what is left of one that runs; later than its end: an arrow there
+        const hour = want.turn / 24, frames = [];
+        for (let t = want.at; t + hour <= now + turn; t += want.turn) if (t + hour > now) frames.push(dayShare(h("b", "day__want"), Math.max(0, t - now) / turn, (t + hour - now) / turn));
+        kids.push(...(frames.length || want.is ? frames : [h("b", "day__want is-past")]));
       }
       n.replaceChildren(...kids);
     } };
@@ -1662,6 +1667,8 @@
   const DS_STARTS = new Set(["nyx-i", "hurston", "crusader", "arccorp", "microtech", "pyro-i", "monox", "bloom", "pyro-iv", "ignis", "terminus"]), DS_ORPHAN = "ignis";
   const DS_LINE = 2;                   // of Stanton's families, on one line; the other systems wrap by themselves
   const DS_SHORT = new Map([["heading", "heading to"], ["here", "here"], ["job", "job"]]);
+  const DS_HOURS = new Map([[0, "Midnight"], [6, "Dawn"], [12, "Noon"], [18, "Dusk"]]);      // of the 24 to pick from, the ones with a name
+  const DS_FLAT = 5;                   // minutes: nearer than this "about now" stands alone; a clock that is 30 off says the count too
   /* The ground: a word always, and its drawing. Trees are filled, open ground is drawn in lines: whether trees stand in the way
      of a shot is what the user picks a place by. In this order stand the filter's chips. */
   const DS_GROUND = new Map([["Desert", "M1.5 17c4.2-6.5 7.6-6.5 11 0M9.6 12.6c3-4.4 6-4 12.9 4.4M3 21h18"], ["Barren", "M2 17.5h20M7.5 13h1M14.5 14h1"], ["Rock", "M3 19.5 5 11l6-5 6.5 3L21 19.5ZM11 6l1.5 6.5"],
@@ -1671,12 +1678,13 @@
     ["Volcanic", "M2 20 9 9h6l7 11ZM10 5.5V3M14 5.5V3"], ["Acid", "M12 3c4 5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2-6 6-11Z"], ["City", "M3 21V11h6v10M9 21V4h7v17M16 21v-8h5v8M2 21h20"], ["Scrapyard", "M2 17.5h20M7.5 13h1M14.5 14h1"]]);
   const DS_WOODS = new Set(["Forest", "Savanna"]);
   const DS_TREES = ["", "scattered trees", "trees can grow"];     // `t`: models that stand there; a climate where trees live. Two claims, never one for the other
-  const DS_NO_CLOCK = Object.freeze({ shift: 0, state: null, text: "", unsure: true });
+  const DS_NO_CLOCK = Object.freeze({ shift: 0, state: null, text: "", unsure: true, err: 30 });
   const ds = { cat: null, cstate: "none", cerr: "", cseq: 0,       // the places (catFetch)
     m: null,                           // the newest model, clean
     want: false,                       // "All halls" was pressed: the view's next opening is Nyx I with the guild halls
     body: null, picked: null,          // the body shown; the one the user picked last on this page
-    chip: DS_REGIONS, ground: null, q: "", open: null, more: null, ui: null };
+    chip: DS_REGIONS, ground: null, q: "", open: null, more: null, ui: null,
+    hour: null, hours: false };        // the local time wanted, 0 (midnight) to 23, or null for any; whether the 24 stand open
 
   // ---- what comes in
   function dsModel(a) {                // the catalog, clean, or null
@@ -1725,6 +1733,34 @@
     for (const [k, ms] of l.changes) for (let t = ms; t < now + span; t += turn) ch.push([k, t]);
     return { state: l.state, changes: ch.sort((a, b) => a[1] - b[1]) };
   }
+  // ---- a local time wanted (ds.hour): each line says how long until it is that hour there
+  const dsHour = (hour) => two(hour) + ":00";
+  /* When a place's own clock reads the hour, to the ms (daylight.at_local's sum and rule; STATE.md, "When it is a wanted hour
+     there"): `at` is the next time, or, where the nearest one, to come or just over, is no farther off than the clock may be
+     (`err`), that one; `is`: it is about now. */
+  function dsWhen(noon, turn, shift, err, hour, now) {
+    const next = Math.round(now + ((((noon + shift + ((hour - 12) / 24) * turn - now) % turn) + turn) % turn)), last = next - turn;
+    return now - last <= Math.min(err, next - now) ? { at: last, is: true, err: err, turn: turn } : { at: next, is: next - now <= err, err: err, turn: turn };
+  }
+  const dsWish = (noon, turn, shift, err, now) => (ds.hour === null || noon === null || !turn ? null : dsWhen(noon, turn, shift, err * DAY_MIN, ds.hour, now));
+  function dsRange(a, b) {             // "9:12 to 9:22 AM", "11:50 AM to 12:20 PM", "21:12 to 21:22"
+    const x = timeText(a), y = timeText(b), half = /\s[ap]m$/i;
+    return (half.test(x) && x.slice(-2) === y.slice(-2) ? x.replace(half, "") : x) + " to " + y;
+  }
+  /* The words of it: "22:00 in 16 min" and "at 9:36 AM"; "22:00 about now" and, as wide as the clock may be off, "9:13 to
+     9:23 AM". The minute is the full one after the moment, so that at that minute it is that hour there. */
+  function dsSoon(w, now, unsure) {
+    const n = Math.floor(Math.abs(w.at - now) / DAY_MIN), flat = w.is && n < DS_FLAT, past = !flat && w.at < now, at = Math.ceil(w.at / DAY_MIN) * DAY_MIN;
+    return { pre: dsHour(ds.hour) + " " + (flat || past ? "" : "in ") + (flat ? "" : n < 1 ? "under " : unsure ? "about " : ""), fig: flat ? "about now" : Math.max(1, n) + " min", post: past ? " ago" : "",
+             clock: w.is ? dsRange(at - w.err, at + w.err) : "at " + timeText(at) };
+  }
+  /* The light at that hour where the hour promises another (a sun that never sets, a place near a pole): [the mark's shape, its
+     words], else null. Dark is promised from 20:00 to 03:59, light from 07:00 to 16:59; between them nothing is, the bar shows it. */
+  function dsOdd(l) {
+    const look = l.state === "day" || l.state === "dark" ? l.state : "twilight", want = ds.hour >= 20 || ds.hour < 4 ? "dark" : ds.hour >= 7 && ds.hour < 17 ? "day" : null;
+    if (!l.state || !want || look === want) return null;
+    return [look, l.always ? DS_SAY.get(l.state).toLowerCase() : (look === "day" ? "light" : look) + " then"];
+  }
   /* In light first (dusk and dawn count): always light, then the ones that never get fully dark, then the most light left at the
      top, twilight for good last of them; then the dark ones, the first to get light at the top; the ones not known last. Where no
      place has a gap that is the panel's order (daylight._order), so the same 25 halls stand in the same order. */
@@ -1734,22 +1770,27 @@
     if (l.state === "dark") return [1, at("light")];
     return [0, l.always ? (l.state === "day" ? -Infinity : Infinity) : at("dark") === Infinity ? -Number.MAX_VALUE : -at("dark")];
   }
-  function dsSort(xs, now) {
+  function dsNear(w, now) {            // with an hour wanted: about now, the nearest first; then the soonest; last the ones with no local time
+    return !w ? [2, 0] : w.is ? [0, Math.abs(w.at - now)] : [1, w.at];
+  }
+  function dsSort(xs, now) {           // in order, each with its group's number in `rank`
     const less = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-    return xs.map((x) => [dsRank(x.light(now)), x]).sort(([a, x], [b, y]) => less(a[0], b[0]) || less(a[1], b[1]) || less(x.name, y.name)).map(([r, x]) => Object.assign(x, { lit: r[0] === 0 }));
+    return xs.map((x) => [ds.hour === null ? dsRank(x.light(now)) : dsNear(x.when(now), now), x]).sort(([a, x], [b, y]) => less(a[0], b[0]) || less(a[1], b[1]) || less(x.name, y.name)).map(([r, x]) => Object.assign(x, { rank: r[0] }));
   }
 
-  // ---- a line. An item `x`: what stands still of it, and its light, local time and trust at a moment
+  // ---- a line. An item `x`: what stands still of it, and at a moment its light, its local time, when it is the hour wanted, its trust
   function dsItem(b, e, more) {
     return Object.assign({ id: b.key + "/" + e.p, name: e.n, region: e.k === "region", places: b.count.get(e.n) || 0, g: b.g || b.bare ? null : e.g || "?", t: e.t, m: e.m, town: e.s, turn: b.turn,
-      light: (now) => dsLight(e, b.turn, dsClock(b.key).shift, now), local: (now) => (e.z === null ? null : dsLocal(e.z, b.turn, dsClock(b.key).shift, now)), unsure: () => dsClock(b.key).unsure }, more);
+      light: (now) => dsLight(e, b.turn, dsClock(b.key).shift, now), local: (now) => (e.z === null ? null : dsLocal(e.z, b.turn, dsClock(b.key).shift, now)),
+      when: (now) => dsWish(e.z, b.turn, dsClock(b.key).shift, dsClock(b.key).err, now), unsure: () => dsClock(b.key).unsure }, more);
   }
   /* A row of the user's own: its times are the model's; its ground, trees and town the catalog's when the place is in it. */
   function dsOwnItem(r, i) {
     const b = ds.cat ? ds.cat.by.get(r.body) : null, e = b && r.place ? b.by.get(r.place) : null, turn = b ? b.turn : dayNow && dayNow.key === r.body ? dayNow.turn : null, cut = r.ground ? " · " + r.ground : null;
     const sub = r.sub && cut && r.sub.endsWith(cut) ? r.sub.slice(0, -cut.length) : r.sub === r.ground ? null : r.sub;
     return { id: "own/" + i, name: r.name, why: r.why, job: r.job, own: true, g: b && (b.g || b.bare) ? null : (e ? e.g : r.ground) || (r.state && b ? "?" : null), t: e ? e.t : 0, m: !!e && e.m, town: e ? e.s : sub, turn: turn || DS_FOUND_MS,
-      light: (now) => (r.state || !e || !e.a ? dayLight(r, now, turn || DAY_TURN[1] * DAY_MIN) : dsLight(e, b.turn, 0, now)), local: (now) => (r.noon !== null && turn ? dsLocal(r.noon, turn, 0, now) : null), unsure: () => dsClock(r.body).unsure };
+      light: (now) => (r.state || !e || !e.a ? dayLight(r, now, turn || DAY_TURN[1] * DAY_MIN) : dsLight(e, b.turn, 0, now)), local: (now) => (r.noon !== null && turn ? dsLocal(r.noon, turn, 0, now) : null),
+      when: (now) => dsWish(r.noon, turn, 0, dsClock(r.body).err, now), unsure: () => dsClock(r.body).unsure };
   }
   function dsGround(word) {
     const n = h("span", "ds__g" + (word === "?" ? " is-q" : "")), d = DS_GROUND.get(word);
@@ -1767,7 +1808,7 @@
   /* What stands still of a line, as text: a line is built again when this differs. */
   const dsStill = (x) => JSON.stringify([x.id, x.name, x.region, x.places, x.g, x.t, x.m, x.town, x.why, x.job, x.of, ds.open === x.id]);
   function dsRow(x) {
-    const mark = dayMark(), bar = dayBar(), st = h("span", "day__st"), fig = h("b", ""), word = h("span", "day__word", st, fig), clk = h("span", "day__clock"), loc = h("b", ""), local = h("span", "ds__loc", "local ", loc);
+    const mark = dayMark(), bar = dayBar(), st = h("span", "day__st"), fig = h("b", ""), post = h("span", "day__st"), then = dayMark(), odd = h("span", "day__odd", then.node), word = h("span", "day__word", st, fig, post, odd), clk = h("span", "day__clock"), loc = h("b", ""), local = h("span", "ds__loc", "local ", loc);
     const name = h("p", "day__n", dsAlone ? dsAlone.words(x.name) : x.name), copy = dsAlone && !x.region ? dsAlone.copy(name, x.id) : null, trees = [DS_TREES[x.t], x.m ? "mixed ground" : ""].filter(Boolean).join(" · "), tail = [x.job, x.town].filter(Boolean).join(" · "), quiet = [x.of, trees, tail].filter(Boolean);
     name.title = x.name;
     let last = null;                   // the quiet line; a region's says how many places it has, and opens to them
@@ -1788,17 +1829,21 @@
     off.title = lost;
     return { node: node, still: dsStill(x), put: (x, now, span, step) => {
       const l = x.light(now), unsure = x.unsure(), w = dayWords(l, now, unsure), at = x.local(now), known = !!l.state;
+      const wish = known ? x.when(now) : null, t = wish && dsSoon(wish, now, unsure), sky = wish && dsOdd(x.light(Math.max(wish.at, now)));      // of an hour just over: the light now
       mark.put(dayLook(l));
-      setText(st, l.always ? "" : w.word + (known ? ", " : " ") + (w.pre ? w.pre + " " : ""));
-      setText(fig, l.always ? w.word : known ? w.fig + " " + w.post : "?");
+      setText(st, t ? t.pre : l.always ? "" : w.word + (known ? ", " : " ") + (w.pre ? w.pre + " " : ""));
+      setText(fig, t ? t.fig : l.always ? w.word : known ? w.fig + " " + w.post : "?");
       fig.classList.toggle("day__q", !known);
-      dayTip(word, w.text);
-      setText(clk, l.changes.length ? l.changes[0][0] + " " + timeText(l.changes[0][1]) : "");
+      setText(post, t ? t.post : "");
+      show(odd, !!sky);
+      if (sky) then.put(sky[0]);
+      dayTip(word, t ? t.pre + t.fig + t.post + (sky ? ", " + sky[1] : "") : w.text);
+      setText(clk, t ? t.clock : l.changes.length ? l.changes[0][0] + " " + timeText(l.changes[0][1]) : "");
       show(local, at !== null);
       setText(loc, at || "");
       show(under, known);
       show(off, !known);
-      bar.put(dsSpread(l, now, x.turn, span || x.turn), now, span || x.turn, step);
+      bar.put(dsSpread(l, now, x.turn, span || x.turn), now, span || x.turn, step, wish);
       node.classList.toggle("is-unsure", unsure);
     } };
   }
@@ -1901,15 +1946,46 @@
       return h("label", "seg__b", inp, words, n === undefined ? null : h("small", "", String(n)));
     }));
   }
+  /* "Local time any" and an arrow, among the filters: pressed, the day's 24 hours stand open under them, and one press picks
+     one and closes them. With an hour set "Local time 22:00", and an x beside it that takes it off, as the hour pressed again does. */
+  function dsHourPress(what) {         // the pressed button may be gone after it: the keyboard then stands on the control's own
+    const u = ds.ui, had = u.bar.contains(document.activeElement);
+    what();
+    if (had && !u.root.contains(document.activeElement)) u.bar.querySelector(".dst__at").focus({ preventScroll: true });
+  }
+  const dsHourOpen = () => dsHourPress(() => { ds.hours = !ds.hours; dsTick(nowMs()); });
+  const dsHourPick = (hour) => dsHourPress(() => dsSet({ hour: hour, hours: false, open: ds.open }, true));      // an opened region stays open: it is the place asked about
+  function dsHourButton(cls, key, press, ...kids) {
+    const b = h("button", cls, kids);
+    b.type = "button";
+    b.dataset.k = "hour/" + key;
+    b.addEventListener("click", (e) => { if (e.detail < 2) press(); });
+    return b;
+  }
+  function dsHours() {                 // [the control, the open hours or null]
+    const at = dsHourButton("dst__at", "at", dsHourOpen, h("span", "", "Local", h("span", "dst__w", " time")), " ", h("b", "", ds.hour === null ? "any" : dsHour(ds.hour)), icon("down"));
+    const off = ds.hour === null ? null : dsHourButton("dst__x", "off", () => dsHourPick(null), icon("x"));
+    at.setAttribute("aria-expanded", String(ds.hours));
+    if (off) off.setAttribute("aria-label", "Any local time");
+    const all = !ds.hours ? null : h("div", "dst__hours", Array.from({ length: 24 }, (_, i) => {
+      const name = DS_HOURS.get(i), b = dsHourButton("dst__h" + (name ? " dst__h--named" : ""), i, () => dsHourPick(i === ds.hour ? null : i), name ? h("span", "", name) : null, two(i));
+      b.setAttribute("aria-label", (name ? name + ", " : "") + dsHour(i));
+      b.setAttribute("aria-pressed", String(i === ds.hour));
+      return b;
+    }));
+    return [h("div", "dst" + (ds.hour === null ? "" : " is-set") + (ds.hours ? " is-open" : ""), at, off), all];
+  }
   function dsBar(u, body, has) {
     const some = (n, one, many) => n + " " + (n === 1 ? one : many), bodies = ds.q ? new Set(has.xs.map((x) => x.of)).size : 0;
-    dsKeyed(u, "bar", ds.q ? [ds.q, has.xs.length, bodies] : [body.key, has.nyx && ds.chip, has.grounds, has.woods, ds.ground], () => {
+    dsKeyed(u, "bar", [ds.hour, ds.hours].concat(ds.q ? [ds.q, has.xs.length, bodies] : [body.key, has.nyx && ds.chip, has.grounds, has.woods, ds.ground]), () => {
       const chips = has.nyx ? DS_CHIPS.map(([c, on]) => [c, c, body.places.filter(on).length]) : null, on = ds.ground;
       const ground = has.grounds.length || has.woods ? [["", "Any ground"]].concat(has.woods ? [[DS_NO_TREES, "No trees"]] : [], has.grounds.map((g) => [g, g])) : null;
+      const [time, hours] = dsHours();
       u.bar.replaceChildren(...(ds.q ? [h("p", "ds__found", h("b", "", has.xs.length ? some(has.xs.length, "place", "places") : "No place"), " with “" + ds.q + "”" + (has.xs.length ? " on " + some(bodies, "body", "bodies") : "")),
-                                        dayButton("pbtn--quiet", "x", "Clear", () => { u.find.value = ""; dsSet({ q: "" }); u.find.focus({ preventScroll: true }); })]
-        : [chips && dsSeg("chip", "", chips, ds.chip, (v) => dsSet({ chip: v }, true)), ground && dsSeg("ground", " ds__gf", ground, on || "", (v) => dsSet({ ground: v || null }, true))]).filter(Boolean));
-      show(u.bar, !!u.bar.firstChild);
+                                        dayButton("pbtn--quiet", "x", "Clear", () => { u.find.value = ""; dsSet({ q: "" }); u.find.focus({ preventScroll: true }); }), time]
+        : [chips && dsSeg("chip", "", chips, ds.chip, (v) => dsSet({ chip: v }, true)), time, ground && dsSeg("ground", " ds__gf", ground, on || "", (v) => dsSet({ ground: v || null }, true))]).concat(hours).filter(Boolean));
+      const words = u.bar.querySelector(".ds__gf");      // on a phone they slide: the picked one is slid into sight
+      if (words && words.scrollWidth > words.clientWidth) words.scrollLeft = words.querySelector(":checked").parentNode.offsetLeft - words.firstChild.offsetLeft;
     });
   }
 
@@ -1936,7 +2012,7 @@
       return [b];
     };
     const group = (title, xs, k, tail) => {
-      const cnt = xs.length ? xs.length + " " + one + (xs.length > 1 ? "s, " + tail : "") : "none now";
+      const cnt = xs.length ? xs.length + " " + one + (xs.length > 1 ? "s" + tail : "") : "none now";
       return [h("div", "ds__hh", h("h2", "cap", title, h("span", "day__cnt", cnt)))].concat(xs.slice(0, dsMore(k)).map((x) => {
         const n = line(x);
         if (!x.region || ds.open !== x.id) return n;
@@ -1944,8 +2020,11 @@
         return h("div", "ds__grp", n, h("div", "ds__kids", kids.slice(0, dsMore("kids")).map(line), more("kids", kids.length), dsAlone ? dsAlone.close(x) : null));
       }), more(k, xs.length));
     };
-    const xs = dsSort(has.xs, now), a = document.activeElement, had = u.scroll.contains(a) && a.dataset.k;
-    u.list.replaceChildren(...(xs.length ? [u.ax].concat(group("In light", xs.filter((x) => x.lit), "lit", "the most light left first"), group("Dark", xs.filter((x) => !x.lit), "dark", "the first to get light first"))
+    const xs = dsSort(has.xs, now), a = document.activeElement, had = u.scroll.contains(a) && a.dataset.k, some = (ranks) => xs.filter((x) => ranks.includes(x.rank));
+    const hour = dsHour(ds.hour), soon = "About " + hour + " now";
+    const groups = ds.hour === null ? [["In light", some([0]), "lit", ", the most light left first"], ["Dark", some([1, 2]), "dark", ", the first to get light first"]]
+      : [[soon, some([0]), "now", ", the nearest first"], [hour + " later", some([1]), "later", ", the soonest first"], ["No local time", some([2]), "none", ""]].filter((g) => g[1].length);
+    u.list.replaceChildren(...(xs.length ? [u.ax].concat(...groups.map((g) => group(...g)))
                                           : [h("p", "ds__none", ds.q ? "No place or town has that in its name." : "No place to show.")]));
     u.rows = rows;
     if (had) { const n = Array.from(u.list.querySelectorAll("[data-k]")).find((x) => x.dataset.k === had); if (n) n.focus({ preventScroll: true }); }
@@ -1986,7 +2065,7 @@
     const clock = Array.from(ds.m.clocks, ([k, c]) => k + c.shift).join(), what = () => JSON.stringify([ds.cseq, body.key, ds.chip, ds.ground, ds.q]);
     if (what() !== u.what) { u.has = dsHolds(body); u.what = what(); u.asked = null; }      // it may have dropped a ground the list has not
     dsBar(u, body, u.has);
-    const asked = u.what + JSON.stringify([ds.open, ds.more]), held = u.at !== null && dsHeld(u), late = minute !== u.minute || clock !== u.clock;
+    const asked = u.what + JSON.stringify([ds.open, ds.more, ds.hour]), held = u.at !== null && dsHeld(u), late = minute !== u.minute || clock !== u.clock;
     if (asked !== u.asked || (late && !held)) {
       if (!held) Object.assign(u, { at: now, minute: minute, clock: clock });     // a press in the list opens it in the order it stands in
       dsList(u, body, u.has, u.at);
@@ -2014,10 +2093,11 @@
     u.find.spellcheck = false;
     u.find.addEventListener("input", () => { const q = u.find.value.trim(); if (q !== ds.q) dsSet({ q: q }, true); });
     u.find.addEventListener("keydown", (e) => { if (e.key === "Escape" && u.find.value) { e.stopPropagation(); u.find.value = ""; dsSet({ q: "" }, true); } });
+    u.bar.addEventListener("keydown", (e) => { if (e.key === "Escape" && ds.hours) { e.stopPropagation(); dsHourOpen(); } });      // closes the hours, nothing picked
     u.list.addEventListener("click", dsOpenRegion);
     // it opens on: Nyx I's halls after "All halls"; the body the user is heading to, on, or has a job on; the last one picked here; Nyx I
     const s = ds.m.start;
-    Object.assign(ds, { q: "", open: null, more: null, ground: null, body: ds.want ? DS_HOME : (s.why && s.body) || ds.picked || DS_HOME });
+    Object.assign(ds, { q: "", open: null, more: null, ground: null, hour: null, hours: false, body: ds.want ? DS_HOME : (s.why && s.body) || ds.picked || DS_HOME });
     if (ds.want) ds.chip = DS_HALLS;
     ds.want = false;
     if (ds.cstate === "none" || ds.cstate === "failed") dsFetch();
@@ -2030,7 +2110,7 @@
     for (const [k, c] of Object.entries(roObj(m.clocks) ? m.clocks : {})) {
       if (!roObj(c)) continue;
       const t = roObj(c.trust) ? c.trust : {};
-      clocks.set(k, { shift: num(c.shift_ms) ? c.shift_ms : 0, state: pkStr(t.state), text: pkStr(t.text) || "", unsure: t.state === "unchecked" });
+      clocks.set(k, { shift: num(c.shift_ms) ? c.shift_ms : 0, state: pkStr(t.state), text: pkStr(t.text) || "", unsure: t.state === "unchecked", err: num(t.err_min) ? Math.max(0, t.err_min) : 0 });
     }
     const rows = (Array.isArray(m.rows) ? m.rows : []).map((x) => {
       const p = dayPlace(x);
