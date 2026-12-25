@@ -2723,7 +2723,11 @@ class WithTheGame(unittest.TestCase):
         # The real profile with its gamepad rebinds taken out, in a copy outside the repo (plan T790
         # XT-5): the old check knew no gamepad slot, and the new prints a gamepad section only for them.
         nopad = Path(self.tmp) / "moza_nopad.xml.txt"
-        nopad.write_text(PAD_REBIND.sub("", self.mapping.read_text(encoding="utf-8")), encoding="utf-8")
+        text = PAD_REBIND.sub("", self.mapping.read_text(encoding="utf-8"))
+        # An action the file holds for the controller alone (ISSUES 44) goes with its line: left empty,
+        # the old check took it for an override of the stock joystick input, and the new one does not.
+        text = re.sub(r"<action name=\"[^\"]*\">(?:\s|<!--(?:(?!-->).)*-->)*</action>", "", text, flags=re.S)
+        nopad.write_text(text, encoding="utf-8")
         self.assertFalse([i for rb in gamedata.profile_bindings(ET.parse(nopad).getroot()).values() for i, _m in rb
                           if gamedata.device_of(i) == "gp"])
         tree, labels = gamedata.load_game_data(P4K)

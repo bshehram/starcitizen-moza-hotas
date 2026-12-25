@@ -141,8 +141,9 @@ at `LIVE\user\client\0\controls\mappings`.
   2026-12-14:** `MOZA.xml` also carries a small trial block of Xbox controller bindings for the
   hand-held tractor beam (MaxLift, multi-tool), because the stock pad has no rotate and its push and
   pull share overloaded bumpers. Since 2026-12-15 it is push on RB, pull on LB, rotation off the pad,
-  and Interaction Mode moved from RB to Y so that RB carries the push alone. The rest of the
-  controller stays stock.
+  and Interaction Mode moved from RB to Y so that RB carries the push alone. **A second one, my word
+  of 2026-12-24:** the hand mining tool, mining on RT, gathering on LT, power on LB + right stick (a
+  trial). The rest of the controller stays stock.
 - **The MOZA rig is primary, the Stream Deck is secondary** (my word of 2026-12-19). My Stream Deck XL
   runs CIG's StarDeck on its stock layout, with Game Telemetry Actions on, and takes the keyboard's
   place for what the rig doesn't carry. Something the rig has no room for goes to the deck before the
