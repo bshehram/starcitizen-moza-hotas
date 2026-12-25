@@ -28,6 +28,9 @@
    Nothing moves while the page is idle: the only animation is a short fade when an alert arrives. */
 
 /* ------------------------------------------------------------------ tokens */
+/* What stands between two marks is cut into the pages that stand alone too (tools/pages.py).
+   It may use nothing from outside the marks but what web/alone/host.js gives. */
+/* [alone: kit] */
 :root {
   --f-ui: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif;
   --f-mono: "Cascadia Mono", Consolas, "Lucida Console", monospace;
@@ -132,10 +135,12 @@
   --hair-2: 1px solid var(--c-line-2);
   --ease: 160ms ease-out;
 }
+/* [alone: end] */
 @container page (orientation: portrait) {
   .app { --pad: 36px; --t-hero: 112px; }
 }
 
+/* [alone: kit] */
 /* corner brackets: four L marks drawn with gradients, no extra markup */
 .frame, .term {
   --b: var(--c-br);
@@ -151,8 +156,10 @@
     var(--fill, transparent);
   background-repeat: no-repeat;
 }
+/* [alone: end] */
 
 /* -------------------------------------------------------------------- base */
+/* [alone: kit] */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body {
@@ -173,6 +180,7 @@ button, input { font: inherit; color: inherit; }
 .num { font-variant-numeric: tabular-nums; }
 .cap { font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond); color: var(--c-text-3);
        letter-spacing: .16em; text-transform: uppercase; }
+/* [alone: end] */
 .asof { font-size: var(--t-cap); font-stretch: var(--w-cond); letter-spacing: .08em; text-transform: uppercase;
         color: var(--c-text-3); }
 .label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--s-3); margin-bottom: var(--s-3); }
@@ -304,9 +312,11 @@ body { position: relative; }
 .sw__b[aria-pressed="true"] { color: var(--c-text); background: var(--c-pane-2);
                               box-shadow: inset 0 -3px 0 var(--c-accent); cursor: default; z-index: 1; }
 .sw__b[aria-pressed="true"]:hover { border-color: var(--c-line-2); }
+/* [alone: kit] */
 .sw__b[aria-busy="true"], .pick[aria-busy="true"], .qmin[aria-busy="true"], .qdel[aria-busy="true"], .pbtn[aria-busy="true"] { opacity: .55; cursor: progress; }
 .sw__b:focus-visible, .pick:focus-visible, .qmin:focus-visible, .qdel:focus-visible, .pbtn:focus-visible, .qinput:focus-visible {
   outline: 2px solid var(--c-accent); outline-offset: 2px; }
+/* [alone: end] */
 /* The settings gear (stage S3): the last thing in the strip,
    after the switcher and 10 px apart from it, since it is not a view. The strip's cell stays .sw (a
    <div> now); the <nav> of views inside it takes no box, so every rule above for .sw holds, and the
@@ -516,19 +526,23 @@ body.is-offline .band { display: none; }
 .panel__h { display: flex; align-items: baseline; gap: var(--s-3); }
 .panel__auto { margin-left: auto; color: var(--c-accent); font-size: var(--t-s); font-stretch: var(--w-semi); }
 .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+/* [alone: kit] */
 .pick, .qmin, .pbtn, .qdel { display: flex; align-items: center; gap: var(--s-2); min-height: 48px; margin: 0; padding: 0 14px;
                              border: 1px solid var(--c-line-2); border-radius: 0; background: var(--c-pane); color: var(--c-text-2);
                              font: 500 var(--t-s)/1.1 var(--f-ui); font-stretch: var(--w-semi); cursor: pointer; text-align: left; }
 .pick .i, .qmin .i, .pbtn .i, .qdel .i { font-size: 20px; color: var(--c-text-3); }
 .pick:hover, .qmin:hover, .pbtn:hover, .qdel:hover { color: var(--c-text); border-color: var(--c-br); }
+/* [alone: end] */
 .pick[aria-pressed="true"] { color: var(--c-text); background: var(--c-bg); box-shadow: inset 3px 0 0 var(--c-accent); }
 .pick[aria-pressed="true"] .i { color: var(--c-accent); }
 .pick__t { flex: 1 1 auto; }
 .pick__auto { display: none; color: var(--c-accent); font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond);
               letter-spacing: .12em; text-transform: uppercase; }
 .pick--auto .pick__auto { display: inline; }
+/* [alone: kit] */
 .pbtn { justify-self: start; color: var(--c-accent); border-color: var(--c-accent-dim); }
 .pbtn .i { color: var(--c-accent); }
+/* [alone: end] */
 .qlist { display: grid; gap: 6px; max-height: 280px; overflow-y: auto; }   /* many timers scroll here: the add buttons stay in sight */
 .qrow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s-4); align-items: center;
         padding: 6px 0 6px var(--s-3); border-left: 3px solid var(--c-accent-dim); }
@@ -621,6 +635,7 @@ body.is-offline .band { display: none; }
 .set__fixed .i--bad { color: var(--c-bad); }
 .set__fixed .i--warn { color: var(--c-warn); }
 .set__fixed .i--ok { color: var(--c-ok); }
+/* [alone: kit] */
 /* a choice of three: native radio buttons drawn as joined cells, like the switcher's */
 .seg { display: flex; flex-wrap: wrap; }
 .seg__b { position: relative; display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 48px;
@@ -635,6 +650,7 @@ body.is-offline .band { display: none; }
   outline: 2px solid var(--c-accent); outline-offset: 2px; z-index: 2; }
 .seg__b:has(input:disabled) { color: var(--c-text-3); cursor: default; opacity: .6; }
 .seg__b[aria-busy="true"] { opacity: .55; cursor: progress; }
+/* [alone: end] */
 /* no connection, or no message yet: a signal surface (its scheme is in the rule below), every control disabled */
 .set__gone { display: flex; align-items: flex-start; gap: var(--s-3); margin: 0; padding: var(--s-4) var(--s-5);
              background: var(--c-bad-tint); border-bottom: 1px solid var(--c-bad); border-left: 8px solid var(--c-bad);
@@ -1092,8 +1108,10 @@ body.is-offline .band { display: none; }
      --hero: var(--t-hero); }
 .v__wait { color: var(--c-text-3); font-size: var(--t-l); }
 .vfail { padding: var(--s-6); --fill: var(--c-pane); }               /* a view that could not be drawn */
+/* [alone: kit] */
 .vfail__t { font: 400 var(--t-xl)/1.15 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); }
 .vfail__sub { margin-top: var(--s-3); color: var(--c-text-3); font-size: var(--t-s); }
+/* [alone: end] */
 .alert__at { margin-left: var(--s-3); letter-spacing: .04em; color: var(--c-text-3); }   /* when the alert began */
 /* A window too small for even the view's most important blocks: the view scrolls rather than
    cut a block in half (a plain tab only; the side monitor's two shapes never get here). */
@@ -2081,10 +2099,12 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 /* Find */
 .find { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--s-3); }
 .find__bar { flex: none; display: flex; align-items: center; gap: var(--s-4); }
+/* [alone: kit] */
 .find__box { flex: 0 1 440px; display: flex; align-items: center; gap: var(--s-3); height: 50px; padding: 0 var(--s-4);
              border: var(--hair-2); background: var(--c-pane); color: var(--c-text-3); cursor: text; }
 .find__box:focus-within { border-color: var(--c-accent); color: var(--c-accent); }
 .find__box .i { font-size: 22px; stroke-width: 2; }
+/* [alone: end] */
 .find__in { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; outline: 0; background: transparent;
             color: var(--c-text); font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi); }
 .find__in::placeholder { color: var(--c-text-3); font-weight: 400; }
@@ -2195,6 +2215,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 /* As the design drew it, in the page's tokens: no new color,
    nothing under 18 px, no inline style (a rail bar's --fill is set from script). */
 /* Find's bar: the two lists it can show */
+/* [alone: kit] */
 .seg { flex: none; display: flex; }
 .seg__b { display: flex; align-items: center; gap: 10px; height: 50px; margin: 0 0 0 -1px; padding: 0 18px;
           border: var(--hair-2); border-radius: 0; background: transparent; color: var(--c-text-2); cursor: pointer;
@@ -2206,6 +2227,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .seg__b[aria-pressed="true"] { position: relative; color: var(--c-accent); background: var(--c-pane-2); box-shadow: inset 0 -3px 0 var(--c-accent); }
 .seg__b[aria-pressed="true"] .seg__n { color: var(--c-text-2); }
 .seg__b:focus-visible, .akey:focus-visible, .rail__b:focus-visible, .rchip:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+/* [alone: end] */
 .find[data-list="actions"] { gap: 10px; }
 .find__bar .find__hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
@@ -2764,10 +2786,12 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 /* the view's head tools: the "Ores" button; the small and quiet buttons */
 .act__tools { display: flex; align-items: center; gap: var(--s-3); flex: none; margin-left: auto; }
 .act__head .chip + .act__tools { margin-left: 0; }
+/* [alone: kit] */
 .pbtn--sm { min-height: 44px; padding: 0 12px; }
 .pbtn--quiet { color: var(--c-text-2); border-color: var(--c-line-2); }
 .pbtn--quiet .i { color: var(--c-text-3); }
 .pbtn:disabled { opacity: .55; cursor: default; }
+/* [alone: end] */
 /* ------------------------------------------------------------- S2: the ore table */
 /* One component, two homes: in the Mining view's place (.otab in #view-host), or as a layer over the
    view region (.layer: the same grid cell as the view, drawn over it, an opaque fill). */
@@ -2863,7 +2887,9 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .orow > .omod .omod__v { flex: 0 1 auto; }
 .orow--open { background: var(--c-pane); }
 .orow--open.orow--picked { box-shadow: inset 3px 0 0 var(--c-accent); }
+/* [alone: kit] */
 .otab__state { padding: var(--s-6) 0; }
+/* [alone: end] */
 
 /* the tick: a native checkbox drawn as a square; checked, the accent with the check */
 .tick { position: relative; display: inline-grid; place-items: center; width: 32px; height: 32px; align-self: center;
@@ -2999,8 +3025,10 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .brow__q, .brow__time { font-size: var(--t-m); color: var(--c-text-2); justify-self: end; white-space: nowrap; }
 .brow__from { font-size: var(--t-s); color: var(--c-text-2); font-stretch: var(--w-semi); }
 .brow__from--none, .brow__from--q { color: var(--c-text-3); }
+/* [alone: kit] */
 .otab__find { flex: 1 1 260px; height: 44px; }
 .otab__find input { flex: 1; min-width: 0; border: 0; background: none; color: var(--c-text); font: inherit; font-size: var(--t-s); outline: none; }
+/* [alone: end] */
 
 /* ------------------------------------------------------------- T1079: the shops table
    The blueprint table's name cells and the component's lines, with no tick: the first column is the row's own button.
@@ -4241,6 +4269,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 }
 
 /* ---- the daylight clock (plan T1108 stage P; dayPut and dayWord in app.js; DECISIONS PG-39) ---- */
+/* [alone: daylight] */
 /* The mark: light is a lit lamp, dark an unlit one. Four shapes, so that color is never the only sign: a filled sun; a half
    sun with an arrow down; a crescent, outline only; a half sun with an arrow up; with no arrow, twilight that goes to neither. Not known: a
    dashed ring. Never amber */
@@ -4249,6 +4278,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .dm__f { fill: currentColor; }
 .dm--dark, .dm--q { color: var(--c-text-3); }
 .dm--q circle { stroke-dasharray: 3.2 3.2; }
+/* [alone: end] */
 
 /* The strip's word, on the label's line over the place's name. The line keeps the label's own height, so the name stands
    where every other cell's value stands, with the word or without; the label gives way as before when it stands alone */
@@ -4279,6 +4309,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 /* the service gone: nothing can be told to it. The buttons are not drawn, their room stays */
 .is-offline .day__ask > :is(.pbtn, .day__here) { visibility: hidden; }
 
+/* [alone: daylight] */
 /* the place: its mark, its name, the line under it (one line each, so no word changes a row's height) */
 .day__at { display: grid; grid-template-columns: 1.25em minmax(0, 1fr); column-gap: var(--s-3); align-content: start; min-width: 0; font-size: var(--t-m); }
 .day__at > .dm { grid-row: 1; grid-column: 1; width: 1.2em; height: 1.2em; align-self: center; }
@@ -4286,6 +4317,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .day__n { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
 .day__s { grid-column: 2; min-width: 0; min-height: 1.2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-2); font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
 .day__s i { font-style: normal; color: var(--c-text-3); }
+/* [alone: end] */
 
 /* the first row, where the user is going or stands, or the job's site: the panel's one large reading */
 .day__lead { align-items: end; padding: var(--s-1) 0 var(--s-2); }
@@ -4303,6 +4335,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 
 /* the other rows */
 .day__row { padding: 5px 0; border-top: var(--hair); align-items: start; }
+/* [alone: daylight] */
 .day__v { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--s-3); min-width: 0; min-height: 1.2em; white-space: nowrap;
           font: 400 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); font-variant-numeric: tabular-nums; }
 .day__word { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -4317,6 +4350,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .day__hh { margin-top: var(--s-2); padding: var(--s-2) 0 6px; border-top: var(--hair-2); align-items: end; }
 .day__hh .cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-3); }
 .day__cnt { color: var(--c-text-3); font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); letter-spacing: 0; text-transform: none; }
+/* [alone: end] */
 .day__row--hall :is(.day__at, .day__n, .day__v) { font-size: var(--t-s); }
 .day__row--hall .day__s { color: var(--c-text-3); }
 .day__halls:not(:has(> .day__row:not(.is-cut, .is-given))) { display: none; }
@@ -4324,6 +4358,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 /* figures the clock is not sure of: said in words ("about"), and a step down in color, as the page's old readings are */
 .day--unsure :is(.day__fig b, .day__word b, .day__then b) { color: var(--c-text-2); }
 
+/* [alone: daylight] */
 /* time runs from left to right: the bar is one turn of the planet, from now. Light: the page's lit cells, full height; dusk
    and dawn: a slope between the two heights; dark: the line at the foot alone. The shape carries it, the accent repeats it */
 .day__bar { position: relative; height: 16px; margin-top: 6px; border-bottom: 2px solid var(--c-line-2); }
@@ -4342,6 +4377,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .day__axis > span { position: absolute; left: calc(var(--a) * 100%); transform: translateX(-50%); white-space: nowrap; }
 .day__axis > .is-now { transform: none; color: var(--c-text-2); }
 .day__tick { position: absolute; left: calc(var(--a) * 100%); top: -2px; bottom: -4px; width: 1px; background: var(--c-line-2); }
+/* [alone: end] */
 
 /* wide (landscape, the terminal off): the places on the left, the halls on the right */
 @container view (min-width: 1500px) {
@@ -4350,6 +4386,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
   .day__cols--two > .day__halls > .day__hh { margin-top: 0; border-top: 0; min-height: var(--t-3xl); }
 }
 
+/* [alone: daylight] */
 /* ---- The Daylight section (plan T1144, stage C; `ds` in app.js; DECISIONS PG-44) -------------------------------------------
    Upright: the bodies to pick from, then one pane with the body's head, the user's own rows, the chips and the list. Wide:
    the first three left of the list. The list alone scrolls.
@@ -4473,6 +4510,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
   .dsp__note, .ds__day, .ds__own > .ds__row:nth-child(n + 2) { display: none; }
   .ds__plus--short { display: block; }
 }
+/* [alone: end] */
 
 /* ---- The guild jobs on Nyx I (plan T1127, stage P; app.js, "the guild jobs") ------------------------------------------------
    Three blocks of one grammar: the job's panel (.gj), the board's list (.gj--hall), the highlights (.gj--whole). A verdict is a

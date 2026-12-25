@@ -180,6 +180,9 @@
 
   // ---------------------------------------------------------------- helpers
 
+  // What stands between two marks is cut into the pages that stand alone too (tools/pages.py).
+  // It may use nothing from outside the marks but what web/alone/host.js gives.
+  // [alone: kit]
   let liveResized = null;              // during the tick's view texts: false, then true once one changed its length
   function setText(node, text) {
     if (node.textContent !== text) {
@@ -198,18 +201,23 @@
   function show(node, on) {
     if (node.hidden === on) node.hidden = !on;
   }
+  // [alone: end]
   function nowMs() {
     return anchor.virtual + (Date.now() - anchor.real) * anchor.rate;
   }
   function parseIso(text) {
     return text ? Date.parse(text) : null;
   }
+  // [alone: kit]
   function num(x) {
     return typeof x === "number" && isFinite(x);
   }
+  // [alone: end]
   const TIME = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
   const DATE = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" });
+  // [alone: kit]
   const two = (n) => String(n).padStart(2, "0");
+  // [alone: end]
   function hms(ms) {                   // 1:02:03, never negative
     const s = Math.max(0, Math.floor(ms / 1000));
     return Math.floor(s / 3600) + ":" + two(Math.floor((s % 3600) / 60)) + ":" + two(s % 60);
@@ -228,6 +236,7 @@
     return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1] + " " + (+m[3]);
   }
 
+  // [alone: kit]
   /* A node: h(tag, classes, ...children). A string child becomes a text node, never markup;
      null, false and "" are skipped; arrays are flattened. */
   function h(tag, cls, ...kids) {
@@ -245,6 +254,7 @@
     }
     return n;
   }
+  // [alone: end]
   /* A text from data, bounded: one line with an ellipsis (`lines` 1) or clamped to `lines`;
      the whole text stays in the title for the mouse. */
   function t(tag, cls, text, lines) {
@@ -273,6 +283,7 @@
     if (text) n.title = String(text);
     return n;
   }
+  // [alone: kit]
   function icon(name, extra) {
     const NS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(NS, "svg");
@@ -283,6 +294,7 @@
     svg.appendChild(use);
     return svg;
   }
+  // [alone: end]
   function cut(node, n) {              // a block the view may drop when it does not fit (higher first)
     node.dataset.cut = String(n);
     return node;
@@ -402,6 +414,7 @@
     if (source) source.close();
     if (reconnectTimer === null) reconnectTimer = setTimeout(connect, 5000);
   }
+  // [alone: kit]
   /* A part that throws is noted once in the console (per part and message) and the rest go on. */
   const noted = new Set();
   function guarded(part, fn) {
@@ -416,6 +429,7 @@
       return undefined;
     }
   }
+  // [alone: end]
 
   // ---------------------------------------------------------------- the base color
 
@@ -621,9 +635,11 @@
     for (const list of [lives.strip, lives.alerts, lives.panel]) for (const f of list) guarded("tick", () => f(now));
     for (const blk of host.blocks.values()) for (const f of blk.live) guarded("tick", () => f(now));
   }
+  // [alone: kit]
   function timeText(ms) {              // "8:39 AM", or a dash for a time that cannot be shown
     return num(ms) && Math.abs(ms) < 8e15 ? TIME.format(new Date(ms)) : "–";
   }
+  // [alone: end]
 
   // ---------------------------------------------------------------- the strip
 
@@ -715,9 +731,11 @@
   let roDrawn;                                         // the JSON of the block last drawn (none yet: undefined)
   let roCells = null;                                  // the band's cells, made once and kept
 
+  // [alone: kit]
   function roObj(v) {
     return !!v && typeof v === "object" && !Array.isArray(v);
   }
+  // [alone: end]
   function roWord(v) {
     return typeof v === "string" && v.length > 0 && v.length <= RO_WORD_MAX ? v : null;
   }
@@ -1210,11 +1228,13 @@
 
   const host = { name: null, blocks: new Map(), sig: "" };
 
+  // [alone: kit]
   /* A block: key, classes, data (compared as JSON), and a builder `(data, live) -> node`; the
      builder pushes tick functions onto `live`. */
   function B(key, cls, data, build) {
     return { key: key, cls: cls, data: data, build: build };
   }
+  // [alone: end]
 
   function renderView(b) {
     if (!b) {
@@ -1311,6 +1331,7 @@
   const DAY_VIEWS = new Map([["travel", ["dest"]], ["now", ["top", "health", "here", "mats", "con"]],   // it stands after the last of these
                              ["combat", null], ["mission", null], ["cargo", null]]);                    // a job's view: after its own blocks
   const DAY_CUT = Object.freeze({ hall: 7.6, place: 6.9, panel: 6.8 });
+  // [alone: daylight]
   const DAY_ROWS = 8, DAY_HALLS = 3, DAY_HALLS_MAX = 60;   // places, the panel's halls, the halls read: at most
   const DAY_MIN = 60000, DAY_HALF_HOUR = 30 * DAY_MIN;
   const DAY_TURN = [1, 6000];                              // a turn in minutes that can be drawn
@@ -1318,11 +1339,13 @@
   const DAY_AFTER = new Map([["sunset", "dusk"], ["dark", "dark"], ["light", "dawn"], ["sunrise", "day"]]);    // ... and the one it starts
   const DAY_SAY = new Map([["day", "Light"], ["dusk", "Getting dark"], ["dark", "Dark"], ["dawn", "Getting light"]]);
   const DAY_WHY = new Map([["heading", "Heading to"], ["here", "You are here"], ["job", "Job site"]]);
+  // [alone: end]
   const DAY_ASK = new Map([["sunset", "Sun is down"], ["dark", "It is dark"], ["light", "It gets light"], ["sunrise", "Sun is up"]]);
   const DAY_UNKNOWN = "Its place on the planet is not known";
   let dayNow = null;                   // the newest message's block, clean, or null
   let dayShown = null;                 // the rows the panel draws, from the newest block: what its live writers read
 
+  // [alone: daylight]
   function dayPlace(x) {               // a row's or a hall's clean copy, or null; its state null: not known
     if (!roObj(x) || !pkStr(x.name)) return null;
     const ch = [];
@@ -1332,6 +1355,7 @@
     ch.sort((a, b) => a[1] - b[1]);
     return { name: x.name, sub: pkStr(x.sub), state: ch.length && DAY_SAY.has(x.state) ? x.state : null, changes: ch };
   }
+  // [alone: end]
   function dayClock(d) {               // a planet's clock (board.daylight's, or the guild jobs' own): its turn in ms, its trust; or null
     if (!roObj(d) || !num(d.turn_min) || d.turn_min < DAY_TURN[0] || d.turn_min > DAY_TURN[1]) return null;
     const t = roObj(d.trust) ? d.trust : {}, text = pkStr(t.text) || "", off = num(t.err_min) ? Math.round(t.err_min) + " min" : null;
@@ -1356,6 +1380,7 @@
     });
   }
 
+  // [alone: daylight]
   /* A place's light at `now`: its state, and its changes with the times they next come at, in order. At the very ms of a
      change it has happened, and comes again a whole turn later. */
   function dayLight(p, now, turn) {
@@ -1458,6 +1483,7 @@
         .filter(([, x]) => x > least && x < 0.96).map(([t, x]) => dayShare(h("span", "", timeText(t).replace(/ [AP]M$/, "")), x)));
     } };
   }
+  // [alone: end]
   /* The line under a name: the job's title first (it tells two sites apart), then the town. */
   function dayUnder(p, lead) {
     const why = p.job || (lead ? null : DAY_WHY.get(p.why)), n = h("p", "day__s", why, p.sub ? h("i", "", (why ? " · " : "") + p.sub) : null);
@@ -1528,12 +1554,14 @@
     if (d.trust.text) p.title = d.trust.text;
     return h("div", "day__h", h("h2", "cap", "Daylight" + (d.body ? " on " + d.body : "")), d.all ? dayButton("day__all pbtn--quiet", null, "All halls", dayAll) : null, p, kids);
   }
+  // [alone: kit]
   function dayButton(cls, ic, words, on) {
     const b = h("button", "pbtn pbtn--sm" + (cls ? " " + cls : ""), ic ? icon(ic) : null, words);
     b.type = "button";
     b.addEventListener("click", on);
     return b;
   }
+  // [alone: end]
   /* What the user sees where they stand, told to the service: it moves the clock, and the next message draws "Noted". */
   function dayAsk(d) {
     if (!d.ask.length) return null;
@@ -1618,6 +1646,7 @@
      - **The order** is worked out at a new minute, at a moved clock and at each choice; not at a minute or a clock while the
        pointer or the keyboard is in the list (dsHeld): nothing slides away under a click. Texts go on.
      - What gives way in a short region is the style sheet's (`.ds`); only the list scrolls. */
+  // [alone: daylight]
   const DS_HOME = "nyx-i", DS_HALLS = "Guild halls", DS_REGIONS = "Regions", DS_NO_TREES = "no trees", DS_FAILED = "The places could not be read";
   const DS_LOST = "Its place is not known";       // shorter than the panel's (DAY_UNKNOWN): whole beside a job's title
   const DS_MOST = 30;                  // rows of a group (in light, dark, an opened region's) at first, and how many more a press brings
@@ -1989,6 +2018,7 @@
     ds.m = { start: { body: pkStr(s.body), name: pkStr(s.name), why: pkStr(s.why) }, clocks: clocks, rows: rows };
     return [B("ds", "ds", null, dsBuild)];
   }
+  // [alone: end]
   /* "All halls" (the Daylight panel's, the guild jobs'): this section, on Nyx I with the guild halls chosen, wherever the user is. */
   function dayAll(e) {
     let taken = false;
@@ -7939,7 +7969,9 @@
     const p = b && b.picks;
     return p && typeof p === "object" && !Array.isArray(p) ? p : null;
   }
+  // [alone: kit]
   const pkStr = (x) => (typeof x === "string" && x ? x : null);
+  // [alone: end]
   const pkObj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : null);
   const pkCmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   function pkPlace() {

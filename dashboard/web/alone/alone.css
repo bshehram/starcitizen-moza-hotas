@@ -1,0 +1,3 @@
+/* The frame of a page that stands alone (tools/pages.py puts this last): what the dashboard's own frame gives a view. */
+.view { container: view / size; height: 100vh; height: 100dvh; padding: 16px; }
+.v { display: flex; flex-direction: column; }

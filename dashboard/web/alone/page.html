@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta http-equiv="Content-Security-Policy" content="$policy">
+<meta charset="utf-8">
+<!-- Written by tools/pages.py out of dashboard/web: change it there, then run "python tools/pages.py build". -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title</title>
+<meta name="description" content="$description">
+$icon
+<style>$style</style>
+</head>
+<body>
+$sprite
+<section class="view" id="view"><div class="v v--$name" id="view-host"></div></section>
+<noscript>This page works everything out in your browser, so it needs JavaScript.</noscript>
+<script type="application/json" id="data">$data</script>
+<script>$script</script>
+</body>
+</html>

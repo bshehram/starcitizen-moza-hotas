@@ -788,8 +788,9 @@ class Room(_Page):
                         self.assertEqual((got["lead"]["name"], got["more"]), (SPINE, "+ %d more" % sum(cut) if any(cut) else None))
                     self.sound(got)
                     self.assertTrue(got["word"], "the strip's word never goes")
+        # Cargo has room for all four since Dec 25: its "At a stop" line goes with the rig controls (ST-11)
         self.assertEqual({c: said[c, "P-off"] for c in ("combat-some", "mission-some", "cargo-some", "combat-many", "mission-many", "cargo-many")},
-                         {"combat-some": "+ 1 more", "mission-some": "+ 1 more", "cargo-some": "+ 2 more", "combat-many": "cut", "mission-many": "cut", "cargo-many": "cut"})
+                         {"combat-some": "+ 1 more", "mission-some": "+ 1 more", "cargo-some": None, "combat-many": "cut", "mission-many": "cut", "cargo-many": "cut"})
 
 
 @F.NEEDS_EDGE
