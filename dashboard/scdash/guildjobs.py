@@ -22,7 +22,7 @@ PREFIX = "CB_MG_"                                            # how a guild job's
 KINDS = ("terminal", "target", "generators", "indoors")      # what a step is
 TAKES = ("yes", "ok", "leave")
 RATES = ("green", "yellow", "red")
-WAYS = {"ground": "Ursa", "air": "M80"}                       # how a job is gone in for, and in which of the user's: the table is public and names neither
+WAYS = ("go", "harder", "ground")                             # the groups of a board, in the order of RATES
 TRAVEL = ("go to ", "return to ")                            # objectives that only say where to be
 TERMINAL_WORD = "Computer"                                   # in the text of a terminal's objective
 MAX_JOBS, MAX_SITES = 3, 4
@@ -50,7 +50,7 @@ def clean(data):
     sites = {k: s for k, s in ((k, _site(v)) for k, v in data["sites"].items()) if s}
     halls = [{"name": h["name"], "say": _text(h.get("say"))} for h in data.get("halls") or () if isinstance(h, dict) and _text(h.get("name"))] \
         if isinstance(data.get("halls", []), list) else []
-    return {"fire_s": fire, "late_s": late, "halls": halls, "opening": _opening(data.get("opening"), "air"), "ground": _opening(data.get("ground"), "ground"), "tip": _text(data.get("tip")),
+    return {"fire_s": fire, "late_s": late, "halls": halls, "opening": _opening(data.get("opening")), "tip": _text(data.get("tip")),
             "drop": _text(data.get("drop")), "standing": _text(data.get("standing")), "jobs": jobs, "by_match": by_match, "sites": sites}
 
 
@@ -75,29 +75,29 @@ def _texts(x):
     return isinstance(x, list) and all(_text(t) for t in x)
 
 
-def _opening(x, way):
+def _opening(x):
     if not isinstance(x, dict) or not _text(x.get("title")) or not _texts(x.get("lines")):
         return None
     t = x.get("turrets")
-    return {"title": x["title"], "by": WAYS[way], "lines": x["lines"],
+    return {"title": x["title"], "lines": x["lines"],
             "turrets": {k: {"do": v["do"], "reach": v.get("reach")} for k, v in t.items() if isinstance(v, dict) and _text(v.get("do"))}
             if isinstance(t, dict) else {}}
 
 
 def _board(x):
-    """What to take at the board, by verdict: `go` and `leave` a phrase or names, `harder` names; None for another shape."""
-    go, harder, leave = x.get("go"), x.get("harder", []), x.get("leave")
-    if not all(v is None or _text(v) or _texts(v) for v in (go, leave)) or not _texts(harder):
+    """The names on offer by how to go in, each a phrase or names: `go` and `harder` by air, `ground` on the ground, and `why` the
+    reason of each; None for another shape."""
+    out, why = {k: x.get(k) for k in WAYS}, x.get("why", {})
+    if not all(v is None or _text(v) or _texts(v) for v in out.values()) or not isinstance(why, dict):
         return None
-    return {"go": go, "harder": harder, "leave": leave}
+    return dict(out, why={k: v for k, v in why.items() if out.get(k) and _text(v)})
 
 
 def _job(x):
     if not isinstance(x, dict) or not all(_text(x.get(k)) for k in ("id", "name")) or x.get("take") not in TAKES \
             or not _texts(x.get("match")) or not _texts(x.get("how", [])) or not isinstance(x.get("steps", []), list):
         return None
-    way = x["way"] if x.get("way") in WAYS else None
-    out = {"id": x["id"], "name": x["name"], "take": x["take"], "way": way, "by": WAYS.get(way), "how": x.get("how", []), "board": None, "steps": [],
+    out = {"id": x["id"], "name": x["name"], "take": x["take"], "how": x.get("how", []), "board": None, "steps": [],
            "regional": x.get("regional") is True,
            "at": {k: b for k, b in ((k, _board(v)) for k, v in x["at"].items() if isinstance(v, dict)) if b} if isinstance(x.get("at"), dict) else {}}
     for k in ("prize", "what", "runs", "why"):
@@ -120,22 +120,21 @@ def _site(x):
     if not isinstance(x, dict) or not _text(x.get("size")) or not isinstance(x.get("turrets"), list) \
             or not all(_count(n) for n in x["turrets"]) or not isinstance(x.get("rate"), dict):
         return None
-    notes, ground = (x.get(k) if isinstance(x.get(k), dict) else {} for k in ("notes", "ground"))
+    notes = x.get("notes") if isinstance(x.get("notes"), dict) else {}
     return {"size": x["size"], "turrets": x["turrets"],
             "generators": x["generators"] if _count(x.get("generators")) else None,
             "open": x["open"] if _count(x.get("open")) else None,
             "rate": {k: v for k, v in x["rate"].items() if k in KINDS and v in RATES},
-            "ground": {k: v for k, v in ground.items() if k in KINDS and v in RATES},
             "notes": {k: v for k, v in notes.items() if k in KINDS and _text(v)}}
 
 
 def make(ref):
-    """(bytes, rev) of `GET /api/guild`: the opening by air and the way on the ground, the line of the jobs for standing and every job, less the record
+    """(bytes, rev) of `GET /api/guild`: the opening, the line of the jobs for standing and every job, less the record
     names. TableError with no table."""
     table = ref.guild_jobs()
     if table is None:
         raise TableError("guild_jobs.json is missing or cannot be used")
-    return encode({k: table[k] for k in ("halls", "opening", "ground", "standing", "jobs")})
+    return encode({k: table[k] for k in ("halls", "opening", "standing", "jobs")})
 
 
 # ------------------------------------------------------------------------------ the sites of a job
@@ -230,8 +229,7 @@ def _site_out(table, job, c, s, at):
         out.update(turrets=[["FOS-M%d" % n, sizes.count(n)] for n in sorted(set(sizes), reverse=True)],
                    generators=row["generators"], open=row["open"])
     if step:
-        rates = row["ground" if job["way"] == "ground" else "rate"]     # a job is rated by the way it is gone in for
-        out.update(rate=rates.get(step["kind"]), note=row["notes"].get(step["kind"]))
+        out.update(rate=row["rate"].get(step["kind"]), note=row["notes"].get(step["kind"]))
     return out, step
 
 
@@ -256,12 +254,11 @@ def _job_out(table, job, c, on, named, missing=None):
     first, step = rows[0]
     plan, rule, (cid, title) = step["plan"] if step else [], step and step["rule"], named(c)
     take, why = job and job["take"], job and job["why"]
-    if first["rate"] == "red":                               # a site to leave: how to work the job's other sites is no help there
+    if first["rate"] == "red":                               # not one for the ship: how the job's other sites are done is no help there
         rule, plan, first["note"] = step["red"] or rule, [table["drop"]] if table["drop"] else [], None
     if missing and missing["level"] == "firm":               # nothing is left to do at any site; `missing` has the word on dropping
         take, why, rule, plan, first["note"] = "leave", None, None, [], None
     return {"contract": cid, "id": job and job["id"], "name": job["name"] if job else title, "take": take,
-            "way": job and job["way"], "by": job and job["by"],
             "prize": job and job["prize"], "why": why, "step": step and step["kind"],
             "rule": rule, "plan": plan, "missing": missing, "sites": [r for r, _ in rows]}
 
@@ -272,35 +269,24 @@ def _hall(ctx, sites, table, held):
     s = sites.by_place.get(daylight.here(ctx.state, sites)) if ctx.f.on_foot and ctx.state.trespass is None else None
     if s is None or not s.hall:
         return None
-    none, best = {"go": None, "harder": [], "leave": None}, table["halls"][0]["name"] if table["halls"] else s.name
+    none, best = dict({k: None for k in WAYS}, why={}), table["halls"][0]["name"] if table["halls"] else s.name
 
-    def board(j):                       # a job's names are the first hall's; another has its own, or is not the place for it
-        if s.name in j["at"]:
-            return j["at"][s.name]
-        return dict(none, leave="Not from here: take it at " + best) if j["regional"] and s.name != best else j["board"] or none
+    def board(j):                       # a job's names are the first hall's; another has its own, or is not the place for it (`leave`)
+        own, away = j["at"].get(s.name), j["regional"] and s.name != best
+        return dict(own or (not away and j["board"]) or none, leave="Not from here: take it at " + best if away and not own else None)
     return {"name": s.name,
-            "jobs": [{"id": j["id"], "name": j["name"], "by": j["by"], "prize": j["prize"], "what": j["what"], **board(j)}
+            "jobs": [{"id": j["id"], "name": j["name"], "prize": j["prize"], "what": j["what"], **board(j)}
                      for j in table["jobs"] if j["take"] == "yes" and j["id"] not in held],
             "leave": list(dict.fromkeys(j["name"] for j in table["jobs"] if j["take"] == "leave")), "tip": table["tip"]}
 
 
-def _flying(ctx):
-    """Is the user in a ship? Turrets fire at one whatever way the job at hand is gone in for (T1141); they spare a ground vehicle
-    and a man on foot. A gravlev bike counts as a ship, as in the game's files; a vehicle the table does not know, too."""
-    f = ctx.f
-    if not (f.seated or f.seat in ("pilot", "seat")):
-        return False
-    cls = f.stream_class or (f.ship or {}).get("class")
-    return not (cls and (ctx.ref.ship(cls) or {}).get("kind") == "ground vehicle")
-
-
 def projection(guild):
     """What the recorder's page line keeps of `board.guild` (R11): [the first job's step, its first site's rating, does the
-    clock run for it], or None with no job in it."""
+    clock run], or None with no job in it."""
     if not isinstance(guild, dict) or not guild.get("jobs"):
         return None
     job = guild["jobs"][0]
-    return [job["step"], job["sites"][0]["rate"], guild["clock"] is not None and (guild["flying"] or job["way"] != "ground")]
+    return [job["step"], job["sites"][0]["rate"], guild["clock"] is not None]
 
 
 def projected(v):
@@ -336,9 +322,6 @@ def block(ctx, hint, named, large):
             r.update(lit)
             until.append(holds)
     since = ctx.state.trespass                               # None with no job: at a hall nobody is on private property
-    flying = _flying(ctx)
-    if not flying and all(j["way"] == "ground" for j in out):     # no turret fires at what comes in on the ground: nothing to count
-        since = None
-    return {"jobs": out, "more": max(0, len(jobs) - MAX_JOBS), "flying": flying, "fire_s": table["fire_s"],     # the page says it before the clock runs too
+    return {"jobs": out, "more": max(0, len(jobs) - MAX_JOBS), "fire_s": table["fire_s"],     # the page says it before the clock runs too
             "clock": None if since is None else {"in_ms": int(round(since * 1000)), "fire_s": table["fire_s"], "late_s": table["late_s"]},
             "hall": hall}, min((x for x in until if x), default=None)

@@ -4383,9 +4383,6 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .gj__rate { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font: 600 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
 .gj__rate .i { flex: none; width: 1.05em; height: 1.05em; stroke-width: 2.4; }
 .gj__rate b { align-self: baseline; font-weight: inherit; }
-.gj__way { flex: none; padding: 0 .3em; border: var(--hair-2); color: var(--c-text-2); font: 600 var(--t-s)/1.25 var(--f-ui); font-stretch: var(--w-semi); letter-spacing: 0; text-transform: none; white-space: nowrap; }
-:is(.gj__jn, .gj__open > .cap) > .gj__way { display: inline-block; margin-left: .5em; }
-.gj__jn > .gj__way { vertical-align: .12em; }
 .gj__prize { flex: none; color: var(--c-text-2); font-size: var(--t-s); white-space: nowrap; }
 .gj__prize b { font-weight: 600; color: var(--c-text); }
 .is-given { display: none; }                               /* a plan's line, or a hall's row, that made room for Vitals (freeFit) */
@@ -4409,6 +4406,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .gj__v { display: flex; align-items: center; gap: var(--s-2) var(--s-4); min-width: 0; margin-top: var(--s-1); }
 .gj__big { gap: var(--s-3); font: 600 var(--t-3xl)/.86 var(--f-ui); font-stretch: var(--w-cond); text-transform: uppercase; letter-spacing: .01em; }
 .gj__big .i { width: .82em; height: .82em; stroke-width: 2.2; }
+.gj__big--two b { width: min-content; font-size: var(--t-xl); line-height: calc(var(--t-3xl) * .43); white-space: normal; }     /* "On the ground" on two lines, as tall as one word */
 .gj__t { min-width: 0; color: var(--c-text); font: 600 var(--t-m)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
 .gj__v--many .gj__t { font-size: var(--t-s); }
 .gj__this { font: 600 var(--t-l)/1.05 var(--f-ui); font-stretch: var(--w-semi); }
@@ -4443,8 +4441,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .gj__steps > .is-note::before { display: none; }
 .gj__steps > .is-note .i { width: .95em; height: .95em; margin-top: .12em; color: var(--c-text-3); }
 /* the other sites, one line each: verdict, name, turrets, light */
-.gj__row { display: grid; grid-template-columns: 5.4em minmax(max-content, 1fr) minmax(0, auto) auto; column-gap: var(--s-4); align-items: baseline; padding: 4px 0; border-top: var(--hair); font: 400 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
-.gj__others--dark .gj__row { grid-template-columns: 5.4em minmax(max-content, 1fr) minmax(0, auto); }
+.gj__row { display: grid; grid-template-columns: 7.6em minmax(max-content, 1fr) minmax(0, auto) auto; column-gap: var(--s-4); align-items: baseline; padding: 4px 0; border-top: var(--hair); font: 400 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__others--dark .gj__row { grid-template-columns: 7.6em minmax(max-content, 1fr) minmax(0, auto); }
 .gj__rn, .gj__rt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gj__rn { font-weight: 600; }
 .gj__rn i { font-style: normal; font-weight: 400; color: var(--c-text-2); }
@@ -4453,7 +4451,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 
 /* ---- the board's list: the job on the left, its names by verdict on the right, one look down the jobs and one across */
 .gj__job { display: grid; grid-template-columns: 270px minmax(0, 1fr); column-gap: var(--s-4); padding: var(--s-2) 0; border-top: var(--hair-2); }
-.gj--hall:not(.gj--tight) .gj__job { grid-template-columns: 316px minmax(0, 1fr); }     /* the name in large type and its way on one line */
+.gj--whole .gj__job { grid-template-columns: 252px minmax(0, 1fr); }
 .gj__jh { min-width: 0; }
 .gj__jn { margin: 0; font: 600 var(--t-xl)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
 .gj__job .gj__prize { white-space: normal; }
@@ -4462,10 +4460,10 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .gj__to dt { color: var(--c-text-3); font: 600 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); }
 .gj__to dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--s-3); min-width: 0; font: 400 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); }
 .gj__to b { font-weight: 600; font-size: var(--t-l); color: var(--c-text); }
-.gj__groups { display: grid; grid-template-columns: 5.4em minmax(0, 1fr); align-items: baseline; align-content: start; }
-.gj__names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s-4); }
-.gj__names, .gj__say { font: 500 var(--t-l)/1.22 var(--f-ui); font-stretch: var(--w-semi); }
-.gj__names .is-long { grid-column: 1 / -1; }
+.gj__groups { display: grid; grid-template-columns: calc(var(--t-m) * 7.7) minmax(0, 1fr); align-items: baseline; align-content: start; }
+.gj__say { font: 500 var(--t-m)/1.22 var(--f-ui); font-stretch: var(--w-semi); }
+.gj__for { color: var(--c-text-2); font-weight: 400; }     /* the reason of a group, after its names */
+.gj__say > .gj__for::before { content: "\2002"; }
 .gj__foot { display: flex; align-items: baseline; gap: var(--s-3); padding: 5px 0; border-top: var(--hair); color: var(--c-text-2); font: 400 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); }
 .gj__foot > .i { flex: none; align-self: center; }
 .gj__foot > .cap { flex: none; }
@@ -4474,7 +4472,6 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .gj__title { margin: 0; font: 600 var(--t-xl)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
 .gj--whole .day__close { margin-left: auto; }
 .gj__open { padding: var(--s-2) 0 var(--s-3); }
-.gj__open + .gj__open { padding-top: 0; }
 .gj__sizes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); margin: var(--s-2) 0; }
 .gj__size { padding: 6px var(--s-3); border: var(--hair-2); border-left: 3px solid var(--c-accent); }
 .gj .gj__size.is-red { border-left-color: var(--c-bad); color: inherit; }
@@ -4482,7 +4479,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .gj__sd { display: flex; align-items: center; gap: 6px; font-size: var(--t-m); font-weight: 600; }
 .is-red > .gj__sd { color: var(--c-bad); }
 .gj__sr { color: var(--c-text-2); font-size: var(--t-s); }
-:is(.gj--whole, .gj--tight) .gj__say, .gj--whole .gj__prize { font-size: var(--t-m); }
+.gj--whole .gj__prize { font-size: var(--t-m); }
 :is(.gj--whole, .gj--tight) .gj__jn { font-size: var(--t-l); }
 .gj__how, .gj__pl { font: 400 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); }
 .gj__how { padding-left: 1.3em; color: var(--c-text-3); font-weight: 600; }

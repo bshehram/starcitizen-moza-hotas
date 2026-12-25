@@ -42,7 +42,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-42
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-43
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-23 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
@@ -1777,7 +1777,7 @@ the steps came 0.6 to 1.5 s after a computer's word (5 of 5) and 0 to 0.7 s afte
 is not shown on arrival, which was never seen. *Other givers* are left out: of their jobs to kill, board or destroy in 157 logs only CFP's KillShip jobs
 push such a hidden step, under other words ("Eliminate Target") **[seen]**; how those go was not looked into.
 
-**PG-42. A guild job goes in by air or on the ground, and its sites are rated by that (Dec 24; T1140, T1141).** *Why:* "the turrets dont
+**PG-42. A guild job goes in by air or on the ground, and its sites are rated by that (Dec 24; T1140, T1141). Replaced the same evening by PG-43.** *Why:* "the turrets dont
 shoot when you approach from the ground unless you start shooting from the ground vehicle" (the user, Dec 24) **[told]**; that a man on foot is not on a turret's
 radar is **[game]**; for a vehicle their word stands alone, and nothing of the way is flown yet. *What:* Chase Down and Generator Strike go on the ground in an Ursa
 Medivac out of the Liberator, the others stay with the M80, by the short guide (SC Guide, "Mercenary Guild strategy", which the lead had reworked that day). A job
@@ -1787,7 +1787,17 @@ is "Go" on open land and "Harder" elsewhere (two and three); Generator Strike is
 changed but the words at an M6: the ground way, or drop. The turrets' clock runs at a ground job only while the user is in a ship (`flying`; the lead, for turrets fire at one there as anywhere; a gravlev bike counts as a ship until it is seen to be spared); on foot and in a ground vehicle in its place stands "On the ground turrets hold fire: never
 shoot from the vehicle". PG-41 is the same at both ways. "Not flown yet" is said once, over the ground way in the highlights. *Ours, open to change:* the words;
 Chase Down's board names the nine sites to leave and not the fifteen to take, as the guide does, for fifteen long names in two columns are taller than the rest of the list's jobs; a red site's own reason (`red`). *Replaced:* PG-40's words for
-those two jobs (three sites from the air, a 3 km hover off the M6). *Dec 24, evening:* a Generator Strike was done at Diablo's Quarters **[seen]**: a rifle breaks the machine **[told]**, so "not tried yet" is gone there; the prizes are said as sets, for both are wanted whole **[told]**. The turrets were beaten from the ship, over open ground; no vehicle has gone in yet. *When the first run is flown:* the hand file's first ground line, and this entry's "not flown".
+those two jobs (three sites from the air, a 3 km hover off the M6). *Dec 24, evening:* a Generator Strike was done at Diablo's Quarters **[seen]**: a rifle breaks the machine **[told]**, so "not tried yet" is gone there; the prizes are said as sets, for both are wanted whole **[told]**. The turrets were beaten from the ship, over open ground; no vehicle has gone in yet. 
+**PG-43. Every guild job goes by air, and a site says how to go in: "By air" or "On the ground" (Dec 24, evening; T1142).** *Why:* "my preference is to not have to land and go in via bike or foot";
+"i would ratgher focus on taking out m1 and m3 turrets and landing quickly and killing the rest of enemies on ground its been working out ok"; and of the names on offer, "we dont need
+to label stuff as drop it ... catagorize the location options given as can be done via air (m80) because its m1/m3 or advised to do via ground because it has lots of turrets" (the user, Dec 24) **[told]**.
+*What:* the ratings and their colors stay, their words are "By air", "By air, harder" and "On the ground" in place of "Go", "Harder" and "Leave"; "Leave" is only a job's now (the four not worth it, a target never made).
+Each group of a board gives its reason ("M1 + M3", "M6, trees"), after its names. A size 6 is by air only over desert or grass with at most 10 guard spots outdoors: Diablo's Quarters, done that way that day **[seen]**, and Razor's Edge Habs,
+not flown yet; the two depots (an M1 and an M3, forest, 30 spots) are "By air, harder" too. At a first site the men count, for the user lands: "By air" with no turret, or one M1, at most 3 spots and no
+forest, else harder. The names are the short guide's (SC Guide, "Mercenary Guild strategy"), name for name, but for Clear the Board's four sites with one M1, which its reason covers ("one M1 is fine too"). The opening's lines are what was flown at Padre's Storage, Highball's Stash and Diablo's **[seen]**; where to land
+stands in a site's note where it had room, worked out from walls and houses, not from hills and trees. *Gone:* PG-42's ground rating, its card, "Ursa" and "M80" beside a job's name, the fixed line in the clock's place and
+`flying`: the turrets' clock runs as before T1141. The way on the ground is in SC Guide alone. *The page:* the names stand as one text in the size of the highlights, not in two columns, so that the four jobs of the best hall show whole in portrait; the
+large "On the ground" stands on two lines, as tall as the one word; in the highlights the jobs to leave, then the turrets' cards give way in a small frame (the terminal open). *Ours, open to change:* the words and the reasons.
 
 ## 6. Settings: color, light look, layout
 

@@ -4371,7 +4371,7 @@ class HandAndGenerated(unittest.TestCase):
         self.assertEqual(set(load('mining.hand.json')), {'_doc', 'laser', 'rules', 'gadget', 'gadget_under',
                                                          'target_mass', 'mass_proven', 'tools', 'flown'})
         self.assertEqual(set(load('daylight.hand.json')), {'_doc', 'starts'})
-        self.assertEqual(set(load('guild_jobs.hand.json')), {'_doc', 'fire_s', 'late_s', 'fire_from', 'halls', 'opening', 'ground', 'tip',
+        self.assertEqual(set(load('guild_jobs.hand.json')), {'_doc', 'fire_s', 'late_s', 'fire_from', 'halls', 'opening', 'tip',
                                                              'drop', 'standing', 'jobs', 'sites'})
 
     def test_outputs_say_they_are_generated(self):
@@ -6167,10 +6167,10 @@ class GuildJobs(unittest.TestCase):
                 out[code] = {'kind': 'site', 'stance': 'mixed', 'body': 'Nyx I', 'place': v['place'], 'name': v['name'], 'guild_halls': 1}
         return out
 
-    def rated(self, kind, sites, way='rate'):
+    def rated(self, kind, sites):
         out = defaultdict(list)
         for s in sites:
-            out[s[way][kind]].append(s['name'])
+            out[s['rate'][kind]].append(s['name'])
         return {k: sorted(v) for k, v in out.items()}
 
     # ------------------------------------------------------------------ the sites
@@ -6181,72 +6181,27 @@ class GuildJobs(unittest.TestCase):
         self.assertEqual(set(self.sites), set(locs))
         for place, s in self.sites.items():
             with self.subTest(place=place):
-                self.assertEqual(set(s) - {'notes'}, {'name', 'size', 'land', 'turrets', 'generators', 'open', 'indoors', 'rate', 'ground'})
+                self.assertEqual(set(s) - {'notes'}, {'name', 'size', 'land', 'turrets', 'generators', 'open', 'indoors', 'rate'})
                 self.assertEqual(s['land'], locs[place].get('land'))
                 self.assertEqual((s['name'], len(s['turrets'])), (locs[place]['name'], locs[place].get('turrets', 0)))
                 self.assertEqual(s['turrets'], sorted(s['turrets']))
                 self.assertIn(s['size'], self.br.GUILD_SIZES)
                 self.assertEqual(s['rate'], {k: self.br.rate_site(k, s) for k in ('terminal', 'target', 'generators', 'indoors')})
-                self.assertEqual(s['ground'], {k: self.br.rate_ground(k, s) for k in ('terminal', 'target', 'generators')})
         self.assertLess((REF / 'guild_jobs.json').stat().st_size, 100000)
 
     def test_the_large_sites(self):
-        """By air. The counts of T1123 (targets) and T1124 (generators), found there by another road. A site
-        with a size 6 turret is harder, not green as T1124 had it, and in a forest it is left (T1136)."""
+        """By air or on the ground (T1142): a size 6 goes by air at the two over open land with few guards alone, and the
+        two depots without one stand in a forest; every other large site is better gone in for on the ground."""
         large = [s for s in self.sites.values() if s['size'] in ('L', 'XL')]
         got = self.rated('target', large)
-        self.assertEqual({k: len(v) for k, v in got.items()}, {'yellow': 5, 'red': 14}, 'no large site is easy: two have no size 6, and stand in a forest')
+        self.assertEqual({k: len(v) for k, v in got.items()}, {'yellow': 4, 'red': 15}, 'no large site is easy: two have no size 6, and stand in a forest')
+        self.assertEqual(got['yellow'], ['Bloodthirst Storage', "Diablo's Quarters", "Razor's Edge Habs", 'Shortspear Depot'])
         got = self.rated('generators', [s for s in large if s['generators']])
-        self.assertEqual({k: len(v) for k, v in got.items()}, {'yellow': 4, 'red': 14})
-        self.assertEqual(got['yellow'], ['Bloodthirst Storage', "Diablo's Quarters", "Razor's Edge Habs", "Slinger's Quarters"])
-
-    def test_the_ground_ways_sites(self):
-        """T1140's rule and its counts, found there by another road: 15 of Chase Down's 24 first sites, and the same five large
-        sites for its target and for Generator Strike; the board says so."""
-        jobs = {j['id']: j for j in self.doc['jobs']}
-        self.assertEqual({j['id']: j.get('way') for j in self.doc['jobs'] if j['take'] != 'leave'}, dict(
-            {k: 'air' for k in ('crash-the-party', 'clear-the-board', 'generator-demolition', 'put-a-stop-to', 'cease-and-desist')},
-            **{'generator-strike': 'ground', 'chase-down': 'ground'}))
-        first = self.rated('terminal', [s for s in self.sites.values() if s['size'] == 'S' and 'terminal' in s.get('notes', {})], 'ground')
-        self.assertEqual({k: len(v) for k, v in first.items()}, {'green': 15, 'red': 9})
-        self.assertEqual(sorted(jobs['chase-down']['board']['leave']), first['red'], 'the board names all of those to leave')
-        self.assertIn('%d of the %d ' % (15, 24), jobs['chase-down']['board']['go'])
-        for name in ("Biter's Quarters", 'Bladerun Habs', 'Deadclan Bunk', 'Liberated Construction Site Azariah', 'Liberated Construction Site Jeremiah',
-                     'Moraine Habs of Power-IV', 'Moraine Quarters of Vigor-X', "Warrior's Pride Quarters"):
-            self.assertIn(name, first['green'], 'left by air')
-        large = [s for s in self.sites.values() if s['size'] in ('L', 'XL')]
-        five = ["Diablo's Quarters", 'Killjoy Habs', 'Liberated Habs Leonard', "Razor's Edge Habs", "Slinger's Quarters"]
-        target, machines = self.rated('target', large, 'ground'), self.rated('generators', [s for s in large if s['generators']], 'ground')
-        self.assertEqual((target['green'], target['yellow'], len(target['red'])), ([five[0], five[3]], [five[1], five[2], five[4]], 14))
-        self.assertEqual((machines['green'], machines.get('yellow'), len(machines['red'])), (five, None, 13))
-        self.assertEqual(sorted(jobs['generator-strike']['board']['go']), five)
-        self.assertIn('13 offers in 18', jobs['generator-strike']['board']['leave'])
-        for s in large:
-            if s['name'] in five:                     # each has a size 6; one machine, as the words say, and where to stand
-                self.assertEqual((s['turrets'], s['generators'], s['rate']['terminal'], sorted(s['notes'])), ([3, 6], 1, 'red', ['generators', 'target']))
-                for words in jobs['chase-down']['steps'][0]['plan'][1], jobs['chase-down']['how'][0]:
-                    self.assertIn([w for w in s['name'].split() if w not in ('Liberated', 'Habs')][0], words)
-                self.assertEqual('trees' in s['notes']['target'], s['land'] == 'forest')
-                self.assertIn('all %d guard spots' % s['open'], s['notes']['target'])
-        self.assertTrue(all(8 in s['turrets'] for s in large if s['name'] not in five + ['Bloodthirst Storage', 'Shortspear Depot']), 'the forts')
-
-    def test_the_ground_rule_at_its_edges(self):
-        def rate(kind, turrets=(), size='S', open_=0, indoors=0, land='desert'):
-            return self.br.rate_ground(kind, {'turrets': list(turrets), 'size': size, 'open': open_, 'indoors': indoors, 'land': land})
-        g, y, r = 'green', 'yellow', 'red'
-        for kind in ('terminal', 'target', 'generators'):
-            self.assertEqual([rate(kind, t, 'S') for t in ((), (1, 1), (3, 6), (8, 8))], [g] * 4, 'no turret counts on the ground')
-            self.assertEqual([rate(kind, open_=n) for n in (0, 10, 11)], [g, g, r], kind)
-            self.assertEqual([rate(kind, indoors=n) for n in (0, 4, 5)], [g, g, r], kind)
-        lands = ('desert', 'grass', 'mountains', 'alpine', 'beach', 'arctic', 'forest', 'swamp', None)
-        self.assertEqual([rate('terminal', open_=4, land=x) for x in lands], [g] * 3 + [r] * 6)
-        self.assertEqual([rate('terminal', open_=3, land=x) for x in lands], [g] * 9)
-        self.assertEqual([rate('target', land=x) for x in lands], [g] * 3 + [y] * 6)
-        self.assertEqual([rate('generators', land=x) for x in lands], [g] * 9)
-        self.assertEqual([rate('terminal', size=z) for z in ('XS', 'S', 'M', 'L', 'XL', None)], [g, g, r, r, r, None])
-        self.assertEqual([rate(k, size=None) for k in ('target', 'generators')], [g, g])
-        with self.assertRaises(ValueError):
-            rate('indoors')
+        self.assertEqual({k: len(v) for k, v in got.items()}, {'yellow': 3, 'red': 15})
+        board = next(j['board'] for j in self.doc['jobs'] if j['id'] == 'generator-strike')
+        self.assertNotIn('go', board)
+        self.assertEqual(sorted(board['harder']), got['yellow'])
+        self.assertEqual(set(board['ground']), {n for n in got['red'] if not n.startswith(('Liberated Fort', 'Liberated Stronghold'))}, 'the rest have an M8, as its reason says')
 
     def test_sites_by_name(self):
         for place, turrets, generators in (
@@ -6257,7 +6212,8 @@ class GuildJobs(unittest.TestCase):
                 self.assertEqual((self.sites[place]['turrets'], self.sites[place]['generators']), (turrets, generators))
         for place, kind, rate in (
                 ('moraine-depot-of-dedication-vi', 'target', 'yellow'), ('stomper-s-mine', 'target', 'red'),
-                ('strongsteel-stash', 'target', 'green'), ('bleeder-s-dig-site', 'target', 'yellow'), ('spinebreak-farm', 'terminal', 'green'),
+                ('strongsteel-stash', 'target', 'green'), ('bleeder-s-dig-site', 'target', 'red'), ('slinger-s-quarters', 'target', 'red'),
+                ('diablo-s-quarters', 'target', 'yellow'), ('spinebreak-farm', 'terminal', 'yellow'), ('bladerun-habs', 'terminal', 'green'),
                 ('ratbag-s-mine', 'terminal', 'yellow'), ('liberated-construction-site-yussef', 'terminal', 'yellow'),
                 ('moraine-farm-of-loyalty', 'terminal', 'green'), ('killjoy-habs', 'terminal', 'red'),
                 ('moraine-moisture-farm-of-power', 'indoors', 'green'), ('liberated-habs-leonard', 'indoors', 'yellow'),
@@ -6271,16 +6227,21 @@ class GuildJobs(unittest.TestCase):
         g, y, r = 'green', 'yellow', 'red'
         for kind, cases in {
             'terminal': (((), g), ((1,), g), ((1, 1), y), ((3,), y), ((1, 3), y), ((6,), r), ((8,), r)),
-            'target': (((), g), ((3, 3), g), ((3, 6), y), ((6, 6), y), ((1, 8), r)),
+            'target': (((), g), ((3, 3), g), ((3, 6), y), ((6, 6), y), ((1, 8), r), ((3, 6, 8), r)),
             'generators': (((), g), ((3, 3), g), ((3, 6), y), ((8,), r)),
             'indoors': (((), g), ((1, 1), g), ((3,), y), ((6,), y), ((8,), r))}.items():
             for turrets, want in cases:
                 with self.subTest(kind=kind, turrets=turrets):
                     self.assertEqual(rate(kind, turrets), want)
-        for land, want in (('forest', [g, g, y, r, r]), ('swamp', [g, g, y, r, r]), ('mountains', [g, g, g, y, r]), (None, [g, g, g, y, r])):
-            for kind in ('target', 'generators'):    # among trees a turret over size 1 is a step harder
+        for land, want, small in (('forest', [g, g, y, r, r], y), ('swamp', [g, g, y, r, r], y), ('grass', [g, g, g, y, r], g),
+                                  ('mountains', [g, g, g, r, r], g), ('alpine', [g, g, g, r, r], g), (None, [g, g, g, r, r], g)):
+            for kind in ('target', 'generators'):    # among trees a size 3 is harder, and a size 6 is by air over open land alone
                 self.assertEqual([rate(kind, t, land=land) for t in ((), (1, 1), (1, 3), (3, 6), (8,))], want, (land, kind))
-            self.assertEqual([rate('terminal', t, land=land) for t in ((), (1,), (3,))], [g, g, y])
+            self.assertEqual([rate('terminal', t, land=land) for t in ((), (1,), (3,))], [g, small, y], land)
+        for kind in ('target', 'generators'):        # and only with few guards about, since the user lands
+            self.assertEqual([rate(kind, (3, 6), open_=n) for n in (10, 11)], [y, r])
+            self.assertEqual(rate(kind, (1, 3), open_=30), g)
+        self.assertEqual([rate('terminal', (1,), open_=n) for n in (3, 4)] + [rate('terminal', open_=30)], [g, y, g])
         self.assertEqual([rate('indoors', (1,), open_=n) for n in (3, 4, 10, 11)], [g, y, y, r])
         self.assertEqual([rate('terminal', size=z) for z in ('XS', 'S', 'M', 'L', 'XL', None)], [g, g, r, r, r, None])
         self.assertEqual([rate('target', size=None), rate('generators', size=None), rate('indoors', size=None)], [g] * 3)
@@ -6292,8 +6253,7 @@ class GuildJobs(unittest.TestCase):
         others = ({'stance': 'friendly'}, {'stance': None}, {'kind': 'town'}, {'body': 'Pyro I'})
         got = self.br.guild_sites({i: dict(base, place=str(i), **o) for i, o in enumerate(({},) + others)})
         self.assertEqual(got, {'0': {'name': 'A', 'size': None, 'land': None, 'turrets': [], 'generators': 0, 'open': 0, 'indoors': 0, 'rate': {
-            'terminal': None, 'target': 'green', 'generators': 'green', 'indoors': 'green'},
-            'ground': {'terminal': None, 'target': 'yellow', 'generators': 'green'}}})
+            'terminal': None, 'target': 'green', 'generators': 'green', 'indoors': 'green'}}})
 
     # ------------------------------------------------------------------ the words
     def test_the_committed_table_is_the_hand_files(self):
@@ -6304,7 +6264,7 @@ class GuildJobs(unittest.TestCase):
         self.assertEqual(self.doc['_meta']['fire_from'], self.hand['fire_from'])
         self.assertEqual({v['name']: v['notes'] for v in self.sites.values() if 'notes' in v},
                          {k: v['notes'] for k, v in self.hand['sites'].items()})
-        self.assertEqual(self.doc['_meta']['counts'], {'jobs': 11, 'sites': 244, 'notes': 57})
+        self.assertEqual(self.doc['_meta']['counts'], {'jobs': 11, 'sites': 244, 'notes': 66})
 
     def test_the_jobs(self):
         jobs = {j['id']: j for j in self.doc['jobs']}
@@ -6319,10 +6279,11 @@ class GuildJobs(unittest.TestCase):
                     self.assertTrue(self.contracts[m]['title'].startswith(j['name']), self.contracts[m]['title'])
                 self.assertEqual('steps' in j, j['take'] != 'leave')
                 for board in [j.get('board', {})] + list(j.get('at', {}).values()):
+                    self.assertEqual(set(board) - {'why'}, set(board.get('why', {})) or set(board), 'every group has its reason, or none has')
                     for v in board.values():
                         for name in v if isinstance(v, list) else ():
                             self.assertIn(by_name[name]['size'], j['steps'][0]['sizes'], name)
-                self.assertEqual(len(j.get('how', [])), 1 if j['take'] == 'yes' else 0, 'one line each, or the highlights do not fit whole')
+                self.assertEqual(bool(j.get('how')), j['take'] == 'yes')
                 self.assertEqual(j['name'] in self.doc['standing'], j['take'] == 'ok')
         # two contracts are titled "Crash the Party": the one here is the first, drawn at Contractor
         self.assertEqual(jobs['crash-the-party']['match'], ['CB_MG_R_Eckhart_MultiKillHVT_M'])
@@ -6336,7 +6297,8 @@ class GuildJobs(unittest.TestCase):
         jobs = {j['id']: j for j in self.doc['jobs']}
         self.assertEqual(set(self.doc['opening']['turrets']), {str(n) for s in sites for n in s['turrets']},
                          'a line for every size of turret there is')
-        # each hall's names lie in its own region, over open ground, and what a job says to drop is all that is not easy there
+        self.assertEqual(self.doc['opening']['turrets']['8']['do'], 'On the ground')      # the page's own word: it draws the size red by it
+        # each hall's names lie in its own region, over open ground, and what a job says to do on the ground is all that is red there
         first, second = [h['name'] for h in self.doc['halls']]
         ground = {v['region']: v['land'] for v in load('locations.json')['locations'].values() if v.get('body') == 'Nyx I' and v.get('land') and v.get('region')}
         self.assertEqual([ground[self.region(h)] for h in (first, second)], ['desert', 'grass'])
@@ -6344,37 +6306,41 @@ class GuildJobs(unittest.TestCase):
         first_sites = {s['name'] for s in sites if s['size'] in ('XS', 'S') and 'terminal' in s.get('notes', {})}
         for hall in (first, second):
             region = [s for s in sites if self.region(s['name']) == self.region(hall)]
-            hard = {s['name'] for s in region if s['rate']['target'] != 'green'}
+            hard = {s['name'] for s in region if s['rate']['target'] == 'red'}
             m = {s['name'] for s in region if s['size'] == 'M'}
             for j in ('crash-the-party', 'clear-the-board'):
                 board = jobs[j]['board'] if hall == first else jobs[j]['at'][hall]
                 self.assertLessEqual(set(board['go']), {s['name'] for s in region}, (hall, j))
             self.assertEqual(hard & m, {"Bleeder's Dig Site"} if hall == first else {'Moraine Farm of Dedication'})
-            self.assertIn(min(hard & m), (jobs['crash-the-party']['board'] if hall == first else jobs['crash-the-party']['at'][hall])['leave'])
-            leave = (jobs['clear-the-board']['board'] if hall == first else jobs['clear-the-board']['at'][hall])['leave']
-            for name in {s['name'] for s in region if s['name'] in first_sites and s['rate']['terminal'] != 'green'} | {s for s in hard if 'Quebec' not in s}:
-                self.assertTrue(any(w in leave for w in name.replace("'s", '').split() if w not in ('Liberated', 'Moraine', 'Mine', 'Farm', 'of', 'Site')), name)
+            self.assertIn(min(hard & m), (jobs['crash-the-party']['board'] if hall == first else jobs['crash-the-party']['at'][hall])['ground'])
+            board = jobs['clear-the-board']['board'] if hall == first else jobs['clear-the-board']['at'][hall]
+            self.assertEqual(set(board['harder']), {s['name'] for s in region if s['name'] in first_sites and s['rate']['terminal'] == 'yellow'})
+            for name in {s for s in hard if 'Quebec' not in s} | {s['name'] for s in region if s['rate']['target'] == 'yellow'}:
+                self.assertTrue(any(w in board['ground'] for w in name.replace("'s", '').split() if w not in ('Liberated', 'Moraine', 'Mine', 'Farm', 'of', 'Site')), name)
         self.assertFalse([s['name'] for s in sites if s['size'] in ('S', 'M') and 8 in s['turrets']])
         self.assertEqual(jobs['generator-demolition']['board']['go'], 'Any site: no turret, or one M1')
         self.assertEqual({tuple(s['turrets']) for s in sites if s['size'] in ('XS', 'S') and s['generators']}, {(), (1,)})
-        # by air a size 6 is met at one site of the first hall's region for Crash the Party, two for Clear the Board: both named
-        far = {s['name'] for s in sites if self.region(s['name']) == self.region(first) and 6 in s['turrets']}
-        self.assertEqual(far, {"Bleeder's Dig Site", "Diablo's Quarters"})
-        clear = jobs['clear-the-board']
-        for words in (clear['board']['leave'], clear['steps'][0]['plan'][1]):
-            self.assertIn("Bleeder's", words)
-            self.assertIn("Diablo's", words)
+        # Chase Down: the easy small sites by name, "the other 15 of the 24" all yellow, and its target's sites by air and on the ground
+        chase, spots = jobs['chase-down'], self.rated('terminal', [s for s in sites if s['size'] == 'S' and 'terminal' in s.get('notes', {})])
+        self.assertEqual((sorted(chase['board']['go']), len(spots['yellow']), set(spots)), (spots['green'], 15, {'green', 'yellow'}))
+        self.assertEqual(chase['board']['harder'], 'The other 15 of the 24')
+        clear = jobs['clear-the-board']['board']        # the four with one M1 in its region are as good, by the reason's word
+        self.assertEqual({s['rate']['terminal'] for s in sites if s['name'] in first_sites and s['turrets'] == [1] and self.region(s['name']) == self.region(first)}, {'green'})
+        self.assertEqual(clear['why']['go'], 'no turret; one M1 is fine too')
+        self.assertEqual([n for n in clear['go'] if next(s for s in sites if s['name'] == n)['turrets']], [])
+        large = self.rated('target', [s for s in sites if s['size'] in ('L', 'XL')])
+        for rate, words in (('yellow', chase['how'][-1]), ('red', chase['board']['ground'])):
+            for name in large[rate]:
+                if name.startswith(('Liberated Fort', 'Liberated Stronghold')):
+                    self.assertIn('M8', chase['board']['why']['ground'])
+                    continue
+                self.assertRegex(words, {'Bloodthirst Storage': 'two depots', 'Shortspear Depot': 'two depots'}.get(name, '|'.join(w for w in name.replace("'s", '').split() if w not in ('Liberated', 'Habs', 'Quarters'))))
         self.assertEqual({s['name'] for s in sites if s['size'] in ('L', 'XL') and 8 in s['turrets']},
                          {s['name'] for s in sites if s['size'] in ('L', 'XL')
                           and s['name'].startswith(('Liberated Fort', 'Liberated Stronghold'))})
-        self.assertLessEqual(set(jobs['chase-down']['board']['leave']), first_sites)
-
-    def test_no_word_of_the_ground_way_goes_by_turrets(self):
-        """T1140: on the ground no turret is a reason to leave; a word of one would be left over from the way by air."""
-        for j in self.doc['jobs']:
-            if j.get('way') == 'ground':
-                self.assertNotRegex(json.dumps(j), r'M[1368]\b|[Tt]urret|safe way|from the seat|Not flown')
-        self.assertRegex(' '.join(self.doc['ground']['lines']), r'^Not flown yet')
+        for name in jobs['chase-down']['board']['go']:
+            self.assertIn(name, first_sites)
+            self.assertNotIn(self.region(name), ('Keern Region', 'Holcomb Territories'), 'no forest and no swamp')
 
     def region(self, name):
         got = {v['region'] for v in load('locations.json')['locations'].values()
@@ -6387,7 +6353,7 @@ class GuildJobs(unittest.TestCase):
         self.refused(lambda h, j: h['halls'].append(h['halls'][0]), ('halls:', 'at most 2'))
         self.refused(lambda h, j: j['crash-the-party']['at'].__setitem__('Covalex Center W9IG05', {'go': 'Any'}), ('.at', 'unknown key'))
         self.refused(lambda h, j: j['crash-the-party']['at']['Covalex Main Site J6IT41'].__setitem__('go', ["Killjoy Habs"]), ('at[Covalex Main Site J6IT41].go', 'red'))
-        self.refused(lambda h, j: j['generator-strike']['board'].pop('go'), ('generator-strike', "no 'go'"))
+        self.refused(lambda h, j: j['generator-strike']['board'].pop('harder'), ('generator-strike', "no 'go'"))
 
     def test_nothing_of_the_player(self):
         words = json.dumps({k: v for k, v in self.hand.items() if k != 'sites'}, ensure_ascii=False)
@@ -6414,21 +6380,19 @@ class GuildJobs(unittest.TestCase):
             'take': (put('chase-down', 'take', 'maybe'), ('chase-down', "'maybe'")),
             'kind': (lambda h, j: j['chase-down']['steps'][1].__setitem__('kind', 'tower'), ('chase-down].steps[1]', "'tower'")),
             'size': (lambda h, j: j['chase-down']['steps'][1].__setitem__('sizes', ['L', 'XXL']), ('chase-down', "'XXL'")),
-            'board name': (lambda h, j: j['generator-strike']['board']['go'].append('Killjoy Hab'), ('generator-strike', "'Killjoy Hab'")),
-            'a friendly site': (lambda h, j: j['chase-down']['board'].update(go=['Covalex Center W9IG05']),
+            'board name': (lambda h, j: j['generator-strike']['board']['harder'].append('Killjoy Hab'), ('generator-strike', "'Killjoy Hab'")),
+            'a friendly site': (lambda h, j: j['chase-down']['board']['go'].append('Covalex Center W9IG05'),
                                 ('chase-down', 'Covalex Center W9IG05')),
             'a site': (lambda h, j: h['sites'].__setitem__('Nowhere', {'is': 'S 1', 'notes': {'terminal': 'x'}}), ('sites[Nowhere]',)),
-            'a kind of note': (lambda h, j: h['sites']['Killjoy Habs']['notes'].__setitem__('generator', 'x'), ('Killjoy Habs', "'generator'")),
-            'the rating': (lambda h, j: j['generator-strike']['board'].update(harder=['Killjoy Habs']), ('generator-strike', 'Killjoy Habs', 'green', 'not yellow')),
-            'the rating is the way\'s': (lambda h, j: j['generator-strike'].update(way='air'), ('generator-strike', "'Killjoy Habs' is red", "'Diablo\'s Quarters' is yellow".replace("'Diablo\'s Quarters'", '"Diablo\'s Quarters"'))),
-            'a way': (put('chase-down', 'way', 'sea'), ('jobs[chase-down].way', "'sea'")),
-            'a step the ground way is not rated for': (lambda h, j: j['chase-down']['steps'][1].__setitem__('kind', 'indoors'), ('chase-down].steps[1]', "'indoors'")),
+            'a kind of note': (lambda h, j: h['sites']["Razor's Edge Habs"]['notes'].__setitem__('generator', 'x'), ("Razor's Edge Habs", "'generator'")),
+            'the rating': (lambda h, j: j['generator-strike']['board']['harder'].append('Killjoy Habs'), ('generator-strike', 'Killjoy Habs', 'red')),
             'the rating is the first step\'s': (lambda h, j: j['chase-down']['board'].update(go=['Killjoy Habs']), ('Killjoy Habs', 'red')),
-            'go is green': (lambda h, j: j['generator-strike']['board'].update(go=['Bloodthirst Storage']), ('Bloodthirst Storage', 'not green')),
+            'go is green': (lambda h, j: j['generator-strike']['board'].update(go=['Killjoy Habs']), ('Killjoy Habs', 'not green')),
             'a verdict': (lambda h, j: j['chase-down']['board'].update(names=[]), ('chase-down', "'names'")),
-            'harder is a list': (lambda h, j: j['chase-down']['board'].update(harder='x'), ('board.harder', 'not a list')),
-            'leave is a phrase or names': (lambda h, j: j['chase-down']['board'].update(leave=['x']), ('board.leave', "'x'")),
-            'leave is red': (lambda h, j: j['chase-down']['board']['leave'].__setitem__(0, 'Bladerun Habs'), ('board.leave', 'Bladerun Habs', 'green', 'not red')),
+            'the ground is red': (lambda h, j: j['generator-strike']['board']['ground'].append('Bloodthirst Storage'), ('board.ground', 'yellow', 'not red')),
+            'no leave at a board': (lambda h, j: j['chase-down']['board'].update(leave='x'), ('chase-down].board', "'leave'")),
+            'a reason of no group': (lambda h, j: j['generator-strike']['board']['why'].update(go='x'), ('board.why', "'go'")),
+            'the reasons are a map': (lambda h, j: j['chase-down']['board'].update(why='x'), ('board.why', 'not a map')),
             'a key': (put('chase-down', 'prise', 'x'), ('chase-down', "'prise'")),
             'an id twice': (put('chase-down', 'id', 'crash-the-party'), ('crash-the-party', 'used twice')),
             'the seconds': (lambda h, j: h.__setitem__('late_s', 9), ('fire_s, late_s',)),
@@ -6440,7 +6404,7 @@ class GuildJobs(unittest.TestCase):
         self.refused(lambda h, j: h['sites'].pop('Spinebreak Farm'), ('Killjoy Habs', 'not the name of one hostile site'), two)
 
     def test_a_job_without_what_its_take_needs(self):
-        for job, key in [('chase-down', k) for k in ('way', 'what', 'how', 'board', 'steps', 'prize', 'match')] + [('put-a-stop-to', 'way'), ('ferret-out', 'why')]:
+        for job, key in [('chase-down', k) for k in ('what', 'how', 'board', 'steps', 'prize', 'match')] + [('ferret-out', 'why')]:
             with self.subTest(job=job, key=key):
                 self.refused(lambda h, j: j[job].pop(key), ('jobs[%s]' % job, repr(key)))
 
@@ -6450,18 +6414,18 @@ class GuildJobs(unittest.TestCase):
                  ('drop', 72, lambda h, j, t: h.__setitem__('drop', t)),
                  ('opening.title', 40, lambda h, j, t: h['opening'].__setitem__('title', t)),
                  ('opening.lines[1]', 90, lambda h, j, t: h['opening']['lines'].__setitem__(1, t)),
-                 ('ground.title', 40, lambda h, j, t: h['ground'].__setitem__('title', t)),
-                 ('ground.lines[1]', 90, lambda h, j, t: h['ground']['lines'].__setitem__(1, t)),
                  ('opening.turrets[8].do', 18, lambda h, j, t: h['opening']['turrets']['8'].__setitem__('do', t)),
                  ('opening.turrets[8].reach', 18, lambda h, j, t: h['opening']['turrets']['8'].__setitem__('reach', t)),
                  ('standing', 72, lambda h, j, t: h.__setitem__('standing', t)),
                  ('jobs[chase-down].how[0]', 60, lambda h, j, t: j['chase-down']['how'].__setitem__(0, t)),
-                 ('jobs[chase-down].board.leave', 60, lambda h, j, t: j['chase-down']['board'].__setitem__('leave', t)),
-                 ('sites[Killjoy Habs].notes.generators', 90, lambda h, j, t: h['sites']['Killjoy Habs']['notes'].__setitem__('generators', t)),
+                 ('jobs[chase-down].board.ground', 60, lambda h, j, t: j['chase-down']['board'].__setitem__('ground', t)),
+                 ('jobs[chase-down].board.harder', 60, lambda h, j, t: j['chase-down']['board'].__setitem__('harder', t)),
+                 ('jobs[chase-down].board.why.harder', 60, lambda h, j, t: j['chase-down']['board']['why'].__setitem__('harder', t)),
+                 ('jobs[chase-down].steps[1].red', 60, lambda h, j, t: j['chase-down']['steps'][1].__setitem__('red', t)),
+                 ("sites[Diablo's Quarters].notes.generators", 90, lambda h, j, t: h['sites']["Diablo's Quarters"]['notes'].__setitem__('generators', t)),
                  ('jobs[ferret-out].why', 90, lambda h, j, t: j['ferret-out'].__setitem__('why', t)),
                  ('jobs[chase-down].board.go', 60, lambda h, j, t: j['chase-down']['board'].__setitem__('go', t)),
                  ('jobs[chase-down].steps[1].rule', 60, lambda h, j, t: j['chase-down']['steps'][1].__setitem__('rule', t)),
-                 ('jobs[chase-down].steps[1].red', 60, lambda h, j, t: j['chase-down']['steps'][1].__setitem__('red', t)),
                  ('jobs[chase-down].steps[1].plan[0]', 72, lambda h, j, t: j['chase-down']['steps'][1]['plan'].__setitem__(0, t))]
         cases += [('jobs[chase-down].%s' % k, n, lambda h, j, t, k=k: j['chase-down'].__setitem__(k, t))
                   for k, n in (('name', 40), ('prize', 40), ('runs', 28), ('what', 90))]
@@ -6477,11 +6441,10 @@ class GuildJobs(unittest.TestCase):
         """The whole text is SC Guide's: at most four opening lines, two plan lines a step, nine names at the board."""
         self.refused(lambda h, j: h['opening']['lines'].append('x'), ('opening.lines:', 'at most 4'))
         self.refused(lambda h, j: j['chase-down']['steps'][0]['plan'].append('x'), ('chase-down].steps[0].plan:', 'at most 2'))
-        self.refused(lambda h, j: h['ground']['lines'].extend(['x'] * 3), ('ground.lines:', 'at most 4'))
         names = [s['name'] for s in self.sites.values() if s['rate']['terminal'] == 'yellow'][:10]
         self.assertEqual(len(names), 10)
         self.refused(lambda h, j: j['chase-down']['board'].__setitem__('harder', names), ('chase-down].board.harder:', 'at most 9'))
-        self.refused(lambda h, j: j['chase-down']['how'].extend(['x', 'x']), ('chase-down].how:', 'at most 2'))
+        self.refused(lambda h, j: j['chase-down']['how'].extend('xx'), ('chase-down].how:', 'at most 2'))
 
     def test_a_refusal_ends_the_run(self):
         game = mock.Mock()
@@ -6501,12 +6464,12 @@ class GuildJobs(unittest.TestCase):
                 for j in hand['jobs']:                    # the board's names are held to the ratings: not the question here
                     if 'board' in j:
                         j['board'] = {'go': 'any'}
-                doc, left = self.br.guild_or_exit(None, self.records(**{'killjoy-habs': change}), hand, self.contracts)
-                self.assertEqual(left, {'Killjoy Habs': 'written for L 3+6, now %s' % now})
-                self.assertNotIn('notes', doc['sites']['killjoy-habs'])
-                self.assertEqual(sum('notes' in s for s in doc['sites'].values()), 56)
+                doc, left = self.br.guild_or_exit(None, self.records(**{'razor-s-edge-habs': change}), hand, self.contracts)
+                self.assertEqual(left, {"Razor's Edge Habs": 'written for L 3+6, now %s' % now})
+                self.assertNotIn('notes', doc['sites']['razor-s-edge-habs'])
+                self.assertEqual(sum('notes' in s for s in doc['sites'].values()), 65)
                 self.assertEqual(said.call_count, 1)
-                self.assertIn('Killjoy Habs', said.call_args[0][0])
+                self.assertIn("Razor's Edge Habs", said.call_args[0][0])
 
     def test_the_hand_file_counts_for_this_table_alone(self):
         br = self.br
