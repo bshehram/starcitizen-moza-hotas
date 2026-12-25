@@ -37,7 +37,7 @@ mappings/
 ├─ dashboard/                ← side-screen dashboard: every feature built (where the build stands is at the top of CLAUDE.md; setup in README.md)
 │   └─ CLAUDE.md (starts with where the build stands) · README.md · DECISIONS.md · STATE.md · RIG.md · scdash.py (`timeline`, `run`, `start`, `stop`, `status`, `replay`, `record`, `last`) · scdash/ · web/ · reference/ · screenshots/ (the READMEs' images and `capture.py`) · tests/
 ├─ guide/                    ← SC Guide: the game's knowledge base and the user's own record, as an app
-│   └─ app/ the frame (tracked) · data/ game tables, the user's store, compiled app data (git-ignored)
+│   └─ app/ the frame (tracked) · data/ game tables, the user's store, compiled app data (git-ignored) · README.md · CLAUDE.md
 ├─ prompts/                  ← the crew's role prompts, and the sources of what `tools/scbot.py install` puts under .claude/
 │   └─ SCBOT-ARCHITECT.md · SCBOT-DESIGNER.md · SCBOT-WORKER.md · SCBOT-REVIEWER.md · SCBOT-DASHBOARD.md · SCBOT-README.md · agents/ · settings/ · README.md · CLAUDE.md
 ├─ cockpit/                  ← MOZA Cockpit's side of the rig: the AB6's "Star Citizen" preset, tracked byte for byte

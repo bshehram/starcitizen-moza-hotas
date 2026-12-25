@@ -45,3 +45,7 @@ working guidance for editing or relying on these files.
 - Catalog generation and why starbinder was dropped: [`../CLAUDE.md` §7](../CLAUDE.md) and
   [`../tools/CLAUDE.md`](../tools/CLAUDE.md).
 - Reference links (SC wiki, community tools): [`../CLAUDE.md` §9](../CLAUDE.md).
+
+**`README.md` here holds the public list of what is flown and what is not** (since Dec 25, 2026; it was the front page's *Status*).
+Change it with root `CLAUDE.md` §4 or §6: a binding confirmed in a ship moves up, a new or moved one goes to *Not confirmed yet*,
+and the counts in *The profile in short* follow.

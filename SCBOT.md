@@ -619,7 +619,7 @@ is true:
 - everything that describes the binding agrees: the XML comment, the card rows in
   `tools/regen_cards.py` and the regenerated cards, `CLAUDE.md` (the §4 table, §5 if the reuse
   changed, §6's open list if something is left open), a dated item in `reference/ISSUES.md`, the
-  binding counts wherever they are quoted, `README.md` (badge and status),
+  binding counts wherever they are quoted, `reference/README.md` (what is flown and what is not),
   `reference/MOZA_BINDINGS.html`, any folder README or `CLAUDE.md` that mentions it, and the
   store's controls note (`guide/data/user/notes/controls.json`), when it says something the change
   makes untrue;

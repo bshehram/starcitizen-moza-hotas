@@ -1,5 +1,8 @@
 # scbridge: the telemetry bridge
 
+You don't run this by hand: [build it once](../README.md#build-the-bridge), and the dashboard and the
+force feedback start it themselves. This page is for whoever changes it.
+
 A small program of ours, written in Rust, built from source on Cloud Imperium Games' official Star
 Citizen SDK crates. It connects to the game's local telemetry service with CIG's own client, finds
 the telemetry passphrase in the game's saved profile (as CIG's StarDeck does), and prints what the
@@ -22,5 +25,5 @@ passphrase.
 Build and test it with `python tools/scsdk.py build` (Rust and `protoc` needed; it refuses while the
 game runs). The SDK's own folder is described in [`../README.md`](../README.md).
 
-`src/profile.rs` is adapted from CIG's StarDeck and stays under CIG's licence
-(`../LICENSE-CIG.txt`); the rest of this folder is ours, under the repo's MIT licence.
+`src/profile.rs` is adapted from CIG's StarDeck and stays under CIG's license
+(`../LICENSE-CIG.txt`); the rest of this folder is ours, under the repo's MIT license.

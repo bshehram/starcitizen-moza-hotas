@@ -1,21 +1,23 @@
-# `diagrams/` — manufacturer button-number maps + button-index tables
+# Which button is which number: MOZA MHG, AB6 and MTQ
 
-The MOZA configurator's own button-number diagrams for each device. These are the authoritative
-map from a physical control to its button index, and every binding in
-[`../MOZA.xml`](../MOZA.xml) is numbered against them. This README also carries the full
-button-index tables in text, so you can look up a number without opening the images.
+The button numbers of the grip, the base and the throttle: MOZA's own drawings from MOZA Cockpit, and
+the same numbers as tables. `js1_button5` in [`MOZA.xml`](../MOZA.xml) is button 5 of the grip's table
+below. Useful for any profile on this hardware, not just mine.
 
-> **⚠ Do not delete or rename the PNGs.** They are the source layer for the printable reference
-> cards in [`../cards/`](../cards/README.md): the card generator recolors and crops these images
-> to build the cards. Remove them and the cards can't be regenerated.
+**Looking for something to print?** The [cards](../cards/README.md) are these drawings with what each
+button does beside them.
 
 ## Files
 
 | File | Device | What it shows |
 | --- | --- | --- |
-| `MOZA_MHG.png` | MHG grip (part of `js1`) | The flight-stick grip: trigger, thumb buttons, hats, and coolie. Buttons **1–29**. |
+| `MOZA_MHG.png` | MHG grip (part of `js1`) | The flight-stick grip: trigger, thumb buttons, hats and the top mini-stick. Buttons **1–29**. |
 | `MOZA_AB6.png` | AB6 FFB base (part of `js1`) | The base: wing pushbuttons and the two levers. Buttons **49–62**. (Grip + base report as one DirectInput device, `js1`.) |
 | `MOZA_MTQ.png` | MTQ Throttle Panel (`js2`) | The throttle quadrant: keypad, encoders, mode knob, toggles, side sliders, and the two modules. Buttons **1–65** plus the axes. |
+
+`js1` and `js2` are the game's numbers for the first and the second joystick. If yours come out the other
+way round, or the stick does nothing, see
+[when the stick is dead](../reference/README.md#when-the-stick-is-dead-or-the-buttons-are-wrong).
 
 ---
 
@@ -57,10 +59,10 @@ MOZA Cockpit stops showing 25–29. This profile needs Button Mapping.
 | 55 | Right wing button 3 | 62 | Right "Dial" lever, bottom |
 
 Wing buttons (49–56) are plain momentary pushbuttons: 49–52 = **left** wing, 53–56 = **right**
-wing. The left **"Slider"** (57–59) and right **"Dial"** (60–62) are levers with 3 detent
-buttons each; MOZA Cockpit's per-lever *Slider Axis Mode* decides whether a lever also emits a
-continuous analog axis (`js1_slider1` / `js1_slider2`) or buttons only. Both are maintained (they
-stay where you leave them) and are currently **unbound** in this combat profile.
+wing. The left **"Slider"** (57–59) and right **"Dial"** (60–62) are levers that stay where you leave
+them. MOZA Cockpit's *Slider Axis Mode* decides for each whether it sends an analog axis
+(`js1_slider1` / `js1_slider2`); in *Button Mapping* it sends only its three buttons. My profile binds
+neither lever.
 
 ## `js2` — MTQ throttle (1–65)
 
@@ -72,9 +74,9 @@ stay where you leave them) and are currently **unbound** in this combat profile.
 | 4 | Keypad **A4** | 28 | Lower-strip **toggle B**, down |
 | 5 | Keypad **"NAV"** | 29 | Lower-strip **toggle C** (gear lever), up |
 | 6 | Keypad **"HDG"** | 30 | Lower-strip **toggle C** (gear lever), down |
-| 7 | Keypad **"SPD"** | 36–40 | **FLAPS slider** (mixed buttons+axis): 40 rest "0" … 36 "FULL" |
-| 8 | Keypad **"ALT"** | 31 / 43 | **SPEEDBRAKE slider** (mixed buttons+axis): 43 rest "DOWN", 31 "ARMED" |
-| 9 | Keypad **"FD"** | 34 | Main-throttle rear-detent button (sent only in MOZA's *Button* detent mode; unbound) |
+| 7 | Keypad **"SPD"** | 36–40 | **FLAPS lever**: 40 rest "0" … 36 "FULL" (not sent in *Axis Mode*) |
+| 8 | Keypad **"ALT"** | 31 / 43 | **SPEEDBRAKE lever**: 43 rest "DOWN", 31 "ARMED" |
+| 9 | Keypad **"FD"** | 32–35, 41, 42 | The throttle levers' detents (sent only in MOZA's *Button* detent mode) |
 | 10 | Keypad **"AP"** | 49/50/51 | Right Module **3-pos switch**: 49 rest, 50 latched-fwd, 51 momentary-back |
 | 11 | Upper encoder, CCW/left | 52–56 | Right Module **"WPN" hat**: 56↑ 55↓ 53→ 54← 52=press |
 | 12 | Upper encoder, CW/right | 57–61 | Right Module **"COM" hat**: 61↑ 60↓ 58→ 59← 57=press |
@@ -86,14 +88,17 @@ stay where you leave them) and are currently **unbound** in this combat profile.
 
 **Axes:** the throttle is a synced pair reporting as **X Rotation + Y Rotation**
 (`js2_rotx` + `js2_roty`); it's bound on `js2_roty`. The Left Module mini-stick = `js2_x` /
-`js2_y` drives camera look. The two side sliders are slider-family axes: **FLAPS** = `js2_slider2`
-and **SPEEDBRAKE** = `js2_slider1`. Buttons **44–48** are absent on the MTQ, so don't bind to them.
+`js2_y` drives camera look. The two side levers: **FLAPS** = `js2_slider2`, which Windows calls
+"Slider", and **SPEEDBRAKE** = `js2_slider1`, which Windows calls "Dial". The
+[Cockpit settings](../cockpit/README.md#what-the-profile-expects) decide what each sends. Buttons
+**44–48** do not exist on the MTQ.
 
 ---
 
 ## Notes
 
-- **Provenance / license:** these PNGs are MOZA's own art, included as reference only. They are
+- **Don't delete or rename the PNGs.** The cards are drawn from them.
+- **Whose they are:** these PNGs are MOZA's own art, included as reference only. They are
   **not** covered by this repo's MIT license and remain MOZA's property — see
   [License and credits](../README.md#license-and-credits) in the root README.
 - **If MOZA ships new device art** with a different layout, replace the relevant PNG here, then
