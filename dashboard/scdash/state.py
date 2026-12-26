@@ -1121,7 +1121,7 @@ class State:
             self.zone.update(monitored_down=None, t=t)
 
     def _cut_targets(self, t):
-        """T1138: the server is left: the kill targets still being waited for would have come from it."""
+        """T1138: the server is left: the kill targets and the generators still being waited for would have come from it."""
         for c in self.contracts.values():
             if c["_kill"] is not None:
                 c["_kill"].cut(t)
@@ -2411,7 +2411,8 @@ class State:
                  # T1119: where its markers stand on a planet, the newest last (never output, `marker_spot`), each with
                  # `open`, is its objective still to be done, and `done`, when that was completed (plan T1127)
                  "_spots": [],
-                 # T1138: the targets of a guild's kill job, was each made? (`killtargets.Targets`, never output), once its marker came
+                 # T1138, T1186: what a guild's job is to kill or destroy, was it made? (`killtargets.Targets` or `Generators`,
+                 # never output), once its marker came
                  "_kill": None}
             self.contracts[key] = c
             self._trim_contracts(key)
@@ -2757,7 +2758,8 @@ class State:
             c["giver"], c["internal"] = ev.giver, ev.contract
             self._classify(c)
             since = self.session["in_game_since"]
-            c["_kill"] = killtargets.of(ev.contract, since is None or ev.t - since < killtargets.KEPT_S)
+            kept = since is None or ev.t - since < killtargets.KEPT_S
+            c["_kill"] = killtargets.of(ev.contract, kept) or killtargets.generators_of(ev.contract, kept)
         self._touch(c, ev.t)
         # T1119: the marker's place, kept when the log has named its zone's number as a planet's (at sign-in, minutes
         # before the first one [seen: 6 of 6 logs of build 13468618 with one on Nyx I]). Near a town the same place

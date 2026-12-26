@@ -227,11 +227,15 @@ def _site_out(table, job, c, s, at):
     return out, step
 
 
-def _missing(table, found):
-    """The words on a target the server did not make (T1138), from `killtargets.Targets.missing`: {"level", "say", "do"}, or None."""
-    if found is None:
+def _missing(table, kill, now, place):
+    """The words on what the server did not make, a target (T1138) or the generators (T1186), from `c["_kill"]` at `now`:
+    {"level", "say", "do"}, or None. `place`: the job's first site, whose row says how many generators there are."""
+    found = kill and kill.missing(now)
+    if not found:
         return None
     level, who = found[0], found[1] or "The target"
+    if isinstance(kill, killtargets.Generators):
+        who = "The generator" if (table["sites"].get(place) or {}).get("generators") == 1 else "The generators"
     if level == "firm":
         return {"level": level, "say": who + " never spawned", "do": " ".join(["Drop this job."] + ([table["drop"]] if table["drop"] else []))}
     return {"level": level, "say": "No sign of %s yet: wait before you fly" % (found[1] or "the target"), "do": None}
@@ -306,7 +310,7 @@ def block(ctx, hint, named, large):
     out, until, at = [], [], _judged_at(ctx)
     for c, job, on in jobs[:MAX_JOBS]:
         kill = c["_kill"]
-        out.append(_job_out(table, job, c, on, named, _missing(table, kill and kill.missing(at))))
+        out.append(_job_out(table, job, c, on, named, _missing(table, kill, at, on[0][0].place)))
         due = kill and kill.due(at)
         if due and at == ctx.now:                            # with the clock held a wait ends at the log's next line
             until.append(math.ceil(due * 1000))

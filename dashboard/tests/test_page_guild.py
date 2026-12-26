@@ -116,6 +116,7 @@ SCENES = {
     "m-soft": (lost, 90, "combat"),
     "m-silent": (lost, 200, "combat"),                                # a minute after the computer: firm, and nobody flew there
     "m-firm": (lambda: lost(True), 200, "combat"),
+    "m-generator": (lambda: Log().job(20, 0, STRIKE, "Generator Strike", KILLJOY, done=[0]), 200, "combat"),      # T1186
     "m-other": (lambda: lost(True).job(120, 1, CRASH, "Crash the Party", GLORY), 200, "combat"),
     "long": (lambda: Log().job(20, 1, CLEAR, "Clear the Board", "moraine-survey-site-of-fortitude-viii").job(60, 0, CRASH, "Crash the Party", LIVESEY, "liberated-construction-site-jeremiah"), 200, "combat"),
 }
@@ -406,6 +407,14 @@ class ATargetNeverMade(_Guild):
         got = self.scene("m-silent")
         p = got["panel"]
         self.assertEqual((p["words"], p["first"], p["name"], p["big"]), ([self.FIRM], "gj__word", "Shiner's Depot", LEAVE))
+        self.assertEqual((p["rule"], p["plan"], p["note"], got["over"]), (None, [], None, False))
+        self.sound(got)
+
+    def test_a_generator_job(self):
+        """T1186, Dec 26: at a site rated red, whose turrets he had just fought. Dropping is said once."""
+        got = self.scene("m-generator")
+        p = got["panel"]
+        self.assertEqual((p["words"], p["first"], p["name"], p["big"]), ([["The generator never spawned"] + self.FIRM[1:]], "gj__word", "Killjoy Habs", LEAVE))
         self.assertEqual((p["rule"], p["plan"], p["note"], got["over"]), (None, [], None, False))
         self.sound(got)
 

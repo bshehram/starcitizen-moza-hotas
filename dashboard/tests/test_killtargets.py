@@ -1,7 +1,10 @@
-"""T1138: the dashboard says it when a guild's kill target was never made (`scdash/killtargets.py`, a job's `missing`).
+"""T1138: the dashboard says it when a guild's kill target was never made (`scdash/killtargets.py`, a job's `missing`), and since
+T1186 when a generator job's generators were not.
 
 `samples/guild/never_made.log` is one Clear the Board of Dec 23, 2026 (build 13486822), cut with `sanitize.py`: Clement Glidewell, who
-was there, and Rashad Arrieta, whom the server never made; every id in it is invented. The other lines are invented, in the real
+was there, and Rashad Arrieta, whom the server never made; every id in it is invented. `no_generator.log` is the Generator Strike at
+Killjoy Habs of Dec 26, 2026 (the same build), whose one generator was never made, up to the respawn after it; `generators.log` the Generator
+Demolition Contract at Raven's Habs of the same morning, with its two; cut the same way. The other lines are invented, in the real
 lines' shape. The times are the log's, in UTC. Run:
     python -m unittest discover -s dashboard/tests -p "test_killtargets.py"
 """
@@ -372,6 +375,180 @@ class WhatTheLogCannotSettle(unittest.TestCase):
             k.told("active", "Read page %d" % i, "r%d" % i, float(i))
         self.assertLessEqual(max(len(k.steps), len(k.hidden), len(k.others), *(len(r.ids) for r in k.rows)), killtargets.MAX_IDS)
         self.assertLessEqual(len(k.rows), killtargets.MAX_TARGETS)
+
+
+# ------------------------------------------------------------------------------ the generators (T1186)
+
+STRIKE, KILLJOY, SPINE = "CB_MG_G_Hockrow_Sabotage_Generators_Single_H", "killjoy-habs", "spinebreak-farm"      # in the table: one generator, and four
+OWN = "Hidden|SilentUpdates|"                                 # a step of the job itself as it is made, and one half of a generator's
+MACHINE = "SilentUpdates|DisplayMarkerDistance|AutoAddNewPlayers|"
+ONE, SEVERAL = ("firm", "The generator never spawned"), ("firm", "The generators never spawned")
+
+
+def strike(place=KILLJOY, made=(), reached=None):
+    """A generator job taken at 20; `made`: when each generator was; `reached`: when the user was there."""
+    log = Log()
+    log.take(20, JOB, STRIKE, "Generator Strike", place)
+    log.new(21, "Go to " + G.SITES.by_place[place].name, "o0")
+    for i, t in enumerate(made):
+        machine(log, t, i)
+    if reached:
+        there(log, reached, place)
+    return log
+
+
+def machine(log, t, i=0, created=1):
+    log.push(t, "h%d" % i, OWN, created)
+    log.push(t, "g%d" % i, MACHINE, created)
+
+
+def there(log, t, place=KILLJOY, objective="o0"):
+    """Reached, and the job's own steps shown, as at Killjoy Habs."""
+    log.done(t, JOB, "Go to " + G.SITES.by_place[place].name, objective)
+    log.push(t + .18, "d1", "ShowInLog|RespectInheritedVisibility|", 1)
+    log.push(t + .18, "d2", "SilentUpdates|", 1)
+    log.new(t + .19, "Destroy Power Generators", "d1")
+
+
+class TheGeneratorsOfTheRealLogs(unittest.TestCase):
+    def test_the_generator_that_was_never_made(self):
+        """Dec 26: Killjoy Habs reached at 9:08:07.985 AM. The word stands through the return, the death and the respawn, and an hour on."""
+        self.assertEqual(replay("no_generator.log"), [(G.utc("26T17:08:17.980"), ONE)])
+
+    def test_the_generators_that_were_there(self):
+        """Raven's Habs, half an hour before: both made 44 s before the arrival. No word at any line, nor between them."""
+        self.assertEqual(replay("generators.log"), [])
+        rule = G.Sample("generators.log").at("26T16:50:00").contracts["e0000001-0000-4000-8000-000000000001"]["_kill"]
+        self.assertEqual((rule.made, rule.kept, rule.at), (True, False, G.utc("26T16:49:23.180")))
+
+
+class AGeneratorNeverMade(unittest.TestCase):
+    def test_the_word_comes_by_the_clock_alone_and_goes_with_a_generator(self):
+        for why, late in (("made only now", lambda log, t: machine(log, t)), ("one made before", lambda log, t: machine(log, t, created=0))):
+            with self.subTest(why):
+                log = strike(reached=100)
+                due = log.next(100.5)
+                self.assertAlmostEqual(due, 100 + killtargets.FIRM_S, delta=.002)
+                self.assertIsNone(log.word(due - .01))
+                self.assertEqual(log.word(due), ONE)
+                self.assertEqual(log.word(due + 3000), ONE)
+                late(log, due + 60)
+                self.assertIsNone(log.word(due + 60.1))
+                self.assertIsNone(log.word(due + 3000))
+
+    def test_the_words(self):
+        """As many as the site's row has; more than one where nobody counted them."""
+        self.assertNotIn("moraine-farm-of-vigor-ix", G.TABLE["sites"])
+        for place, want in ((KILLJOY, ONE), (SPINE, SEVERAL), ("moraine-farm-of-vigor-ix", SEVERAL)):
+            with self.subTest(place):
+                self.assertEqual(strike(place, reached=100).word(111), want)
+        log = strike(reached=100)
+        job = build(log.state, log.state.session["start"] + 111)["guild"]["jobs"][0]
+        self.assertEqual(job["missing"], {"level": "firm", "say": ONE[1], "do": "Drop this job. Dropping costs nothing."})
+        self.assertEqual((job["take"], job["rule"], job["plan"], job["sites"][0]["note"]), ("leave", None, [], None))
+
+    def test_no_word_before_the_site_is_reached(self):
+        log = strike()
+        self.assertIsNone(log.word(4000))
+        log.push(4000, "d1", "Hidden|ShowInLog|", 1)                             # the job's own steps, as the site loads
+        log.push(4000, "d2", OWN, 1)
+        self.assertIsNone(log.word(5000))
+
+    def test_the_jobs_own_steps_are_no_generators(self):
+        """One of them is made with the flags of a generator's other half."""
+        log = strike()
+        log.push(50, "d0", "Hidden|ShowInLog|", 1)
+        log.push(50, "d3", OWN, 1)
+        log.push(50.2, "d3", "SilentUpdates|ShowProgress|RespectInheritedVisibility|")
+        there(log, 100)
+        self.assertEqual(log.word(111), ONE)
+
+    def test_made_before_the_arrival(self):
+        """At the accept, or as the site loads; a wreck by the time he is there has its step too [seen: Dec 22 and 23]."""
+        for made in ((21.5, 21.6), (99.4,)):
+            self.assertIsNone(strike(made=made, reached=100).word(4000))
+
+    def test_a_return_is_no_arrival(self):
+        log = strike()
+        log.new(50, "Return to Killjoy Habs", "r1")
+        log.done(60, JOB, "Return to Killjoy Habs", "r1")
+        self.assertIsNone(log.word(200))
+
+    def test_the_place_taken_back_and_the_job_over(self):
+        log = strike(reached=100)
+        log.notice(200, "Objective Withdrawn: Go to Killjoy Habs", JOB, "o0")
+        self.assertIsNone(log.word(300))
+        log = strike(reached=100)
+        log.over(105, JOB, "Complete")
+        self.assertIsNone(log.word(300))
+
+
+class ARespawnAtTheGenerators(unittest.TestCase):
+    def again(self, log, t):
+        """What the game writes then: the marker with a new objective, the accept, both notices."""
+        log.mark(t, JOB, STRIKE, KILLJOY, "o7")
+        log.notice(t, "Contract Accepted:  Generator Strike", JOB)
+        log.new(t, "Destroy Power Generators", "d1")
+        log.new(t, "Go to Killjoy Habs", "o7")
+
+    def test_a_generator_seen_before_it_is_not_missing_after_it(self):
+        """They are not made again [seen: Dec 22, taken at 1:41 PM, dead before 2:06 PM, there at 2:54 PM]."""
+        log = strike(made=(50,))
+        self.again(log, 300)
+        there(log, 400, objective="o7")
+        self.assertIsNone(log.word(4000))
+
+    def test_the_word_stays(self):
+        log = strike(reached=100)
+        self.assertEqual(log.word(111), ONE)
+        self.again(log, 300)
+        self.assertEqual(log.word(301), ONE)
+        there(log, 400, objective="o7")
+        self.assertEqual(log.word(401), ONE)
+
+    def test_a_wait_cut_short_starts_again(self):
+        log = strike(reached=100)
+        self.again(log, 105)
+        self.assertIsNone(log.word(200))
+        there(log, 300, objective="o7")
+        self.assertIsNone(log.word(309))
+        self.assertEqual(log.word(310), ONE)
+
+
+class GeneratorsTheLogCannotSettle(unittest.TestCase):
+    def test_a_job_kept_from_another_log(self):
+        """Announced half a second after the user came into the world: they may have been made in the log before."""
+        log = Log()
+        came = log.state.session["in_game_since"] - log.state.session["start"]
+        log.mark(came + .4, JOB, STRIKE, KILLJOY, "o0")
+        log.notice(came + .5, "Contract Accepted:  Generator Strike", JOB)
+        log.new(came + .5, "Go to Killjoy Habs", "o0")
+        there(log, 100)
+        self.assertIsNone(log.word(4000))
+
+    def test_the_server_left_while_the_time_ran(self):
+        for at, want in ((105, None), (150, ONE)):                               # after it the word had been said
+            with self.subTest(at=at):
+                log = strike(reached=100)
+                log.line(at, "[Notice] <Join PU> address[0.0.0.0] port[1] shard[x] locationId[1] [Team_X]")
+                self.assertEqual(log.word(300), want)
+
+    def test_no_wait_runs_out_in_a_log_half_read_or_after_a_crash(self):
+        for kw in ({"caught_up": False}, {"game": False}):
+            with self.subTest(**kw):
+                log = strike(reached=100)
+                self.assertIsNone(log.word(500, **kw))
+                log.notice(130, "Entering Private Property", td.JOB_B)
+                self.assertEqual(log.word(500, **kw), ONE)
+
+    def test_the_records(self):
+        table = json.loads((G.HERE.parent / "reference" / "contracts.json").read_text(encoding="utf-8"))["contracts"]
+        mine = {r for r in table if killtargets.generators_of(r)}
+        self.assertEqual(mine, {r for r, row in table.items() if row.get("template") == "DestroyItems_Starchitect_Generators"})
+        self.assertEqual(len(mine), 3)
+        self.assertFalse([r for r in mine if killtargets.of(r)], "no record has both rules")
+        for record in (STOP, "CB_MG_L_NorthRock_Sabotage_Infrastructures_Single_E", "CB_MG_G_Hockrow_Sabotage_Servers_Single_H_Locked", "", None):
+            self.assertIsNone(killtargets.generators_of(record), record)
 
 
 if __name__ == "__main__":
