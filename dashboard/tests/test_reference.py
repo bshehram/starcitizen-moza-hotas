@@ -809,7 +809,7 @@ class Ships(unittest.TestCase):
         text = (ROOT / 'CLAUDE.md').read_text(encoding='utf-8')
         sec = text[text.index('## 11. Fleet'):text.index('### 11.1')]
         names = {fold(n) for n in re.findall(r'^\| \*\*(.+?)\*\* \|', sec, re.M)}
-        self.assertEqual(len(names), 7)            # the fleet of 2026-12-26: the seven of 2026-12-22 (the Mirai Pulse of 2026-12-24 melted)
+        self.assertEqual(len(names), 6)            # the fleet of 2026-12-26: the six of 2026-12-13 (the Origin 135c and the Mirai Pulse melted)
         self.assertEqual(names, {fold(f['name']) for f in self.fleet.values()})
         for cls in self.fleet:
             self.assertIn(cls, self.ships)
@@ -819,7 +819,7 @@ class Ships(unittest.TestCase):
         self.assertEqual({c: j for c, j in jobs.items() if j},
                          {'DRAK_Golem_Teach': 'mining', 'DRAK_Golem_OX': 'cargo', 'ORIG_m80': 'combat',
                           'RSI_Salvation': 'salvage'})
-        self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces', 'ORIG_135c'})
+        self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces'})
         self.assertNotIn('DRAK_Golem', jobs, "the Teach's Special is its own class, not the plain Golem")
         for f in self.fleet.values():
             self.assertEqual(f['src'], 'user')

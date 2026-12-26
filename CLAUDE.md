@@ -1521,9 +1521,10 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 
 ## 11. Fleet - what each ship uses
 
-The profile is tuned for this fleet. Current lineup **2026-12-26** (seven ships): the seven of
-2026-12-22 again. The **Mirai Pulse**, a one-seat gravlev bike pledged with store credit on 2026-12-24 as the ride to the guild
-sites on Nyx I, was tried that day, not liked, and melted by 2026-12-26 (the user's word); it is in the list of ships that
+The profile is tuned for this fleet. Current lineup **2026-12-26** (six ships): the six of
+2026-12-13 again. The **Origin 135c** of 2026-12-22 is melted (the user's word of 2026-12-26; the day was not said): its
+LAMP gave no picture, and otherwise they were fine with it. The **Mirai Pulse**, a one-seat gravlev bike pledged with store credit on 2026-12-24 as the ride to the guild
+sites on Nyx I, was tried that day, not liked, and melted by 2026-12-26 (the user's word); both are in the list of ships that
 left, at the end of §11.1. The lineup of **2026-12-22** (seven ships): the six of 2026-12-13
 and the **Origin 135c**, pledged on 2026-12-22 for the guild jobs on Nyx I: chosen for its size (the
 landing patches there barely took the C8R Pisces) and for a bed to log out in (the user's word). The lineup of **2026-12-21** (six ships): the six of
@@ -1569,7 +1570,6 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **Drake Golem Teach's Special** | Mining - the mining ship (again since 2026-12-10), for profit and crafting materials, flown alone from its one seat. Takes the plain Golem's place. | The Golem's hull and loadout with three parts changed: an Endurance power plant, an Atlas quantum drive and a Guardian shield, where the Golem has a Fortitude, a Goliath and a Bulwark **[game]** (game record `DRAK_Golem_Teach`, read 2026-12-06). So, as on the Golem: single seat, the same Pitman mining arm and ore pods, 2x S1 guns, 2x S1 missile racks, 1x S1 shield, **VTOL** (rotating nacelles), and the same pilot-seat record **[game]**. Laser has **2** module slots **[ref]**. |
 | **Drake Golem OX** | Light cargo runs. | Golem airframe with a cargo grid, a deployable turret and a *salvage* controller instead of the mining arm **[game]**; the turret carries a tractor beam **[ref]**. **VTOL**. |
 | **Anvil C8R Pisces Rescue** | Medical and courier - the fleet's flying med bed. | Single seat. **T3** med bed, 2x S1 gimballed guns, 2x S1 missile racks, 1x S1 shield (*Bubble*), no VTOL thrusters, no cargo grid (~0.8 SCU internal storage), quantum drive **[ref]**. |
-| **Origin 135c** | Guild jobs on Nyx I: a small ship with a bed to log out in. Pledged 2026-12-22, with the Slate Camo paint to match the M80. | Single seat, one bed. 2x S3 gimbal mounts, 1 rack of 2x S2 missiles, 1x S1 shield (*Bubble*), 6 SCU behind a rear ramp, 12 x 19 x 5 m **[game, build 5.0.205.33738]**. |
 | **RSI Salvation** | Salvage. Back in the fleet since 2026-12-13 (bought in game). | Single seat. Two salvage arms plus a disintegration field, 2x S1 guns, 2x S1 shields, no missile racks, no VTOL **[game]**. Two Abrade scraper modules since 2026-12-13 (bought **[seen]**, fitted by the user's word). |
 
 ### 11.1 How the controls line up
@@ -1589,7 +1589,6 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Golem Teach's Special | yes | yes | yes | yes | - | - | - | - |
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
-| 135c | - | yes | yes | - | - | - | 6 SCU | - |
 | Salvation | - | yes | - | - | yes | - | 6 SCU | - |
 
 **On every ship:** the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
@@ -1641,9 +1640,9 @@ Per-ship notes:
   user's word), in place of the stock ones (said to be Hart **[verify]**).
 
 **The ships that left the fleet,** on 2026-12-07, (the MOLE and the Prospector) on 2026-12-10, (the C1
-Spirit) on 2026-12-21 and (the Pulse) by 2026-12-26, kept for the evidence flown in them and for when one comes back. Their rows of both tables above, with every
+Spirit) on 2026-12-21 and (the Pulse and the 135c) by 2026-12-26, kept for the evidence flown in them and for when one comes back. Their rows of both tables above, with every
 **[game]** and **[ref]** fact read for them, are in this file's git history (commit `95989ba`; the MOLE's,
-commit `451396d`; the Prospector's, commit `7ea496a`; the C1 Spirit's, commit `03df92f`; the Pulse's, commit `da24764`).
+commit `451396d`; the Prospector's, commit `7ea496a`; the C1 Spirit's, commit `03df92f`; the Pulse's, commit `da24764`; the 135c's, commit `b3ce69d`).
 
 - **Argo MOLE (mining, crew of 4; in the fleet 2026-12-09 to 12-10, melted on 2026-12-11).** Its pilot
   cannot fire any of its three lasers: each sits in a turret cab with its own seat **[game]**, and the
@@ -1665,6 +1664,11 @@ commit `451396d`; the Prospector's, commit `7ea496a`; the C1 Spirit's, commit `0
   runs (their report). Whether it answers the VTOL switch, and which seat fires its guns, was not checked.
 - **Mirai Pulse (a gravlev bike; pledged 2026-12-24, melted by 2026-12-26).** Tried once, at Levski, and not liked (the
   user's word); it was never ridden at a site, and what of the rig reaches it was not checked.
+- **Origin 135c (guild jobs on Nyx I; pledged 2026-12-22, melted by 2026-12-26).** Flown on 2026-12-22 only. Its bed
+  log-out held, but its LAMP gave no picture, from MTQ A4 or the Stream Deck (the user's word), though the recording shows
+  the switch on **[seen]** and its cockpit record allows LAMP as the M80's does **[game]**. The Star Citizen Wiki's list of
+  ships with LAMP names no 100 series ship and no Drake Cutter **[ref, read 2026-12-26]**, and the Cutter's record allows it
+  too **[game]**: so a cockpit record does not show that a ship has a working LAMP, and that list is the better guide.
 
 - **Corsair (crew of 4, 6 pilot guns, S3 *Quadrant* shield).** Where the shield faces were confirmed
   (§4). Its guns were split as on the M80: the S5 pair group 1, the four S4s group 2.
