@@ -784,8 +784,8 @@ Open or waiting on the user (the item has the detail):
   Open: the other eight (A2 / A3, the COM hat's five inputs, and the camera-cycle press, which is used
   and which no reading shows).
 - **Item 43:** the gimbal toggle on the MHG right hat press (js1 16) fires on the press (2026-12-24):
-  loaded, and confirmed both ways that evening. Open: whether MAN beats FXD against turrets (one fight
-  each so far).
+  loaded, and confirmed both ways that evening. Open: whether MAN beats FXD against turrets (won
+  twice on MAN and once on FXD so far).
 - **Item 42:** the Stream Deck's LAMP key works both ways since LAMP on MTQ A4 is back on the game's own
   `tap` (2026-12-19, 7:30 and 7:35 PM) **[seen, told]**. Open, the user's to raise: the deck's keys for
   other actions on `press` here (*Request Landing*, the speed limiter, G-safe) most likely fail the same way
