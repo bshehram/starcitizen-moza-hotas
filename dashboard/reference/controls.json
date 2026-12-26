@@ -4,7 +4,7 @@
     "change": "13486822",
     "generated": "2026-12-26",
     "generator": "e00980174782",
-    "inputs": "390747d71449",
+    "inputs": "626d228afd82",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in controls.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",
