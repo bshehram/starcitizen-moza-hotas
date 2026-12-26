@@ -18,7 +18,7 @@ reasoning that no capture has confirmed yet.
 
 ## Where it stands
 
-*Kept current. Last change: 2026-12-13.*
+*Kept current. Last change: 2026-12-26.*
 
 - **Done:** the tools are installed; the game's settings and logs are read (below). The reading
   helper and the automatic capture are built and live (the dashboard's switch on since 2026-12-11).
@@ -311,6 +311,29 @@ reasoning that no capture has confirmed yet.
     about 1.4 ms a frame and about 110 MB `[worked out above]`, about 7 % at 21 ms, under the 10 % a real
     gain needs and inside the city's own swing, so one session would hardly settle it; (3) CIG TSR for
     one New Babbage session, the only state with a 16.7 ms reading there, at the cost of DLSS's picture.
+
+- **Change 1 made, 2026-12-26, about 11:20 AM, by the owner: VSync off, and variable refresh (G-Sync) on.** `VSync` 0 is in
+  `attributes.xml` `[seen]`; G-Sync was switched on in the driver's panel `[told]`, and the driver reported it running as the
+  game's window came up at 11:27 AM `[seen]`. Two switches at once, so what follows is the pair's.
+  - **Why:** since 5.0 the one-second averages piled up at 60, 40 and 30 fps, which are this screen's 119.944 Hz divided by 2, 3
+    and 4: VSync held each frame to the next refresh `[inferred from the pile-up]`. The game has no cap of its own: single seconds
+    reached 120 fps `[seen]`.
+  - **Levski, on foot, the first session after** (923 s, 11:29 to 11:44 AM) against the 40 runs there since 5.0 (32,548 s)
+    `[seen]`:
+
+    | | Before | After |
+    | --- | --- | --- |
+    | Seconds within 0.6 fps of 60 / 40 / 30 | 11.1 % / 18.9 % / 2.7 % | 0.0 % / 3.9 % / 0.3 % |
+    | Average | 42.7 fps (34.8 to 54.6 by run) | 45.6 fps |
+    | One second in ten slower than | 31.0 fps | 36.6 fps |
+    | Reading | 75 % GPU, 25 % CPU | 5 % GPU, 95 % CPU |
+
+  - **Read:** the hold is gone. The average and the slow seconds are inside what single runs there already gave, so a gain in
+    frame rate is not shown: one run, one place `[seen]`. Levski on foot is limited by the processor, and VSync's wait had been
+    counted as GPU time `[inferred]`, so the "GPU-bound, capped 0 %" readings above, all taken with VSync on, are in doubt until
+    each place is read again. The dashboard's lock rule (80 % of a second's frames on the refresh grid) never saw this hold.
+  - **Next:** the same reading in a ship, at New Babbage and at the stations, from the sessions that come. Whether the picture
+    tears is the owner's to say.
 
 ## Rules for this work
 
