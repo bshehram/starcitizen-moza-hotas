@@ -332,8 +332,19 @@ reasoning that no capture has confirmed yet.
     frame rate is not shown: one run, one place `[seen]`. Levski on foot is limited by the processor, and VSync's wait had been
     counted as GPU time `[inferred]`, so the "GPU-bound, capped 0 %" readings above, all taken with VSync on, are in doubt until
     each place is read again. The dashboard's lock rule (80 % of a second's frames on the refresh grid) never saw this hold.
-  - **Next:** the same reading in a ship, at New Babbage and at the stations, from the sessions that come. Whether the picture
-    tears is the owner's to say.
+  - **The second session after (2026-12-26, 2:03 to 2:36 PM), both after-sessions pooled where they share a place** `[seen]`:
+
+    | | Before: average (by run) | After: average | Seconds above 62 fps, before / after |
+    | --- | --- | --- | --- |
+    | Levski, on foot | 42.7 fps (34.8 to 54.6, 40 runs) | 50.0 fps (45.6 and 62.1, 1,251 s) | 0.1 % / 16.1 % |
+    | Levski, in a seat | 36.5 fps (31.7 to 44.0, 36 runs) | 49.3 fps (140 s, 1 run) | 0.0 % / 2.9 % |
+    | Nyx I and its sites, in a seat | 38.3 fps (23.8 to 53.0, 21 runs) | 42.9 fps (583 s, 1 run) | 0.2 % / 8.1 % |
+    | Nyx I and its sites, on foot | 35.4 fps (18.4 to 53.4, 20 runs) | 39.3 fps (755 s, 1 run) | 0.1 % / 5.6 % |
+
+    Every group is up. At Levski this session beat every run before it, on foot and in a seat: a gain there is likely, on little
+    time so far. On Nyx I the figures are inside the earlier spread. The limit is mostly the processor now (51 to 88 % of the
+    time), but at Drury's Capital on foot the graphics card was (74 %).
+  - **Next:** New Babbage and the stations, from the sessions that come. Whether the picture tears is the owner's to say.
 
 ## Rules for this work
 
