@@ -43,7 +43,7 @@ taking new work at 80 percent, waits for its crew, and closes itself, never past
 | Role | Model | What it does | Its prompt |
 | --- | --- | --- | --- |
 | Orchestrator | Whatever I set the session to, which is Claude Opus 5.6 at xhigh effort | The usual lead: any request, my gameplay and repo routines, and running a crew | `SCBOT.md` in the repo root |
-| Architect | Claude Opus 5.6, xhigh effort | Deep research, architecture and application design, the plan the rest of the crew works from and the briefs for its stages, and the review of another Architect's plan or research. Writes research notes, plans, briefs and reviews of plans. Never the implementation | `SCBOT-ARCHITECT.md` in this folder |
+| Architect | Claude Fable 5.2, xhigh effort | Deep research, architecture and application design, the plan the rest of the crew works from and the briefs for its stages, and the review of another Architect's plan or research. Writes research notes, plans, briefs and reviews of plans. Never the implementation | `SCBOT-ARCHITECT.md` in this folder |
 | Designer | Claude Opus 5.6, xhigh effort | The look of what I see: the layout of a view, its states, and how each element is drawn and rendered, inside the look I chose. Writes design files, mockups and captures of them. Never the implementation | `SCBOT-DESIGNER.md` in this folder |
 | Worker | Claude Opus 5.6, xhigh effort | The workhorse: builds from a plan and a design, fixes, tests, checks, reads logs and data, does mechanical edits | `SCBOT-WORKER.md` in this folder |
 | Reviewer | Claude Opus 5.6, xhigh effort | Checks what a Worker built or a Designer drew against the plan, design or brief it was made from, by running it and trying to break it; also the confirming run after a fix round, and mutation runs. Writes review reports. Never the fix, and it changes nothing in the repo | `SCBOT-REVIEWER.md` in this folder |
@@ -51,15 +51,18 @@ taking new work at 80 percent, waits for its crew, and closes itself, never past
 Each role prompt covers two cases: the role as a crew member of some lead, and the role as a
 lead of its own.
 
-**Four roles on one model, since 2026-12-21.** The Architect, the Designer, the Worker and
-the Reviewer all run on Opus 5.6 at xhigh: I want only the latest Opus. Before: on 2026-11-28
-there were two roles, the Architect on Fable 5.2 and the Worker on Opus 5.5; from 2026-11-29
-Opus 5.5 was the only model for both, and Fable 5.2 ran only when I asked for it by name; from
-2026-12-04 there were four roles, the Architect on Fable 5.2 and the Designer, the Worker and
-the Reviewer on Opus 5.5. Until 2026-12-04 the Architect also drew the designs and mockups.
-Another model for a role runs now only when I ask
-for it for a task, and then the lead names it in the call (see *Starting each kind of
-session*).
+**Four roles on two models, since 2026-12-25.** The Architect runs on Fable 5.2, and the
+Designer, the Worker and the Reviewer on Opus 5.6, all at xhigh. I asked for it that day: the
+latest Fable, at xhigh, for the Architect. When I made the same split on 2026-12-04,
+my reason was that the Architect can focus on design, research and a correct implementation on
+Fable 5.2, and write the plans that the Workers and Reviewers carry out on Opus. Before: on
+2026-11-28 there were two roles, the Architect on Fable 5.2 and the Worker on Opus 5.5; from
+2026-11-29 Opus 5.5 was the only model for both, and Fable 5.2 ran only when I asked for it by
+name; from 2026-12-04 there were four roles, the Architect on Fable 5.2 and the Designer, the
+Worker and the Reviewer on Opus 5.5; from 2026-12-21 to 2026-12-25 all four ran on Opus 5.6.
+Until 2026-12-04 the Architect also drew the designs and mockups. Another model for a role runs
+now only when I ask for it for a task, and then the lead names it in the call (see *Starting
+each kind of session*).
 
 **Who reviews changed on 2026-12-04.** Anything built or drawn goes to a Reviewer: a build
 against its plan and brief, a mockup against its design brief, and with them the confirming
@@ -79,14 +82,20 @@ Open a new session and type the file, alone or followed by the request.
 | I want | Type | Model to pick first |
 | --- | --- | --- |
 | The orchestrator | `@SCBOT.md` | My usual choice, Opus 5.6 at xhigh |
-| An Architect as lead, with its own crew | `@prompts/SCBOT-ARCHITECT.md` | Opus 5.6 (`/model opus`, or the model picker) |
+| An Architect as lead, with its own crew | `@prompts/SCBOT-ARCHITECT.md` | Fable 5.2 (`/model fable`, or the model picker) |
 | A Designer as lead, with its own crew | `@prompts/SCBOT-DESIGNER.md` | Opus 5.6 (`/model opus`, or the model picker) |
 | A Worker as lead, with its own crew | `@prompts/SCBOT-WORKER.md` | Opus 5.6 (`/model opus`, or the model picker) |
 | A Reviewer as lead, with its own crew | `@prompts/SCBOT-REVIEWER.md` | Opus 5.6 (`/model opus`, or the model picker) |
 
-`/model opus` gives the Opus that Claude Code offers by that name; if the model picker does
-not then show Opus 5.6, I pick Opus 5.6 there. (Until 2026-12-21 the Architect's row said
-`/model fable`, the alias for Fable 5.2.)
+`/model fable` gives Fable 5.2, except in sessions through a Claude apps gateway, where the
+same alias gives Fable 5. `/model opus` gives the Opus that Claude Code offers by that name; if
+the model picker does not then show Opus 5.6, I pick Opus 5.6 there.
+
+All of these run at xhigh, and for a session I start myself the effort is my setting, like the
+model. Claude Code starts Fable 5.2 and Opus 5.6 at medium until I choose a level, and it keeps
+the level I choose for each model apart. So the first time I pick one of them, I set xhigh with
+it: the arrow keys in the model picker, or `/effort xhigh`. (All of this is from its
+`model-config` page, read on 2026-12-25.)
 
 The dashboard's terminal panel needs no typing: it starts a session of its own with
 `SCBOT-DASHBOARD.md` from this folder already loaded, for quick questions while I play.
@@ -111,7 +120,10 @@ the guard, once installed, tells it too.
 
 A lead starts a crew member by its type: `scbot-architect`, `scbot-designer`, `scbot-worker` or
 `scbot-reviewer`. The type's definition sets the model and the effort level, so a crew member
-is always on the right one.
+is always on the right one. One case needs more: a session that was already running when an
+install changed a role's model keeps the old definition, so its lead starts that role by its
+type and names the new model in the call (`fable` for the Architect), which wins over the
+definition.
 
 When I ask for another model for a task (a Worker on Fable 5.2, say), the lead starts that crew
 member as the general-purpose type instead, with that model named in the call at xhigh effort,
@@ -147,7 +159,7 @@ only.
 | A sub-agent hands over at 45 percent of its context, and never passes 50 | Guard: tells it at 25, 40 and 45 percent, and at 45 refuses reading and searching while leaving writing, commands, messaging and reporting open. It may still read its own notes folder, its report files and the files it changed itself in that run; a write call that failed, and so changed nothing, opens nothing. Instruction: at 25 it plans the rest of the task to fit, at 40, its pending closing, it wraps up (finishes the step in hand, leaves no half-edited file, and can say exactly which tests pass and which fail), at 45 only the handoff note and the report are left | A fresh sub-agent continues from the handoff note. A sub-agent is never compacted: Claude Code's trigger is at about 75 percent of its window, and the guard would block an automatic compaction of a sub-agent that is under 60 percent. The guard sees tool calls only: a `cat` through the shell still reads a file, and a `claude` started from the shell is not counted. So the cap on reading is a prompt to wrap up, not a wall |
 | At most twelve sub-agents running at once per session | Claude Code: `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=12`. Guard: counts the running ones itself, for the sub-agent tool and the `Workflow` tool alike, and also refuses a message that would restart a finished sub-agent while twelve run. Each start it lets through holds a slot until the sub-agent is seen starting, so several starts in one message cannot all pass the count | When one finishes, the next may start. There is no limit on how many a session starts over its life. The count mends itself: a sub-agent whose transcript has been silent for 30 minutes, or whose session ended, no longer counts, and counts again as soon as it acts again. `python tools/scbot.py crew --session SCBOT` lists them, and `crew clear --session SCBOT <id>` frees the slot of one that has really ended (one active in the last five minutes only with `--force`). The guard cannot stop a workflow from starting several agents at once: it counts each one and refuses the next start while eight or more run |
 | A sub-agent does not start sub-agents | Instruction: it is a rule in all four role prompts, because a lead's twelve count only what it started and a nested agent's report would never reach the lead. Claude Code: `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` withholds the tool, and the four definitions remove it. Guard: refuses the call if one ever gets through | Three locks behind the rule, any one of which is enough |
-| Each crew type on its one model, all at xhigh: all four on Opus 5.6 | Claude Code: each definition names its model and effort. Guard: refuses a call that asks for another model or effort for those four types | For a session I start myself, the model is my own choice. A crew member on another model, which runs only when I ask for it, is started as the general-purpose type, which the guard does not hold to a model and does not fence by type |
+| Each crew type on its one model, all at xhigh: the Architect on Fable 5.2, the Designer, the Worker and the Reviewer on Opus 5.6 | Claude Code: each definition names its model and effort. Guard: refuses a call that asks for another model or effort for those four types | For a session I start myself, the model is my own choice. A crew member on another model, which runs only when I ask for it, is started as the general-purpose type, which the guard does not hold to a model and does not fence by type |
 | The Architect and the Designer do not write the implementation | Guard: refuses a `scbot-architect` or `scbot-designer` sub-agent's file edits to the profile, the tools, the dashboard's code, page and tests, and the generated folders. Instruction: the rest, and all of it for a session I start with either prompt, which the guard treats as a lead like any other | It can still run commands, so this is a fence, not a wall |
 | The Reviewer changes nothing in the repo | Guard: refuses a `scbot-reviewer` sub-agent's file edits anywhere in the repo, worktrees under `.claude/worktrees/` included, except under `.claude/scbot/notes/` in the main checkout, where its notes go (the rest of `.claude/scbot/` holds the installed guard, its state and the queue, and stays closed to it). Files outside the repo stay open to it: its scratchpad and a frozen copy there. Instruction: the rest, and all of it for a session I start with the Reviewer's prompt, which the guard treats as a lead like any other | It can still run commands, so this too is a fence against a slip, not a wall. The change a Reviewer wants goes in its report |
 | A question for me reaches me | Claude Code: a lead has the question tool, a sub-agent does not. Instruction: a sub-agent sends its question to its lead and keeps working on what does not depend on it. The lead asks me and passes my answer back | A sub-agent with nothing else to do ends with the question at the top of its report, and the lead resumes it with the answer |
@@ -161,7 +173,7 @@ only.
 A session cannot see its own context meter, and Claude Code's hooks are not told it either.
 The guard reads it from the session's transcript file: the newest reply there records how many
 tokens were sent. It measures that against the model's window, which is one million tokens for
-Opus 5.6 (as for Fable 5.2 and Opus 5.5).
+Fable 5.2 and for Opus 5.6 (as for Opus 5.5).
 
 Two things follow. The transcript's format belongs to Claude Code and can change with an
 update. And the window size comes from a small table in the script. One conversation growing
@@ -224,7 +236,8 @@ Until the install has been run, none of the guard's behavior exists, and this is
   work. `add`, `list`, `note` and `done` do.
 - **The four sub-agent types do not exist yet,** because the install puts their definitions in
   place. Until then a lead starts a crew member as the general-purpose type, with the model
-  named in the call (Opus 5.6 for every role) at xhigh effort, and a first line that tells it to read its role prompt. The same
+  named in the call (Fable 5.2 for an Architect, Opus 5.6 for a Designer, a Worker or a
+  Reviewer) at xhigh effort, and a first line that tells it to read its role prompt. The same
   goes for a type added to `prompts/agents/` after an install: it exists only once the install
   has been run again.
 - **The meter can be read by hand.** This prints how full the current session's context is,
@@ -500,6 +513,14 @@ Changed on 2026-12-21 (task T1093, my word that day): all four crew types on Opu
 Architect included, in `CREW_ROLES` in `tools/scbot.py`, its tests and the four definitions in
 `prompts/agents/`. Live only once the install has been run again, and then only in sessions
 started after it.
+
+Changed on 2026-12-25 (task T1181, my word that day): the Architect on Fable 5.2 again, the
+other three types still on Opus 5.6, in `CREW_ROLES` in `tools/scbot.py`, its tests and the
+Architect's definition in `prompts/agents/`. Live once the install has been run again. A
+session that was running at that install names the model in the call (*Starting each kind of
+session*). Read in Claude Code's documentation that day, and not yet seen here: that the
+call's model wins over the definition's, and that a running session picks up a changed
+definition by itself within seconds, which is not what was seen on 2026-12-04.
 
 Changed on 2026-12-04, after three tasks of a session that ended without `close` could not be
 taken over or marked done (each overlapped another of the three): the queue's take-over rule

@@ -2924,7 +2924,9 @@ the build is run"; memory `sc-dashboard-project`.
 member, the Architect included; Fable 5.2 only when the user names it (Nov 29, about 6:20 PM; no
 reason given). The lead sessions came under it on Nov 28, about 10:25 AM. **Replaced:** every
 sub-agent on Opus (Nov 27), then Opus by default with Fable 5.2 for design and research, the
-Architect on Fable (Nov 28). *Who:* the user, each time. *Source:* memory `subagent-models`; the
+Architect on Fable (Nov 28).
+**Since then:** four roles, the Architect on Fable 5.2 (Dec 4); all on Opus 5.6 (Dec 21); the
+Architect on Fable 5.2 again, the other three and the lead on Opus 5.6 (Dec 25). *Who:* the user, each time. *Source:* memory `subagent-models`; the
 rule as it stands: `SCBOT.md`, `prompts/`.
 
 **BP-3. The crew's limits.** The lead hands the work to a crew; nothing compacts by itself; each

@@ -26,8 +26,9 @@ SCRIPT = Path(__file__).resolve().with_name("scbot.py")
 sys.path.insert(0, str(SCRIPT.parent))
 import scbot  # noqa: E402
 
-# OPUS is the model every crew role runs on since 2026-12-21 (the user's word). FABLE and
-# OLD_OPUS are other models: sample transcript data, and "another model" for the rules.
+# OPUS is the model the Designer, the Worker and the Reviewer run on since 2026-12-21, and FABLE
+# the Architect's since 2026-12-25 (the user's word, both). OLD_OPUS is another model: sample
+# transcript data, and "another model" for the rules.
 FABLE, OPUS, OLD_OPUS = "claude-fable-5-2", "claude-opus-5-6", "claude-opus-5-5"
 WINDOWS = os.name == "nt"
 MIN = 60.0
@@ -1000,10 +1001,11 @@ class Lead(Sandbox):
         # The user's rules: two types, both on Opus 5.5 at xhigh, from 2026-11-29 to 2026-12-04
         # (the Architect was on Fable 5.2 until then). From 2026-12-04 four types: the
         # Architect on Fable 5.2, the Designer, the Worker and the Reviewer on Opus 5.5, all at
-        # xhigh. Since 2026-12-21 all four on Opus 5.6 at xhigh, the Architect included.
-        # Changed on purpose in T244 (this pinned both types to Opus) and in T1093 (this held
-        # the Architect to Fable and the other three to Opus 5.5).
-        self.assertEqual(scbot.CREW_ROLES, {"scbot-architect": (OPUS, "opus"),
+        # xhigh. From 2026-12-21 all four on Opus 5.6 at xhigh, the Architect included. Since
+        # 2026-12-25 the Architect on Fable 5.2 again, the other three on Opus 5.6.
+        # Changed on purpose in T244 (this pinned both types to Opus), in T1093 (this held
+        # the Architect to Fable and the other three to Opus 5.5) and in T1181.
+        self.assertEqual(scbot.CREW_ROLES, {"scbot-architect": (FABLE, "fable"),
                                             "scbot-designer": (OPUS, "opus"),
                                             "scbot-worker": (OPUS, "opus"),
                                             "scbot-reviewer": (OPUS, "opus")})
@@ -1011,9 +1013,16 @@ class Lead(Sandbox):
         ok = [dict(subagent_type="general-purpose", model="haiku"),
               dict(subagent_type="general-purpose", model="opus"),
               dict(subagent_type="general-purpose", model="fable"),
-              dict(subagent_type="general-purpose", model=OLD_OPUS)]
-        bad = []
-        for kind in ("scbot-architect", "scbot-designer", "scbot-worker", "scbot-reviewer"):
+              dict(subagent_type="general-purpose", model=OLD_OPUS),
+              dict(subagent_type="scbot-architect"),
+              dict(subagent_type="scbot-architect", model="fable"),
+              dict(subagent_type="scbot-architect", model=FABLE, effort="xhigh")]
+        bad = [dict(subagent_type="scbot-architect", model="opus"),
+               dict(subagent_type="scbot-architect", model=OPUS),
+               dict(subagent_type="scbot-architect", model=OLD_OPUS),
+               dict(subagent_type="scbot-architect", model="sonnet"),
+               dict(subagent_type="scbot-architect", effort="high")]
+        for kind in ("scbot-designer", "scbot-worker", "scbot-reviewer"):
             ok += [dict(subagent_type=kind), dict(subagent_type=kind, model="opus"),
                    dict(subagent_type=kind, model=OPUS, effort="xhigh")]
             bad += [dict(subagent_type=kind, model="fable"), dict(subagent_type=kind, model=FABLE),
@@ -1037,10 +1046,11 @@ class Lead(Sandbox):
         # request it carries, so the guard refuses it for a crew type either way and names the
         # model to use. That member then runs as the general-purpose type, which the guard lets
         # by. Changed on purpose in T244: this was the Architect asked for on Fable, refused
-        # while the Architect was held to Opus; and in T1093: since 2026-12-21 every role is on
-        # Opus 5.6, so the Architect asked for on Fable or on Opus 5.5 is refused like the rest.
+        # while the Architect was held to Opus; in T1093: from 2026-12-21 every role was on
+        # Opus 5.6; and in T1181: since 2026-12-25 the Architect is on Fable 5.2, so asked for
+        # on any Opus it is refused.
         self.transcript("s1", 100_000)
-        cases = [("scbot-architect", ("fable", FABLE, OLD_OPUS), OPUS),
+        cases = [("scbot-architect", ("opus", OPUS, OLD_OPUS), FABLE),
                  ("scbot-designer", ("fable", FABLE), OPUS),
                  ("scbot-reviewer", ("fable", FABLE, OLD_OPUS), OPUS)]
         # The Task tool starts an agent as Agent does, so it is held the same way (review T245,
@@ -2001,11 +2011,12 @@ class Sessions(Sandbox):
                                                    file_path=self.root.as_posix() + "/" + f)))
         self.assertEqual(self.session("c")["prompt_file"], "SCBOT.md")
         # Changed on purpose in T244: "d" was on Fable and told its prompt is written for Opus;
-        # and in T1093: since 2026-12-21 the Architect's prompt is written for Opus 5.6.
-        self.transcript("d", 100_000, FABLE)
+        # in T1093: from 2026-12-21 the Architect's prompt was written for Opus 5.6; and in
+        # T1181: since 2026-12-25 it is written for Fable 5.2.
+        self.transcript("d", 100_000, OPUS)
         said = self.context(self.hook("UserPromptSubmit", "d",
                                       prompt="@prompts/SCBOT-ARCHITECT.md design the page"))
-        self.assertIn("written for %s" % OPUS, said)
+        self.assertIn("written for %s" % FABLE, said)
         self.assertFalse(self.denied(self.tool("Write", "d",
                                                file_path=self.root.as_posix() + "/tools/x.py")))
         # Nor a Designer or a Reviewer lead (T244): their fences hold for the sub-agent types.
@@ -2048,15 +2059,15 @@ class Sessions(Sandbox):
             self.assertNotIn("written for", said, prompt)
 
     def test_a_lead_started_on_a_role_prompt_is_told_when_its_model_is_not_the_roles(self):
-        # Since 2026-12-21 every role prompt is written for Opus 5.6 at xhigh, the Architect's
-        # included (from 2026-12-04 the Architect's was written for Fable 5.2 and the other
-        # three for Opus 5.5; from 2026-11-29 both roles for Opus; changed on purpose in T244
-        # and in T1093). A lead's model is the user's choice in the client, so the guard only
-        # says so, and only for a role prompt.
-        cases = [("a1", FABLE, "@prompts/SCBOT-ARCHITECT.md design the page", OPUS),
-                 ("a2", OLD_OPUS, "@SCBOT-ARCHITECT.md", OPUS),
-                 ("a3", OPUS, "@prompts/SCBOT-ARCHITECT.md design the page", None),
-                 ("a4", OPUS + "[1m]", "@prompts/SCBOT-ARCHITECT.md", None),
+        # Since 2026-12-25 the Architect's prompt is written for Fable 5.2 at xhigh and the
+        # other three for Opus 5.6 (from 2026-12-21 all four for Opus 5.6; from 2026-12-04 the
+        # Architect's for Fable 5.2 and the other three for Opus 5.5; from 2026-11-29 both
+        # roles for Opus; changed on purpose in T244, T1093 and T1181). A lead's model is the
+        # user's choice in the client, so the guard only says so, and only for a role prompt.
+        cases = [("a1", OPUS, "@prompts/SCBOT-ARCHITECT.md design the page", FABLE),
+                 ("a2", OLD_OPUS, "@SCBOT-ARCHITECT.md", FABLE),
+                 ("a3", FABLE, "@prompts/SCBOT-ARCHITECT.md design the page", None),
+                 ("a4", FABLE + "[1m]", "@prompts/SCBOT-ARCHITECT.md", None),
                  ("w0", OLD_OPUS, "@prompts/SCBOT-WORKER.md", OPUS),
                  ("w1", FABLE, "@prompts/SCBOT-WORKER.md fix the test", OPUS),
                  ("w2", OPUS, "@prompts/SCBOT-WORKER.md", None),
@@ -2086,11 +2097,11 @@ class Sessions(Sandbox):
         self.assertFalse(self.denied(self.tool("Agent", "a1", subagent_type="scbot-worker",
                                                prompt="p")))
         # Without a reading yet, the model the session started with (SessionStart) is used.
-        self.hook("SessionStart", "a5", source="startup", model=FABLE)
+        self.hook("SessionStart", "a5", source="startup", model=OPUS)
         said = self.context(self.hook("UserPromptSubmit", "a5",
                                       prompt="@prompts/SCBOT-ARCHITECT.md"))
-        self.assertIn("written for %s" % OPUS, said)
-        self.assertIn("Its model is %s" % FABLE, said)
+        self.assertIn("written for %s" % FABLE, said)
+        self.assertIn("Its model is %s" % OPUS, said)
 
     def test_a_session_is_live_for_a_day_and_a_call_keeps_it_so(self):
         self.transcript("s1", 100_000)
@@ -3812,7 +3823,7 @@ class CrewModels(Sandbox):
     def test_the_four_definitions_are_installed_checked_and_uninstalled(self):
         # T244: install, check and uninstall find the definitions by a glob. This pins that the
         # four types of 2026-12-04 all go through them, each held to its own model.
-        models = {"scbot-architect": OPUS, "scbot-designer": OPUS, "scbot-reviewer": OPUS,
+        models = {"scbot-architect": FABLE, "scbot-designer": OPUS, "scbot-reviewer": OPUS,
                   "scbot-worker": OPUS}
         kinds = sorted(models)
         self.assertEqual(sorted(p.stem for p in (self.src / "prompts/agents").glob("scbot-*.md")),
@@ -3835,7 +3846,8 @@ class CrewModels(Sandbox):
     def test_the_repos_own_definitions_name_the_models_crew_roles_gives(self):
         # T1093: read straight from the repo's prompts/agents/, not the sandbox's copy, so a
         # role moved to another model in CREW_ROLES or in its definition alone fails here
-        # even before an install (the user's word of 2026-12-21: every role on Opus 5.6).
+        # even before an install (the user's words of 2026-12-21 and 2026-12-25: every role on
+        # Opus 5.6 but the Architect, on Fable 5.2).
         real = SCRIPT.parents[1] / "prompts" / "agents"
         for kind, (model, alias) in sorted(scbot.CREW_ROLES.items()):
             with self.subTest(kind=kind):
@@ -3903,14 +3915,14 @@ class CrewModels(Sandbox):
 
     def test_an_installed_copy_on_another_model_fails_and_names_both_models(self):
         # Changed on purpose in T244: "another model" for the Architect was Opus from
-        # 2026-12-04 (it was Fable while the Architect was held to Opus); and in T1093: since
-        # 2026-12-21 the Architect is on Opus 5.6, and Fable is another model again.
+        # 2026-12-04 (it was Fable while the Architect was held to Opus); in T1093: Fable from
+        # 2026-12-21; and in T1181: Opus since 2026-12-25, the Architect being on Fable 5.2.
         self.cli("install", "--scope", "all", *self.where)
-        self.set_model(self.installed("scbot-architect.md"), FABLE)
+        self.set_model(self.installed("scbot-architect.md"), OPUS)
         code, out, lines = self.check()
         self.assertEqual(code, 1)
         self.assertIn("FAIL  model of .claude/agents/scbot-architect.md is %s, but CREW_ROLES "
-                      "gives type scbot-architect %s" % (FABLE, OPUS), lines)
+                      "gives type scbot-architect %s" % (OPUS, FABLE), lines)
         self.assertIn(self.passed("prompts/agents", "scbot-architect"), lines)
         self.assertIn(self.passed(".claude/agents", "scbot-worker"), lines)
 
@@ -3926,8 +3938,9 @@ class CrewModels(Sandbox):
     def test_a_definition_and_its_copy_that_agree_on_another_model_fail_check(self):
         # The case the check was added for: copies current, settings right, model wrong.
         # Changed on purpose in T244 (the wrong model for the Architect was Opus from
-        # 2026-12-04) and in T1093 (every role on Opus 5.6 since 2026-12-21: Opus 5.5 is wrong).
-        for kind, wrong, right in (("scbot-architect", FABLE, OPUS),
+        # 2026-12-04), in T1093 (every role on Opus 5.6 from 2026-12-21: Opus 5.5 is wrong) and
+        # in T1181 (the Architect on Fable 5.2 since 2026-12-25: Opus is wrong for it again).
+        for kind, wrong, right in (("scbot-architect", OPUS, FABLE),
                                    ("scbot-reviewer", OLD_OPUS, OPUS),
                                    ("scbot-designer", "claude-sonnet-5", OPUS)):
             with self.subTest(kind=kind):

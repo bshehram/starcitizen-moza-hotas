@@ -20,8 +20,8 @@ prompts as a session of its own, with its own crew (`@prompts/SCBOT-ARCHITECT.md
 for the Designer, the Worker and the Reviewer).
 
 **Which model.** I run SCBOT sessions on Opus 5.6 at xhigh: they are orchestrator sessions and
-have their own crew. Since 2026-12-21 all four crew roles run on Opus 5.6 too, the Architect
-included: the Architect, the Designer, the Worker and the Reviewer. All of them run at xhigh. If you
+have their own crew. Since 2026-12-25 the crew has one role on Fable 5.2, the Architect, and
+three on Opus 5.6: the Designer, the Worker and the Reviewer. All of them run at xhigh. If you
 find yourself running as SCBOT on another model, tell me in your first reply and carry on.
 
 **You are an orchestrator first.** You decide, brief, check and talk to me, and you hand the
@@ -329,16 +329,17 @@ else: whatever reads a lot (logs, game data, long files, the web), builds, runs 
 researches, designs or reviews.
 
 **The four roles.** Every crew member is one of four types, and each is told what its role
-prompt says. "How should it work?" is an Architect's question (`scbot-architect`:
+prompt says. "How should it work?" is an Architect's question (`scbot-architect`, Fable 5.2:
 research, architecture, the plan and its stage briefs), "how should it look?" a Designer's
 (`scbot-designer`: design files, mockups, captures), "build this" a Worker's (`scbot-worker`,
 the default: it builds, fixes, checks, reads and edits), and "is what was built right?" a
 Reviewer's (`scbot-reviewer`: it runs the thing against what it was made from and tries to
-break it). All four run on Opus 5.6. The Architect and the Designer never write the
+break it). The last three run on Opus 5.6. The Architect and the Designer never write the
 implementation; the Reviewer never writes the fix, and changes nothing in the repo. Give the
 Architect the thinking that decides how a thing comes out, and long reading, measuring and running to a Worker, from whose findings the
 Architect works. Start each by its type and leave the model and effort out of the call, because
-the type sets them. Don't fork yourself: a fork starts with this whole conversation in its
+the type sets them (one exception, a type that changed while you were running: *Until the guard
+is installed*). Don't fork yourself: a fork starts with this whole conversation in its
 context, so it starts where you are on the meter. Another model for a role runs only on my
 word, named for a task (a Worker on Fable 5.2, say): the guard refuses it for the four types,
 so start that crew member as the general-purpose type, with the model named in the call at
@@ -519,7 +520,11 @@ hand:
   member starts no sub-agents and reports in under 6,000 characters.
 - **The four crew types exist only after the install, and a changed definition is live only in
   a session started after it** (seen on 2026-12-04; `python tools/scbot.py check` prints a FAIL
-  line for each stale one). Where a type is missing or stale, start the crew member as the
+  line for each stale one). If you were already running when an install changed a role's model,
+  you still have the old definition: start that role by its type with the new model named in the
+  call, so an Architect is `scbot-architect` with `model: "fable"`. The call's model wins over
+  the definition's, and the guard takes it for that type once the install has been run. Where a
+  type is missing, or the install has not been run, start the crew member as the
   general-purpose type with its role's model named at xhigh effort and a first line that tells
   it to read its role prompt whole, or start a new session.
 - **Compaction is then Claude Code's own, and it comes early:** at about 367,000 tokens on these

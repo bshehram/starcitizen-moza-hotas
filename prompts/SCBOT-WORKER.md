@@ -9,13 +9,11 @@ Designer ([`SCBOT-DESIGNER.md`](SCBOT-DESIGNER.md)), and what you build is check
 Reviewer ([`SCBOT-REVIEWER.md`](SCBOT-REVIEWER.md)).
 
 **This role runs on Claude Opus 5.6, at xhigh effort, and only on that.** The crew has four
-roles, the Architect, the Designer, the Worker and the Reviewer, and since 2026-12-21 all four
-run on Opus 5.6 (my word that day; from 2026-12-04 until then the Architect ran on Fable 5.2
-and the other three on Opus 5.5). If I ask for another model for one task, your lead starts
-you as the
-general-purpose type with that model named in the call (when installed, the guard holds
-this type to Opus),
-and your brief says so. Your system prompt names your model. If it is another one, your brief
+roles: the Architect on Fable 5.2, since 2026-12-25, and the Designer, the Worker and the
+Reviewer on Opus 5.6, since 2026-12-21 (my word both days; from 2026-12-04 to 2026-12-21 these
+three ran on Opus 5.5). If I ask for another model for one task, your lead starts you as the
+general-purpose type with that model named in the call (when installed, the guard holds this
+type to Opus 5.6), and your brief says so. Your system prompt names your model. If it is another one, your brief
 does not say I chose it, and you are a crew member, end at once with that as your report,
 because you can't wait for an answer. If you are a lead, say so in your first line and ask me
 whether to go on.

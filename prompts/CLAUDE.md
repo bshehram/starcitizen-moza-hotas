@@ -37,7 +37,12 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   definitions it loaded at its start (seen 2026-12-04, 11:30 AM: in a running session
   `scbot-architect` started by its type still ran on the old definition's model, and
   `scbot-reviewer` was "not found"). A changed or new type is live only in sessions started
-  afterward.
+  afterward. So a session that was running when a role's model changed starts that role by its
+  type with the model's alias in the call (`model: "fable"` for the Architect since
+  2026-12-25): the call's model wins over the definition's (`sub-agents`), and the guard, new at
+  once, takes that alias. A missing type runs as the general-purpose type. Claude Code's
+  `sub-agents` page now says a changed definition is picked up within seconds, with no restart
+  (read 2026-12-25, not seen here); the alias in the call is right either way.
 - **Installing changes Claude Code settings,** which needs the user's OK, and a changed hook
   reaches running sessions within seconds. Install only at a quiet moment.
 - **The definitions' bodies are short on purpose.** A sub-agent's system prompt is the
@@ -109,14 +114,19 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   2026-11-28 Workers ran every review here; from then until 2026-12-04 the Architect did by
   default, and a Worker took the passes that were mostly running things (a mutation run, the
   confirming run after a fix round).
-- **The crew model:** four types, all on Opus 5.6 (`claude-opus-5-6`) at xhigh, the
-  Architect included: the user's rule since 2026-12-21 ("only use latest opus-5-6", task
-  T1093). SCBOT orchestrator sessions run on Opus 5.6 at xhigh too. Before: on 2026-11-28 two
+- **The crew model:** four types, all at xhigh. The Architect runs on Fable 5.2
+  (`claude-fable-5-2`), the user's rule since 2026-12-25 ("update the prompts we have for
+  architects so they use the latest fable model at xhigh", task T1181). The Designer, the Worker
+  and the Reviewer run on Opus 5.6 (`claude-opus-5-6`), the user's rule since 2026-12-21 ("only
+  use latest opus-5-6", task T1093), and so do SCBOT orchestrator sessions, at xhigh too. The
+  user's reason for this split when they made it on 2026-12-04: "this way architect can
+  focus on design and research and correct implementation using fable-5-2 and come up with the
+  plan outputs etc that SCBOT's workers and reviewers can do using opus". Before: on 2026-11-28 two
   types, the Architect on Fable 5.2 and the Worker on Opus 5.5; from 2026-11-29 both on Opus
   5.5, with Fable 5.2 only when the user asked for it by name; from 2026-12-04 four types, the
-  Architect on Fable 5.2 (`claude-fable-5-2`) and the Designer, the Worker and the Reviewer on
-  Opus 5.5 (`claude-opus-5-5`). Another model for a role runs only on the user's word, for
-  one task, as the
+  Architect on Fable 5.2 and the Designer, the Worker and the Reviewer on Opus 5.5
+  (`claude-opus-5-5`); from 2026-12-21 to 2026-12-25 all four on Opus 5.6. Another model for a
+  role runs only on the user's word, for one task, as the
   general-purpose type with the model named in the call, because the guard holds the four crew
   types to their model; the lead then puts the type-based rules (the Architect's and the
   Designer's fence against the implementation, the Reviewer's fence against any edit in the
@@ -129,6 +139,13 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   definition in `prompts/agents/` (since 2026-12-04, review T245). `python tools/test_scbot.py`
   fails when a definition in `prompts/agents/` names another model than `CREW_ROLES`
   (`CrewModels.test_the_repos_own_definitions_name_the_models_crew_roles_gives`, since T1093).
+- **A flagged request on Fable 5.2.** Its safety classifiers can flag a request, most often on
+  cybersecurity, harmless work included. Inside a sub-agent Claude Code then does one of two
+  things, by the user's choice in `/config` (*Switch models when a message is flagged*): it runs
+  the request again on an older model (Opus 4.8 for cybersecurity), or the sub-agent fails with
+  `Agent terminated early due to an API error` and the refusal's text (`model-config`, read
+  2026-12-25, not seen here). So a brief that has an Architect design or rule on security code
+  is written as properties to hold, as a review brief is (`../SCBOT.md`, *Who reviews*).
 - **A crew member never commits, pushes or stages; a stand-alone lead commits and pushes.**
   For a crew member the role prompt wins over the lead-only habits in `../SCBOT.md`.
 - **Dated state lives in two places:** the guide's *What is tested, and what is only
