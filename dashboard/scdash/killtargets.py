@@ -14,7 +14,11 @@ ship, and nothing on any screen said so [told]. The log had it. A target is a *s
 The one that was never made had neither, through two arrivals. So two answers, each gone the moment the step comes:
 
 - `soft`: a computer named the target SOFT_S ago and no step was made;
-- `firm`: the user reached its site FIRM_S ago and there is no step.
+- `firm`: it named it NEVER_S ago, or the user reached its site FIRM_S ago, and there is no step.
+
+NEVER_S came on Dec 26, 2026: the evening before, a Chase Down's target was not made, the soft word stood from 15 s on, and the user flew
+there twice and looked for 20 minutes [seen]. Of nine targets a computer named, seven were made, six within 1.5 s and one, in a ship,
+after 34 s; the other two never, in 35 and 41 minutes [seen: Dec 22 to 25]. So a minute of silence is the answer, before the flight.
 
 **What the log cannot settle has no answer:** a step that was made and is not shown (never seen; the target is there); "Go to ..." in
 a job whose record says a computer must find the target, for that may be the computer's own site; a target named in a log
@@ -26,6 +30,7 @@ before this one (a job kept through a crash), for its step may have been made th
 import re
 
 SOFT_S = 15.0        # after a computer named it: the steps came in 0.6 to 1.5 s [seen: 5 of 5, Dec 22 and 23, 2026]
+NEVER_S = 60.0       # ... and with none by now it was never made: the latest one came after 34 s [seen: 7 made, 2 never, Dec 22 to 25, 2026]
 FIRM_S = 10.0        # after its site was reached: they came in 0 to 0.7 s [seen: 13 of 13, the same days]
 PHASE_S = 1.0        # a place named this soon after a new phase was named by the computer: 0.01 s at most [seen: 5 of 5]
 KEPT_S = 5.0         # a job announced this soon after the user came into the world was taken before: 0.5 s [seen: 2 of 2, Dec 9 and 10,
@@ -129,7 +134,7 @@ class Targets:
         for r in self.rows:
             if r.at is not None and t < r.at + FIRM_S:
                 r.at = None
-            if r.asked is not None and t < r.asked + SOFT_S:
+            if r.asked is not None and t < r.asked + NEVER_S:
                 r.asked = None
 
     def _goes_to_target(self, text):
@@ -174,11 +179,14 @@ class Targets:
                 if spare <= sum(1 for o in waiting if o.at is None):
                     return "firm", r.name
             elif r.asked is not None and now >= r.asked + SOFT_S and not spare:
+                if now >= r.asked + NEVER_S:
+                    return "firm", r.name
                 soft = "soft", r.name
         return soft
 
     def due(self, now):
         """When `missing` may next answer something else with no new line in the log, or None."""
         ends = [x for r in self.rows if r.step is None and r.here
-                for x in (r.at is not None and r.at + FIRM_S, r.asked is not None and r.asked + SOFT_S) if x and x > now]
+                for x in (r.at is not None and r.at + FIRM_S, r.asked is not None and r.asked + SOFT_S,
+                          r.asked is not None and r.asked + NEVER_S) if x and x > now]
         return min(ends, default=None)

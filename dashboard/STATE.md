@@ -651,7 +651,7 @@ an objective with "Computer" in it is done, then the next. With no row for the j
 
 `missing` (T1138): null, or `{"level", "say", "do"}` for a kill target the server did not make, by the job's own lines in the log
 (`scdash/killtargets.py`, fed by the state as `c["_kill"]`, never output): `level` "soft", a computer named the target `SOFT_S` (15 s) ago and its
-kill step was not made; "firm", the user reached its site `FIRM_S` (10 s) ago and there is none. `say` and `do` are the words. With "firm" `take` is
+kill step was not made; "firm", it named it `NEVER_S` (60 s) ago, so before the flight, or the user reached its site `FIRM_S` (10 s) ago, and there is none. `say` and `do` are the words. With "firm" `take` is
 "leave", `why` and `rule` null, `plan` `[]` and the first site's `note` null, whatever the table says. Null again the moment the step comes, when the job ends,
 and wherever the log does not settle it. The end of a wait moves `next_change_ms`, so the word comes with no new line; while the log is not
 read to the end (`hints["caught_up"]`) or the game does not run, a wait is judged at the last line's time and moves nothing.

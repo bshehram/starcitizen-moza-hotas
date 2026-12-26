@@ -113,7 +113,8 @@ SCENES = {
     "j-hall-best": (lambda: at_hall(Log(), "location_ht_a_logistics_m_hubremote_001 (Covalex Complex U3QN17)"), 200, "now"),
     "j-hall-dark": (lambda: at_hall(Log(), "location_ht_a_logistics_xl_hub_002_core (Covalex Main Site J6IT41)"), 200, "now"),
     "j-hall-contracts": (lambda: at_hall(Log()), 200, "contracts"),
-    "m-soft": (lost, 200, "combat"),
+    "m-soft": (lost, 90, "combat"),
+    "m-silent": (lost, 200, "combat"),                                # a minute after the computer: firm, and nobody flew there
     "m-firm": (lambda: lost(True), 200, "combat"),
     "m-other": (lambda: lost(True).job(120, 1, CRASH, "Crash the Party", GLORY), 200, "combat"),
     "long": (lambda: Log().job(20, 1, CLEAR, "Clear the Board", "moraine-survey-site-of-fortitude-viii").job(60, 0, CRASH, "Crash the Party", LIVESEY, "liberated-construction-site-jeremiah"), 200, "combat"),
@@ -400,8 +401,16 @@ class ATargetNeverMade(_Guild):
         self.assertEqual((p["rule"], p["plan"], p["note"], got["over"]), (None, [], None, False), "nothing of how to work it")
         self.sound(got)
 
+    def test_drop_the_job_before_the_flight(self):
+        """Dec 25: two flights to a site whose target the computer named and the server never made."""
+        got = self.scene("m-silent")
+        p = got["panel"]
+        self.assertEqual((p["words"], p["first"], p["name"], p["big"]), ([self.FIRM], "gj__word", "Shiner's Depot", LEAVE))
+        self.assertEqual((p["rule"], p["plan"], p["note"], got["over"]), (None, [], None, False))
+        self.sound(got)
+
     def test_in_a_jump(self):
-        for scene, words in (("m-soft", self.SOFT), ("m-firm", self.FIRM)):
+        for scene, words in (("m-soft", self.SOFT), ("m-silent", self.FIRM), ("m-firm", self.FIRM)):
             got = self.put(dict(self.make(scene), view="travel", model=copy.deepcopy(self.cases["travel"][1])), seat=True)
             self.assertEqual((got["panel"]["words"], got["panel"]["first"], got["panel"]["cap"]), ([words], "gj__word", "Clear the Board"))
             self.sound(got)

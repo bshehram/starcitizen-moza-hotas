@@ -99,8 +99,9 @@ def accepted(contract=STOP, *places):
 
 class TheRealLogs(unittest.TestCase):
     def test_the_target_that_was_never_made(self):
-        """Dec 23: named at 7:38:11.77 PM, reached at 7:55:09.88, killed there, and again at 8:02:35; never a step."""
-        self.assertEqual(replay("never_made.log"), [(G.utc("24T03:38:26.780"), SOFT), (G.utc("24T03:55:19.880"), FIRM)])
+        """Dec 23: named at 7:38:11.77 PM, reached at 7:55:09.88, killed there, and again at 8:02:35; never a step. A minute after the
+        computer the page says so: 16 minutes before he got there."""
+        self.assertEqual(replay("never_made.log"), [(G.utc("24T03:38:26.780"), SOFT), (G.utc("24T03:39:11.780"), FIRM)])
 
     def test_the_target_that_was_there(self):
         """The first half of the same job, 7:02 to 7:34 PM: named, made 1.5 s later, reached, dead. No word at any line, nor between them."""
@@ -134,7 +135,21 @@ class NamedByAComputer(unittest.TestCase):
         self.assertAlmostEqual(due, 100.01 + killtargets.SOFT_S, delta=.02)
         self.assertIsNone(log.word(due - .01))
         self.assertEqual(log.word(due), SOFT)
-        self.assertEqual(log.word(due + 3000), SOFT)
+        log.push(due + 19, "k1", MADE, 1)                                         # 34 s after the computer, a target in a ship [seen: Dec 24]
+        self.assertIsNone(log.word(due + 19.1))
+        self.assertIsNone(log.word(due + 3000))
+
+    def test_a_minute_of_silence_is_the_firm_word_before_the_flight(self):
+        """Dec 25: named at 5:37:03 PM, no step in 41 minutes. It comes by the clock alone, at no site, and goes if the step comes after all."""
+        log = chain()
+        log.named(100)
+        due = log.next(100.01 + killtargets.SOFT_S + 1)
+        self.assertAlmostEqual(due, 100.01 + killtargets.NEVER_S, delta=.02)
+        self.assertEqual(log.word(due - .01), SOFT)
+        self.assertEqual(log.word(due), FIRM)
+        self.assertEqual(log.word(due + 3000), FIRM)
+        job = build(log.state, log.state.session["start"] + due)["guild"]["jobs"][0]
+        self.assertEqual((job["take"], job["plan"], job["missing"]["do"]), ("leave", [], "Drop this job. Dropping costs nothing."))
         log.push(due + 3600, "k1", MADE, 1)
         self.assertIsNone(log.word(due + 3601))
 
