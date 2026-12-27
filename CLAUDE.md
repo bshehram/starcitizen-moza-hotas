@@ -1518,10 +1518,10 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 
 ## 11. Fleet - what each ship uses
 
-The profile is tuned for this fleet. Current lineup **2026-12-26** (eight ships): the six of
-2026-12-13, and the **Aegis Avenger Titan** and the **Crusader Intrepid**, both pledged with store credit that day to try as
-the small ship with a bed and a LAMP for the guild jobs on Nyx I; either or both may be melted again (the user's word). The Titan
-was the user's first ship and was in the fleet until 2026-11-22. The **Origin 135c** of 2026-12-22 is melted (the user's word of 2026-12-26; the day was not said): its
+The profile is tuned for this fleet. Current lineup **2026-12-27** (six ships): the six of
+2026-12-13 again. The **Aegis Avenger Titan** and the **Crusader Intrepid**, both pledged with store credit on 2026-12-26 to try as
+the small ship with a bed and a LAMP for the guild jobs on Nyx I, are melted (the user's word of 2026-12-27); both are in the list
+of ships that left, at the end of §11.1. The Titan was the user's first ship and was in the fleet before, until 2026-11-22. The **Origin 135c** of 2026-12-22 is melted (the user's word of 2026-12-26; the day was not said): its
 LAMP gave no picture, and otherwise they were fine with it. The **Mirai Pulse**, a one-seat gravlev bike pledged with store credit on 2026-12-24 as the ride to the guild
 sites on Nyx I, was tried that day, not liked, and melted by 2026-12-26 (the user's word); both are in the list of ships that
 left, at the end of §11.1. The lineup of **2026-12-22** (seven ships): the six of 2026-12-13
@@ -1570,8 +1570,6 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **Drake Golem OX** | Light cargo runs. | Golem airframe with a cargo grid, a deployable turret and a *salvage* controller instead of the mining arm **[game]**; the turret carries a tractor beam **[ref]**. **VTOL**. |
 | **Anvil C8R Pisces Rescue** | Medical and courier - the fleet's flying med bed. | Single seat. **T3** med bed, 2x S1 gimballed guns, 2x S1 missile racks, 1x S1 shield (*Bubble*), no VTOL thrusters, no cargo grid (~0.8 SCU internal storage), quantum drive **[ref]**. |
 | **RSI Salvation** | Salvage. Back in the fleet since 2026-12-13 (bought in game). | Single seat. Two salvage arms plus a disintegration field, 2x S1 guns, 2x S1 shields, no missile racks, no VTOL **[game]**. Two Abrade scraper modules since 2026-12-13 (bought **[seen]**, fitted by the user's word). |
-| **Aegis Avenger Titan** | On trial for the guild jobs on Nyx I: small, with a bed to log out in. Pledged 2026-12-26. | Single seat, one bed **[ref]**. 1x S4 + 2x S3 gimbal mounts, 2 racks of 2x S2 missiles, 2x S1 shields (*Bubble*), 15 x 20 x 6.5 m **[game, build 5.0.205.51942]**. No VTOL thrusters; on the wiki's list of ships with LAMP **[ref]**. |
-| **Crusader Intrepid** | On trial for the same jobs, with more to live in. Pledged 2026-12-26. | Single seat, one bed, bathroom and kitchen **[ref]**. 1x S4 gimbal mount, 2 racks of 1x S1 missile, 1x S1 shield (*Bubble*), two cargo lifts, 20.2 x 23.1 x 6.1 m **[game, build 5.0.205.51942]**. Two **VTOL** thrusters; on the wiki's list of ships with LAMP **[ref]**. |
 
 ### 11.1 How the controls line up
 
@@ -1591,8 +1589,6 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
 | Salvation | - | yes | - | - | yes | - | 6 SCU | - |
-| Avenger Titan | - | yes | yes | - | - | - | 8 SCU | - |
-| Intrepid | yes | yes | yes | - | - | - | 8 SCU | - |
 
 **On every ship:** the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
 Cargo figures are the Wiki API's `cargo_capacity` **[ref]**.
@@ -1643,9 +1639,10 @@ Per-ship notes:
   user's word), in place of the stock ones (said to be Hart **[verify]**).
 
 **The ships that left the fleet,** on 2026-12-07, (the MOLE and the Prospector) on 2026-12-10, (the C1
-Spirit) on 2026-12-21 and (the Pulse and the 135c) by 2026-12-26, kept for the evidence flown in them and for when one comes back. Their rows of both tables above, with every
+Spirit) on 2026-12-21, (the Pulse and the 135c) by 2026-12-26 and (the Titan and the Intrepid) by 2026-12-27, kept for the evidence flown in them and for when one comes back. Their rows of both tables above, with every
 **[game]** and **[ref]** fact read for them, are in this file's git history (commit `95989ba`; the MOLE's,
-commit `451396d`; the Prospector's, commit `7ea496a`; the C1 Spirit's, commit `03df92f`; the Pulse's, commit `da24764`; the 135c's, commit `b3ce69d`).
+commit `451396d`; the Prospector's, commit `7ea496a`; the C1 Spirit's, commit `03df92f`; the Pulse's, commit `da24764`; the 135c's, commit `b3ce69d`;
+the Titan's and the Intrepid's, commit `14274a8`).
 
 - **Argo MOLE (mining, crew of 4; in the fleet 2026-12-09 to 12-10, melted on 2026-12-11).** Its pilot
   cannot fire any of its three lasers: each sits in a turret cab with its own seat **[game]**, and the
@@ -1672,6 +1669,11 @@ commit `451396d`; the Prospector's, commit `7ea496a`; the C1 Spirit's, commit `0
   the switch on **[seen]** and its cockpit record allows LAMP as the M80's does **[game]**. The Star Citizen Wiki's list of
   ships with LAMP names no 100 series ship and no Drake Cutter **[ref, read 2026-12-26]**, and the Cutter's record allows it
   too **[game]**: so a cockpit record does not show that a ship has a working LAMP, and that list is the better guide.
+- **Crusader Intrepid (guild jobs on Nyx I; pledged 2026-12-26, melted by 2026-12-27).** Flown once, on 2026-12-26: so-so
+  (the user's word). Whether it answers the VTOL switch, and whether its LAMP gives a picture, was not said.
+- **Aegis Avenger Titan (guild jobs on Nyx I; pledged 2026-12-26, melted by 2026-12-27).** Flown once this time, on
+  2026-12-27, on a server that was failing: it stuck in the sand on Nyx I and had to be left there (the user's word), which says
+  nothing about the ship. Whether its LAMP gives a picture was not said.
 
 - **Corsair (crew of 4, 6 pilot guns, S3 *Quadrant* shield).** Where the shield faces were confirmed
   (§4). Its guns were split as on the M80: the S5 pair group 1, the four S4s group 2.
