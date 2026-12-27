@@ -71,8 +71,9 @@ together. The game accepting a profile proves less: all of it is loaded and acce
   rocker in flight.
 - **Flight:** the throttle between its two detents; the four strafes and full reverse on the top
   mini-stick; boost; the VTOL switch; the speed limiter and G-safe presses.
-- **Fighting:** the gun / missile switch, gimbals locked and free, decoys and noise (in SCM; in NAV the
-  game ignores them), look behind.
+- **Fighting:** target cycling, closest hostile and pinning on the throttle's COM hat; the gun /
+  missile switch, gimbals locked and free, decoys and noise (in SCM; in NAV the game ignores them),
+  look behind.
 - **Shields:** the four faces and their reset, in a Corsair. Only ships with quadrant shields have
   faces; in the small ones I fly, this hat does nothing.
 - **Power:** starting the ship up and shutting it down (the power rocker, right and left), reset, all to
@@ -92,7 +93,6 @@ together. The game accepting a profile proves less: all of it is loaded and acce
 
 - The six wing buttons that raise or cut the power of weapons, engines and shields, since I swapped
   the two sides.
-- Target cycling, closest hostile and pinning on the throttle's COM hat.
 - In salvage: picking a head and flipping the beams on the right hat, the left and right beam on A2 and
   A3, and the field's mode on the rocker's press.
 - The cargo jettison, held on A1: never tried.
