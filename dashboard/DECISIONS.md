@@ -1778,7 +1778,7 @@ such targets seven were made, at the latest after 34 s, and two never, in 35 and
 and the user killed it in the air; the next one, at Liberated Stronghold Malachi, was on foot and never made, and the user flew there in the hope of a ship above the site and lost an M80 to its turrets in two
 seconds **[told; seen, the log and the recording]**. The log says which kind it is at the computer: the job goes into one of two phases, and the record names them, nine in ten on foot, one in ten in a ship **[game]**. So the panel's rule
 says it from that moment ("The target is in a ship: fight it in the air, away from the site's turrets.", "The target is on foot, not in a ship."), a target in a ship is "By air, harder" whatever the site's own rating, and it gets
-three minutes before "never spawned": they came after 34 and 55 s, while on foot 8 of 11 came within 1.5 s and 3 never **[seen, Dec 22 to 26]**. *Dec 26, the generators too (T1186):* that
+three minutes before "never spawned": they came after 34 and 55 s, while on foot 6 of 9 came within 1.5 s and 3 never **[seen, Dec 22 to 26]**. *Dec 26, the generators too (T1186):* that
 morning the one generator of a Generator Strike was never made; the user lost a shield to the turrets, looked for it on foot for ten minutes and died **[seen, the log and the recording]**. So the firm
 word, "The generator never spawned" ("The generators ..." where the site has more), comes 10 s after the arrival with no generator's own step in the log; no soft one, for before the
 arrival their absence says nothing. The other seven such jobs since Dec 22 had the steps at most 0.7 s after the job's own ones, the four that were flown to at least 44 s before the arrival, and get no

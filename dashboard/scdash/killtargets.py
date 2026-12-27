@@ -21,7 +21,7 @@ there twice and looked for 20 minutes [seen]. Of nine targets a computer named, 
 after 34 s; the other two never, in 35 and 41 minutes [seen: Dec 22 to 25]. So a minute of silence is the answer, before the flight.
 SHIP_S came the same evening: a target in a ship was made 55 s after the computer, five seconds short of a false "never". The phase the
 job goes into says which kind it is: a Chase Down's record has two, one with the man on the ground and one with him in a ship [game], under
-the ids the log prints. On the ground the step came within 1.5 s, 8 of 11, and never in the other 3; in a ship after 34 and 55 s, 2 of 2
+the ids the log prints. On foot the step came within 1.5 s, 6 of 9, and never in the other 3; in a ship after 34 and 55 s, 2 of 2
 [seen: Dec 22 to 26].
 
 **What the log cannot settle has no answer:** a step that was made and is not shown (never seen; the target is there); "Go to ..." in
@@ -43,7 +43,7 @@ their absence says nothing. A generator that was made and is a wreck by the time
 import re
 
 SOFT_S = 15.0        # after a computer named it: the steps came in 0.6 to 1.5 s [seen: 5 of 5, Dec 22 and 23, 2026]
-NEVER_S = 60.0       # ... and with none by now it was never made: on the ground the latest came after 1.5 s [seen: 8 made, 3 never, Dec 22 to 26, 2026]
+NEVER_S = 60.0       # ... and with none by now it was never made: on foot the latest came after 1.5 s [seen: 6 made, 3 never, Dec 22 to 26, 2026]
 SHIP_S = 180.0       # ... the same for a target in a ship: they came after 34 and 55 s [seen: 2 of 2, Dec 24 and 26, 2026]
 KINDS = {"phase_a17dc94b-": "ship", "phase_245bbb0e-": "foot"}      # a Chase Down's two phases after its computer: the target in a ship, one in ten,
                      # or on foot at the site [game, 5.0.205.51942; seen in the log]
