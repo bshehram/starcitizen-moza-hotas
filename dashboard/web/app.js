@@ -2166,6 +2166,10 @@
     const p = dayPlace(x);
     return p && Object.assign(p, { rate: GJ_WORD[x.rate] ? x.rate : null, turrets: gjTurrets(x.turrets), open: Number.isInteger(x.open) && x.open >= 0 ? x.open : null, note: pkStr(x.note) });
   }
+  function gjLead(x) {                 // what stands in the largest words of the job's card (PG-41): drop the job, or how the target is met
+    const why = roObj(x) ? pkStr(x.why) : null, stop = !!why && x.level === "stop";
+    return why && (!stop || pkStr(x.say)) ? { stop: stop, say: stop ? x.say : null, why: why } : null;
+  }
   function gjMissing(x) {              // a target that was not made: `firm` (drop the job) or not yet sure
     return roObj(x) && (x.level === "firm" || x.level === "soft") && pkStr(x.say) ? { firm: x.level === "firm", say: x.say, act: pkStr(x.do) } : null;
   }
@@ -2182,7 +2186,7 @@
     const secs = (x) => (num(x) && x >= 1 && x <= 30 ? Math.round(x) : null), fire = secs(c.fire_s) || secs(g.fire_s);
     const jobs = rows(g.jobs).slice(0, GJ_JOBS).map((j) => ({
       contract: pkStr(j.contract), name: pkStr(j.name), take: ["yes", "ok", "leave"].includes(j.take) ? j.take : null, prize: pkStr(j.prize), why: pkStr(j.why),
-      rule: pkStr(j.rule), plan: gjTexts(j.plan, GJ_LINES), missing: gjMissing(j.missing), sites: rows(j.sites).map(gjSite).filter(Boolean).slice(0, GJ_SITES) })).filter((j) => j.sites.length);
+      rule: pkStr(j.rule), plan: gjTexts(j.plan, GJ_LINES), missing: gjMissing(j.missing), lead: gjLead(j.lead), sites: rows(j.sites).map(gjSite).filter(Boolean).slice(0, GJ_SITES) })).filter((j) => j.sites.length);
     const where = roObj(b.strip) && roObj(b.strip.where) ? b.strip.where.text : null;     // the log can go on naming a hall the user left
     gjNow = {
       jobs: jobs, more: num(g.more) && g.more > 0 ? Math.floor(g.more) : 0, fire: fire, day: dayClock(g.daylight),
@@ -2355,6 +2359,11 @@
                   sites: sites.map(([s, j, title], i) => ({ name: s.name, sub: s.sub, rate: s.rate, turrets: s.turrets, open: s.open, note: wait && !i ? null : s.note, take: j.take, job: title })),
                   day: inJob ? { trust: clock && clock.trust, ask: here ? here.ask : [], away: !here || !here.rows.length || here.rows[0].why !== "here" } : null };
       if (main && main.data && main.data.brief) out[at("main")] = Object.assign({}, main, { data: Object.assign({}, main.data, { brief: null }) });   // it says less than the panel
+      const card = own.lead ? out.findIndex((b) => b.data && (b.key === "main" ? roObj(b.data.contract) || roObj(b.data.c) : false)) : -1;
+      if (card >= 0) {
+        const k = roObj(out[card].data.contract) ? "contract" : "c";
+        out[card] = Object.assign({}, out[card], { data: Object.assign({}, out[card].data, { [k]: Object.assign({}, out[card].data[k], { lead: own.lead }) }) });
+      }
       const day = at("day"), blk = B("gj", "gj frame" + unsure, d, gjPanel);
       if (day >= 0) out.splice(day, inJob ? 1 : 0, blk); else out.splice(inJob ? foot() : at("dest") + 1, 0, blk);
     }
@@ -2989,10 +2998,12 @@
       objs.forEach((o, i) => {
         if (kind === "compact" && o.state !== "now") return;
         const st = o.state === "now" ? "now" : o.state === "done" ? "done" : o.state === "failed" ? "failed" : o.state === "next" ? "next" : "later";
-        const li = h("li", "obj obj--" + st,
-                     h("span", "obj__n", st === "done" ? icon("check") : st === "failed" ? icon("x") : two(c.before + i + 1)),
-                     st === "now" ? lead("span", "obj__t", o.text, "sentence", 3) : t("span", "obj__t", o.text, 2),
-                     o.optional ? h("span", "obj__opt", "optional") : null);
+        const word = st === "now" && c.lead ? c.lead : null, stop = !!word && word.stop;       // a guild job's (gjPut)
+        const li = h("li", "obj obj--" + st + (stop ? " obj--stop" : ""),
+                     h("span", "obj__n", st === "done" ? icon("check") : st === "failed" ? icon("x") : stop ? icon("stop") : two(c.before + i + 1)),
+                     st === "now" ? lead("span", "obj__t", stop ? word.say : o.text, "sentence", 3) : t("span", "obj__t", o.text, 2),
+                     o.optional ? h("span", "obj__opt", "optional") : null,
+                     word ? h("span", "obj__why", word.why) : null, stop ? h("span", "obj__was", o.text) : null);
         // Those after the current one go first, the last first; then those above it, the first first, so
         // that "N more above" counts a run at the top of the list, not a gap beside the current one (T142).
         // All at 2, the value of the pane they may sit in (Salvage's and Cargo's `act__main`), so they go

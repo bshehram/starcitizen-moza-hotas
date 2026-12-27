@@ -2210,7 +2210,7 @@ class Leads(unittest.TestCase):
         nexts = re.findall(r'lead\("p", "next", ([^,]+), "sentence", 3\)', self.js)
         self.assertEqual(sorted(nexts), sorted(["d.next", "d.lead", "d.next"]), "Now, Cargo and Idle")
         self.assertIsNone(re.search(r't\("p", "next"', self.js), "a next step still built by t()")
-        self.assertRegex(self.js, r'st === "now" \? lead\("span", "obj__t", o\.text, "sentence", 3\) : t\("span", "obj__t", o\.text, 2\)')
+        self.assertRegex(self.js, r'st === "now" \? lead\("span", "obj__t", stop \? word\.say : o\.text, "sentence", 3\) : t\("span", "obj__t", o\.text, 2\)')
         self.assertRegex(self.js, r'h\("span", "obj__n", "•"\), lead\("span", "obj__t", c\.current, "sentence", 3\)')
         # stage TR2: the tracker's leading card, its objective a sentence lead built on 2 lines; its
         # number the model's `obj_n` (T456), "•" without one

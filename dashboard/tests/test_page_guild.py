@@ -346,8 +346,16 @@ class ThePanel(_Guild):
         for f in (None, "P-on", "L-off", "L-on"):
             if f:
                 self.frame(f)
-            for scene, big, rule, plan in (("d-ship", BIG_HARDER, guildjobs.IN_A_SHIP, []), ("d-foot", BIG_GROUND, guildjobs.ON_FOOT + " " + JOB["chase-down"]["steps"][1]["red"], [TABLE["drop"]])):
+            for scene, big, rule, plan, card in (("d-ship", BIG_HARDER, guildjobs.IN_A_SHIP, [], [False, "Go to " + name(LIVESEY), "The target is in a ship", None]),
+                                                 ("d-foot", LEAVE, guildjobs.ON_FOOT, [TABLE["drop"]], [True, "Drop this job", "The target is on foot, under 3 x FOS-M8", "Go to " + name(LIVESEY)]),
+                                                 ("m-silent", LEAVE, None, [], [True, "Drop this job", "Rashad Arrieta never spawned", None])):
                 got = self.scene(scene)
+                was = self.js("""(() => { const n = document.querySelector('#view-host [data-key="main"] .obj--now'), q = (c) => { const e = n.querySelector(c); return e && e.getClientRects().length ? e.textContent : null; };
+                  return n && [n.classList.contains('obj--stop'), q('.obj__t'), q('.obj__why'), q('.obj__was')]; })()""")
+                if scene == "m-silent":                           # the site's words are ATargetNeverMade's
+                    self.assertEqual((was[:3], bool(was[3]), got["over"]), (card[:3], True, False), f)
+                    continue
+                self.assertEqual(was, card, (f, scene))
                 p = got["panel"]
                 with self.subTest(frame=f, scene=scene):
                     self.assertEqual((p["words"], p["name"], p["big"], p["rule"], p["plan"], p["note"], got["over"]), ([], name(LIVESEY), big, rule, plan, None, False))

@@ -157,6 +157,7 @@ class NamedByAComputer(unittest.TestCase):
         self.assertEqual(log.word(due + 3000), FIRM)
         job = build(log.state, log.state.session["start"] + due)["guild"]["jobs"][0]
         self.assertEqual((job["take"], job["plan"], job["missing"]["do"]), ("leave", [], "Drop this job. Dropping costs nothing."))
+        self.assertEqual(job["lead"], {"level": "stop", "say": "Drop this job", "why": "Rashad Arrieta never spawned"})
         log.push(due + 3600, "k1", MADE, 1)
         self.assertIsNone(log.word(due + 3601))
 
@@ -204,6 +205,10 @@ class NamedByAComputer(unittest.TestCase):
                         self.assertEqual((got["take"], site["rate"], got["rule"], got["plan"], site["note"]), ("yes", "yellow", guildjobs.IN_A_SHIP, [], None))
                     else:
                         self.assertEqual((site["rate"], got["rule"]), (was, (guildjobs.ON_FOOT + " " if phase == FOOT else "") + own))
+                    worst = phase == FOOT and place == "diablo-s-quarters"                # the table's own FOS-M8
+                    self.assertEqual(got["take"], "leave" if worst else "yes")
+                    self.assertEqual(got["lead"], {"level": "stop", "say": "Drop this job", "why": "The target is on foot, under 1 x FOS-M8"} if worst
+                                     else {"level": "ship", "say": None, "why": "The target is in a ship"} if phase == SHIP else None)
 
     def test_the_words(self):
         log = chain()

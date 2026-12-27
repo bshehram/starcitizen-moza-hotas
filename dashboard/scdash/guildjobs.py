@@ -251,6 +251,7 @@ def _judged_at(ctx):
 
 IN_A_SHIP = "The target is in a ship: fight it in the air, away from the site's turrets."
 ON_FOOT = "The target is on foot, not in a ship."
+WORST = "FOS-M8"                                              # on foot under one of these is no job for the ship (the user, Dec 26, 2026)
 
 
 def _job_out(table, job, c, on, named, missing=None):
@@ -267,11 +268,17 @@ def _job_out(table, job, c, on, named, missing=None):
         rule, plan, first["note"] = IN_A_SHIP, [], None
     elif kind == "foot":
         rule = " ".join(filter(None, (ON_FOOT, rule)))
+    lead = {"level": "ship", "say": None, "why": "The target is in a ship"} if kind == "ship" else None      # in the page's largest words
+    worst = next((n for size, n in first["turrets"] or [] if size == WORST), 0)
+    if kind == "foot" and worst:
+        take, why = "leave", ON_FOOT
+        lead = {"level": "stop", "say": "Drop this job", "why": "The target is on foot, under %d x %s" % (worst, WORST)}
     if missing and missing["level"] == "firm":               # nothing is left to do at any site; `missing` has the word on dropping
         take, why, rule, plan, first["note"] = "leave", None, None, [], None
+        lead = {"level": "stop", "say": "Drop this job", "why": missing["say"]}
     return {"contract": cid, "id": job and job["id"], "name": job["name"] if job else title, "take": take,
             "prize": job and job["prize"], "why": why, "step": step and step["kind"],
-            "rule": rule, "plan": plan, "missing": missing, "sites": [r for r, _ in rows]}
+            "rule": rule, "plan": plan, "missing": missing, "lead": lead, "sites": [r for r, _ in rows]}
 
 
 def _hall(ctx, sites, table, held):

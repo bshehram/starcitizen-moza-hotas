@@ -649,6 +649,8 @@ or `indoors`; `rule` one line, `plan` up to 5; where that first site is rated "r
 an objective with "Computer" in it is done, then the next. With no row for the job or the site `step` and `rule` are null and
 `plan` is `[]`.
 
+`lead` (PG-41, Dec 26): null, or `{"level", "say", "why"}` for the largest words of the job's card: `level` "stop", `say` "Drop this job" with `missing` "firm", or for a target on foot (the log's phase at the computer) at a site with an
+FOS-M8, whose `take` is then "leave"; "ship", `say` null, for a target in a ship, whose first site's `rate` is "yellow" whatever the table says.
 `missing` (T1138): null, or `{"level", "say", "do"}` for a kill target, or since T1186 a job's generators, the server did not make, by the job's own lines in the log
 (`scdash/killtargets.py`, fed by the state as `c["_kill"]`, never output): `level` "soft", a computer named the target `SOFT_S` (15 s) ago and its
 kill step was not made; "firm", it named it `NEVER_S` (60 s) ago, so before the flight, or the user reached its site `FIRM_S` (10 s) ago, and there is none. For generators there is only "firm", `FIRM_S` after the
