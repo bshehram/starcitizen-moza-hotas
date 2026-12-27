@@ -130,13 +130,13 @@ def digests():
 PINNED = {
     "pilot": {
         "now": "b8f26a42220df090d2db155e2ea226e54042d820b2ac2cb9aa4cb1e41adfb494",
-        "travel": "c1decd688046fc93966b8fdc70173862f2ed7699394a4b73da5541a89307d2a0",
+        "travel": "60a3486d6135a68691714296e77920f4c7324838b4b66456402d0b5fb4e92f67",
         "combat": "e3040f6ec6338c8f852125d359beb2838e73e4dc7bfae5fd3bd57eed2700427a",
         "cargo": "00b15db3446a828e2cbce4be727dc61654828b3e8798960163c94583fc04d6ed",
     },
     "seat": {
         "now": "ec3616bf82841aa6b6ea4e087a32158e975ddc4016b77d86dc609034b869cbe8",
-        "travel": "e5d053587978fd5a41d50e2f13e5a5012cd9ccc08cceefed1890fc79ed27d602",
+        "travel": "665bc567a62fb40002c16e29c6dfe7330bf9e78120f5ddb6029f4002a473110b",
         "combat": "f2d9b1cf5111679d4bc8ad8b098ba54c9a434847701323fb36bc416f9c568511",
         "cargo": "fbb540f0932cec64aafb27a9e25a4e208cab7938280beff4d27ac928c0e90b28",
     },
@@ -148,13 +148,13 @@ PINNED = {
     },
     "stale": {
         "now": "80a30dbfd9d9673801f5ff821061140fabb5130dffe2d565b251697530a36f4a",
-        "travel": "36374488676f1a874ae34040b9ae1dae9b2c5637040674b9cd55bd22e5850798",
+        "travel": "9dd3e72873c24c503c08082aab57d6b1c909c3e9f7924b2be1ff4b30523f0f3f",
         "combat": "fe236cf4424e4b81f84b609038e2a33c23b25d6caed23b3c4f04f20669081ef9",
         "cargo": "f00e475b4a3efc9fcda327cdf6f19c7d352b81bae5a4d3e59c6b383170271b4b",
     },
     "none": {
         "now": "b961d7a12db302c9a613463b401f304a164072275595efbf0e3d6757230ce0f8",
-        "travel": "0efce446239043176d6dddbfa9b67a79efccf6550f96293d1620cf344a68f218",
+        "travel": "7edd43d2d5b20ab44eb8552a777fb4bc60a7de83d2f087237ed4b7b84bbc5b84",
         "combat": "2287b164b90f3c4499ecfd56f09dc65620033fb8c7ad100b747a0cd1516320b1",
         "cargo": "1e94676150829b0dc8999917822f6813a5f0069644f33846632632e023d7e43d",
     },
