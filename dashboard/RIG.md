@@ -263,7 +263,7 @@ The first review's fix round (2026-11-28):
 - `status_when` (new) on rows, jobs and variants; `status_ref` is derived from the quotes' places.
 - `_meta.status.missing` reworded (what an absent status means).
 - Screen wording: js1 2 "Launch missiles" (no hold claim), js1 20 "Radar ping (hold and release)",
-  js2 24 "... press again to spin down". The printed cards are unchanged.
+  js2 24 "... press again to spin down" (taken out on 2026-12-27: it does not). The printed cards are unchanged.
 
 After the second review (2026-11-28); no field changed meaning, so still schema 2:
 

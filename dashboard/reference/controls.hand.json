@@ -72,7 +72,7 @@
    "knob": null,
    "variant": null,
    "items": [
-    {"where": "Rocker right", "controls": ["js2 24"]},
+    {"where": "Rocker right", "controls": ["js2 24"], "status": "flown", "note": "Powers the ship up; confirmed by the dashboard's recordings up to 2026-12-26. It does not power down: that is the rocker's left side (reference/ISSUES.md item 36)."},
     {"where": "NAV key", "controls": ["js2 5"], "status": "flown", "note": "Fires on the press since 2026-12-08 (the stock mode fires only on a release within 0.25 s); loaded and accepted by the game on 2026-12-08, and confirmed in a ship that evening, both ways (reference/ISSUES.md item 34)."},
     {"where": "HDG key", "controls": ["js2 6"]},
     {"where": "SPD key", "controls": ["js2 7"], "status": "flown", "note": "Engages on a tap or a hold since 2026-12-08 (the stock mode needs a 0.25 s hold); loaded and accepted by the game on 2026-12-08, and confirmed in a ship that evening, quick taps included, and a press in a jump drops out (the user, 2026-12-09; reference/ISSUES.md item 34)."},

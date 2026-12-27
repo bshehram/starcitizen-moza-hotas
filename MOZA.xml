@@ -58,7 +58,7 @@
   <!-- MTQ toggle A's six door and port actions sat here until 2026-12-18; for Star Citizen 5.0 they are in seat_general (MODE SWITCHING & LAMP, below; reference/ISSUES.md item 41). -->
   <actionmap name="spaceship_general">
     <action name="v_flightready">
-      <rebind input="js2_button24"/>  <!-- MTQ 3-pos rocker RIGHT - Flight Ready / power ON: one-press startup (power+avionics+engines+shields). Toggle - press again to spin down. Pairs with master-OFF on rocker LEFT (23). -->
+      <rebind input="js2_button24"/>  <!-- MTQ 3-pos rocker RIGHT - Flight Ready / power ON: one-press startup (power+avionics+engines+shields). It powers up only; the power-down is master-OFF on rocker LEFT (23). -->
     </action>
   </actionmap>
 
@@ -403,7 +403,7 @@
   <!-- ================================================================ -->
   <actionmap name="spaceship_view">
     <action name="v_view_cycle_fwd">
-      <rebind input="js2_button62" activationMode="press"/>  <!-- MTQ Left Module mini-stick PRESS - cycle camera view (cockpit <-> external/chase). Moved off MHG coolie press js1_button29 (now = reverse). activationMode is the user's choice (2026-12-18): the stock mode is "tap", which fires only on a release within 0.25 s; "press" fires at once on the press, however long it is held. Loaded and accepted by the game 2026-12-18, not yet flown (reference/ISSUES.md item 40). -->
+      <rebind input="js2_button62" activationMode="press"/>  <!-- MTQ Left Module mini-stick PRESS - cycle camera view (cockpit <-> external/chase). Moved off MHG coolie press js1_button29 (now = reverse). activationMode is the user's choice (2026-12-18): the stock mode is "tap", which fires only on a release within 0.25 s; "press" fires at once on the press, however long it is held. Loaded and accepted by the game 2026-12-18, confirmed in a ship by the user 2026-12-27 (reference/ISSUES.md item 40). -->
     </action>
     <!-- view_restore_defaults was REMOVED from here (it shared js2_button62): the game DROPS it from spaceship_view, so it did nothing - the cockpit recenter-on-view-cycle is v_view_cycle_fwd's own behavior. It is only accepted in the view_director_mode actionmap (the cinematic/Director camera), which this combat profile doesn't use. -->
     <!-- Camera look on the MTQ Left Module analog mini-stick (axes js2_x/js2_y, centers at 32767 = neutral, so no off-center calibration needed - unlike the throttle). Moved off the MHG top coolie hat (js1 25/26/27/28, now strafe). Pitch is inverted via flight_view_pitch in the js2 <options> block at the top of this file. -->

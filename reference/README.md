@@ -75,9 +75,11 @@ together. The game accepting a profile proves less: all of it is loaded and acce
   game ignores them), look behind.
 - **Shields:** the four faces and their reset, in a Corsair. Only ships with quadrant shields have
   faces; in the small ones I fly, this hat does nothing.
-- **Power:** reset, all to shields, master power off.
+- **Power:** starting the ship up and shutting it down (the power rocker, right and left), reset, all to
+  shields.
 - **The keypad:** SCM / NAV both ways, quantum (a press during the jump drops you out), landing requests
   (at a station that also reserves a docking tube), the jump drive, Autoland, night vision.
+- **The camera:** the press on the throttle's mini-stick that cycles the views.
 - **The switches:** the gear both ways, lights on, and doors with ports both ways.
 - **Mining,** in a Golem: laser power on the FLAPS lever, fracture and extraction, module slots 1 and 2.
 - **Scanning:** the width of the scan cone. Up narrows it and down widens it, the opposite of what the
@@ -97,9 +99,7 @@ together. The game accepting a profile proves less: all of it is loaded and acce
 - Module slot 3 (my Golem's laser has two slots).
 - The Golem OX's tractor beam from the stick: distance, detach, throw and reset are bound on trial, and
   I have not used them yet. Leaving its view with the knob is not confirmed either.
-- *Flight / Systems Ready* powers a ship up; I have not seen it power one down. *Lights off* works, but
-  one press in December did nothing and I don't know why.
-- The camera press on the throttle's mini-stick: I use it, but no recording can show what it did.
+- *Lights off* works, but one press in December did nothing and I don't know why.
 - Whether the pilot of a crewed ship can move its shield faces.
 - The twelve stock bindings the profile switches off: the game took all twelve, but I have not checked
   each one in flight.
