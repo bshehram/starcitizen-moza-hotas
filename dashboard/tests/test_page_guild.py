@@ -23,7 +23,7 @@ import test_page_daylight as D
 import test_page_free as F
 import test_views_tracker as TVT
 import test_daylight as td
-from scdash import board, refdata
+from scdash import board, guildjobs, refdata
 
 REF = refdata.RefData()
 TABLE = REF.guild_jobs()
@@ -64,13 +64,18 @@ class Log(G.Log):
         return self
 
 
-def two_steps():
-    """Chase Down: the terminal at a small site done, the second site named."""
+def two_steps(phase=None):
+    """Chase Down: the terminal at a small site done, the second site named; `phase`: the id of the phase the computer starts, and the target is there."""
     log = Log().job(20, 0, CHASE, "Chase Down Mara Voss", BITER, done=[0])
     log.notice(40, "New Objective: Locate Computer to Get Intel", IDS[0], "o5")
     log.done(41, IDS[0], "Locate Computer to Get Intel", "o5")
-    log.mark(42, IDS[0], CHASE, LIVESEY, "o6")
+    push = "[Notice] <ObjectiveUpserted> Received ObjectiveUpserted push message for: mission_id %s - objective_id %s - state MISSION_OBJECTIVE_STATE_INPROGRESS - created 1 - flags=Hidden|HiddenInUI|%s| [Team_X]"
+    if phase:
+        log.line(42.9, push % (IDS[0], phase, "SilentUpdates|OverallPhase"))
+    log.mark(42.9 if phase else 42, IDS[0], CHASE, LIVESEY, "o6")
     log.notice(43, "New Objective: Go to " + name(LIVESEY), IDS[0], "o6")
+    if phase:
+        log.line(44, push % (IDS[0], "k1", "ShowInLog"))
     return log
 
 
@@ -100,6 +105,8 @@ SCENES = {
     "b-none": (lambda: Log().job(20, 0, CHASE, "Chase Down Mara Voss", DAGGER).edge(200), 212, "combat"),
     "c-two": (lambda: Log().job(20, 0, CRASH, "Crash the Party", SHINER, GLORY), 200, "combat"),
     "d-m8": (two_steps, 200, "combat"),
+    "d-ship": (lambda: two_steps("phase_a17dc94b-1111-4222-8333-444455556666"), 200, "combat"),
+    "d-foot": (lambda: two_steps("phase_245bbb0e-1111-4222-8333-444455556666"), 200, "combat"),
     "e-leavejob": (lambda: Log().job(20, 0, FERRET, "Ferret Out Mara Voss", GORING), 200, "combat"),
     "g-camp": (lambda: Log().job(20, 0, CHASE, "Chase Down Mara Voss", td.off(BITER, 3000)), 200, "combat"),
     "h-nowords": (lambda: Log().job(20, 0, UNKNOWN, "Evict Illegal Occupants", SPINE), 200, "combat"),
@@ -333,6 +340,18 @@ class ThePanel(_Guild):
         self.assertEqual((p["name"], p["big"], p["this"], p["tur"]), (name(LIVESEY), BIG_GROUND, None, "3\u00a0x\u00a0FOS-M8, 2\u00a0x\u00a0M6, 2\u00a0x\u00a0M3, 2\u00a0x\u00a0M1"))
         self.assertEqual((p["rule"], p["plan"], p["note"]), (JOB["chase-down"]["steps"][1]["red"], [TABLE["drop"]], None), "no line of how to work another site")
         self.sound(got)
+
+    def test_a_target_in_a_ship_or_on_foot(self):
+        """Dec 26: what the computer's phase says of the target, in the rule's place; in a ship it is by air, whatever the site's own rating."""
+        for f in (None, "P-on", "L-off", "L-on"):
+            if f:
+                self.frame(f)
+            for scene, big, rule, plan in (("d-ship", BIG_HARDER, guildjobs.IN_A_SHIP, []), ("d-foot", BIG_GROUND, guildjobs.ON_FOOT + " " + JOB["chase-down"]["steps"][1]["red"], [TABLE["drop"]])):
+                got = self.scene(scene)
+                p = got["panel"]
+                with self.subTest(frame=f, scene=scene):
+                    self.assertEqual((p["words"], p["name"], p["big"], p["rule"], p["plan"], p["note"], got["over"]), ([], name(LIVESEY), big, rule, plan, None, False))
+                    self.sound(got)
 
     def test_a_job_to_leave_says_why(self):
         why = next(j["why"] for j in TABLE["jobs"] if j["id"] == "ferret-out")

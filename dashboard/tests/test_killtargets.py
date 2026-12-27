@@ -13,7 +13,7 @@ import unittest
 
 import test_guildjobs as G
 import test_place_numbers as tp
-from scdash import board, killtargets
+from scdash import board, guildjobs, killtargets
 from scdash.state import State
 
 td, JOB, OTHER = G.td, G.JOBS[0], G.JOBS[1]
@@ -24,7 +24,11 @@ MADE = "Hidden|HiddenInUI|ShowInLog|"                         # the flags of a s
 SHOWN, PHASE = "ShowInLog|", "Hidden|HiddenInUI|SilentUpdates|IgnoredForInheritedVisibility|OverallPhase|"
 COMPUTER = "ShowInLog|DisplayMarkerDistance|AutoAddNewPlayers|"
 ARRIETA, GLIDEWELL = "Rashad Arrieta", "Clement Glidewell"
+SHIP, FOOT = "phase_a17dc94b-1111-4222-8333-444455556666", "phase_245bbb0e-1111-4222-8333-444455556666"
 SOFT, FIRM = ("soft", "No sign of Rashad Arrieta yet: wait before you fly"), ("firm", "Rashad Arrieta never spawned")
+
+
+INSHIP = ("soft", "The target is in a ship, not here yet: wait before you fly")
 
 
 def build(state, now, caught_up=True, game=True):
@@ -66,9 +70,9 @@ class Log(G.Log):
     def new(self, t, text, objective, mission=JOB):
         return self.notice(t, "New Objective: " + text, mission, objective)
 
-    def named(self, t, text="Rashad Arrieta Located at Crashcourse's Growlab", objective="p1", place=LAB, contract=CLEAR, n=1, created=1):
+    def named(self, t, text="Rashad Arrieta Located at Crashcourse's Growlab", objective="p1", place=LAB, contract=CLEAR, n=1, created=1, phase=None):
         """What a computer done writes: a new phase, the place's marker, its notice."""
-        self.push(t, "phase_%d" % n, PHASE, created)
+        self.push(t, phase or "phase_%d" % n, PHASE, created)
         self.mark(t + .001, JOB, contract, place, objective)
         return self.new(t + .01, text, objective)
 
@@ -155,6 +159,51 @@ class NamedByAComputer(unittest.TestCase):
         self.assertEqual((job["take"], job["plan"], job["missing"]["do"]), ("leave", [], "Drop this job. Dropping costs nothing."))
         log.push(due + 3600, "k1", MADE, 1)
         self.assertIsNone(log.word(due + 3601))
+
+    def test_a_target_in_a_ship_gets_three_minutes(self):
+        """Dec 26, 3:55 PM: the step of a target in a ship came 55.3 s after the computer, Dec 24's after 34 s. The phase's id says which kind
+        it is; the one with the man on the ground keeps its minute."""
+        for phase, wait in ((SHIP, killtargets.SHIP_S), (FOOT, killtargets.NEVER_S)):
+            log = chain()
+            log.named(100, phase=phase)
+            due, kill = 100.01 + wait, log.state.contracts[JOB]["_kill"]
+            self.assertAlmostEqual(kill.due(log.state.session["start"] + due - 1), log.state.session["start"] + due, delta=.02)
+            self.assertEqual((log.word(due - .05), log.word(due + .05)), (INSHIP if phase == SHIP else SOFT, FIRM))
+        log = chain()
+        log.named(100, phase="phase_a17dc94b-1111-4222-8333-444455556666")
+        self.assertEqual(log.word(100 + killtargets.NEVER_S + 60), INSHIP)
+        log.push(100 + killtargets.NEVER_S + 61, "k1", MADE, 1)
+        self.assertIsNone(log.word(100 + killtargets.NEVER_S + 62))
+        self.assertIsNone(log.word(100 + killtargets.SHIP_S + 60))
+        log = chain()                                                             # the server left within the three minutes: not settled
+        log.named(100, phase="phase_a17dc94b-1111-4222-8333-444455556666")
+        t = log.state.session["start"]
+        log.state.contracts[JOB]["_kill"].cut(t + 100 + killtargets.NEVER_S + 60)
+        self.assertIsNone(log.word(100 + killtargets.SHIP_S + 60))
+
+    def test_the_kind_of_target_is_said_at_the_computer(self):
+        """Dec 26: Stronghold Oscar's target was in a ship and died in the air; the user flew to Stronghold Malachi in the hope of the same,
+        and lost the M80 there in two seconds. The phase said "on foot" five minutes before."""
+        chase, title = "CB_MG_G_Eckhart_Locate-KillHVT_H", "Chase Down A Miner"
+        for place, name, own in (("killjoy-habs", "Killjoy Habs", "Rule of target"), ("diablo-s-quarters", "Diablo's Quarters", "Red of target")):
+            for phase in (SHIP, FOOT, "phase_6a6322fb-1111-4222-8333-444455556666"):
+                log = Log()
+                log.take(20, JOB, chase, title, "spinebreak-farm")
+                log.new(21, "Go to Spinebreak Farm", "o0")
+                log.done(40, JOB, "Go to Spinebreak Farm", "o0")
+                log.new(41, "Use Computer to Get Intel", "c1")
+                log.done(99, JOB, "Use Computer to Get Intel", "c1")
+                log.named(100, "Go to " + name, "p1", place, chase, phase=phase)
+                log.push(101, "k1", MADE, 1)
+                got = build(log.state, log.state.session["start"] + 102)["guild"]["jobs"][0]
+                site = got["sites"][0]
+                with self.subTest(place=place, phase=phase):
+                    self.assertEqual((got["step"], got["missing"], site["name"], site["at"]), ("target", None, name, False))
+                    was = "red" if place == "diablo-s-quarters" else "green"
+                    if phase == SHIP:
+                        self.assertEqual((got["take"], site["rate"], got["rule"], got["plan"], site["note"]), ("yes", "yellow", guildjobs.IN_A_SHIP, [], None))
+                    else:
+                        self.assertEqual((site["rate"], got["rule"]), (was, (guildjobs.ON_FOOT + " " if phase == FOOT else "") + own))
 
     def test_the_words(self):
         log = chain()

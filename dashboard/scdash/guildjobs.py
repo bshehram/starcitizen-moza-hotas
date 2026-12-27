@@ -238,6 +238,8 @@ def _missing(table, kill, now, place):
         who = "The generator" if (table["sites"].get(place) or {}).get("generators") == 1 else "The generators"
     if level == "firm":
         return {"level": level, "say": who + " never spawned", "do": " ".join(["Drop this job."] + ([table["drop"]] if table["drop"] else []))}
+    if getattr(kill, "kind", None) == "ship":
+        return {"level": level, "say": "The target is in a ship, not here yet: wait before you fly", "do": None}
     return {"level": level, "say": "No sign of %s yet: wait before you fly" % (found[1] or "the target"), "do": None}
 
 
@@ -247,13 +249,24 @@ def _judged_at(ctx):
     return ctx.now if ctx.f.live and ctx.caught_up else min(ctx.now, ctx.state.session["last_t"] or ctx.now)
 
 
+IN_A_SHIP = "The target is in a ship: fight it in the air, away from the site's turrets."
+ON_FOOT = "The target is on foot, not in a ship."
+
+
 def _job_out(table, job, c, on, named, missing=None):
     rows = [_site_out(table, job, c, s, at) for s, at in on]
     first, step = rows[0]
+    kind = step and step["kind"] == "target" and getattr(c["_kill"], "kind", None)       # what the log said at the computer (PG-41)
+    if kind == "ship" and first["rate"]:
+        first["rate"] = "yellow"                             # the site's own rate is for a man on foot there: this one is by air, and not easy
     plan, rule, (cid, title) = step["plan"] if step else [], step and step["rule"], named(c)
     take, why = job and job["take"], job and job["why"]
     if first["rate"] == "red":                               # not one for the ship: how the job's other sites are done is no help there
         rule, plan, first["note"] = step["red"] or rule, [table["drop"]] if table["drop"] else [], None
+    if kind == "ship":
+        rule, plan, first["note"] = IN_A_SHIP, [], None
+    elif kind == "foot":
+        rule = " ".join(filter(None, (ON_FOOT, rule)))
     if missing and missing["level"] == "firm":               # nothing is left to do at any site; `missing` has the word on dropping
         take, why, rule, plan, first["note"] = "leave", None, None, [], None
     return {"contract": cid, "id": job and job["id"], "name": job["name"] if job else title, "take": take,
