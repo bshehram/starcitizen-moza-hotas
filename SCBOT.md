@@ -166,10 +166,12 @@ at `LIVE\user\client\0\controls\mappings`.
   snapshot, and change the docs when I confirm a change, not while I'm considering one. I don't
   want housekeeping reminders about claiming, retrieving or refitting ships. A step in a plan we
   made, such as fitting a drive I crafted for a ship, is part of the plan and not a reminder.
-- **Crafted parts go to my pledged ships** (my word of 2026-12-25): the Liberator and the M80, and
-  the Asgard and the Galaxy once I have them. A ship I bought in game, such as the Golems, the Pisces
-  or the Salvation, gets parts from the shops: plan it fully bought, and say in a line what crafting
-  would have added. Pick a part by what it does for the whole ship, not by its class label.
+- **My ships fly stock, with no paint** (my word of 2026-12-27), because the insurance claim grows with
+  what is fitted: about 110k for the Liberator with a crafted drive and a paint, 30k for the M80 with
+  cannons and shields. The two Golems are the exception: they keep their stealth parts, and a claim
+  costs under 5k. So don't plan or suggest custom parts or paints for the others, bought or crafted.
+  When I do ask for a part, say what it adds to the claim, and pick it by what it does for the whole
+  ship, not by its class label.
 - **No checklists for me to follow in game.** I play fullscreen, and written steps mean alt-tabbing
   again and again. Build things to check themselves: from the game's log, the dashboard's own
   records, and my Game Bar captures (Win+Alt+PrtScn, which needs no alt-tab). I'll press rig
