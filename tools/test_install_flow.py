@@ -11,8 +11,9 @@ import json
 import sys
 import unittest
 
+import install
 from install_test_support import (FIXTURE, GB, LAUNCHER_LOG, LIVE, LOCAL, PY, SOURCE, FakeWorld, launched, stock_pc)
-from scinstall import flow, home, state
+from scinstall import flow, home, screens, state
 from scinstall.checks import result
 from scinstall.world import DryWorld, Ran
 
@@ -47,6 +48,8 @@ class PC(FakeWorld):
     def run(self, args, timeout, env=None, attached=False, changes=True, cwd=None, on_line=None):
         if "--continue" in args:
             self.ran.append(" ".join(args))
+            if not self.is_file(args[3]):
+                return Ran(2, "", "")                  # as Python answers for a script that is not there
             code = go(self, self.steps, HOME, resumed=True, answers={} if "--answers" in args else None)
             return Ran(code, "", "")
         return super().run(args, timeout, env, attached, changes, cwd, on_line)
@@ -55,15 +58,28 @@ class PC(FakeWorld):
 class Steps:
     """Every step is done at once, but for `say`: {step: result, or a list with one for each try}."""
 
-    def __init__(self, say=None, cut=None, data=160_000_000, newer=None, rows=None):
+    def __init__(self, say=None, cut=None, data=160_000_000, newer=None, rows=None, windows=None):
         self.say, self.cut, self.data, self.newer, self.rows = dict(say or {}), cut, data, newer, dict(rows or {})
-        self.calls = []
+        self.calls, self.windows, self.whole = [], windows, True
 
     def setup_folder(self, world):
         return SETUP
 
     def data_size(self, world, record, options):
         return self.data
+
+    def windows_folder(self, world, record, options):
+        return self.windows
+
+    def folder_size(self, world, folder):
+        return 40_000_000
+
+    def whole_setup(self, world, record):
+        return self.whole and world.is_file(HOME + "\\tools\\install.py")
+
+    def restore(self, world, record, options):
+        self.restored_from = options["source"]
+        return self._give("U2", world)
 
     def _give(self, step, world, **fields):
         self.calls.append(step)
@@ -86,7 +102,8 @@ class Steps:
         return self._give("O." + part, world)
 
     def remove(self, world, record, options, parts, keep_data):
-        return self._give("R." + (parts[0] if parts else "all"), world, left=[] if parts else ["Your settings stay."])
+        self.kept = keep_data
+        return self._give("R." + (parts[0] if parts else "all"), world, left=["Your settings stay."] if keep_data and not parts else [])
 
     def update_needed(self, world, record, options):
         return self.newer or result("update", True, None, "", newer=False)
@@ -152,6 +169,23 @@ WINGET_FAILED = failed("B1", "S12", "winget ended with 0x8A150008")
 FOREIGN = dict(result("M1", True, None, "another MOZA.xml", skipped=True), sentence="again.foreign_profile")
 ANOTHER = {"bindings": (False, "another MOZA.xml is there", {"copy": "changed"})}
 ALL_WELL = {"telemetry": (True, "Game Telemetry is on"), "bindings": (True, "the game holds the profile", {"copy": "same"})}
+PROGRAM = "%USERPROFILE%\\AppData\\Local\\Programs\\starcitizen-moza-hotas\\"
+LOST = dict(result("U2", True, None, "2 missing or damaged", skipped=True, left=[
+    screens.render("repair.gone", path=PROGRAM + name) for name in ("README.md", "tools\\guide.py")]), sentence="repair.lost")
+PUT_BACK = result("U2", True, None, "1 put back, 1 changed", left=[
+    screens.render("repair.back", path=PROGRAM + "tools\\guide.py"),
+    screens.render("left.changed", path=PROGRAM + "MOZA.xml"), screens.render("repair.changed")])
+NOT_NEWER = dict(result("update", True, None, "", newer=False, installed="Dec 28, 2026", offered="Dec 28, 2026"),
+                 sentence="again.not_newer")
+
+
+def cut_off_removal(**known):
+    """What is left when a removal was cut off after the home's own Setup went."""
+    files = installed(finished=False, steps=["O.dashboard", "R.all"], steps_done=["O.dashboard"], **known)
+    del files[HOME + "\\tools\\install.py"]
+    return files
+
+
 CASES = {
     "stock-all-four": lambda: played(a_pc(["", "", "", "", "", "", "", ""], **NO_TOOLS), Steps()),
     "no-moza-gear": lambda: played(a_pc(["", "", "", "", "", ""], **NO_MOZA, runs=NOT_BUILT), Steps()),
@@ -183,6 +217,13 @@ CASES = {
     "again-change": lambda: played(a_pc(["2", "3 4", "", "", ""], files=installed()), Steps(), source=HOME),
     "again-repair": lambda: played(a_pc(["3", "", ""], files=installed()), Steps(), source=HOME),
     "again-remove": lambda: played(a_pc(["4", "y", "", ""], files=installed()), Steps(), source=HOME),
+    "again-remove-everything": lambda: played(
+        a_pc(["4", "y", "d", ""], files=installed(("ffb", "dashboard", "guide", "bindings"), bridge="built")),
+        Steps(windows=LOCAL + "\\scdash"), source=HOME),
+    "again-remove-cut-off": lambda: played(a_pc(["", ""], files=cut_off_removal()), Steps()),
+    "again-repair-damaged": lambda: played(a_pc(["3", "", ""], files=installed()), Steps({"U2": LOST}), source=HOME),
+    "again-repair-from-a-download": lambda: played(a_pc(["3", "", ""], files=installed()), Steps(
+        {"U2": PUT_BACK}, newer=NOT_NEWER)),
     "again-update": lambda: played(a_pc(["", ""], files=installed(("dashboard", "guide", "bindings"))), Steps(newer=result(
         "update", True, None, "", newer=True, offered="Dec 28", installed="Dec 20"))),
 }
@@ -243,7 +284,7 @@ class Rules(unittest.TestCase):
                     home.copy_program(world, record, options) if step == "H1" else fake(step, world, record, options))
                 write, left = world.write_bytes, [cut]
 
-                def write_bytes(path, data, new=False):
+                def write_bytes(path, data, new=False, flush=False):
                     if path.lower().startswith(HOME.lower()) or path.lower().endswith("manifest.json"):
                         left[0] -= 1
                         if left[0] == 0:
@@ -368,6 +409,120 @@ class Rules(unittest.TestCase):
         self.assertIn("Remove first", " ".join(world.printed))
         self.assertEqual(HOME, state.load(world, SETUP)["home"])
         self.assertEqual((["Z2"], []), (steps.calls, self.changes_of(world)))
+
+    def test_a_removal_takes_a_y_and_enter_takes_nothing(self):
+        for key in ("", "n", "q"):                     # the Enters after it are for a question that must not come
+            world, steps = a_pc(["4", key, "", ""], files=installed()), Steps()
+            self.assertEqual(3, go(world, steps, HOME))
+            self.assertEqual(([], []), (self.changes_of(world), steps.calls))
+        self.assertIn("Remove these? [y/N]", " ".join(world.printed))
+
+    def test_the_data_stays_on_enter(self):
+        for key, kept in (("", True), ("k", True), ("d", False)):
+            steps = Steps()
+            self.assertEqual(0, go(a_pc(["4", "y", key, ""], files=installed()), steps, HOME))
+            self.assertIs(kept, steps.kept)
+        world, steps = a_pc(["4", "y", ""], files=installed()), Steps(data=0)        # nothing to ask about
+        self.assertEqual(0, go(world, steps, HOME))
+        self.assertIs(True, steps.kept)
+
+    def test_the_question_about_the_data_names_everything_that_goes(self):
+        for data, windows, bridge, size in ((160_000_000, LOCAL + "\\scdash", "built", "200 MB"), (0, LOCAL + "\\scdash",
+                                            "declined", "40 MB"), (1_000_000, None, "declined", "1 MB")):
+            world = a_pc(["4", "y", "q"], files=installed(bridge=bridge))
+            go(world, Steps(data=data, windows=windows), HOME)
+            text = " ".join(" ".join(world.printed).split()).split("Remove these?")[1]
+            self.assertIn("Keep what the parts have written (%s)?" % size, text)
+            self.assertEqual(bool(windows), "of the two windows, %USERPROFILE%\\AppData\\Local\\scdash" in text)
+            self.assertEqual(bridge == "built", "the telemetry bridge that was built there" in text)
+
+    def test_a_removal_is_never_handed_to_the_copy_it_deletes(self):
+        """From a download: a new one, and one that was cut off before and after the home's own Setup went."""
+        cut = installed(finished=False, steps=["O.dashboard", "R.all"], steps_done=[])
+        for files, keys, calls in ((installed(), ["4", "y", "", ""], ["O.dashboard", "R.all"]),
+                                   (cut, ["", ""], ["O.dashboard", "R.all"]), (cut_off_removal(), ["", ""], ["R.all"])):
+            for source in (SOURCE, HOME):
+                world, steps = a_pc(keys, files=files), Steps()
+                self.assertEqual(0, go(world, steps, source))
+                self.assertEqual(calls, steps.calls)
+                self.assertEqual([], [one for one in world.ran if "--continue" in one])
+                self.assertFalse(world.is_file(SETUP + "\\state.json"))
+
+    def test_the_answer_no_to_a_cut_off_removal(self):
+        """The rest of it is not done, and what is there can be set up again."""
+        world, steps = a_pc(["n", "3", "", ""], files=installed(finished=False, steps=["O.dashboard", "R.all"])), Steps()
+        self.assertEqual(0, go(world, steps, HOME))
+        self.assertNotIn("R.all", steps.calls)
+        world, steps = a_pc(["n", "q"], files=cut_off_removal()), Steps()
+        self.assertEqual(3, go(world, steps))
+        self.assertEqual([], steps.calls)
+        self.assertNotIn("4. Remove", "\n".join(world.printed))                  # no program there: the first run's questions
+
+    def test_a_home_whose_own_setup_is_damaged_is_not_handed_to(self):
+        """The download does the work itself: the ways of the menu, and the rest of a run that was cut off."""
+        rest = installed(finished=False, steps=["U2", "Z1", "D3", "Z2"], steps_done=["U2", "Z1"])
+        for files, keys, calls in ((installed(), ["3", "", ""], "U2 Z1 H2 D2 D3 D4 G1 G2 G3 Z2"),
+                                   (rest, ["", ""], "D3 Z2")):
+            for whole in (True, False):
+                world, steps = a_pc(keys, files=files), Steps()
+                steps.whole = whole
+                self.assertEqual(0, go(world, steps))
+                self.assertEqual(calls, " ".join(steps.calls))
+                self.assertEqual(whole, any("--continue" in one for one in world.ran))
+
+    def test_a_repair_that_was_cut_off_and_the_program_deleted_since(self):
+        files = installed(finished=False, steps=["U2", "Z1", "D3", "Z2"], steps_done=["U2"])
+        del files[HOME + "\\tools\\install.py"]
+        world, steps = a_pc(["2", "", "", "", "", ""], files=files), Steps()
+        self.assertEqual(0, go(world, steps))
+        self.assertEqual("H1", steps.calls[0])
+        self.assertNotIn("Go on from there", " ".join(world.printed))
+
+    def test_repair_looks_in_the_copy_that_was_started(self):
+        """Also when that copy is no newer, or the person did not want its update."""
+        newer = result("update", True, None, "", newer=True, offered="Dec 28", installed="Dec 20")
+        for given, keys in ((NOT_NEWER, ["3", "", ""]), (newer, ["n", "3", "", ""])):
+            steps = Steps(newer=given)
+            self.assertEqual(0, go(a_pc(keys, files=installed()), steps))
+            self.assertEqual(("U2", SOURCE), (steps.calls[0], steps.restored_from))
+        steps = Steps({"U2": LOST})
+        world = a_pc(["3", "", ""], files=installed())
+        self.assertEqual(1, go(world, steps, HOME))                                        # and the end says it again
+        self.assertIn("The program some of its files are missing or damaged. Download the ZIP again",
+                      " ".join(" ".join(world.printed).split()))
+        steps = Steps()
+        clone = {**installed(mode="in-place"), HOME + "\\.git": ""}
+        self.assertEqual(0, go(a_pc(["3", "", ""], files=clone), steps, HOME))
+        self.assertNotIn("U2", steps.calls)
+
+    def test_what_a_step_notes_is_saved_before_it_goes_on(self):
+        world, steps = a_pc(["3", "", "", ""]), Steps()
+
+        def run(step, world, record, options, fake=steps.run):
+            if step == "H2":
+                options["note"]({"pending": {"env": {"SCDASH_LIVE": LIVE}}})
+                raise PowerCut
+            return fake(step, world, record, options)
+
+        steps.run = run
+        with self.assertRaises(PowerCut):
+            go(world, steps)
+        self.assertEqual({"env": {"SCDASH_LIVE": LIVE}}, state.load(world, SETUP)["pending"])
+        world.script["keys"] = ["n"] + ["q"]
+        go(world, Steps())
+        self.assertEqual({"env": {"SCDASH_LIVE": LIVE}}, state.new_record(state.load(world, SETUP))["pending"])
+
+    def test_a_dry_run_of_the_program_itself_changes_nothing(self):
+        """`install.py --dry-run` ties the world up: a step that changes something only says so."""
+        answers = "C:\\Users\\example\\a.json"
+        for args, code in ((["--dry-run", "--answers", answers], 0), (["--answers", answers], 0)):
+            world, steps = a_pc(files={answers: '{"parts": ["guide"]}'}), Steps()
+            world.steps, steps.pc = steps, world
+            steps.run = lambda step, world, record, options: (world.write_bytes("C:\\Users\\example\\x.txt", b"x"),
+                                                              result(step, True))[1]
+            install.main(args, world, steps)
+            self.assertEqual("--dry-run" not in args, bool(world.changed), args)
+            self.assertEqual("--dry-run" in args, "would: write %USERPROFILE%\\x.txt (1 bytes)" in world.printed)
 
     def test_no_record_is_left_after_a_removal(self):
         world = a_pc(["4", "y", "", ""], files=installed())

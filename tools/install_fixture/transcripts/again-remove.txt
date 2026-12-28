@@ -19,8 +19,10 @@ This stays:
   - MOZA Cockpit and its settings
 Remove these? [y/N] y
 
-Your settings, recordings and the Guide's data (160 MB) are in
-%USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas. Keep them? [K/d] 
+Keep what the parts have written (160 MB)?
+  - your settings, recordings and the Guide's data in
+    %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
+K keeps all of it. D deletes all of it for good. [K/d] 
 
 [1/2] Taking SC Dashboard's service away...
 ok

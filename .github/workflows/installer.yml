@@ -212,7 +212,7 @@ jobs:
           python-version: ${{ env.NEWEST_PYTHON }}
       - name: A PC like the ones the tests were written on
         run: |
-          # The temporary folder by its whole name: this machine gives the short one (a short 8.3 path (RUNNER~1)), and 15 tests
+          # The temporary folder by its whole name: this machine gives the short one (RUNNER~1, an 8.3 name), and 15 tests
           # compare it with what the program says, which is the whole one. The installer's own tests keep the short one.
           $temp = "$env:USERPROFILE\AppData\Local\Temp"
           "TEMP=$temp", "TMP=$temp" | Add-Content $env:GITHUB_ENV

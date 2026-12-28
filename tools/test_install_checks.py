@@ -321,6 +321,19 @@ class Pc(Case):
         self.assertFalse(checks.mappings_writable(there, LIVE)["ok"])
         self.assertTrue(there.is_file(mappings + "\\" + checks.WRITE_TEST))
 
+    def test_a_write_test_that_was_cut_off(self):
+        """The empty file of that name goes, in each folder it may have been made in; no other one does."""
+        game = LIVE + "\\user\\client\\0"
+        left = [folder + "\\" + checks.WRITE_TEST for folder in (game, game + "\\controls\\mappings")]
+        others = {game + "\\controls\\" + checks.WRITE_TEST: "Sam's",
+                  game + "\\controls\\mappings\\sc-moza.tmp": ""}
+        world = FakeWorld(stock_pc(files={**dict.fromkeys(left, ""), **others}))
+        self.assertTrue(checks.mappings_writable(world, LIVE)["ok"])
+        self.assertEqual([False, False, True, True], [world.is_file(path) for path in (*left, *others)])
+        world = FakeWorld(stock_pc(files={left[1]: ""}, links={left[1]: "C:\\x"}))
+        checks.mappings_writable(world, LIVE)
+        self.assertNotIn(("remove_file", left[1]), world.changed)
+
     def test_the_write_test_where_the_folder_is_not_made_yet(self):
         world = FakeWorld(stock_pc(dirs=[LIVE + "\\user\\client\\0"]))
         self.assertEqual(LIVE + "\\user\\client\\0", checks.mappings_writable(world, LIVE)["fields"]["folder"])
@@ -518,7 +531,11 @@ class Real(unittest.TestCase):
         self.assertEqual(b"1\r\n", self.world.read_bytes(a))
         self.world.make_dir(os.path.dirname(b))
         self.world.make_dir(os.path.dirname(b))
-        self.world.write_bytes(b, b"old")
+        with mock.patch.object(w.os, "fsync", side_effect=os.fsync) as flushed:
+            self.world.write_bytes(b, b"old")
+            self.assertEqual(0, flushed.call_count)
+            self.world.write_bytes(b, b"old", flush=True)
+            self.assertEqual(1, flushed.call_count)
         self.world.replace(a, b)
         self.assertEqual((b"1\r\n", False), (self.world.read_bytes(b), self.world.is_file(a)))
         with self.assertRaises(OSError):

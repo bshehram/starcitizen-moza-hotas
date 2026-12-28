@@ -3,8 +3,10 @@
 **The record**, `state.json` in the setup folder, holds the answers, the plan of work and each finished step, so that
 a run that was cut off can go on and a later one knows what to check, repair and remove. `new_record` has its shape.
 The keys the plan does not name are the flow's own: `date`, `steps` (this run's plan of work), `skipped`, `left_out`,
-`joystick`, `window_later`, `keep_data`. It is written through a temporary file. One that cannot be read counts as none;
-the next save keeps it as `state.damaged.json`. Reading changes nothing.
+`joystick`, `window_later`, `keep_data`, and `pending`: what a step is about to do, written down before it does it,
+so that a run that is cut off between the two leaves nothing that the next one does not know (`home.about_to`). It is
+written through a temporary file that is flushed to the disk. One that cannot be read counts as none; the next save
+keeps it as `state.damaged.json`. Reading changes nothing.
 
 **The log** is one text file a run. `Install.cmd` makes it and names it in `SCINSTALL_LOG`; without that the first line
 makes one. Every line passes `scrub` before it is written. A log that cannot be written stops nothing. In a dry run no
@@ -27,7 +29,8 @@ RECORD, DAMAGED = "state.json", "state.damaged.json"
 BRIDGE = ("built", "declined", "failed", "not-asked")
 KINDS = {"mode": str, "home": str, "python": str, "live": str, "channel": str, "parts": dict, "autostart": dict,
          "desktop": bool, "bridge": str, "installed_by_setup": list, "env": dict, "shortcuts": list,
-         "steps_done": list, "finished": bool, "date": str, "steps": list, "skipped": list, "left_out": dict}
+         "steps_done": list, "finished": bool, "date": str, "steps": list, "skipped": list, "left_out": dict,
+         "pending": dict}
 
 LOG_VARIABLE = "SCINSTALL_LOG"
 LOG_NAME = re.compile(r"setup-\d{8}-\d{6}\.log", re.I)
@@ -45,8 +48,8 @@ def new_record(before=None, **known):
               "parts": {}, "autostart": {}, "desktop": True, "bridge": "not-asked", "installed_by_setup": [],
               "env": {}, "profile_copy": None, "shortcuts": [], "steps_done": [], "finished": False,
               "date": "", "steps": [], "skipped": [], "left_out": {}, "joystick": None, "window_later": False,
-              "keep_data": True}
-    for key in ("installed_by_setup", "env", "profile_copy", "shortcuts"):
+              "keep_data": True, "pending": {}}
+    for key in ("installed_by_setup", "env", "profile_copy", "shortcuts", "pending"):
         if before and key in before:
             record[key] = before[key]
     record.update(known)
@@ -83,7 +86,7 @@ def save(world, folder, record):
     if world.is_file(path) and load(world, folder) is None:
         world.replace(path, join(folder, DAMAGED))
     data = json.dumps(record, indent=1, ensure_ascii=False) + "\n"
-    world.write_bytes(path + ".tmp", data.encode("utf-8"))
+    world.write_bytes(path + ".tmp", data.encode("utf-8"), flush=True)       # the old record or the new one, never half
     world.replace(path + ".tmp", path)
 
 

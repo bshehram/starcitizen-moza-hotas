@@ -1,0 +1,55 @@
+Installed: SC Dashboard, SC Guide  (Dec 28, in C:\...\starcitizen-moza-hotas)
+  1. Check that everything works
+  2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
+  3. Repair: set the installed parts up again
+  4. Remove
+To update, download the ZIP again and double-click the new Install.cmd.
+[1] 3
+
+This is what I will do:
+  - check the program's own files
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - set up SC Dashboard, start it at sign-in, and open its window
+  - build SC Guide from your game (about 3 minutes, game closed)
+About 140 MB of disk and 4 minutes.
+Start? [Y/n] 
+
+[1/10] Checking the program's own files...
+skipped: Some of the program's own files are missing or damaged, and I have no
+good copy of them here. Download the ZIP again, extract it and double-click
+its Install.cmd: say yes when it offers an update, or choose Repair.
+%USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md: missing
+or damaged.
+%USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\tools\guide.py:
+missing or damaged.
+[2/10] Making the Start menu folder, SC MOZA...
+ok
+[3/10] Telling the parts where the game is...
+ok
+[4/10] Setting SC Dashboard to start at sign-in...
+ok
+[5/10] Starting SC Dashboard...
+ok
+[6/10] Opening SC Dashboard's window and making its shortcuts...
+ok
+[7/10] Reading your game for SC Guide (about 3 minutes)...
+ok
+[8/10] Building SC Guide...
+ok
+[9/10] Opening SC Guide's window and making its shortcuts...
+ok
+[10/10] Checking everything...
+ok
+
+Done.
+  The program      some of its files are missing or damaged. Download the ZIP
+                   again and double-click its Install.cmd
+  SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
+  SC Guide         built: open it from the Start menu, SC MOZA
+To check, change, repair or remove: Start menu, SC MOZA, Setup.
+To update: download the ZIP again and double-click the new Install.cmd.
+Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
+Log:
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
+
+(exit code 1; steps: U2 Z1 H2 D2 D3 D4 G1 G2 G3 Z2)

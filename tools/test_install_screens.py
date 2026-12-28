@@ -177,7 +177,6 @@ class Screens(unittest.TestCase):
             "S13": (), "Q5": (("<SC Dashboard and SC Guide>", "what", show.text("Q5.both")),),
             "W4.step": (("3/9", None, "3/9"), ("Building", None, "Building")), "W4.skipped": (("<why>", "why", "no"),),
             "again.unfinished": (("<date>", "date", "Dec 28"),),
-            "remove.data": (("<size>", "size", "160 MB"), ("<home>", "home", HOME)),
             "ask.again": (("...", "choices", "Y, N"),), "again.newer": (), "again.kept_yours": (), "W4.building": (),
         }
         given = {"W4.step": {"number": 3, "total": 9, "step": show.text("step.B4")},

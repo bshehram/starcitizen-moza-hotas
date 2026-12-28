@@ -5,15 +5,17 @@ of a run that was cut off. It asks, says what it will do, and works through a li
 
 **The plan of work** is `record["steps"]`, a list of ids run in order by `Flow.work`. The steps of section 7.3 have the
 plan's ids. The flow's own are `O.<part>` (stop a part's service and take its sign-in start away: `parts.undo`),
-`R.<part>`, `R.desktop` and `R.all` (`home.remove`), and `U1` (`home.update`). The record is written after each step, so
-the next run can go on from there (R15). Nothing is written before the last question's yes (R1).
+`R.<part>`, `R.desktop` and `R.all` (`home.remove`), `U1` (`home.update`) and `U2` (`home.restore`, in *Repair*). The
+record is written after each step, so the next run can go on from there (R15); what a step must not do unknown it has
+written down before it does it, through `options["note"]`. Nothing is written before the last question's yes (R1).
 
 **The steps** come through one object with the methods of `Modules`; the tests have their own. What a step gets and
 gives back is the steps' contract: a result of `checks.result`, whose fields the flow reads by name.
 
 **Two copies.** H1 puts the program into its home and Z1 makes the Start menu's way back to it. From there on the home's
 own `tools/install.py --continue` does the work, in the same window, with the record as the only thing handed over. A
-dry run and a run from the home itself stay in one process.
+dry run and a run from the home itself stay in one process. So does a removal, which deletes the home's copy: whatever
+Setup was started finishes it. And so does every run when the home's own Setup is damaged.
 
 Every sentence is in `screens.py`. A question with an answers file is printed with the answer it took.
 """
@@ -29,7 +31,7 @@ from .world import is_full, join
 
 DONE, FAILED, CANNOT_RUN, QUIT = 0, 1, 2, 3
 HAND_OVER_S = 24 * 3600                  # the home's copy asks questions and waits for downloads
-BEFORE_THE_HOME = ("U1", "H1", "Z1")     # what runs from the folder that was downloaded
+BEFORE_THE_HOME = ("U1", "U2", "H1", "Z1")       # what runs from the folder that was downloaded
 WITH_A_SERVICE = (FFB, DASHBOARD)
 PART_OF = {"B": "bridge", "F": FFB, "D": DASHBOARD, "G": GUIDE, "M": BINDINGS}
 TOOL_STEPS = {"rust": "B1", "protoc": "B2", "cpp": "B3"}
@@ -63,8 +65,10 @@ class Modules:
     def __init__(self, home, prereqs, parts):
         self.steps = {**home.STEPS, **prereqs.STEPS, **parts.STEPS}
         self.undo, self.checks = parts.undo, parts.checks
-        self.remove, self.update, self.update_needed = home.remove, home.update, home.update_needed
-        self.data_size, self.setup_folder = home.data_size, home.setup_folder
+        self.remove, self.windows_folder = parts.remove, parts.windows_folder     # it calls `home.remove`
+        self.update, self.update_needed, self.restore = home.update, home.update_needed, home.restore
+        self.data_size, self.folder_size, self.setup_folder = home.data_size, home.folder_size, home.setup_folder
+        self.whole_setup = home.whole_setup
 
     def run(self, step, world, record, options):
         return self.steps[step](world, record, options)
@@ -287,8 +291,9 @@ class Flow:
         if self.resumed and not record["finished"]:
             return self.work()
         there = self.world.is_file(join(record["home"], "tools\\install.py"))
-        if not record["finished"]:
-            if self.yes("resume", screens.render("again.unfinished", date=self.day(record["date"]))):
+        if not record["finished"] and (there or {"H1", "R.all"} & set(record["steps"])):
+            text = "again.unfinished_remove" if "R.all" in record["steps"] else "again.unfinished"
+            if self.yes("resume", screens.render(text, date=self.day(record["date"]))):
                 return self.go_on(there)
             self.gap()
             if record["steps"][:1] in (["H1"], ["Z1"]) and not record["steps_done"]:
@@ -506,7 +511,7 @@ class Flow:
         elif self.record["mode"] == "in-place" and "Z1" in ids:
             say.append(("W3.in_place", {"home": home}))
         tools = [screens.TEXTS["tool." + tool] for tool, step in TOOL_STEPS.items() if step in ids]
-        lines = (("H2", "W3.live", {}), ("H3", "W3.zstandard", {}),
+        lines = (("U2", "W3.files", {}), ("H2", "W3.live", {}), ("H3", "W3.zstandard", {}),
                  ("B4", "W3.tools" if tools else "W3.bridge", {"tools": listed(tools)} if tools else {}),
                  ("F1", "W3.ffb", {"signin": signin[FFB]}), ("D3", "W3.dashboard", {"signin": signin[DASHBOARD]}),
                  ("G1", "W3.guide", {}), ("M1", "W3.bindings", {}), ("M2", "W3.cards", {}))
@@ -545,6 +550,11 @@ class Flow:
             state.save(self.world, self.folder, self.record)
             self.saved = True
 
+    def note(self, known):
+        """What a step is about to do, in the record before it does it."""
+        self.record.update(known)
+        self.save()
+
     # -- the work
 
     def options(self):
@@ -553,7 +563,7 @@ class Flow:
         building = any(step in record["steps"] for step in ("B4", "U1"))
         return {"source": self.copy_from, "repo": record["home"], "python": python, "live": record["live"],
                 "parts": dict(record["parts"]), "autostart": dict(record["autostart"]), "desktop": record["desktop"],
-                "in_place": record["mode"] == "in-place",
+                "in_place": record["mode"] == "in-place", "note": self.note,
                 "protoc": checks.find_protoc(self.world) if building else None}
 
     def work(self):
@@ -562,10 +572,11 @@ class Flow:
         if not self.resumed:                           # else the lines go on under the first copy's
             self.gap()
         record, results = self.record, []
+        stays = self.dry or "R.all" in record["steps"]           # a removal deletes the copy it would be handed to
         for step in list(record["steps"]):
             if step in record["steps_done"] or step in record["skipped"] or step not in record["steps"]:
                 continue
-            if step not in BEFORE_THE_HOME and not self.dry and not same(self.source, record["home"]):
+            if step not in BEFORE_THE_HOME and not stays and not same(self.source, record["home"]):
                 code = self.hand_over()
                 if code is not None:
                     return code
@@ -577,8 +588,13 @@ class Flow:
         return self.finish(results)
 
     def hand_over(self):
-        """The home's own copy does the rest and gives its exit code; None when Windows would not start it."""
+        """The home's own copy does the rest and gives its exit code; None when it cannot, or Windows would not start
+        it: then this copy goes on."""
         record = self.record
+        if not self.steps.whole_setup(self.world, copy.deepcopy(record)):
+            self.log.add("the Setup in %s is not whole: this one goes on" % record["home"])
+            self.source = record["home"]
+            return None
         args = [self.options()["python"], "-X", "utf8", join(record["home"], "tools\\install.py"), "--continue"]
         if self.answers is not None and self.answers_file:
             args += ["--answers", self.answers_file]
@@ -601,8 +617,8 @@ class Flow:
             if kind == "R":
                 return self.steps.remove(self.world, record, options, None if what == "all" else [what],
                                          record["keep_data"] if what == "all" else True)
-            if step == "U1":
-                return self.steps.update(self.world, record, options)
+            if step in ("U1", "U2"):
+                return (self.steps.update if step == "U1" else self.steps.restore)(self.world, record, options)
             if step == "Z2" and self.dry:              # nothing was done, and the look opens the flight base
                 return checks.result(step, True, None, "dry run", results=[])
             if step == "Z2":
@@ -629,7 +645,8 @@ class Flow:
                 self.say("W4.skipped", why=why.replace("\n", " "))
                 if cause:
                     self.leave_out(step, fields.get("why") or screens.TEXTS[
-                        "out.foreign" if cause == "again.foreign_profile" else "out.other"])
+                        {"again.foreign_profile": "out.foreign", "repair.lost": "out.files",
+                         "again.cut_off": "out.files"}.get(cause, "out.other")])
             elif result["ok"]:
                 self.say("W4.ok")
             else:
@@ -714,7 +731,7 @@ class Flow:
                 record["parts"][one] = False
 
     def leave_out(self, step, why):
-        part = PART_OF.get(step[0]) if "." not in step else None
+        part = "program" if step == "U2" else PART_OF.get(step[0]) if "." not in step else None
         if part:
             self.record["left_out"][part] = why
 
@@ -734,7 +751,7 @@ class Flow:
         self.gap()
         self.say("W6.head")
         code = FAILED if record["left_out"] or record["skipped"] else DONE
-        for part in ("bridge",) + PARTS:
+        for part in ("program", "bridge") + PARTS:
             code = self.end_of(part, {one["id"]: one for one in results}, code)
         if record["window_later"]:
             self.say("W6.window_later")
@@ -749,9 +766,11 @@ class Flow:
     def end_of(self, part, found, code):
         """W6's line for a part, and the exit code with what the final check says of it."""
         record, one, name = self.record, found.get(part), label(part).ljust(14)
-        if part in record["left_out"]:
+        if part == "program" and part in record["left_out"]:
+            self.say("W6.part", part=name, says=record["left_out"][part])
+        elif part in record["left_out"]:
             self.say("W6.left_out", part=name, why=record["left_out"][part])
-        elif part == "bridge" or not record["parts"].get(part):
+        elif part in ("program", "bridge") or not record["parts"].get(part):
             pass
         elif part == FFB:
             waiting = one and one["fields"].get("waiting")
@@ -920,8 +939,10 @@ class Flow:
         return self.start(ids + ["Z2"], picked, gone)
 
     def repair(self):
-        """Every step again for the parts that are installed; each looks first whether it is done."""
+        """The program's own files, then every step again for the parts that are installed; each looks first whether it
+        is done. A file is put back from the copy this runs from, also when it is no newer version."""
         record = self.record
+        self.copy_from = self.source
         found = self.look(record["home"])
         parts = [part for part in PARTS if record["parts"].get(part)]
         build = not found["bridge"]["ok"] and (record["bridge"] in ("built", "failed") or FFB in parts)
@@ -929,7 +950,8 @@ class Flow:
                   "bridge": "build" if build else record["bridge"],
                   "missing": [tool for tool in TOOL_STEPS if not found[tool]["ok"]]}
         picked["autostart"] = {part: bool(record["autostart"].get(part)) for part in WITH_A_SERVICE}
-        return self.start(["Z1"] + self.set_up(found, picked, parts) + ["Z2"], picked)
+        files = ["U2"] if record["mode"] == "copy" else []
+        return self.start(files + ["Z1"] + self.set_up(found, picked, parts) + ["Z2"], picked)
 
     def remove(self):
         """What goes, what stays, one question, and one more for the data."""
@@ -945,6 +967,8 @@ class Flow:
         if not clone:
             self.say("remove.program", home=home)
         self.say("remove.rest")
+        if not clone and record["bridge"] in ("built", "failed"):
+            self.say("remove.build")
         self.say("remove.stays")
         if clone:
             self.say("remove.stays_clone")
@@ -955,14 +979,22 @@ class Flow:
         if not self.yes("remove", screens.TEXTS["remove.ask"], False):
             self.say("W3.no")
             return QUIT
-        keep = True
-        size = None if clone else self.steps.data_size(self.world, copy.deepcopy(record), self.options())
-        if not clone and size != 0:
-            self.gap()
-            text = screens.render("remove.data_unsized", home=home) if size is None else screens.render(
-                "remove.data", home=home, size=cost_words(size))
-            keep = self.ask("keep_data", text, (True, "K"), read_keep, "K, D, Q")
+        keep = clone or self.keep_data(home)
         return self.begin(["O." + part for part in services] + ["R.all"], keep_data=keep)
+
+    def keep_data(self, home):
+        """The question about what the parts have written, with everything that D takes. True when there is nothing."""
+        record, options = copy.deepcopy(self.record), self.options()
+        windows = self.steps.windows_folder(self.world, record, options)
+        size = self.steps.data_size(self.world, record, options)
+        size += self.steps.folder_size(self.world, windows) if windows else 0
+        if not size:
+            return True
+        self.gap()
+        bridge = screens.TEXTS["remove.data.bridge"] if record["bridge"] == "built" else ""
+        text = screens.render("remove.data", home=home, size=cost_words(size), bridge=bridge, windows=screens.render(
+            "remove.data.windows", folder=self.world.shown(windows)) if windows else "")
+        return self.ask("keep_data", text, (True, "K"), read_keep, "K, D, Q")
 
     def removed(self):
         record = self.record

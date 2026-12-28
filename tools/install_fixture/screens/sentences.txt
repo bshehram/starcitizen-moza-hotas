@@ -31,7 +31,6 @@ again.kept_yours: You changed MOZA.xml: I kept yours; the new one is MOZA.xml.ne
 again.clone: This is a Git clone: update it with git pull, then run Setup again
 again.foreign_profile: A MOZA.xml that is not this one is already in the game's folder. I left it alone. Yours to decide: move it away and run Setup again, or keep it.
 remove.ask: Remove these? [y/N]
-remove.data: Your settings, recordings and the Guide's data (<size>) are in <home>. Keep them? [K/d]
 check.bridge: built
 check.bridge.no: not built: run Setup, choose Change, and answer Y to the bridge
 check.telemetry: Game Telemetry is on

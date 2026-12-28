@@ -72,6 +72,16 @@ class Record(unittest.TestCase):
         state.forget(world, SETUP)
         self.assertIsNone(state.load(world, SETUP))
 
+    def test_it_is_on_the_disk_before_it_takes_the_old_ones_place(self):
+        """A power cut leaves the old record or the new one, never zeros."""
+        world, seen = FakeWorld(stock_pc()), []
+        write, replace = world.write_bytes, world.replace
+        world.write_bytes = lambda path, data, **ways: (seen.append(("write", ways["flush"])),
+                                                        write(path, data, **ways))
+        world.replace = lambda one, other: (seen.append(("replace", other)), replace(one, other))
+        state.save(world, PROFILE, state.new_record(home="C:\\SC"))
+        self.assertEqual([("write", True), ("replace", PROFILE + "\\state.json")], seen)
+
     def test_the_plans_own_example_is_a_record(self):
         old = {"schema": 1, "mode": "copy", "home": "C:/Users/example/SC", "parts": {"dashboard": True},
                "bridge": "declined", "profile_copy": None, "steps_done": ["H1"], "finished": True}

@@ -24,6 +24,8 @@ WINDOWS = os.name == "nt"
 MAPPINGS = "user\\client\\0\\controls\\mappings"
 OLD, NEWER, NEWEST = ("0123abcd" * 5, "2026-12-20T10:00:00-08:00"), ("4567abcd" * 5, "2026-12-28T10:00:00-08:00"), \
     ("89ababcd" * 5, "2026-12-28T18:30:00Z")
+NONE_RUNS = {"scdash.py": w.Ran(0, "Not running (data x).", ""),
+             "scffb.py": w.Ran(0, "scffb: no service is running", "")}
 OPTIONS = {"in_place": False, "python": PY, "parts": {}, "autostart": {}, "desktop": False, "protoc": None}
 
 
@@ -60,7 +62,8 @@ class TempWorld(w.RealWorld):
     def run(self, args, timeout, env=None, attached=False, changes=True, cwd=None, on_line=None):
         args = w.checked_args(args, changes)
         self.ran.append((" ".join(args), env, cwd))
-        return self.answers.get(os.path.basename(args[-2]), w.Ran(0, "Stopped (pid 1).", ""))
+        script, runs = os.path.basename(args[-2]), w.Ran(0, "Stopped (pid 1).", "")
+        return self.answers.get(script + " " + args[-1], self.answers.get(script, runs))
 
     def _change(self, name, path, *args, **kwargs):
         target = args[0] if name == "replace" else path
@@ -78,8 +81,8 @@ class TempWorld(w.RealWorld):
             count = sum(n.lower().endswith(".xml") for n in os.listdir(self.watch))
             self.most_profiles = max(self.most_profiles, count)
 
-    def write_bytes(self, path, data, new=False):
-        self._change("write_bytes", path, data, new=new)
+    def write_bytes(self, path, data, new=False, flush=False):
+        self._change("write_bytes", path, data, new=new, flush=flush)
 
     def replace(self, source, target):
         self._change("replace", source, target)
@@ -121,7 +124,7 @@ class RealFiles(unittest.TestCase):
         os.makedirs(self.live + "\\user\\client\\0")
         self.record = {"home": self.home, "live": self.live, "env": {}, "shortcuts": [], "profile_copy": None,
                        "parts": {"ffb": True, "dashboard": True, "guide": True, "bindings": True}, "bridge": "built"}
-        self.options = dict(OPTIONS, source=self.source, repo=self.home, live=self.live)
+        self.options = dict(OPTIONS, source=self.source, repo=self.home, live=self.live, note=self.note)
         self.write(self.source, program(OLD))
 
     def clean(self):
@@ -132,6 +135,10 @@ class RealFiles(unittest.TestCase):
         shutil.rmtree(self.root)
 
     # helpers
+
+    def note(self, known):
+        """What the flow does with what a step says it is about to do: it is saved at once."""
+        self.record.update(json.loads(json.dumps(known)))
 
     def write(self, folder, files):
         for name, data in files.items():
@@ -333,10 +340,10 @@ class Copy(RealFiles):
 
     def test_a_full_drive(self):
         class Full(TempWorld):
-            def write_bytes(self, path, data, new=False):
+            def write_bytes(self, path, data, new=False, flush=False):
                 if path.endswith("README.md" + h.TEMP):
                     raise OSError(28, "No space left on device", path)
-                super().write_bytes(path, data, new)
+                super().write_bytes(path, data, new, flush)
 
             def free_bytes(self, path):
                 return 0
@@ -371,7 +378,9 @@ class Update(RealFiles):
         self.write(self.home, {"dashboard/data/config.json": "mine", "guide/data/user/state.json": "mine"})
 
     def update(self):
-        return h.update(self.world, dict(self.record), self.options)
+        out = h.update(self.world, dict(self.record), self.options)
+        self.record.update(out["fields"].get("record", {}))
+        return out
 
     def test_the_cases_of_the_plan(self):
         """README unchanged: replaced. MOZA.xml changed by the person: kept, the new one beside it. old.txt gone from
@@ -501,8 +510,48 @@ class Update(RealFiles):
         self.world.changed.clear()
         out = self.ok(self.update())
         self.assertEqual(["dashboard"], out["fields"]["stopped"])
-        self.assertEqual([(" ".join([PY, "-X", "utf8", self.home + one, "stop"]), {"SCDASH_LIVE": self.live}, self.home)
-                          for one in ("\\dashboard\\scdash.py", "\\ffb\\scffb.py")], self.world.ran)
+        self.assertEqual([(" ".join([PY, "-X", "utf8", self.home + one, word]), {"SCDASH_LIVE": self.live}, self.home)
+                          for word in ("status", "stop") for one in ("\\dashboard\\scdash.py", "\\ffb\\scffb.py")],
+                         self.world.ran)
+
+    def test_what_it_stops_and_builds_again_is_written_down_before_the_first_stop(self):
+        self.world.answers = {"scffb.py status": w.Ran(0, "scffb: no service is running", "")}
+        self.from_newer(scsdk__bridge__Cargo_DOT_toml="new")
+        run = self.world.run
+
+        def cut(args, *more, **ways):
+            if args[-1] == "stop":
+                raise CutOff
+            return run(args, *more, **ways)
+
+        self.world.run = cut
+        with self.assertRaises(CutOff):
+            self.update()
+        self.assertEqual({"update": {"stopped": ["dashboard"], "bridge": True}}, self.record["pending"])
+        self.world.run, self.world.answers = run, NONE_RUNS
+        out = self.ok(self.update())
+        self.assertEqual((["dashboard"], True, {}), (out["fields"]["stopped"], out["fields"]["rebuild_bridge"],
+                                                     self.record["pending"]))
+
+    def test_a_record_edited_by_hand_starts_nothing_else(self):
+        self.record["pending"] = {"update": {"stopped": ["guide", 3, "x.exe"], "bridge": "yes"}}
+        self.from_newer()
+        self.world.answers = NONE_RUNS
+        out = self.ok(self.update())
+        self.assertEqual(([], False), (out["fields"]["stopped"], out["fields"]["rebuild_bridge"]))
+
+    def test_a_damaged_file_is_no_change_of_the_persons(self):
+        """Empty, or only zeros, as a power cut leaves it: written again, also when it is the same in both versions.
+        A file with anything in it stays, and so does an empty one of the person's own."""
+        self.write(self.home, {"README.md": "\0" * 12, "MOZA.xml": "", "ffb/scffb.py": "\0x", "new.txt": "",
+                               "mine.txt": ""})
+        self.from_newer(README_DOT_md="# New\n", new_DOT_txt="new")
+        out = self.ok(self.update())
+        self.assertEqual(["new.txt"], out["fields"]["kept"])            # it was there before the program had one
+        tree = self.tree(self.home)
+        for name, data in (("README.md", b"# New\n"), ("MOZA.xml", program(OLD)["MOZA.xml"]), ("ffb/scffb.py", b"\0x"),
+                           ("new.txt", b""), ("new.txt.new", b"new"), ("mine.txt", b"")):
+            self.assertEqual(data, tree[name], name)
 
     def test_only_the_installed_parts_are_stopped(self):
         self.record["parts"] = {"ffb": False, "dashboard": False, "guide": True, "bindings": False}
@@ -533,8 +582,9 @@ class Update(RealFiles):
         self.assertIs(False, self.ok(self.update())["fields"]["rebuild_bridge"])
 
     def test_cut_off_after_every_change_in_turn(self):
-        """The update is cut off after each of its changes in turn. The home alone cannot finish it and says so; the
-        same copy or a newer one can, and still knows the service it has to start and that the bridge changed."""
+        """The update is cut off after each of its changes in turn, the stop of the dashboard among them. The home alone
+        cannot finish it and says so; the same copy or a newer one can, and still knows the service it has to start and
+        that the bridge changed: also when the update was whole and only the flow had not written it down."""
         self.write(self.home, {"MOZA.xml": "Sam's"})
         saved, setup = self.root + "\\saved", h.setup_folder(self.world)
         shutil.copytree(self.home, saved)
@@ -545,10 +595,11 @@ class Update(RealFiles):
                                  scsdk__bridge__Cargo_DOT_toml="new")
         self.options["source"] = newer
         self.world.changed.clear()
+        self.world.answers = {"scffb.py": w.Ran(0, "scffb: no service is running", "")}
         self.ok(self.update())
         changes = len(self.world.changed)
         self.assertGreater(changes, 15)
-        for cut in range(changes):
+        for cut in range(changes + 1):
             for source in (newer, newest):
                 shutil.rmtree(self.home)
                 shutil.rmtree(setup)
@@ -556,8 +607,12 @@ class Update(RealFiles):
                 shutil.copytree(saved + "-setup", setup)
                 self.world.answers = {"scffb.py": w.Ran(0, "scffb: no service is running", "")}
                 self.world.cut_after, self.options["source"] = cut, newer
-                with self.assertRaises(CutOff):
-                    self.update()
+                self.record.pop("pending", None)
+                if cut < changes:
+                    with self.assertRaises(CutOff):
+                        self.update()
+                else:                                                 # the last change was made; its record was not
+                    self.ok(h.update(self.world, dict(self.record), self.options))
                 self.world.cut_after = None
                 self.world.answers["scdash.py"] = w.Ran(0, "Not running (removed a stale run.json).", "")
                 if h.unfinished(h.read_manifest(self.world)):
@@ -572,19 +627,131 @@ class Update(RealFiles):
                              "guide/data/user/state.json": b"mine",
                              "dashboard/data/config.json": b"mine"})
                 self.assertEqual(want, self.tree(self.home), cut)
-                self.assertEqual((["MOZA.xml"], True), (out["fields"]["kept"], out["fields"]["rebuild_bridge"]))
+                self.assertTrue(out["fields"]["rebuild_bridge"])
+                if cut < changes or source == newest:
+                    self.assertEqual(["MOZA.xml"], out["fields"]["kept"])
                 self.assertNotIn("pending", self.manifest())
-                if cut > 3:                                       # from the marked manifest on
-                    self.assertEqual(["dashboard"], out["fields"]["stopped"])
+                self.assertEqual((["dashboard"], {}), (out["fields"]["stopped"], self.record["pending"]))
 
     def test_dry_run(self):
         self.from_newer(README_DOT_md="# New\n", old_DOT_txt=None)
         before = self.tree(self.root)
         out = h.update(w.DryWorld(self.world), self.record, self.options)
         self.assertEqual((True, "dry run"), (out["ok"], out["detail"]))
-        self.assertEqual((before, []), (self.tree(self.root), self.world.ran))
+        self.assertEqual((before, {"status"}), (self.tree(self.root), {one[0].split()[-1] for one in self.world.ran}))
         self.assertEqual(4, len(self.world.printed), self.world.printed)
         self.assertTrue(all(one.startswith("would: ") for one in self.world.printed))
+
+
+class Restore(RealFiles):
+    """U2, the first step of *Repair* (section 8.4)."""
+
+    def setUp(self):
+        super().setUp()
+        self.ok(self.step("H1"))
+        self.kept = self.manifest()
+
+    def restore(self, world=None, **changes):
+        self.world.changed.clear()
+        out = h.restore(world or self.world, dict(self.record), dict(self.options, **changes))
+        self.said = " ".join(" ".join(out["fields"].get("left", [])).split())
+        return self.ok(out)
+
+    def test_nothing_is_wrong(self):
+        for source in (self.source, self.home):
+            self.assertEqual(("already", ""), (self.restore(source=source)["detail"], self.said))
+            self.assertEqual([], self.world.changed)
+
+    def break_some(self):
+        os.remove(self.home + "\\README.md")
+        shutil.rmtree(self.home + "\\cards")
+        self.write(self.home, {"tools/install.py": "\0" * 40, "ffb/scffb.py": "", "MOZA.xml": "Sam's bindings"})
+
+    def test_a_download_of_the_same_version_puts_the_files_back(self):
+        """Gone, empty or only zeros: put back. Changed: named, and left as it is (R16)."""
+        self.break_some()
+        out = self.restore()
+        self.assertEqual({**program(OLD), "MOZA.xml": b"Sam's bindings"}, self.tree(self.home))
+        self.assertEqual((None, self.kept), (out["sentence"], self.manifest()))
+        self.assertNotIn("skipped", out["fields"])
+        for name in ("README.md", "cards\\MOZA_MTQ_ref.png", "tools\\install.py", "ffb\\scffb.py"):
+            self.assertIn(name + ": put back.", self.said)
+        self.assertIn("MOZA.xml: changed since Setup put it there. I left the changed files as they are.", self.said)
+        os.remove(self.home + "\\MOZA.xml")                       # the way back that the last line names
+        self.restore()
+        self.assertEqual(program(OLD), self.tree(self.home))
+
+    def test_from_the_home_the_files_are_named_and_the_way_is_said(self):
+        self.break_some()
+        before = self.tree(self.root)
+        out = self.restore(source=self.home)
+        self.assertEqual((True, "repair.lost"), (out["fields"]["skipped"], out["sentence"]))
+        self.assertIn("Download the ZIP again", screens.TEXTS["repair.lost"])
+        for name in ("README.md", "cards\\MOZA_MTQ_ref.png", "tools\\install.py", "ffb\\scffb.py"):
+            self.assertIn(name + ": missing or damaged.", self.said)
+        self.assertEqual((before, []), (self.tree(self.root), self.world.changed))
+
+    def test_from_another_version_only_the_very_same_file_comes_back(self):
+        self.break_some()
+        out = self.restore(source=self.from_newer(README_DOT_md="# New\n"))
+        self.assertEqual("repair.lost", out["sentence"])
+        self.assertIn("README.md: missing or damaged.", self.said)
+        self.assertNotIn("README.md", self.tree(self.home))
+        self.assertEqual(program(OLD)["ffb/scffb.py"], self.tree(self.home)["ffb/scffb.py"])
+
+    def test_many_files_are_counted(self):
+        for name in program(OLD):
+            os.remove(self.home + "\\" + name.replace("/", "\\"))
+        self.restore(source=self.home)
+        self.assertIn("6 more files are missing or damaged.", self.said)
+
+    def test_the_new_form_that_the_person_deleted_is_no_fault(self):
+        self.write(self.home, {"MOZA.xml": "Sam's bindings"})
+        self.from_newer(MOZA_DOT_xml="new")
+        self.ok(h.update(self.world, self.record, self.options))
+        os.remove(self.home + "\\MOZA.xml.new")
+        self.assertIsNone(self.restore()["sentence"])
+        self.assertNotIn("MOZA.xml.new", self.tree(self.home))
+
+    def test_a_list_that_is_gone(self):
+        """Without the manifest the home alone cannot tell; a whole copy makes the list again when nothing differs, and
+        an empty file is somebody's then."""
+        os.remove(h.manifest_path(self.world))
+        self.assertEqual("repair.lost", self.restore(source=self.home)["sentence"])
+        self.restore()
+        self.assertEqual(self.kept, self.manifest())
+        os.remove(h.manifest_path(self.world))
+        self.write(self.home, {"README.md": ""})
+        out = h.restore(self.world, dict(self.record), self.options)
+        self.assertEqual((False, "home.taken", b""), (out["ok"], out["sentence"], self.tree(self.home)["README.md"]))
+
+    def test_an_update_that_was_cut_off(self):
+        h.write_manifest(self.world, h.marked(self.kept, {"README.md": b"x"}))
+        self.assertEqual("again.cut_off", self.restore()["sentence"])
+
+    def test_a_file_that_cannot_be_written(self):
+        os.remove(self.home + "\\README.md")
+        self.world.refuse = ("README.md",)
+        out = h.restore(self.world, dict(self.record), self.options)
+        self.assertEqual((False, "S7"), (out["ok"], out["sentence"]))
+
+    def test_dry_run_and_clone(self):
+        self.break_some()
+        before = self.tree(self.root)
+        self.restore(world=w.DryWorld(self.world))
+        self.assertEqual((before, []), (self.tree(self.root), self.world.changed))
+        self.assertIn("would: ", " ".join(self.world.printed))
+        self.assertTrue(h.restore(self.world, self.record, dict(self.options, in_place=True))["fields"]["skipped"])
+
+    def test_whether_the_homes_own_setup_can_run(self):
+        self.assertTrue(h.whole_setup(self.world, self.record))
+        self.write(self.home, {"README.md": "", "tools/install.py": "# Sam's own\n"})     # not Setup's, not damage
+        self.assertTrue(h.whole_setup(self.world, self.record))
+        self.write(self.home, {"tools/scinstall/VERSION": "\0\0"})
+        self.assertFalse(h.whole_setup(self.world, self.record))
+        self.ok(h.restore(self.world, dict(self.record), self.options))
+        os.remove(self.home + "\\tools\\install.py")
+        self.assertFalse(h.whole_setup(self.world, self.record))
 
 
 class ProfileCopy(RealFiles):
@@ -644,6 +811,109 @@ class ProfileCopy(RealFiles):
         self.write(self.home, {"MOZA.xml": "three"})
         self.assertNotIn("skipped", self.ok(self.step("M1"))["fields"])
         self.assertEqual({"MOZA.xml": b"three"}, self.tree(self.mappings))
+
+    def each_cut(self, step, **changes):
+        """The record as each cut of a step leaves it, from the first change to the one after which only the flow's
+        own save is missing."""
+        before, tree = json.dumps(self.record), self.tree(self.root)
+        for cut in range(20):
+            for name in set(self.tree(self.root)) - set(tree):
+                os.remove(os.path.join(self.root, name))
+            self.write(self.root, tree)
+            self.record, self.world.cut_after = json.loads(before), cut
+            try:
+                h.STEPS[step](self.world, json.loads(before), dict(self.options, **changes))
+                last = True
+            except CutOff:
+                last = False
+            self.world.cut_after = None
+            yield cut
+            if last:
+                return
+        self.fail("the step did not end")
+
+    def test_a_cut_between_the_copy_and_its_record(self):
+        """The next run knows the copy, and *Remove* takes it away: a first one, one over an older copy of ours, and
+        one in another channel's folder, whose first copy goes too."""
+        ptu, others = self.root + "\\Games\\PTU", {"layout_example_exported.xml": b"Samantha's"}
+        os.makedirs(ptu + "\\user\\client\\0")
+        self.write(self.mappings, others)
+        for start, remove in ((one, way) for one in ("first", "over", "channel") for way in (True, False)):
+            live = ptu if start == "channel" else self.live
+            shutil.rmtree(self.home, ignore_errors=True)
+            shutil.rmtree(h.setup_folder(self.world))
+            for folder in (self.mappings, ptu + "\\" + MAPPINGS):
+                if os.path.exists(folder + "\\MOZA.xml"):
+                    os.remove(folder + "\\MOZA.xml")
+            self.record.update(profile_copy=None, pending={})
+            self.ok(self.step("H1"))
+            if start != "first":
+                self.ok(self.step("M1"))
+                self.write(self.home, {"MOZA.xml": "two"})
+            for cut in self.each_cut("M1", live=live):
+                with self.subTest(start=start, remove=remove, cut=cut):
+                    if remove:
+                        self.assertNotIn(MAPPINGS, "".join(self.ok(self.remove())["fields"]["left"]))
+                    else:
+                        self.assertNotIn("skipped", self.ok(self.step("M1", live=live))["fields"])
+                        self.assertEqual(self.tree(self.home)["MOZA.xml"],
+                                         self.tree(live + "\\" + MAPPINGS)["MOZA.xml"])
+                        self.assertEqual({}, self.record["pending"])
+                    left = [n for n in self.tree(self.root + "\\Games") if n.endswith(("MOZA.xml", h.TEMP))]
+                    self.assertEqual(0 if remove else 1, len(left), left)
+                    self.assertEqual(others, {n: d for n, d in self.tree(self.mappings).items() if n in others})
+
+    def test_a_copy_the_person_makes_after_ours_failed_is_theirs(self):
+        self.world.refuse = ("MOZA.xml" + h.TEMP,)
+        self.assertEqual("S11.game", self.step("M1")["sentence"])
+        self.world.refuse = ()
+        self.write(self.mappings, {"MOZA.xml": program(OLD)["MOZA.xml"]})                    # as S11.game says
+        self.ok(self.step("M1"))
+        self.ok(self.remove())
+        self.assertTrue(os.path.exists(self.path))
+
+    def test_theirs_in_the_place_that_was_only_written_down(self):
+        """Cut off before the copy; then the person puts their own there: it stays, and nothing false is said of it."""
+        self.write(self.mappings, {"MOZA.xml": "Sam's"})
+        self.record["pending"] = {"profile_copy": {"path": self.path, "sha256": h.sha(program(OLD)["MOZA.xml"])}}
+        self.assertEqual("again.foreign_profile", self.step("M1")["sentence"])
+        self.assertEqual([], self.ok(self.remove())["fields"]["left"])
+        self.assertEqual({"MOZA.xml": b"Sam's"}, self.tree(self.mappings))
+
+    def test_a_pending_copy_edited_by_hand_deletes_nothing_elsewhere(self):
+        self.write(self.root, {"mine/MOZA.xml": "x", "mine/notes.txt": "x"})
+        for path in (self.root + "\\mine\\MOZA.xml", self.root + "\\mine\\notes.txt", "MOZA.xml", 3, None):
+            self.record["pending"] = {"profile_copy": {"path": path, "sha256": h.sha(b"x")}, "env": 3}
+            self.ok(self.remove())
+        self.record["pending"] = {"profile_copy": "x"}
+        self.ok(self.remove())
+        self.assertEqual({"MOZA.xml": b"x", "notes.txt": b"x"}, self.tree(self.root + "\\mine"))
+
+    def test_an_older_copy_the_person_put_in_another_channel_is_theirs(self):
+        """It has the very hash that is recorded, but for another folder: not Setup's (R6)."""
+        ptu = self.root + "\\Games\\PTU"
+        self.ok(self.step("M1"))
+        self.write(ptu + "\\" + MAPPINGS, {"MOZA.xml": program(OLD)["MOZA.xml"]})
+        self.write(self.home, {"MOZA.xml": "two"})
+        self.assertEqual("again.foreign_profile", self.step("M1", live=ptu)["sentence"])
+        self.assertEqual({"MOZA.xml": program(OLD)["MOZA.xml"]}, self.tree(ptu + "\\" + MAPPINGS))
+        self.assertTrue(os.path.exists(self.path))
+
+    def test_dry_run_before_the_program_is_there(self):
+        """The dry copy did not write the program's folder, and a dry update left the old one: what would be copied is
+        the source's, unless the person changed theirs."""
+        def dry():
+            self.world.printed.clear()
+            out = self.ok(h.STEPS["M1"](w.DryWorld(self.world), dict(self.record), self.options))
+            return out["detail"], [one for one in self.world.printed if "would: write" in one]
+
+        self.write(self.source, {"MOZA.xml": "one and two"})
+        self.assertIn("(11 bytes)", dry()[1][0])                     # the home has the older one
+        os.remove(self.home + "\\MOZA.xml")
+        self.assertIn("(11 bytes)", dry()[1][0])
+        self.write(self.home, {"MOZA.xml": "Sam's"})
+        self.assertIn("(5 bytes)", dry()[1][0])
+        self.assertEqual({}, self.tree(self.live))
 
     def test_another_copy_in_a_folder_below(self):
         """The game lists profiles from subfolders too: the downloaded copy itself may lie there (R7)."""
@@ -716,6 +986,12 @@ class Shortcuts(RealFiles):
         self.assertEqual("already", self.ok(self.step("Z1"))["detail"])
         self.assertEqual([], self.world.changed)
         self.assertEqual(2, len(self.record["shortcuts"]))
+
+    def test_a_shortcut_is_in_the_record_before_it_is_there(self):
+        self.world.cut_after = 1                                    # the folder is made, the shortcut is not
+        with self.assertRaises(CutOff):
+            self.step("Z1")
+        self.assertEqual([h.start_menu_folder(self.world) + "\\Setup.lnk"], self.record["shortcuts"])
 
     def test_a_shortcut_to_an_earlier_folder_is_written_again(self):
         self.ok(self.step("H1"))
@@ -871,17 +1147,80 @@ class Remove(RealFiles):
         self.assertTrue(os.path.isdir(self.root + "\\empty"))
 
     def test_a_file_in_use(self):
-        """The first try names it, keeps the record of it and the manifest; the next one ends the work."""
+        """The first try names it, keeps the record of it, the manifest and Setup itself with its shortcut, so that
+        the person can end the work from the Start menu; the next one does."""
         self.world.refuse = ("dashboard\\scdash.py", "Setup.lnk")
         out = self.remove(keep_data=False)
-        self.assertEqual((False, "remove.busy", self.menu + "\\Setup.lnk"),
+        self.assertEqual((False, "remove.busy", self.home + "\\dashboard\\scdash.py"),
                          (out["ok"], out["sentence"], out["fields"]["file"]))
         self.assertEqual([self.menu + "\\Setup.lnk"], self.record["shortcuts"])
-        self.assertEqual(["dashboard/scdash.py"], list(self.tree(self.home)))
+        self.assertEqual(["Install.cmd", "dashboard/scdash.py", "tools/install.py", "tools/scinstall/VERSION"],
+                         sorted(self.tree(self.home)))
+        self.assertTrue(h.whole_setup(self.world, self.record))
+        self.world.refuse = ("Setup.lnk",)
+        self.assertEqual(self.menu + "\\Setup.lnk", self.remove(keep_data=False)["fields"]["file"])
+        self.assertTrue(os.path.exists(self.home + "\\Install.cmd"))
         self.world.refuse = ()
         self.ok(self.remove(keep_data=False))
         self.assertFalse(os.path.exists(self.home))
         self.assertEqual([], self.record["shortcuts"])
+
+    def test_a_damaged_file_goes_too(self):
+        """Only zeros, or nothing: what a power cut left of a file of Setup's. Anything else stays the person's."""
+        self.write(self.home, {"README.md": "\0\0\0", "ffb/scffb.py": "", "MOZA.xml": "Sam's", "empty.txt": ""})
+        self.ok(self.remove(keep_data=False))
+        self.assertEqual({"MOZA.xml": b"Sam's", "empty.txt": b""}, self.tree(self.home))
+
+    def test_cut_off_after_every_change_in_turn(self):
+        """Another copy of Setup ends the removal from wherever it was cut off. Until the last few files are gone, the
+        home's own Setup and its shortcut are whole, so that the Start menu does it as well."""
+        self.write(self.home, {"MOZA.xml": "Sam's"})
+        saved, record, registry = self.tree(self.root), json.dumps(self.record), dict(self.world.registry)
+        links = [path for path in self.record["shortcuts"]]
+
+        def again():
+            shutil.rmtree(self.root + "\\Users")
+            self.write(self.root, saved)
+            self.record, self.world.registry = json.loads(record), dict(registry)
+
+        for keep in (True, False):
+            again()
+            self.world.changed.clear()
+            self.ok(self.remove(keep_data=keep))
+            changes, want = len(self.world.changed), self.tree(self.root)
+            self.assertEqual([], [path for path in links if os.path.exists(path)])
+            for cut in range(changes):
+                again()
+                self.world.cut_after = cut
+                with self.assertRaises(CutOff):
+                    self.remove(keep_data=keep)
+                self.world.cut_after = None
+                link = os.path.exists(self.menu + "\\Setup.lnk")
+                self.assertTrue(h.whole_setup(self.world, self.record) or not link, cut)
+                self.assertTrue(link or cut >= changes - 14, cut)
+                self.ok(self.remove(keep_data=keep))
+                self.assertEqual(want, self.tree(self.root), cut)
+                self.assertFalse(os.path.exists(h.manifest_path(self.world)))
+
+    def test_a_write_test_that_was_cut_off_goes_too(self):
+        """Only the empty file of that name."""
+        name = h.write_test.__globals__["WRITE_TEST"]
+        self.write(self.home, {name: ""})
+        self.write(self.live, {"user/client/0/" + name: "", MAPPINGS.replace("\\", "/") + "/" + name: "Sam's",
+                               "user/client/0/another.tmp": ""})
+        self.ok(self.remove(keep_data=False))
+        self.assertFalse(os.path.exists(self.home))
+        self.assertEqual({"user/client/0/another.tmp": b"", MAPPINGS.replace("\\", "/") + "/" + name: b"Sam's"},
+                         {n: d for n, d in self.tree(self.live).items() if n.endswith(".tmp")})
+
+    def test_windows_that_another_copy_uses(self):
+        for stay, left in ((["dashboard"], ["browser/Local State"]), (["guide", "dashboard"],
+                           ["browser/Local State", "guide/Local State"]), ([], None)):
+            self.write(self.local, {"scdash/browser/Local State": "{}", "scdash/guide/Local State": "{}"})
+            self.options["windows_stay"] = stay
+            self.ok(self.remove(keep_data=False))
+            self.assertEqual(left or [], sorted(self.tree(self.local + "\\scdash")))
+            self.assertEqual(bool(left), os.path.exists(self.local + "\\scdash"))
 
     def test_a_home_someone_stands_in(self):
         self.world.refuse = ("starcitizen-moza-hotas",)
@@ -1002,7 +1341,7 @@ class Invented(unittest.TestCase):
     def test_the_variable(self):
         world = FakeWorld(stock_pc())
         out = h.tell_where_the_game_is(world, self.record, self.options)
-        self.assertEqual({"env": {"SCDASH_LIVE": LIVE}}, out["fields"]["record"])
+        self.assertEqual({"env": {"SCDASH_LIVE": LIVE}, "pending": {}}, out["fields"]["record"])
         self.assertEqual(LIVE, world.user_env("SCDASH_LIVE"))
         self.record.update(out["fields"]["record"])
         self.assertEqual("already", h.tell_where_the_game_is(world, self.record, self.options)["detail"])
@@ -1010,6 +1349,34 @@ class Invented(unittest.TestCase):
         out = h.remove(world, self.record, self.options, None, True)
         self.assertEqual({}, out["fields"]["record"]["env"])
         self.assertIsNone(world.user_env("SCDASH_LIVE"))
+
+    def test_a_variable_that_was_set_and_not_recorded(self):
+        """The run was cut off right after it was set, or right before: the next run and *Remove* know it."""
+        coming = dict(self.record, pending={"env": {"SCDASH_LIVE": LIVE}})
+        world = FakeWorld(stock_pc())
+        saved = []
+        h.tell_where_the_game_is(world, self.record, dict(self.options, note=lambda known: saved.append(
+            (known, world.user_env("SCDASH_LIVE")))))
+        self.assertEqual([({"pending": coming["pending"]}, None)], saved)                 # written down before
+        out = h.tell_where_the_game_is(world, coming, self.options)
+        self.assertEqual({"env": {"SCDASH_LIVE": LIVE}, "pending": {}}, out["fields"]["record"])
+        out = h.remove(world, coming, self.options, None, True)
+        self.assertIsNone(world.user_env("SCDASH_LIVE"))
+        self.assertEqual(({}, {}), (out["fields"]["record"]["env"], out["fields"]["record"]["pending"]))
+        theirs = FakeWorld(stock_pc(reg={w.USER_ENV_KEY: {"SCDASH_LIVE": "D:\\Sam"}}))
+        h.remove(theirs, coming, self.options, None, True)
+        self.assertEqual("D:\\Sam", theirs.user_env("SCDASH_LIVE"))
+        out = h.tell_where_the_game_is(FakeWorld(stock_pc(reg={w.USER_ENV_KEY: {"SCDASH_LIVE": LIVE}})), self.record,
+                                       self.options)
+        self.assertNotIn("record", out["fields"])                                      # nothing pending: the person's
+
+    def test_the_manifest_is_on_the_disk_before_it_takes_the_old_ones_place(self):
+        world, seen = FakeWorld(stock_pc()), []
+        write, replace = world.write_bytes, world.replace
+        world.write_bytes = lambda path, data, **ways: (seen.append(("write", ways["flush"])), write(path, data, **ways))
+        world.replace = lambda one, other: (seen.append(("replace", other)), replace(one, other))
+        h.write_manifest(world, {"schema": 1, "commit": "", "date": "", "files": {}})
+        self.assertEqual([("write", True), ("replace", h.manifest_path(world))], seen)
 
     def test_a_variable_the_person_changed_or_had_before(self):
         world = FakeWorld(stock_pc(reg={w.USER_ENV_KEY: {"SCDASH_LIVE": LIVE.replace("\\", "/").upper() + "/"}}))
@@ -1068,9 +1435,9 @@ class Invented(unittest.TestCase):
             self.assertIsNone(h.read_manifest(FakeWorld(stock_pc(files={path: text}))), text[:20])
         read = h.read_manifest(FakeWorld(stock_pc(files={path: json.dumps(good)})))
         self.assertEqual({"a.txt": h.sha(b"x")}, read["files"])
-        good["pending"] = {"files": {"a.txt": [h.sha(b"y"), 1], "b.txt": "x"}, "stopped": ["ffb", "x", []]}
+        good["pending"] = {"files": {"a.txt": [h.sha(b"y"), 1], "b.txt": "x"}}
         read = h.read_manifest(FakeWorld(stock_pc(files={path: json.dumps(good)})))
-        self.assertEqual({"files": {"a.txt": [h.sha(b"y")]}, "stopped": ["ffb"]}, read["pending"])
+        self.assertEqual({"files": {"a.txt": [h.sha(b"y")]}}, read["pending"])
         self.assertEqual({"a.txt": {h.sha(b"x"), h.sha(b"y")}}, h.ours(read))
 
     def test_the_places(self):

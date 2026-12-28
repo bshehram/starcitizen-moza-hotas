@@ -256,7 +256,7 @@ class FakeWorld(w.World):
         if fold(path) in {fold(p) for p in self.script.get("held", ())}:
             raise PermissionError(13, "Permission denied", path)
 
-    def write_bytes(self, path, data, new=False):
+    def write_bytes(self, path, data, new=False, flush=False):
         self._changes("write_bytes", path)
         self._may_write(path)
         if not self.is_dir(ntpath.dirname(path)):

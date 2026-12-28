@@ -10,15 +10,23 @@ nothing there.
 
 **The manifest** (`manifest.json` in `setup_folder`) is the plan's: `schema`, `commit`, `date`, `files` {name:
 SHA-256}, the names with "/" between the folders. While files are being put in place it has one key more,
-`pending`: {"files": {name: [hashes]}, "stopped": [parts]}, the hashes a file may have by then and the services that
-were stopped for it. It is written before the first file. So a run that was cut off half way is told apart from a
-folder with a person's own files: the next run knows both the old and the new files as Setup's, goes on, and can
-even go on with a newer copy.
+`pending`: {"files": {name: [hashes]}}, the hashes a file may have by then. It is written before the first file. So
+a run that was cut off half way is told apart from a folder with a person's own files: the next run knows both the
+old and the new files as Setup's, goes on, and can even go on with a newer copy.
+
+**What is about to be done** outside the program's folder is in the record before it is done, in the record's own
+`pending` (`about_to`): the variable, the profile's copy, and what an update stops and has to build again. What stands
+there counts as Setup's like what the record says; the step's result takes it out again (`settled`).
 
 **What a person changed stays.** The new file is put beside it as `<name>.new`, which is recorded like any other;
 the manifest then holds the new file's hash under the name itself too, so that a person who takes the new one is
 back in step. A file that is the same in the new version as in the one installed before gets no `.new`: there is
-nothing new to show, and a person who deleted the `.new` of an earlier update does not get it again.
+nothing new to show, and a person who deleted the `.new` of an earlier update does not get it again. *Repair*
+(`restore`) leaves a changed file too.
+
+**Damage is no change of the person's.** A file of the manifest that is empty now or holds only zero bytes is what a
+power cut leaves: it counts as gone. An update and *Repair* write it again, *Remove* deletes it. Only the manifest
+makes it so: an empty file in a folder without one is somebody's.
 
 **In place** (a Git clone, R19): no copy, no manifest, no update, and *Remove* deletes no file of the clone.
 
@@ -38,15 +46,17 @@ import ntpath
 import re
 
 from . import screens
-from .checks import (BINDINGS, DASHBOARD, FFB, GUIDE, HOME_NAME, IN_THE_GAME, PARTS, WRITE_TEST, disk, is_clone,
-                     own_place, result)
+from .checks import (BINDINGS, DASHBOARD, FFB, GUIDE, HOME_NAME, IN_THE_GAME, PARTS, disk, is_clone, own_place,
+                     profile_folders, result, take_write_test, write_test)
 from .world import DryWorld, is_full, join
 
 ENV = "SCDASH_LIVE"
 PROFILE = "MOZA.xml"
 VERSION = "tools\\scinstall\\VERSION"
 ENTRY = "tools/install.py"
+OWN = ("install.cmd", ENTRY, "tools/scinstall/")        # Setup itself: *Remove* deletes these last
 TEMP, NEW = ".setup-tmp", ".new"
+DAMAGED = "damaged"                      # `seen` of a file of the manifest that is empty or holds only zeros
 
 # What the parts write inside the program's folder; never copied, never in a manifest.
 DATA = {DASHBOARD: "dashboard/data", FFB: "ffb/data", GUIDE: "guide/data", "bridge": "scsdk/bin"}
@@ -60,11 +70,11 @@ LINK_OF = {CARDS_LINK.lower(): BINDINGS, "start force feedback.lnk": FFB, "sc da
 DESKTOP = "desktop"                      # `remove` takes this beside the parts: only the Desktop's shortcuts
 SHELL_FOLDERS = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders"
 
-# How each service is stopped, and how the answer begins when there was nothing to stop.
+# The script of each service, and how its answer to `status` and to `stop` begins when none runs.
 STOPS = {DASHBOARD: ("dashboard\\scdash.py", "Not running"), FFB: ("ffb\\scffb.py", "scffb: no service is running")}
-STOP_S = 120
+STATUS_S, STOP_S = 60, 120
 BRIDGE_FILES = ("scsdk/sdk_manifest.json", "scsdk/bridge/")
-LINES_OF_CHANGED = 8                     # *Remove* names this many changed files, then counts the rest
+LINES_OF_CHANGED = 8                     # this many files are named, then the rest is counted
 
 PART_OF_NAME = re.compile(r'[^<>:"/\\|?*\x00-\x1f]*[^<>:"/\\|?*\x00-\x1f. ]')   # no "..", no "a:b", no "a."
 SHA = re.compile(r"[0-9a-f]{64}")
@@ -199,16 +209,15 @@ def read_manifest(world):
            "files": {n: h for n, h in read["files"].items() if isinstance(h, str) and SHA.fullmatch(h)}}
     if pending:
         files = pending.get("files") if isinstance(pending.get("files"), dict) else {}
-        stopped = pending.get("stopped") if isinstance(pending.get("stopped"), list) else []
         out["pending"] = {"files": {n: [h for h in hashes if isinstance(h, str) and SHA.fullmatch(h)]
-                                    for n, hashes in files.items() if isinstance(hashes, list)},
-                          "stopped": [part for part in STOPS if part in stopped]}
+                                    for n, hashes in files.items() if isinstance(hashes, list)}}
     return out
 
 
 def write_manifest(world, manifest):
     world.make_dir(setup_folder(world))
-    put(world, manifest_path(world), (json.dumps(manifest, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+    data = (json.dumps(manifest, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
+    put(world, manifest_path(world), data, flush=True)
 
 
 def ours(manifest):
@@ -227,16 +236,14 @@ def ours_beside(known, name):
     return known.get((name + NEW).lower(), set()) | known.get(name.lower(), set())
 
 
-def marked(manifest, files, stopped):
+def marked(manifest, files):
     """The manifest while `files` {name: bytes} are being put in place."""
     manifest = manifest or {"schema": 1, "commit": "", "date": "", "files": {}}
-    before = manifest.get("pending", {"files": {}, "stopped": []})
-    hashes = {name: list(known) for name, known in before["files"].items()}
+    hashes = {name: list(known) for name, known in manifest.get("pending", {"files": {}})["files"].items()}
     for name, data in files.items():
         if sha(data) not in hashes.setdefault(name, []):
             hashes[name].append(sha(data))
-    stopped = [part for part in STOPS if part in stopped or part in before["stopped"]]
-    return dict(manifest, pending={"files": hashes, "stopped": stopped})
+    return dict(manifest, pending={"files": hashes})
 
 
 def unfinished(manifest):
@@ -269,26 +276,56 @@ def behind_a_link(world, home, name):
     return False
 
 
-def seen(world, home, name):
+def seen(world, home, name, known=()):
     """The SHA-256 of a file of the program's folder; "" when nothing is there; None when it is nothing Setup
-    may touch: a name that leads elsewhere, a link or something behind one, a folder. Raises OSError."""
+    may touch: a name that leads elsewhere, a link or something behind one, a folder. DAMAGED when `known`, the
+    hashes under which it is Setup's own, were given and it is empty now or holds only zeros. Raises OSError."""
     path = full_path(home, name)
     if path is None or behind_a_link(world, home, name) or world.is_dir(path):
         return None
-    return sha(world.read_bytes(path)) if world.is_file(path) else ""
+    if not world.is_file(path):
+        return ""
+    data = world.read_bytes(path)
+    now = sha(data)
+    return DAMAGED if known and now not in known and not data.strip(b"\0") else now
+
+
+# -- what is about to be done --------------------------------------------------------------------
+
+def pending(record):
+    found = record.get("pending")
+    return found if isinstance(found, dict) else {}
+
+
+def note(options, **known):
+    """Have the flow write these keys into the record now, before a step does what they say."""
+    if options.get("note"):
+        options["note"](known)
+
+
+def about_to(record, options, **coming):
+    """Write down what a step is about to do. A run that is cut off right after it, or right after the deed, leaves
+    a record that knows of it."""
+    note(options, pending={**pending(record), **coming})
+
+
+def settled(record, key):
+    """`pending` once more, for a step's result, without what is done or given up now."""
+    return {"pending": {name: value for name, value in pending(record).items() if name != key}}
 
 
 # -- writing and deleting ------------------------------------------------------------------------
 
-def put(world, path, data):
-    """Write a file under a second name and move it into place, so that nobody ever sees half of it."""
+def put(world, path, data, **ways):
+    """Write a file under a second name and move it into place, so that nobody ever sees half of it. `ways`:
+    `flush=True` for one that has to outlive a power cut."""
     temp = path + TEMP
     try:
         try:
-            world.write_bytes(temp, data, new=True)
+            world.write_bytes(temp, data, new=True, **ways)
         except FileExistsError:                        # left by a run that was cut off, or a link with that name
             world.remove_file(temp)
-            world.write_bytes(temp, data, new=True)
+            world.write_bytes(temp, data, new=True, **ways)
         world.replace(temp, path)
     except OSError as error:
         try:
@@ -379,17 +416,16 @@ def blocked(world, step, error, home):
 
 
 def can_write(world, folder):
-    path = join(folder, WRITE_TEST)
     try:
-        world.write_bytes(path, b"", new=True)
-        world.remove_file(path)
+        write_test(world, folder)
     except OSError:
         return False
     return True
 
 
-def step_failed(step, error):
-    return failed(step, "S12", str(error), step=screens.TEXTS["step." + step], line=error.strerror or str(error))
+def step_failed(step, error, **fields):
+    return failed(step, "S12", str(error), step=screens.TEXTS["step." + step], line=error.strerror or str(error),
+                  **fields)
 
 
 # -- H1: the copy --------------------------------------------------------------------------------
@@ -451,28 +487,29 @@ def bring_over(world, step, home, files, stamp, manifest):
     before = {name.lower(): one for name, one in (manifest or {"files": {}})["files"].items()}
     recorded, writing, kept, linked = {}, {}, [], []
     for name, data in files.items():
-        new, now = sha(data), seen(world, home, name)
+        new, mine = sha(data), known.get(name.lower(), ())
+        now = seen(world, home, name, mine)
         recorded[name] = new
         if now is None:
             linked.append(name)
             del recorded[name]
-        elif now == "" or now in known.get(name.lower(), ()):
+        elif now in ("", DAMAGED) or now in mine:
             if now != new:
                 writing[name] = data
         elif now != new:
-            beside = seen(world, home, name + NEW)
+            beside = seen(world, home, name + NEW, ours_beside(known, name))
             if before.get(name.lower()) == new:        # nothing new since: one that lies there already stays Setup's
-                if beside and (beside == new or beside in ours_beside(known, name)):
+                if beside not in ("", None) and (beside == new or beside in ours_beside(known, name)):
                     recorded[name + NEW] = beside
                 continue
             kept.append(name)
-            if beside in ("", new) or beside in ours_beside(known, name):
+            if beside in ("", DAMAGED, new) or beside in ours_beside(known, name):
                 recorded[name + NEW] = new
                 if beside != new:
                     writing[name + NEW] = data
     staying = {name.lower() for name in recorded}      # a file that only changed the case of its name stays
     passed = [low for low in known if low not in staying]
-    gone = [low for low in passed if seen(world, home, low) in known[low]]
+    gone = [low for low in passed if seen(world, home, low, known[low]) in {DAMAGED, *known[low]}]
     final = {"schema": 1, "commit": stamp[0], "date": stamp[1], "files": dict(sorted(recorded.items()))}
     fields = {"kept": kept, "written": len(writing), "deleted": len(gone),
               "left": [line(world, "left.other", full_path(home, name) or name) for name in linked]}
@@ -485,7 +522,7 @@ def bring_over(world, step, home, files, stamp, manifest):
         return done(world, step, "", **fields)
 
     world.make_dir(home)
-    marking = marked(manifest, files, ())
+    marking = marked(manifest, files)
     if marking != manifest:
         write_manifest(world, marking)
     made = {home}
@@ -534,10 +571,20 @@ def update_needed(world, record, options):
 
 def update(world, record, options):
     """Bring the home to the source's version. The services of the installed parts are stopped and not started
-    again: `stopped` names them. `rebuild_bridge`: the bridge was built and its source is another now."""
+    again: `stopped` names them. `rebuild_bridge`: the bridge was built and its source is another now. Both are in
+    the record before the first service is stopped, so that a run that was cut off anywhere, also after its last
+    file, still gives them."""
     needed = update_needed(world, record, options)
-    if not needed["ok"] or not needed["fields"]["newer"]:
+    if not needed["ok"]:
         return needed
+    before = pending(record).get("update")
+    before = before if isinstance(before, dict) else {}
+    stopped = before.get("stopped") if isinstance(before.get("stopped"), list) else []
+    todo = {"stopped": [part for part in STOPS if part in stopped], "bridge": before.get("bridge") is True}
+    if not needed["fields"]["newer"]:
+        needed["fields"].update(stopped=todo["stopped"], rebuild_bridge=todo["bridge"],
+                                record=settled(record, "update"))
+        return dict(needed, sentence=None) if before else needed       # the files were all there when it was cut off
     home, source = tidy(record["home"]), tidy(options["source"])
     why = refused(world, record, options, home, source)
     if why:
@@ -545,38 +592,127 @@ def update(world, record, options):
     manifest = read_manifest(world)
     try:
         files = {name: world.read_bytes(full_path(source, name)) for name in files_of(world, source, LEFT_OUT)}
-        stopped, fault = stop_services(world, record, options, home)
-        marking = marked(manifest, {} if fault else files, stopped)
-        if not dry(world):
-            write_manifest(world, marking)             # a run that is cut off still knows what to start again
+        bridge = [{n: h for n, h in one.items() if n.lower().startswith(BRIDGE_FILES) and not n.endswith(NEW)}
+                  for one in (manifest["files"], {name: sha(data) for name, data in files.items()})]
+        todo["bridge"] = todo["bridge"] or record.get("bridge") == "built" and bridge[0] != bridge[1]
+        now = running(world, record, options, home)
+        todo["stopped"] = [part for part in STOPS if part in todo["stopped"] or part in now]
+        about_to(record, options, update=todo)
+        fault = stop_services(world, record, options, home, todo["stopped"])
         if fault:
             return fault
-        out = bring_over(world, "update", home, files, version(world, source), marking)
+        out = bring_over(world, "update", home, files, version(world, source), manifest)
     except OSError as error:
         return blocked(world, "update", error, home)
-    bridge = [{n: h for n, h in one.items() if n.lower().startswith(BRIDGE_FILES) and not n.endswith(NEW)}
-              for one in (manifest["files"], {name: sha(data) for name, data in files.items()})]
-    out["fields"].update(stopped=marking["pending"]["stopped"], installed=needed["fields"]["installed"],
-                         offered=needed["fields"]["offered"],
-                         rebuild_bridge=record.get("bridge") == "built" and bridge[0] != bridge[1])
+    if out["ok"]:
+        out["fields"]["record"] = settled(record, "update")
+    out["fields"].update(stopped=todo["stopped"], installed=needed["fields"]["installed"],
+                         offered=needed["fields"]["offered"], rebuild_bridge=todo["bridge"])
     return out
 
 
-def stop_services(world, record, options, home):
-    """Stop the services of the installed parts: (those that ran, the failed result or None)."""
-    stopped, live = [], live_folder(record, options)
+def ask_services(world, record, options, home, word, seconds):
+    """Say a word to the service of each installed part: (part, script, the answer, whether it says that none ran)."""
+    live = live_folder(record, options)
     for part, (script, nothing) in STOPS.items():
         path = join(home, script)
-        if not (record.get("parts") or {}).get(part) or not world.is_file(path):
-            continue
-        ran = world.run([options["python"], "-X", "utf8", path, "stop"], STOP_S, env={ENV: live} if live else None,
-                        cwd=home)
+        if (record.get("parts") or {}).get(part) and world.is_file(path):
+            ran = world.run([options["python"], "-X", "utf8", path, word], seconds, env={ENV: live} if live else None,
+                            changes=word != "status", cwd=home)
+            yield part, script, ran, ran.code == 0 and ran.out.lstrip().startswith(nothing)
+
+
+def running(world, record, options, home):
+    """The parts whose service runs. One that cannot be told counts as one: it is started again after the update."""
+    return [part for part, _, _, none in ask_services(world, record, options, home, "status", STATUS_S) if not none]
+
+
+def stop_services(world, record, options, home, stopped):
+    """Stop the services of the installed parts; one that ran after all goes into `stopped`. Gives the failed result,
+    or None."""
+    for part, script, ran, none in ask_services(world, record, options, home, "stop", STOP_S):
         if ran.code != 0:
             words = (ran.out.strip().split("\n") or [""])[-1] or ran.why or "exit code %s" % ran.code
-            return stopped, failed("update", "S12", words, step=ntpath.basename(script) + " stop", line=words)
-        if not ran.out.lstrip().startswith(nothing):
+            return failed("update", "S12", words, step=ntpath.basename(script) + " stop", line=words)
+        if not none and part not in stopped:
             stopped.append(part)
-    return stopped, None
+    return None
+
+
+# -- U2: the program's files, in *Repair* --------------------------------------------------------
+
+def look_over(world, home, manifest):
+    """The files of the manifest that are not as Setup put them there: (gone or damaged, changed by the person). A
+    `.new` that is gone is no fault: the person took it, or did not want it."""
+    broken, changed, known = [], [], ours(manifest)
+    for name, one in sorted(manifest["files"].items()):
+        mine = known[name.lower()]
+        now = seen(world, home, name, mine)
+        if now in ("", DAMAGED):
+            broken += [] if name.endswith(NEW) else [name]
+        elif now is None or now not in mine:
+            changed.append(name)
+    return broken, changed
+
+
+def whole_setup(world, record):
+    """Whether the Setup in the program's folder can run: none of its own files is gone or damaged."""
+    home, manifest = tidy(record["home"]), read_manifest(world)
+    if not world.is_file(full_path(home, ENTRY)):
+        return False
+    try:
+        broken = look_over(world, home, manifest)[0] if manifest else []
+        return not any(name.lower().startswith(OWN) for name in broken)
+    except OSError:
+        return False
+
+
+def restore(world, record, options):
+    """U2. The program's files are as Setup put them there. One that is gone or damaged is put back, when the copy
+    this runs from has the very same file; else it is named, and the person is told where to get it. One that the
+    person changed is named and left (R16)."""
+    if in_place(options):
+        return not_done("U2", "a Git clone is used where it is")
+    home, source, manifest = tidy(record["home"]), tidy(options["source"]), read_manifest(world)
+    here = same(really(world, home), really(world, source))
+    if manifest is None or not manifest["files"]:      # its list is gone: only a whole copy can make it again
+        if here:
+            return not_done("U2", "no manifest", "repair.lost")
+        return dict(copy_program(world, record, options), id="U2")
+    if unfinished(manifest):
+        return not_done("U2", "the manifest is marked as unfinished", "again.cut_off")
+    try:
+        broken, changed = look_over(world, home, manifest)
+        back = {}
+        for name in [] if here else broken:
+            path = full_path(source, name)
+            data = world.read_bytes(path) if world.is_file(path) else b""
+            if sha(data) == manifest["files"][name]:
+                back[name] = data
+        for name, data in back.items():
+            world.make_dir(ntpath.dirname(full_path(home, name)))
+            put(world, full_path(home, name), data)
+        for name in [] if dry(world) else back:        # an antivirus may take a new file away again
+            if seen(world, home, name) != manifest["files"][name]:
+                raise FileNotFoundError(errno.ENOENT, "gone right after it was written", full_path(home, name))
+    except OSError as error:
+        return blocked(world, "U2", error, home)
+    lost = [name for name in broken if name not in back]
+    left = (named(world, home, list(back), "repair.back", "repair.back_more")
+            + named(world, home, lost, "repair.gone", "repair.gone_more")
+            + named(world, home, changed, "left.changed", "left.more"))
+    if changed:
+        left.append(screens.render("repair.changed"))
+    words = "%d put back, %d missing or damaged, %d changed" % (len(back), len(lost), len(changed))
+    if lost:
+        return not_done("U2", words, "repair.lost", left=left)
+    return done(world, "U2", words if back or changed else "already", left=left)
+
+
+def named(world, home, names, one, more):
+    """A line for each of the first few files, and one that counts the rest."""
+    lines = [line(world, one, full_path(home, name) or name) for name in names[:LINES_OF_CHANGED]]
+    return lines + ([line(world, more, count=len(names) - LINES_OF_CHANGED)] if len(names) > LINES_OF_CHANGED else [])
 
 
 # -- H2: the variable ----------------------------------------------------------------------------
@@ -589,13 +725,23 @@ def tell_where_the_game_is(world, record, options):
     if own and same(own, live):
         return done(world, "H2", "already: the program is in the game's own folder")
     now = world.user_env(ENV)
+    known = {"env": {**(record.get("env") or {}), ENV: live}, **settled(record, "env")}
     if isinstance(now, str) and now and same(now, live):
+        if now in values_of(record) - {(record.get("env") or {}).get(ENV)}:       # set by a run that was cut off then
+            return done(world, "H2", "already", record=known)
         return done(world, "H2", "already")
+    about_to(record, options, env={ENV: live})
     try:
         world.set_user_env(ENV, live)
     except OSError as error:
-        return step_failed("H2", error)
-    return done(world, "H2", "set", record={"env": {**(record.get("env") or {}), ENV: live}})
+        return step_failed("H2", error, record=settled(record, "env"))
+    return done(world, "H2", "set", record=known)
+
+
+def values_of(record):
+    """The values of SCDASH_LIVE that are Setup's: the recorded one, and one that it was about to set."""
+    found = [one.get(ENV) for one in (record.get("env"), pending(record).get("env")) if isinstance(one, dict)]
+    return {one for one in found if isinstance(one, str)}
 
 
 # -- M1: the profile's copy ----------------------------------------------------------------------
@@ -630,23 +776,24 @@ def copy_profile(world, record, options):
     folder, game = ntpath.dirname(path), join(live, *IN_THE_GAME[:3])
     if under(really(world, repo), really(world, folder)):
         return done(world, "M1", "already: the program itself is in the game's profiles folder")
+    origin = profile_to_copy(world, record, options, repo)
     try:
-        data = world.read_bytes(join(repo, PROFILE))
+        data = world.read_bytes(origin)
     except OSError as error:
-        return failed("M1", "S7", type(error).__name__, file=join(repo, PROFILE))
-    copied = record.get("profile_copy")
-    copied = copied if isinstance(copied, dict) else {}
-    mine = isinstance(copied.get("path"), str) and same(copied["path"], path)
+        return failed("M1", "S7", type(error).__name__, file=origin)
+    mine, now = profile_hashes(record).get(path.lower(), (path, set()))[1], None
+    known = {"profile_copy": {"path": path, "sha256": sha(data)}, **settled(record, "profile_copy")}
     try:
         if world.is_link(path):
             return not_done("M1", "a link is there", "again.foreign_profile")
         if world.is_file(path):
             now = sha(world.read_bytes(path))
             if now == sha(data) and mine:
-                return done(world, "M1", "already", record={"profile_copy": {"path": path, "sha256": now}})
+                take_profiles(world, record, options, [], [], but=path)
+                return done(world, "M1", "already", record=known)
             if now == sha(data):                       # the person put it there, so it stays theirs
                 return done(world, "M1", "already: the same file was there before")
-            if not mine or now != copied.get("sha256"):
+            if now not in mine:
                 return not_done("M1", "another %s is there" % PROFILE, "again.foreign_profile")
         elif not world.is_dir(game):
             return failed("M1", "M1.no_folder", "no " + game)
@@ -654,40 +801,67 @@ def copy_profile(world, record, options):
             other = another_copy(world, folder)
             if other:
                 return not_done("M1", "another one: " + other, "again.foreign_profile")
+        about_to(record, options, profile_copy={**known["profile_copy"], "before": now})
         world.make_dir(folder)
         put(world, path, data)
-    except OSError as error:
-        return failed("M1", "S11.game", "%s: %s" % (type(error).__name__, error.filename), folder=folder)
-    if not mine:
-        take_profile(world, record, options, [], [])   # an earlier copy, in another channel's folder
-    return done(world, "M1", "copied", record={"profile_copy": {"path": path, "sha256": sha(data)}})
+    except OSError as error:                           # where nothing of ours is, one the person copies is theirs
+        return failed("M1", "S11.game", "%s: %s" % (type(error).__name__, error.filename), folder=folder,
+                      record={"pending": pending(record)} if world.is_file(path) else settled(record, "profile_copy"))
+    take_profiles(world, record, options, [], [], but=path)              # an earlier copy, in another channel's folder
+    return done(world, "M1", "copied", record=known)
 
 
-def take_profile(world, record, options, left, busy):
-    """Delete the recorded copy of the profile while it is still that. Gives the record's new value."""
-    copied = record.get("profile_copy")
-    if not isinstance(copied, dict) or not isinstance(copied.get("path"), str):
-        return None
-    path = tidy(copied["path"])
+def profile_to_copy(world, record, options, repo):
+    """The MOZA.xml that M1 copies: the program's own. In a dry run the program's folder does not have it yet, or
+    has the old one, so it is the one that would be there by then: the source's, unless the person changed theirs."""
+    own, source = join(repo, PROFILE), join(tidy(options["source"]), PROFILE)
+    if dry(world) and not in_place(options) and world.is_file(source):
+        mine = ours(read_manifest(world)).get(PROFILE.lower(), ())
+        if seen(world, repo, PROFILE, mine) in ("", DAMAGED, *mine):
+            return source
+    return own
+
+
+def profile_hashes(record):
+    """{path in lower case: (path, the hashes under which the MOZA.xml there is Setup's own copy)}: the recorded one,
+    and one that it was about to put there, or in its place."""
+    found = {}
+    for copied in (record.get("profile_copy"), pending(record).get("profile_copy")):
+        if isinstance(copied, dict) and isinstance(copied.get("path"), str):
+            path = tidy(copied["path"])
+            hashes = found.setdefault(path.lower(), (path, set()))[1]
+            hashes.update(one for one in (copied.get("sha256"), copied.get("before")) if isinstance(one, str))
+    return found
+
+
+def take_profiles(world, record, options, left, busy, but=""):
+    """Delete the profile's copies, all `but` the one at that path. Gives what the record holds from now on."""
+    known, held = profile_hashes(record), len(busy)
+    put_there = profile_hashes({"profile_copy": record.get("profile_copy")})
+    for low, (path, hashes) in known.items():
+        if low != but.lower():
+            take_profile(world, record, options, path, hashes, low in put_there, left, busy)
+    return {} if len(busy) > held else {"profile_copy": None, **settled(record, "profile_copy")}
+
+
+def take_profile(world, record, options, path, hashes, was_put, left, busy):
+    """Delete a copy of the profile while it is still that. `was_put`: it was there for sure, so a file that is
+    another one now was changed; else the person may have put theirs there before Setup did, and nothing is said."""
     named = tuple(path.lower().split("\\"))[-len(IN_THE_GAME) - 1:] == IN_THE_GAME + (PROFILE.lower(),)
     clone = in_place(options) and under(really(world, path), really(world, program_folder(record, options)))
     if not is_full(path) or not named or clone or world.is_link(path):
         left.append(line(world, "left.other", path))
-        return None
+        return
     try:
         if world.is_file(path + TEMP):
             world.remove_file(path + TEMP)
-        if not world.is_file(path):
-            return None
-        if sha(world.read_bytes(path)) != copied.get("sha256"):
-            left.append(line(world, "left.changed", path))
-            return None
+        if world.is_file(path):
+            if sha(world.read_bytes(path)) in hashes:
+                delete(world, path, busy)
+            elif was_put:
+                left.append(line(world, "left.changed", path))
     except OSError:
         busy.append(path)
-        return copied
-    held = len(busy)
-    delete(world, path, busy)
-    return copied if len(busy) > held else None
 
 
 # -- M2 and Z1: the shortcuts --------------------------------------------------------------------
@@ -716,6 +890,7 @@ def shortcut(world, record, options, step, name, target, about, folder):
     try:
         if world.is_file(path) and names_place(world, path, target):
             return done(world, step, "already", **fields)
+        note(options, **fields.get("record", {}))      # before it is there: a name with nothing behind it does no harm
         world.make_dir(start_menu_folder(world))
         world.write_shortcut(path, target, folder=folder, description=screens.TEXTS[about])
     except OSError as error:
@@ -749,36 +924,56 @@ def remove(world, record, options, parts, keep_data):
     `parts`: None or all four for everything; else only what belongs to those parts, or "desktop" for the Desktop's
     shortcuts, and the program stays. `keep_data`: the settings, recordings and the Guide's data stay. The parts'
     logon tasks and services are `parts.undo`'s, before this. In the result, `left` says what stays and why, one
-    finished line each, and `record` what the record holds from now on."""
+    finished line each, and `record` what the record holds from now on.
+
+    Setup itself goes last, its shortcut in the Start menu first of it: until then the way to finish a removal that was
+    cut off, or that met a file in use, is the one the person knows. From there on it is a downloaded `Install.cmd`."""
     everything = parts is None or set(parts) >= set(PARTS)
     chosen = set(PARTS) if everything else set(parts)
     home, left, busy, new = program_folder(record, options), [], [], {}
     clone = in_place(options) or is_clone(world, home)
-    new["shortcuts"] = take_shortcuts(world, record, home, everything, chosen, left, busy)
+    setup_link = join(start_menu_folder(world), SETUP_LINK)
+    listed = [tidy(one) for one in record.get("shortcuts") or [] if isinstance(one, str)]
+    last = [one for one in listed if everything and same(one, setup_link)]
+    stay = take_shortcuts(world, [one for one in listed if one not in last], home, everything, chosen, left, busy)
     if BINDINGS in chosen:
-        new["profile_copy"] = take_profile(world, record, options, left, busy)
+        new.update(take_profiles(world, record, options, left, busy))
     if everything:
-        new["env"] = take_variable(world, record, left, busy)
-    if not clone:
-        if everything:
-            take_program(world, home, keep_data, left, busy)
-        elif not keep_data:
-            take_data(world, home, [DATA[part] for part in PARTS if part in chosen and part in DATA], left, busy)
-        if not keep_data:
-            take_browser_data(world, everything, chosen, busy)
-        if everything:
-            if is_full(world.env("TEMP") or ""):
-                delete_tree(world, join(world.env("TEMP"), CARGO_FOLDER), busy)
-            finish_home(world, home, keep_data, left, busy)
+        new.update(take_variable(world, {**record, **new}, left, busy))
+        take_write_tests(world, live_folder(record, options), home, busy)
+    names, known, changed = {}, {}, []
+    if everything and not clone:
+        names, known = program_names(read_manifest(world))
+        if dry(world):
+            world.would("delete the program's %d files in %s" % (len(names), home))
+        changed += take_files(world, home, [low for low in names if not low.startswith(OWN)], names, known, left, busy)
+        take_compiled(world, home, names, busy)
+    if not clone and not keep_data:
+        take_data(world, home, [DATA[part] for part in DATA if everything or part in chosen], left, busy)
+        take_browser_data(world, everything, chosen, options.get("windows_stay") or (), busy)
+    if everything and not clone and is_full(world.env("TEMP") or ""):
+        delete_tree(world, join(world.env("TEMP"), CARGO_FOLDER), busy)
+    if names and not dry(world):
+        drop_empty_folders(world, home, names)
+    if not busy:
+        last = take_shortcuts(world, last, home, everything, chosen, left, busy)
+    new["shortcuts"] = stay + last
+    if everything and not clone and not busy:
+        changed += take_files(world, home, [low for low in names if low.startswith(OWN)], names, known, left, busy)
+        if not dry(world):
+            drop_empty_folders(world, home, names)
+    left += named(world, home, changed, "left.changed", "left.more")
+    if everything and not clone and not busy:
+        finish_home(world, home, keep_data, left, busy)
     if busy:
         return failed("remove", "remove.busy", "; ".join(busy), file=busy[0], left=left, record=new)
     return done(world, "remove", "removed", left=left, record=new)
 
 
-def take_shortcuts(world, record, home, everything, chosen, left, busy):
-    """Delete the recorded shortcuts of the chosen parts. Gives those that stay in the record."""
+def take_shortcuts(world, listed, home, everything, chosen, left, busy):
+    """Delete those of the recorded shortcuts that are the chosen parts'. Gives those that stay in the record."""
     menu, desktops, stay = start_menu_folder(world), desktop_folders(world), []
-    for path in [tidy(one) for one in record.get("shortcuts") or [] if isinstance(one, str)]:
+    for path in listed:
         folder, name = ntpath.split(path)
         on_desktop = any(same(folder, one) for one in desktops)
         if not (everything or LINK_OF.get(name.lower()) in chosen or DESKTOP in chosen and on_desktop):
@@ -807,63 +1002,66 @@ def take_shortcuts(world, record, home, everything, chosen, left, busy):
 
 
 def take_variable(world, record, left, busy):
-    """Remove SCDASH_LIVE while it holds what Setup put there. Gives the record's new `env`."""
-    env = dict(record.get("env") or {})
-    mine, now = env.pop(ENV, None), world.user_env(ENV)
-    if mine is None or now is None:
-        return env
-    if now != mine:
+    """Remove SCDASH_LIVE while it holds what Setup put there. Gives what the record holds from now on."""
+    mine, now = values_of(record), world.user_env(ENV)
+    if now is not None and now in mine:
+        try:
+            world.remove_user_env(ENV)
+        except OSError:
+            busy.append(ENV)
+            return {}
+    elif now is not None and mine:
         left.append(line(world, "left.variable"))
-        return env
-    try:
-        world.remove_user_env(ENV)
-    except OSError:
-        busy.append(ENV)
-        env[ENV] = mine
-    return env
+    return {"env": {name: value for name, value in (record.get("env") or {}).items() if name != ENV},
+            **settled(record, "env")}
 
 
-def take_program(world, home, keep_data, left, busy):
-    """Delete the manifest's files, each while it is unchanged, then what Python and a cut-off run left beside
-    them, the data when it is not kept, and the folders that are empty then."""
-    manifest = read_manifest(world)
+def take_write_tests(world, live, home, busy):
+    """Delete the empty file that a write test left when it was cut off."""
+    for folder in (profile_folders(live) if live else []) + [home]:
+        try:
+            take_write_test(world, folder)
+        except OSError:
+            busy.append(folder)
+
+
+def program_names(manifest):
+    """The manifest's files as {name in lower case: name}, and the hashes under which each is Setup's own."""
     known = ours(manifest)
     names = {low: low for low in known}
     names.update((name.lower(), name) for name in (manifest or {"files": ()})["files"])
-    if dry(world):
-        world.would("delete the program's %d files in %s" % (len(names), home))
+    return names, known
+
+
+def take_files(world, home, chosen, names, known, left, busy):
+    """Delete the `chosen` of the program's files, each while it is unchanged or damaged, and what a cut-off run left
+    beside them. Gives the ones that stay because the person changed them."""
     changed = []
-    for low, name in sorted(names.items()):
+    for low, name in sorted((low, names[low]) for low in chosen):
         path = full_path(home, name)
         try:
-            now = seen(world, home, name)
+            now = seen(world, home, name, known[low])
             if now is None:
                 left.append(line(world, "left.other", path or name))
                 continue
-            beside = seen(world, home, name + NEW)
-            if now and now not in known[low]:
-                changed.append(path)
+            beside = seen(world, home, name + NEW, ours_beside(known, name))
+            if now and now != DAMAGED and now not in known[low]:
+                changed.append(name)
             elif now and not dry(world):
                 delete(world, path, busy)
-            if beside and beside in ours_beside(known, name) and not dry(world):
+            if beside and (beside == DAMAGED or beside in ours_beside(known, name)) and not dry(world):
                 delete(world, path + NEW, busy)
             if world.is_file(path + TEMP) and not world.is_link(path + TEMP) and not dry(world):
                 delete(world, path + TEMP, busy)
         except OSError:
             busy.append(path)
-    left += [line(world, "left.changed", path) for path in changed[:LINES_OF_CHANGED]]
-    if len(changed) > LINES_OF_CHANGED:
-        left.append(line(world, "left.more", count=len(changed) - LINES_OF_CHANGED))
-    if not dry(world):
-        take_compiled(world, home, names, busy)
-    if not keep_data:
-        take_data(world, home, list(DATA.values()), left, busy)
-    if not dry(world):
-        drop_empty_folders(world, home, names)
+    return changed
 
 
 def take_compiled(world, home, names, busy):
     """Delete what Python made of the program's scripts: `__pycache__/x.cpython-315.pyc` for a recorded `x.py`."""
+    if dry(world):
+        return
     scripts = {}
     for low in names:
         folder, _, name = low.rpartition("/")
@@ -895,15 +1093,20 @@ def take_data(world, home, names, left, busy):
             delete_tree(world, path, busy)
 
 
-def take_browser_data(world, everything, chosen, busy):
-    """The browser profiles of the two windows: they hold the windows' places."""
-    folder = world.env("LOCALAPPDATA")
-    if folder and everything:
-        delete_tree(world, join(folder, "scdash"), busy)
-    elif folder and not world.is_link(join(folder, "scdash")):
-        for part in PARTS:
-            for name in BROWSER_DATA.get(part, ()) if part in chosen else ():
-                delete_tree(world, join(folder, "scdash", name), busy)
+def take_browser_data(world, everything, chosen, stay, busy):
+    """The browser profiles of the two windows: they hold the windows' places. `stay`: the parts whose window another
+    copy of the program opens too."""
+    if not world.env("LOCALAPPDATA"):
+        return
+    folder = join(world.env("LOCALAPPDATA"), "scdash")
+    if everything and not stay:
+        delete_tree(world, folder, busy)
+    elif not world.is_link(folder):
+        for part in BROWSER_DATA:
+            for name in BROWSER_DATA[part] if part in chosen and part not in stay else ():
+                delete_tree(world, join(folder, name), busy)
+        if everything and world.is_dir(folder) and not world.list_dir(folder):
+            delete_tree(world, folder, busy)
 
 
 def finish_home(world, home, keep_data, left, busy):
@@ -923,22 +1126,26 @@ def finish_home(world, home, keep_data, left, busy):
                 world.remove_dir(home)
             except OSError:
                 left.append(line(world, "left.empty", home))
-    if world.is_file(manifest_path(world)):
-        delete(world, manifest_path(world), busy)
+    for path in (manifest_path(world) + TEMP, manifest_path(world)):
+        if world.is_file(path):
+            delete(world, path, busy)
 
 
 def data_size(world, record, options):
     """How many bytes the parts have written in the program's folder; what a link leads to is not counted."""
-    home, size = program_folder(record, options), 0
-    for name in DATA.values():
-        if behind_a_link(world, home, name):
-            continue
-        folder = join(home, name.replace("/", "\\"))
-        for one in files_of(world, folder):
-            try:
-                size += world.file_size(join(folder, one.replace("/", "\\")))
-            except OSError:                            # a log that is just being replaced
-                pass
+    home = program_folder(record, options)
+    return sum(folder_size(world, join(home, name.replace("/", "\\"))) for name in DATA.values()
+               if not behind_a_link(world, home, name))
+
+
+def folder_size(world, folder):
+    """The bytes of the files below a folder; what a link leads to is not counted."""
+    size = 0
+    for one in [] if world.is_link(folder) else files_of(world, folder):
+        try:
+            size += world.file_size(join(folder, one.replace("/", "\\")))
+        except OSError:                                # a log that is just being replaced
+            pass
     return size
 
 

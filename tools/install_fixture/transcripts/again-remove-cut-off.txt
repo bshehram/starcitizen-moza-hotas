@@ -1,0 +1,11 @@
+Taking the program away was not finished on Dec 28. Go on with it? [Y/n] 
+
+[2/2] Taking away everything else on the list...
+ok
+Your settings stay.
+
+Removed. Setup's logs stay in
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs
+Press Enter to close. 
+
+(exit code 0; steps: R.all)

@@ -256,8 +256,9 @@ class World:
         raise NotImplementedError
 
     @changes
-    def write_bytes(self, path, data, new=False):
-        """Write a file; with `new`, FileExistsError when there is one. Raises OSError."""
+    def write_bytes(self, path, data, new=False, flush=False):
+        """Write a file; with `new`, FileExistsError when there is one; with `flush` it is on the disk itself when
+        this returns, so that a power cut after it cannot leave zeros in its place. Raises OSError."""
         raise NotImplementedError
 
     @changes
@@ -377,7 +378,7 @@ class DryWorld(World):
         self.would("run " + command_words(args))
         return Ran(0, "", "")
 
-    def write_bytes(self, path, data, new=False):
+    def write_bytes(self, path, data, new=False, flush=False):
         self.would("write %s (%d bytes)" % (path, len(data)))
 
     def replace(self, source, target):
@@ -636,9 +637,12 @@ class RealWorld(World):
             started.kill()
         started.wait(10)
 
-    def write_bytes(self, path, data, new=False):
+    def write_bytes(self, path, data, new=False, flush=False):
         with open(path, "xb" if new else "wb") as f:
             f.write(data)
+            if flush:
+                f.flush()
+                os.fsync(f.fileno())
 
     def replace(self, source, target):
         for left in range(REPLACE_TRIES - 1, -1, -1):

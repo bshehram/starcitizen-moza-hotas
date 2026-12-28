@@ -1,0 +1,57 @@
+This copy (Dec 28, 2026) is not newer than the installed one (Dec 28, 2026),
+so I updated nothing.
+
+Installed: SC Dashboard, SC Guide  (Dec 28, in C:\...\starcitizen-moza-hotas)
+  1. Check that everything works
+  2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
+  3. Repair: set the installed parts up again
+  4. Remove
+To update, download the ZIP again and double-click the new Install.cmd.
+[1] 3
+
+This is what I will do:
+  - check the program's own files
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - set up SC Dashboard, start it at sign-in, and open its window
+  - build SC Guide from your game (about 3 minutes, game closed)
+About 140 MB of disk and 4 minutes.
+Start? [Y/n] 
+
+[1/10] Checking the program's own files...
+ok
+%USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\tools\guide.py:
+put back.
+%USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\MOZA.xml: changed
+since Setup put it there.
+I left the changed files as they are. To get one back as it was: delete it,
+then choose Repair in a fresh download of this version.
+[2/10] Making the Start menu folder, SC MOZA...
+ok
+[3/10] Telling the parts where the game is...
+ok
+[4/10] Setting SC Dashboard to start at sign-in...
+ok
+[5/10] Starting SC Dashboard...
+ok
+[6/10] Opening SC Dashboard's window and making its shortcuts...
+ok
+[7/10] Reading your game for SC Guide (about 3 minutes)...
+ok
+[8/10] Building SC Guide...
+ok
+[9/10] Opening SC Guide's window and making its shortcuts...
+ok
+[10/10] Checking everything...
+ok
+
+Done.
+  SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
+  SC Guide         built: open it from the Start menu, SC MOZA
+To check, change, repair or remove: Start menu, SC MOZA, Setup.
+To update: download the ZIP again and double-click the new Install.cmd.
+Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
+Log:
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
+Press Enter to close. 
+
+(exit code 0; steps: U2 Z1 H2 D2 D3 D4 G1 G2 G3 Z2)

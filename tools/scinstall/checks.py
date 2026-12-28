@@ -363,19 +363,41 @@ def bridge(world, repo, python):
 
 # -- the one that writes -------------------------------------------------------------------------
 
-def mappings_writable(world, live):
-    """Whether MOZA.xml can be put into the game's profiles folder: an empty file is made there, or in the
-    nearest folder above it that exists, and removed at once."""
+def profile_folders(live):
+    """The folders in which the write test may have been made: the game's profiles folder, and the two above it."""
     folder = join(live, "user\\client\\0")
+    return [folder, join(folder, "controls"), join(folder, "controls", "mappings")]
+
+
+def take_write_test(world, folder):
+    """Remove a write test that a run which was cut off left in a folder: a file of that name with nothing in it. One
+    that holds something is not Setup's. Raises OSError."""
+    path = join(folder, WRITE_TEST)
+    if world.is_file(path) and not world.is_link(path) and not world.file_size(path):
+        world.remove_file(path)
+
+
+def write_test(world, folder):
+    """Make an empty file in a folder and remove it at once. Raises OSError when that cannot be done."""
+    take_write_test(world, folder)
+    path = join(folder, WRITE_TEST)
+    world.write_bytes(path, b"", new=True)
+    world.remove_file(path)
+
+
+def mappings_writable(world, live):
+    """Whether MOZA.xml can be put into the game's profiles folder: `write_test` there, or in the nearest folder
+    above it that exists."""
+    folders = profile_folders(live)
+    folder = folders[0]
     if not world.is_dir(folder):
         return result("mappings", False, None, "the game has not made %s yet" % folder, folder=folder)
-    for name in ("controls", "mappings"):
-        if world.is_dir(join(folder, name)):
-            folder = join(folder, name)
-    path = join(folder, WRITE_TEST)
     try:
-        world.write_bytes(path, b"", new=True)
-        world.remove_file(path)
+        for one in folders:
+            if world.is_dir(one):
+                folder = one
+                take_write_test(world, one)
+        write_test(world, folder)
     except OSError as e:
         return result("mappings", False, None, type(e).__name__, "S11.game", folder=folder)
     return result("mappings", True, "can be written", folder, folder=folder)

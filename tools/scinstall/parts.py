@@ -532,6 +532,7 @@ def window(work, record, script, link, own_folder):
         except Stopped as stop:                          # the shortcuts are of use without it
             no_window = stop.result
     kept = {own.lower()} if options["in_place"] and world.is_file(own) else set()
+    home.note(options, **with_shortcuts(record, links + ([] if kept else [own])))      # so a cut leaves none unknown
     wrote, failure = [], None
     for where in [("--folder", menu)] + [("--desktop",)] * bool(on_desktop):
         ran, failure = write_links(work, script, where, wait=may_open and not no_window)

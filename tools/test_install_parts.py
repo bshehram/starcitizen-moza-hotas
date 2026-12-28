@@ -727,6 +727,15 @@ class Windows(Case):
                 "shortcuts": [links[0].upper(), "C:\\x\\Setup.lnk"] + links[1:]}})
             self.assertEqual(pc.elapsed, 0)
 
+    def test_the_shortcuts_are_noted_before_the_first_is_written(self):
+        """A run that is cut off between the two leaves no shortcut that the record does not know."""
+        for step, _, links in self.each():
+            pc, noted = fresh(), []
+            self.step(step, pc, note=lambda known: noted.append((known["shortcuts"], " ".join(pc.ran))))
+            (known, ran), = noted
+            self.assertEqual(sorted(links), sorted(known))
+            self.assertNotIn(" shortcut ", ran)
+
     def test_no_desktop_shortcut_unless_asked(self):
         for step, lines, links in self.each():
             pc = fresh()

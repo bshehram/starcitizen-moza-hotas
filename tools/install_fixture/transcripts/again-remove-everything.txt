@@ -1,0 +1,42 @@
+Installed: Force feedback, SC Dashboard, SC Guide, The bindings  (Dec 28, in
+C:\...\starcitizen-moza-hotas)
+  1. Check that everything works
+  2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
+  3. Repair: set the installed parts up again
+  4. Remove
+To update, download the ZIP again and double-click the new Install.cmd.
+[1] 4
+
+This is what I will take away:
+  - Force feedback and SC Dashboard: stopped, and no longer started at sign-in
+  - the program in %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
+  - the shortcuts, the setting SCDASH_LIVE and the MOZA.xml that Setup made,
+    each only if it is still as Setup left it
+  - what building the bridge left in your Temp folder (scsdk-bridge-target)
+This stays:
+  - Python: other programs may use it. To remove it: Windows Settings, Apps,
+    Installed apps
+  - everything in the game, the bindings it has loaded too (to go back, load
+    the profile you saved), and its telemetry option
+  - MOZA Cockpit and its settings
+Remove these? [y/N] y
+
+Keep what the parts have written (200 MB)?
+  - your settings, recordings and the Guide's data in
+    %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
+  - the telemetry bridge that was built there
+  - the browser folder of the two windows, %USERPROFILE%\AppData\Local\scdash
+K keeps all of it. D deletes all of it for good. [K/d] d
+
+[1/3] Taking force feedback's service away...
+ok
+[2/3] Taking SC Dashboard's service away...
+ok
+[3/3] Taking away everything else on the list...
+ok
+
+Removed. Setup's logs stay in
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs
+Press Enter to close. 
+
+(exit code 0; steps: O.ffb O.dashboard R.all)
