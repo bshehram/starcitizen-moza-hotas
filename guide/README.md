@@ -37,6 +37,12 @@ be unknown, never guessed.
 
 ## Build it
 
+The quick way is `Install.cmd`: [the front page's quick start](../README.md#quick-start). The steps below are the
+same thing by hand.
+
+After the quick way, the guide is in the Start menu, under *SC MOZA*, and the repo's folder is
+`%LOCALAPPDATA%\Programs\starcitizen-moza-hotas`.
+
 First [get the repo and Python](../README.md#first-the-repo-for-everything-but-the-bare-profile). Then, with
 the game **closed**, from the repo's folder:
 
@@ -62,7 +68,8 @@ python tools/guide_window.py shortcut --desktop
 
 ## After a game patch
 
-With the game closed, run the two builds again. `python tools/guide.py kb diff --report` then says what
+Set up with `Install.cmd`? In the Start menu, *SC MOZA*, *Setup*, *Repair* does this for you. By hand: with the
+game closed, run the two builds again. `python tools/guide.py kb diff --report` then says what
 the patch changed, and *Changes* shows it in the guide after one more `build`.
 
 (`python tools/guide.py patch` is my own patch day: it also checks the binding profile and rebuilds the

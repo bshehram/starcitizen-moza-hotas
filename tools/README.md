@@ -2,12 +2,17 @@
 
 Plain Python scripts, in three groups: [some you may want](#you-may-want-these) whatever stick you
 fly, some [for changing the binding profile](#for-the-binding-profile), and the rest works
-[behind the scenes](#behind-the-scenes). Run them from the repo's folder, not from inside this one, after a
-one-time
+[behind the scenes](#behind-the-scenes). Run them from the repo's folder, not from inside this one.
+
+The quick way is `Install.cmd`: [the front page's quick start](../README.md#quick-start). It brings these commands
+along, and the repo's folder is then `%LOCALAPPDATA%\Programs\starcitizen-moza-hotas`. By hand, do this once first:
 
 ```powershell
 python -m pip install -r tools/requirements.txt
 ```
+
+It is for Python 3.12 and 3.13, which need `zstandard` to read the game's files, and for drawing the
+[cards](../cards/README.md) again, which needs Pillow. On Python 3.14 or newer nothing else here needs a package.
 
 Each command has a `--help`.
 
@@ -100,6 +105,7 @@ alone.
 | `guide_catalog.py` | Makes the dashboard's crafting and blueprint tables from the installed game. |
 | `pages.py`, `alone/` | Makes the [pages that open by themselves](../docs/README.md) out of the dashboard's sections. |
 | `scguide/`, `sctrade/` | The code behind `guide.py` and `trade.py`. |
+| `install.py`, `scinstall/` | What `Install.cmd` runs to set the parts up. |
 | `headless.py` | The one place where a browser is started without a window, for the cards and the tests. It starts none if that could disturb your Windows sign-in; `status` says how it stands. |
 | `scbot.py` | Not about the game: the guard and the work queue for the way Claude sessions are run in this repo. [`prompts/`](../prompts/README.md) has the guide. |
 | `test_*.py`, `*_fixture/`, `*_support.py` | The tests, on invented data. Run one with `python tools/test_<name>.py`; those that open a browser skip while the game runs. |

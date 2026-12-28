@@ -19,6 +19,9 @@ Space Industries or Cloud Imperium Games.**
 
 ## Build the bridge
 
+The quick way is `Install.cmd`: [the front page's quick start](../README.md#quick-start). The steps below are the
+same thing by hand. `Install.cmd` asks before it builds the bridge, and gets only the tools you don't have yet.
+
 You need three free tools. In PowerShell, with Windows' own package manager:
 
 ```powershell
@@ -31,8 +34,10 @@ They are Rust 1.88 or later ([rustup.rs](https://rustup.rs)), `protoc`
 ([its releases](https://github.com/protocolbuffers/protobuf/releases)), and the C++ compiler and
 Windows SDK that Rust needs on Windows
 ([rustup's page about it](https://rust-lang.github.io/rustup/installation/windows-msvc.html)); the
-third is several gigabytes, and Visual Studio with *Desktop development with C++* does as well. Open
-a **new** PowerShell afterwards, close the game, and from the repo's folder:
+third is about 3.5 GB, Windows asks for an administrator's OK for it, and Visual Studio with *Desktop
+development with C++* does as well. By installing them you accept each maker's license terms
+([Microsoft's](https://visualstudio.microsoft.com/license-terms/)). Open a **new** PowerShell afterwards, close
+the game, and from the repo's folder:
 
 ```powershell
 python tools/scsdk.py build
@@ -98,7 +103,8 @@ All from the repo's root folder, with Python 3.11 or newer (standard library onl
 ## After a game patch
 
 CIG publish one SDK release for each game release. If the readings stop after a patch, first look
-whether this repo has followed: `git pull`, then `python tools/scsdk.py build` with the game closed.
+whether this repo has followed: `git pull`, then `python tools/scsdk.py build` with the game closed. (Set up with
+`Install.cmd`? Download the ZIP again and double-click the new one: it builds the bridge again when it changed.)
 To take a new release yourself:
 
 1. `python tools/scsdk.py status --online` says whether a newer release is out.

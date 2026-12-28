@@ -23,8 +23,8 @@ throttle. It is free, my part of it is MIT-licensed, and you can take one piece 
 | 🌐 **[The web pages](https://bshehram.github.io/starcitizen-moza-hotas/)** | Daylight, ores, blueprints and contracts, a page each | **A browser,** on a PC or a phone. Nothing to install |
 | 🕹️ **[The bindings](#the-binding-profile)** | Every control of my stick and throttle, with printable cards | The same MOZA set as mine: **MHG grip, AB6 base, MTQ throttle** |
 
-All but the web pages runs on Windows with your own copy of Star Citizen. The
-[quick start](#quick-start) is further down.
+All but the web pages runs on Windows with your own copy of Star Citizen. To set it up,
+**[download one ZIP and double-click one file](#quick-start)**.
 
 ## Force feedback
 
@@ -152,32 +152,164 @@ notes for changing it: **[the profile's page](reference/README.md)**.
 
 ## Quick start
 
-### First: the repo (for everything but the bare profile)
+### The quick way
+
+1. **Download** [the ZIP](https://github.com/bshehram/starcitizen-moza-hotas/archive/refs/heads/main.zip). It is about 14 MB, and all four parts are in it.
+2. **Unpack it:** right-click the ZIP in your Downloads folder and choose *Extract All*.
+3. **Double-click `Install.cmd`.** It is in the folder that opens, one folder further in. Windows may show it as just `Install`.
+
+A text window opens and asks a few questions; Enter takes the answer it suggests. Then it sets up what you
+chose, checks it, and tells you what is left for you to do. You need Windows 11 and Star Citizen, started at
+least once. You don't need to know Git, Python or a terminal. (64-bit Windows 10 22H2 should do too, but I have
+not tried it.)
+
+**What Windows shows.** `Install.cmd` comes from the internet and is not signed, so Windows should ask once
+whether you want to run it: press **Run**. Some PCs may show a blue "Windows protected your PC" box instead: *More
+info*, then *Run anyway*. The file is plain text, so you can open it in Notepad and read it first.
+
+**Three things only you can do.** The installer lists the ones you need again at its end.
+
+1. **Switch on the game's telemetry,** for force feedback and the ship's readings. In the game: *Options → Comms,
+   FOIP, VR & Head Tracking → Game Telemetry* → **Yes**. Leave *Game Telemetry Actions* off. Then quit the game.
+2. **Set MOZA Cockpit,** for force feedback. On the AB6: force feedback mode **Integrated**, force feedback on, and
+   **Spring** above zero. Leave Cockpit running when you fly.
+3. **Load the profile,** for the bindings: steps 2 to 4 of [The bindings](#the-bindings).
+
+Each part has a guide of its own: [force feedback](ffb/README.md), [the dashboard](dashboard/README.md),
+[SC Guide](guide/README.md) and [the profile](reference/README.md). Where a guide gives you a command to type:
+paste `%LOCALAPPDATA%\Programs\starcitizen-moza-hotas` into File Explorer's address bar, right-click an empty spot
+in that folder, and choose *Open in Terminal*.
+
+**More about it** (click to open):
+
+<details>
+<summary><b>What it asks you</b></summary>
+
+- **May it install Python?** Only when you have none that fits. Python is the free language the parts are
+  written in: about 150 MB and 2 minutes, with no administrator rights.
+- **Which parts do you want?** One, some or all four. It suggests the ones your PC and your gear can use.
+- **Build the telemetry bridge?** The bridge is a small program that brings in the ship's readings, such as its
+  speed, fuel and shields. Force feedback can't work without it. The dashboard can, but then it shows no ship
+  readings. The guide and the bindings don't use it. There is no ready-made download: it is built on your PC
+  from its source, with three free tools (Rust, Protobuf and Microsoft's C++ build tools). With none of them
+  there yet, that takes about 5 GB and 20 to 40 minutes, most of it Microsoft's download, and Windows asks for an
+  administrator's OK for Microsoft's part. By going on you accept each maker's license terms
+  ([Microsoft's](https://visualstudio.microsoft.com/license-terms/)). You can say no and add it later.
+- **Start at sign-in?** The dashboard and the force feedback can each start by themselves when you sign in to
+  Windows. They wait quietly until the game runs.
+- **Shortcuts on your Desktop?** They are in the Start menu either way.
+
+Then it lists everything it is about to do, and begins only when you say yes. Two steps need the game closed;
+it tells you when.
+
+</details>
+
+<details>
+<summary><b>More on what Windows shows</b></summary>
+
+To see no warning at all, do this before you unpack the ZIP: right-click it, *Properties*, tick **Unblock**, *OK*.
+Two kinds of PC are different:
+
+- **Smart App Control is on** (a protection some Windows 11 PCs have). Windows should then block `Install.cmd`
+  with no way past it, unless you ticked *Unblock* before you unpacked the ZIP. The bridge and MOZA's SDK
+  file are not signed either, so force feedback and the ship's readings will most likely not run there. The
+  rest should.
+- **A PC your work or school manages** may say that running scripts is disabled. Then the installer can't run
+  there, and [the manual way](#the-manual-way) is the one left.
+
+Nothing here asks you to switch a protection off.
+
+</details>
+
+<details>
+<summary><b>What it never does</b></summary>
+
+It never changes your bindings, the game's own files, MOZA Cockpit or a Windows
+protection. It never asks for a password (Windows itself may, for that administrator's OK). It sends nothing
+anywhere. It downloads only from python.org, Microsoft, the Rust project and GitHub, and for a Python older than
+3.14 also from pypi.org, Python's own package site. If you take the bindings, it puts one file, `MOZA.xml`, in the
+game's folder for saved profiles, and never over one of yours. The game uses it only when you load it.
+
+</details>
+
+<details>
+<summary><b>Where it goes, and how to update, change or remove it</b></summary>
+
+The parts go in a folder of their own,
+`%LOCALAPPDATA%\Programs\starcitizen-moza-hotas`, so you can delete what you downloaded. In the Start menu,
+**SC MOZA** has shortcuts to what you chose, and **Setup**. *Setup* is the same window again, with four choices:
+
+- **Check** that everything works. It says what is missing.
+- **Change** what you have: add or take away a part, the bridge, the start at sign-in or the shortcuts.
+- **Repair** what is there. Do this after a game patch too: it builds the guide again.
+- **Remove** it. It asks whether to keep your settings and recordings. Python and the build tools stay, since
+  other programs may use them; Windows' *Settings → Apps → Installed apps* removes those.
+
+To **update**, download the ZIP again and double-click the new `Install.cmd`. Your settings stay, and so does any
+file you changed.
+
+When a step fails, it says why in one sentence and lets you try again. If it was cut off, by a restart for
+example, double-click `Install.cmd` again and it goes on from there. If you are stuck, open an
+[issue](https://github.com/bshehram/starcitizen-moza-hotas/issues) and attach the newest log from
+`%LOCALAPPDATA%\starcitizen-moza-hotas\setup\logs`: your Windows name and your PC's name are taken out of it.
+
+</details>
+
+<details>
+<summary><b>Putting it on another drive</b></summary>
+
+In the folder you unpacked, right-click an empty spot, choose *Open in Terminal*, and type
+`.\Install.cmd -Home "D:\SC MOZA"`, with a folder of your choice. Everything goes there instead.
+
+</details>
+
+### Only the profile?
+
+It is one file, and it needs none of this: start at step 1 of [The bindings](#the-bindings).
+
+### The manual way
+
+The same parts, set up by hand, for people who like to do it themselves.
+
+#### First: the repo (for everything but the bare profile)
 
 You need [Python](https://www.python.org/downloads/) 3.12 or newer (tick **Add python.exe to PATH**)
-and [Git](https://git-scm.com/downloads). Clone the repo *as* the game's `mappings` folder: then
-every part finds the game by itself. In PowerShell, with your own path if the game is elsewhere:
+and [Git](https://git-scm.com/downloads). The way with the fewest commands is to clone the repo *as* the game's
+`mappings` folder: then every part finds the game by itself. In PowerShell, with your own path if the game is
+elsewhere:
 
 ```powershell
 cd "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\user\client\0\controls"
 git clone https://github.com/bshehram/starcitizen-moza-hotas.git mappings
 cd mappings
-python -m pip install -r tools/requirements.txt
+python -m pip install -r tools/requirements.txt    # not needed on Python 3.14 or newer
 ```
 
-Git refuses when `mappings` already holds files. Those are your own saved control profiles: move
-them out, clone, and move them back in. The clone changes none of your bindings; the game loads a
-profile only when you tell it to.
+The last line is for Python 3.12 and 3.13, which need one small package, `zstandard`, to read the game's files. On
+Python 3.14 or newer no part needs a package. The other one it installs, Pillow, is only for
+[drawing the button cards again](cards/README.md).
 
-If you would rather keep the repo somewhere else, tell it once where the game is, then open a new PowerShell: `setx SCDASH_LIVE "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE"`
+This way has two costs:
+
+- **Your own saved profiles are in that folder.** Git refuses when `mappings` already holds files: move them
+  out, clone, and move them back in. The clone changes none of your bindings; the game loads a profile only
+  when you tell it to.
+- **It sits inside the game's `USER` folder.** Deleting that folder is a common fix for trouble with the game, and
+  the repo goes with it, with everything the parts have saved.
+
+To avoid both, clone it anywhere else, tell it once where the game is, and open a new PowerShell:
+
+```powershell
+setx SCDASH_LIVE "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE"
+```
 
 Run every command below from the repo's folder.
 
-### Force feedback
+#### Force feedback
 
 1. In **MOZA Cockpit**, set the AB6's force feedback mode to **Integrated**, with its **Spring** above zero, and leave Cockpit running.
 2. In the game: *Options → Comms, FOIP, VR & Head Tracking → Game Telemetry* → **Yes**. Then close the game.
-3. Build the small program that reads that telemetry. It is built on Cloud Imperium Games' own SDK and needs
+3. Build the telemetry bridge, the small program that reads that telemetry. It is built on Cloud Imperium Games' own SDK and needs
    Rust, Microsoft's C++ build tools and `protoc` ([how to get them](scsdk/README.md#build-the-bridge)):
 
    ```powershell
@@ -193,7 +325,7 @@ Run every command below from the repo's folder.
 Nothing on the stick? `python ffb/scffb.py status` says what it is waiting for, and
 [the guide](ffb/README.md#when-you-feel-nothing) says what to do about each answer.
 
-### SC Dashboard
+#### SC Dashboard
 
 ```powershell
 python dashboard/scdash.py open                  # start it and open its window
@@ -204,7 +336,7 @@ python dashboard/scdash.py install               # optional: start it at every W
 Then play. One setting to change if you don't fly my MOZA pair: its launch check looks for those two
 devices and stays red without them. [List your own, or turn it off](dashboard/README.md#the-joystick-check).
 
-### SC Guide
+#### SC Guide
 
 With the game closed:
 
@@ -216,7 +348,7 @@ python tools/guide_window.py open   # open it in its own window
 
 ### The bindings
 
-1. Put [`MOZA.xml`](MOZA.xml) in `…\StarCitizen\LIVE\user\client\0\controls\mappings\` (the clone above has done that).
+1. Put [`MOZA.xml`](MOZA.xml) in `…\StarCitizen\LIVE\user\client\0\controls\mappings\`. The installer has done that, and so has a clone made as that folder. To get the file alone, open it here on GitHub and press the download button above its text; if there is no `mappings` folder yet, make it.
 2. Save your present bindings in the game under a name of their own.
 3. *Options → Keybindings → Control Profiles → Load*, pick **MOZA**, and set the dialog's GamePad row to `1: N/A`, which is your controller.
 4. Check a few settings in MOZA Cockpit: [what the profile expects](cockpit/README.md#what-the-profile-expects).

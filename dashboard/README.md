@@ -24,7 +24,8 @@ word and the Claude panel are staged.*
 I run it full screen in portrait on a 1080 x 1920 side monitor, with a MOZA stick and throttle; that
 setup is the worked example below.
 
-**In a hurry?** With [steps 1 to 4](#install) done: `python dashboard/scdash.py open`.
+**In a hurry?** Download one ZIP and double-click one file: [the front page's quick start](../README.md#quick-start).
+By hand, with [steps 1 to 4](#install) done: `python dashboard/scdash.py open`.
 
 **Just one page?** Four of its sections are also [on the web](https://bshehram.github.io/starcitizen-moza-hotas/) by themselves (Daylight, ores,
 blueprints, contracts), with no Python and no dashboard behind them, on a phone too. With the repo here, `python dashboard/scdash.py page` lists them and
@@ -61,8 +62,8 @@ blueprints, contracts), with no Python and no dashboard behind them, on a phone 
 - **Star Citizen**, installed with the RSI Launcher and started once, so that its `LIVE` folder
   (usually `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`) holds a `Game.log`.
   If the game will not start after a fresh Windows install, see [Troubleshooting](#troubleshooting).
-- **Python 3.12 or newer** from python.org (the dashboard is built and tested on 3.12), and the
-  two packages in `tools/requirements.txt`.
+- **Python 3.12 or newer** from python.org (the dashboard is built and tested on 3.12). Python 3.12 and
+  3.13 also need one small package, `zstandard` ([step 3](#3-the-packages)); 3.14 and newer need none.
 - **Microsoft Edge**, which comes with Windows, or Google Chrome: the dashboard's window is one of
   them in app mode. Any browser tab can show the page too.
 
@@ -79,6 +80,14 @@ Nothing else is required. Optional:
 - **Claude Code**, for the terminal panel.
 
 ## Install
+
+The quick way is `Install.cmd`: [the front page's quick start](../README.md#quick-start). The steps below are the
+same thing by hand.
+
+After the quick way, two of them are still yours: pinning the shortcut to the taskbar (in step 6), and the side
+monitor (step 8). The repo's root folder is then `%LOCALAPPDATA%\Programs\starcitizen-moza-hotas`. Unless
+`Install.cmd` saw both of my MOZA devices, it has turned the joystick check off; to have it check your own stick,
+see [The joystick check](#the-joystick-check).
 
 Every step below says how to check that it worked (*Check*) and what running it a second time
 does (*Again*): every step is safe to repeat. Run the `python` commands in PowerShell from the
@@ -116,7 +125,9 @@ git clone https://github.com/bshehram/starcitizen-moza-hotas.git mappings
 ```
 
 The clone refuses a `mappings` folder that already holds files, such as your own saved control
-profiles: move them out first, and back in afterwards. Only never put a second copy of `MOZA.xml` in it: the game lists every profile file it finds in the
+profiles: move them out first, and back in afterwards. The folder is inside the game's `USER` folder: if
+you ever delete that one to fix trouble with the game, the repo goes with it, and everything the dashboard has
+saved. Only never put a second copy of `MOZA.xml` in it: the game lists every profile file it finds in the
 mappings folder, subfolders included, and shows a copy as a second "MOZA (1)".
 
 *Check:* `git status` in the repo says "On branch main". *Again:* the clone refuses the folder once
@@ -124,7 +135,7 @@ it exists; update it with `git pull` instead.
 
 ### 3. The packages
 
-From the repo's root folder:
+Only on Python 3.12 or 3.13; with 3.14 or newer, skip this step. From the repo's root folder:
 
 ```powershell
 python -m pip install -r tools/requirements.txt
@@ -133,7 +144,8 @@ python -m pip install -r tools/requirements.txt
 The dashboard itself uses Python's standard library only. When it starts, it builds the list of the
 game's actions for the rig reference's Find page from the game's own archive (again only when the
 game or the profile has changed), which needs the `zstandard` package on a Python older than 3.14
-(without it, Find's *Actions* list says why it could not be built). Pillow, the other package, is for the repo's reference cards.
+(without it, Find's *Actions* list says why it could not be built). Pillow, the other package,
+is only for drawing the repo's reference cards again.
 
 *Check:* `python -m pip show zstandard` names a version (on Python 3.14 or newer it is not
 needed). *Again:* pip says "Requirement already satisfied".
@@ -1477,6 +1489,9 @@ files are copied over themselves; stop the service first if it runs.
 
 ## Uninstalling
 
+**Set up with `Install.cmd`?** Start menu, *SC MOZA*, *Setup*, *Remove*. It does all of this, and asks whether to
+keep your settings and recordings. By hand:
+
 ```powershell
 python dashboard/scdash.py stop
 python dashboard/scdash.py uninstall
@@ -1493,6 +1508,21 @@ own user (nothing needs administrator rights):
 | The terminal's own folder: the last conversation's id, the brief as handed to Claude, and the keys that let only the dashboard's window reach the terminal | `%LOCALAPPDATA%\scdash\instances\<24 hex digits>` | the first window opened (by `open`, the shortcut or the game), and the terminal | delete the folder with the service stopped; it is made again when needed. The window then has to be closed and opened again with the shortcut before it reaches the terminal, and "continue the last conversation" no longer knows the last one (Claude Code's own `/resume` list still has it) |
 | The shortcut's Desktop copy | your Desktop | `shortcut --desktop` | delete it; `shortcut --desktop` makes it again |
 | Temporary files | `%TEMP%`: the task's definition while `install` runs; the test runner's `scdash-tests` folder (its timings, and each run's logs) | `install`; the tests | `install` removes its file at once; the runner removes run logs older than 7 days; delete `scdash-tests` whenever you like |
+
+`Install.cmd` has these places of its own. *Remove* clears them, but for the logs and any
+file you changed yourself:
+
+| What | Where | To remove it by hand |
+| --- | --- | --- |
+| The parts, and what they saved | `%LOCALAPPDATA%\Programs\starcitizen-moza-hotas`, or the folder you chose | stop the services first (the two commands above, and `python ffb/scffb.py stop`), then delete the folder |
+| Its record and its logs | `%LOCALAPPDATA%\starcitizen-moza-hotas\setup` | delete the folder |
+| Where the game is | the variable `SCDASH_LIVE` of your Windows user | `reg delete HKCU\Environment /v SCDASH_LIVE` |
+| The shortcuts | the Start menu's folder *SC MOZA* (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\SC MOZA`), and your Desktop if you said yes | delete them |
+| The force feedback's logon task | the Task Scheduler's **scffb** | `python ffb/scffb.py uninstall` |
+| The binding profile | `MOZA.xml` in the game's `user\client\0\controls\mappings` folder | delete the file; what the game has loaded from it stays until you load another profile |
+
+Python, Rust, Protobuf and Microsoft's build tools stay, since other programs may use them. Windows' *Settings →
+Apps → Installed apps* removes them.
 
 Not the dashboard's own, but set up for it: the bridge in `scsdk/bin/` (delete the folder; its build
 makes it again), the launcher variable from before 5.0

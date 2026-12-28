@@ -31,9 +31,20 @@ It works in ships, from a pilot's or a crew seat: not on foot and not in ground 
 
 ## Set it up
 
+The quick way is `Install.cmd`: [the front page's quick start](../README.md#quick-start). The steps below are the
+same thing by hand.
+
+After the quick way, only steps 2 and 3 are still yours. Good to know then:
+
+- The repo's folder, where you type the commands of this guide, is `%LOCALAPPDATA%\Programs\starcitizen-moza-hotas`.
+- It leaves the strength at its full size. To start low: `python ffb/scffb.py set master 50`.
+- To try it without force first (step 6), stop the running service: `python ffb/scffb.py stop`.
+- If you said no to starting it at sign-in, start it yourself: *Start force feedback* in the Start menu, under
+  *SC MOZA*.
+
 About half an hour, most of it installers. Commands are for PowerShell.
 
-1. **The repo and Python.** Follow [the first step of the quick start](../README.md#first-the-repo-for-everything-but-the-bare-profile):
+1. **The repo and Python.** Follow [the first step of the manual way](../README.md#first-the-repo-for-everything-but-the-bare-profile):
    Python 3.12 or newer, and this repo cloned as the game's `mappings` folder. The service itself needs no Python packages. Run every command from the repo's folder.
    If the repo is anywhere else, run `setx SCDASH_LIVE "<your LIVE folder>"` once and open a new PowerShell, or the service can't find the game. (The `live` setting in
    `dashboard/data/config.json` does the same, and is taken within ten seconds, without a restart.)
@@ -227,12 +238,14 @@ pressing the trigger or changing the mode ends it.
 - **Files:** all in `ffb/data/`, which git ignores: your settings, the status, the logs (kept 14
   days), and with the sign-in task a record of each flight in `ffb/data/trace/` (at most 500 MB, the
   oldest go first) that I tune the effects from. Nothing personal is in them, and nothing is sent anywhere.
-- **Updating:** `git pull`, then `python tools/scsdk.py check`; if it says the bridge is not built or
+- **Updating:** set up with `Install.cmd`, download the ZIP again and double-click the new one: it does all of
+  this. By hand: `git pull`, then `python tools/scsdk.py check`; if it says the bridge is not built or
   not the recorded one, build it again. Then `python ffb/scffb.py stop` and start it again.
 - **After a game patch:** if the status says `no bridge` or stays on `stream`, see
   [after a game patch](../scsdk/README.md#after-a-game-patch).
-- **Removing:** `python ffb/scffb.py uninstall` removes the sign-in task, `stop` ends the service. It
-  leaves nothing on the base.
+- **Removing:** set up with `Install.cmd`, open *Setup* in the Start menu, under *SC MOZA*, and choose *Change*
+  (this part alone) or *Remove*. By hand: `python ffb/scffb.py uninstall` removes the sign-in task, `stop` ends the
+  service. Nothing is left on the base.
 
 ## Credits
 
