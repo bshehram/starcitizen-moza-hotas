@@ -1,0 +1,5 @@
+Smart App Control is on on this PC. It blocks programs that are not signed,
+and the bridge you would build here is not signed, nor is MOZA's own SDK file.
+Force feedback and the ship's readings will most likely not run here. I do not
+change that setting. The dashboard without ship readings, the Guide and the
+bindings still work. Build the bridge anyway? [y/N]

@@ -1,0 +1,10 @@
+This is what I will do:
+  - put the program in C:\Users\<you>\AppData\Local\Programs\starcitizen-moza-hotas
+    (another folder: close this window and run  .\Install.cmd -Home "D:\Folder")
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - install Rust, Protobuf and Microsoft's C++ build tools, and build the bridge
+  - set up SC Dashboard, start it at sign-in, and open its window
+  - build SC Guide from your game (about 3 minutes, game closed)
+  - copy MOZA.xml to the game's profiles (the game loads it only when you say)
+About 5.2 GB of disk and 25 to 45 minutes.
+Start? [Y/n]

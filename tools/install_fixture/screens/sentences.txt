@@ -1,0 +1,44 @@
+S1: This needs 64-bit Windows 10 (22H2) or Windows 11. This PC has <what>. Nothing was changed.
+S2: You opened this inside the ZIP. Right-click the ZIP, choose Extract All, then double-click Install.cmd in the new folder.
+W0: Windows' installer tool (winget) is missing on this PC. Either open the Microsoft Store, update 'App Installer', and run this again; or install <program> yourself from <official address> and run this again.
+S3: I could not reach <host>. Check your internet connection, then press R. Nothing is half-installed: the step starts over.
+S4: This needs about <n> GB free on <drive>; there is <m> GB. Free some space, or run .\Install.cmd -Home "<other drive>\Folder".
+S5: Microsoft's build tools were not installed: Windows needs an administrator's Yes for them. I never ask for a password; if Windows asked for one, an administrator of this PC has to type it. Without them there is no bridge: <what the parts do without it>.
+S6: Star Citizen is running. Close it, then press Enter. (S: skip this step; Setup run later does it.)
+S7: Something on this PC, most likely the antivirus, blocked <file>. I do not change its settings. Look at its history for that file, allow it there if you trust it, then press R.
+S8: Windows would not let me write to your Desktop (Controlled folder access). The shortcut is in the Start menu under SC MOZA.
+S10: The bridge could not be built in <path>. Run .\Install.cmd -Home "C:\SCMOZA" to use a folder with plain letters.
+S11: I cannot write to <folder>. <For the home: choose another with -Home.> <For the game: copy MOZA.xml there yourself: Explorer will ask for permission.>
+S12: <step> did not work: <the command's last line>. The whole output is in the log.
+Q1.anyway1: No AB6 was seen. It may play on another MOZA flight base; that is not tested, and it does nothing on other makers' bases.
+Q1.anyway4: On other hardware the game will not load this profile cleanly: it names these devices by their ids. I will still copy it for you to read or change.
+Q2.none: I could not find Star Citizen. Type the path of its LIVE folder (it holds Data.p4k and Game.log), or press Enter to leave out the parts that need it.
+Q2.wrong: That folder has no Data.p4k or Game.log. Start the game once from the RSI Launcher, or try another folder.
+Q5: Put shortcuts for <SC Dashboard and SC Guide> on your Desktop? They are in the Start menu under SC MOZA either way. [Y/n]
+W3.no: Nothing was changed.
+W4.step: [3/9] Building the telemetry bridge...
+W4.ok: ok
+W4.skipped: skipped: <why>
+W4.building: building: 57 of about 130 pieces, 2 min 10 s
+B3.before: Windows will now ask whether Microsoft's installer may make changes. Answer Yes. Its own window shows the progress; this one waits.
+B4.wait: Close Star Citizen, then press Enter (S: skip the bridge for now)
+S13: Microsoft's installer wants Windows restarted. Restart, then double-click Install.cmd again: it goes on from here.
+fail.part: [R]etry, [S]kip this part, [Q]uit
+fail.bridge: [R]etry, [S]kip the bridge, [Q]uit
+again.unfinished: Setup was not finished on <date>. Go on from there? [Y/n]
+again.newer: This copy is newer (<date>) than the installed one (<date>). Update? [Y/n]
+again.kept_yours: You changed MOZA.xml: I kept yours; the new one is MOZA.xml.new
+again.clone: This is a Git clone: update it with git pull, then run Setup again
+again.foreign_profile: A MOZA.xml that is not this one is already in the game's folder. I left it alone. Yours to decide: move it away and run Setup again, or keep it.
+remove.ask: Remove these? [y/N]
+remove.data: Your settings, recordings and the Guide's data (<size>) are in <home>. Keep them? [K/d]
+check.bridge: built
+check.bridge.no: not built: run Setup, Change, Build the bridge
+check.telemetry: Game Telemetry is on
+check.cockpit.later: checked when the game is closed
+check.guide.old: the game was patched since: run Setup, Repair
+check.profile: the game holds the profile
+check.profile.no: not loaded yet, or loaded and changed since
+ask.again: Type one of: ...
+ask.quit: Nothing more was changed.
+W0.python: python.org/downloads

@@ -1,0 +1,13 @@
+Three things only you can do. Do them in any order, then run Setup again
+(Start menu, SC MOZA) and it will tell you what is still missing.
+
+ [ ] In the game: Options, then Comms, FOIP, VR & Head Tracking, set
+     Game Telemetry to Yes. Leave Game Telemetry Actions off. Then quit.
+ [ ] In MOZA Cockpit: on the AB6, force feedback mode Integrated, force
+     feedback on, Spring above zero. Leave Cockpit running when you fly.
+ [ ] In the game: save your present bindings under a name of their own first.
+     Then Options, Keybindings, Control Profiles, Load, pick MOZA, and set the
+     GamePad row to "1: N/A" (that is your controller).
+ [ ] SC Dashboard's launch check expects my two MOZA devices. I turned it off
+     for you. To have it check your own stick: see the dashboard's guide,
+     "The joystick check".

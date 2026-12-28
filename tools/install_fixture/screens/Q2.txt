@@ -1,0 +1,5 @@
+I found Star Citizen in more than one place:
+  1. LIVE   C:\Program Files\Roberts Space Industries\StarCitizen\LIVE
+  2. PTU    D:\RSI\StarCitizen\PTU
+Which one do you play? The parts follow that one.
+[1]

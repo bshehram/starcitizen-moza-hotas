@@ -1,0 +1,12 @@
+Four parts, take any of them:
+  1. Force feedback    the ship on a MOZA AB6 stick
+  2. SC Dashboard      a second-screen page that follows what you do (any gear)
+  3. SC Guide          the game's ships, items, blueprints and jobs (any gear)
+  4. The bindings      my profile for the MOZA MHG + AB6 + MTQ, and its cards
+
+It never changes your bindings, the game's files or MOZA Cockpit, never asks
+for a password, and sends nothing anywhere. Downloads come only from
+python.org (on an older Python also pypi.org), Microsoft, the Rust project
+(rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
+Games' own SDK).
+Looking at this PC...

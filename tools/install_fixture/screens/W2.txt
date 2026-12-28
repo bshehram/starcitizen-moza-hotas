@@ -1,0 +1,7 @@
+  Windows 11, 64-bit                      ok
+  Python 3.15.3                           ok
+  Star Citizen: LIVE in C:\...\LIVE       ok
+  MOZA AB6: seen    MOZA MTQ: not seen
+  Microsoft Edge                          ok
+  Free space on C: 140 GB                 ok
+  Star Citizen is running                 two steps will wait for you to close it

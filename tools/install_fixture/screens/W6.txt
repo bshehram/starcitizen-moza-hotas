@@ -1,0 +1,9 @@
+Done.
+  Force feedback   set up; waiting for: Game Telemetry in the game
+  SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
+  SC Guide         built: open it from the Start menu, SC MOZA
+  The bindings     MOZA.xml is in the game's folder: load it when you like
+You can delete the folder you downloaded. To check, change, update or remove:
+Start menu, SC MOZA, Setup.
+Guides: <home>\README.md     Log: <path of the log>
+Press Enter to close.
