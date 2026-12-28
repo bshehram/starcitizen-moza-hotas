@@ -168,8 +168,8 @@ at `LIVE\user\client\0\controls\mappings`.
   made, such as fitting a drive I crafted for a ship, is part of the plan and not a reminder.
 - **My ships fly stock, with no paint** (my word of 2026-12-27), because the insurance claim grows with
   what is fitted: about 110k for the Liberator with a crafted drive and a paint, 30k for the M80 with
-  cannons and shields. The two Golems are the exception: they keep their stealth parts, and a claim
-  costs under 5k. So don't plan or suggest custom parts or paints for the others, bought or crafted.
+  cannons and shields. The exceptions are cheap to claim: the two Golems keep their stealth parts
+  (under 5k a claim), and the Salvation its two Abrade scrapers. So don't plan or suggest custom parts or paints for the others, bought or crafted.
   When I do ask for a part, say what it adds to the claim, and pick it by what it does for the whole
   ship, not by its class label.
 - **No checklists for me to follow in game.** I play fullscreen, and written steps mean alt-tabbing
