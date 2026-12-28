@@ -188,6 +188,9 @@ at `LIVE\user\client\0\controls\mappings`.
   gives no blueprint is pointless to me however easy it is or well it pays, so don't offer one, not
   even to fill a wait, unless its standing opens a blueprint job. One that pays nothing but gives a
   blueprint and reputation is fine.
+- **One hauling job, one load** (my word of 2026-12-28). Don't plan a cargo job that takes the same ship two
+  trips. The Golem OX (64 SCU) does the ranking, the Liberator only the big system-to-system loads. Buying the
+  ore for Shubin's orders is fine.
 - **I play alone.** Rank content that needs a group low, and say so when a contract's own text
   says to bring backup. On my crewed ships only the pilot seat counts day to day.
 - **Community tools: source, not binaries.** I don't like precompiled programs from community
