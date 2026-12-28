@@ -44,8 +44,9 @@ def process_names():
     """The image names in the process list, lower case (Windows; elsewhere an empty list)."""
     if os.name != "nt":
         return []
-    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True,
-                         timeout=30, check=False).stdout
+    # as bytes: a program with a letter such as an umlaut in its name must not stop the probe, on any Python
+    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True,
+                         timeout=30, check=False).stdout.decode("utf-8", "replace")
     names = []
     for line in out.splitlines():
         if line.startswith('"'):

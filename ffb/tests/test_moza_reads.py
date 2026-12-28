@@ -10,6 +10,7 @@ import hashlib  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
+import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 import unittest.mock  # noqa: E402
@@ -402,6 +403,21 @@ class Probe(Temp):
     def test_knob_not_found(self):
         self.assertEqual(probe.read_knob(Hid(0, found=False)),
                          {"found": False, "held_bits": None, "down": None})
+
+    @unittest.skipUnless(os.name == "nt", "the process list is Windows'")
+    def test_a_program_with_an_umlaut_does_not_stop_the_probe(self):
+        """tasklist answers in the console's code page: 0x81 is a u with an umlaut there and no character in
+        cp1252 or UTF-8 (T1198: a traceback on 3.12, and on 3.15 for any such letter)."""
+        printed = b'"M\x81ller.exe","4","Console","1","9 K"\r\n"StarCitizen.exe","8","Console","1","9 K"\r\n'
+
+        def ran(args, **kw):
+            real = subprocess.CompletedProcess(args, 0, printed, b"")
+            if kw.get("text") or kw.get("encoding"):
+                real.stdout = printed.decode(kw.get("encoding") or "cp1252", kw.get("errors") or "strict")
+            return real
+
+        with unittest.mock.patch.object(probe.subprocess, "run", ran):
+            self.assertIn("starcitizen.exe", probe.process_names())
 
     def test_R19_probe_sources_are_fenced(self):
         with self.assertRaises(sdkfile.Fenced):
