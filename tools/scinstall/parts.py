@@ -18,12 +18,17 @@ until the shortcut names this copy and has an identity (`names`, `has_identity`:
 **`checks(world, record, options)`** gives a result for each row of section 7.5, for the chosen parts only: `label`
 is the row's name and `says` its words, on one line. `known` is False for what cannot be told now.
 
-**`undo(world, record, options, part)`** stops a part's service and takes its start at sign-in away. It leaves a logon
-task that starts another copy of this program; `left` says so.
+**`undo(world, record, options, part)`** stops a part's service and takes its start at sign-in away.
+**`remove(...)`** is `home.remove` with the parts' own windows closed first, so that no file of theirs is in use.
+
+**Another copy of this program** may be on the PC, set up by hand. Its logon tasks (F2; D2's own command looks itself),
+its Desktop shortcuts (D4, G3), its windows and their browser folder (`remove`) stay as they are, and `left` or the
+failure's sentence says so (`another_copys`, `others_windows`). What a copy that is gone left behind is no one's.
 
 No step sets a strength or a setting of a part (but D1's, in a file that is not there yet), and none touches the
 game's files or MOZA Cockpit. Of the game's telemetry option only "there is a passphrase" is read, never one.
 """
+import collections
 import html
 import json
 import ntpath
@@ -87,6 +92,14 @@ FFB_ANSWERS = {
 }
 
 
+# What closes a part's own windows, and the script a shortcut to them starts.
+CLOSES = {DASHBOARD: ((SCDASH, "close"),), GUIDE: ((GUIDE_WINDOW, "close"), (GUIDE_WINDOW, "close", "--side"))}
+OPENED_BY = {DASHBOARD: SCDASH, GUIDE: GUIDE_WINDOW}
+OTHERS_WINDOW = 3                        # `scdash.py close`: another copy's dashboard answers
+PINNED = "Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar"       # under %APPDATA%
+PROGRAMS = "Microsoft\\Windows\\Start Menu\\Programs"
+
+
 # -- words ---------------------------------------------------------------------------------------
 
 def words(text_id, **fields):
@@ -136,6 +149,14 @@ class Work:
             return Ran(None, "", "missing")
         return self.start(self.command(script, *rest), minutes, looks=True)
 
+    def close(self, script, *rest):
+        """Run a window's `close`, from this copy or, when that is half gone already, from the one Setup runs from."""
+        for folder in (self.options["repo"], self.options.get("source")):
+            there = join(folder, script.replace("/", "\\")) if folder else None
+            if there and self.world.is_file(there):
+                return self.start([self.options["python"], "-X", "utf8", there, *rest], MINUTES)
+        return Ran(None, "", "missing")
+
     def do(self, script, *rest, minutes=MINUTES, fine=(0,)):
         return self.do_args(self.command(script, *rest), minutes, fine)
 
@@ -161,6 +182,10 @@ class Work:
 
     def skipped(self, text_id, **fields):
         return self.done(None, words(text_id), skipped=True, **fields)
+
+    def left_out(self, sentence, why, **fields):
+        """Not done, because something of another's is in the way: it stays, and the sentence says how to go on."""
+        return self.done(None, words(why), skipped=True, cause=sentence, why=words(why), **fields)
 
     def dry_run(self):
         return self.done(None, "dry run")
@@ -224,9 +249,16 @@ def sdk_file(work, record):
 
 @step("F2")
 def ffb_at_signin(work, record):
-    """The logon task `scffb`, and the service running now."""
+    """The logon task `scffb`, and the service running now. Its command would write over a task of that name, so
+    one that is not this program's, or starts another copy of it, ends the step before anything is changed."""
     if not work.options["autostart"].get(FFB):
         return work.skipped("skip.not_chosen")
+    task = task_of(work, FFB_TASK)
+    if task and task.what and not SCFFB_RUN.match(task.what):
+        return work.left_out("F2.foreign", "out.ffb_task", program=work.world.shown(task.program))
+    other = task and another_copys(work, task.folder, SCFFB, printed=True)
+    if other:
+        return work.left_out("F2.other", "out.ffb_other", folder=work.world.shown(other))
     state = ffb_status(work)
     if state and task_is_ours(work, FFB_TASK, work.pythonw):
         return work.done(state["state"])
@@ -273,13 +305,19 @@ def ffb_state(ran):
     return said if said and isinstance(said.get("state"), str) else None
 
 
+Task = collections.namedtuple("Task", "program folder what")
+SCFFB_RUN = re.compile(r'"?ffb[\\/]scffb\.py"?(?:\s|$)', re.I)
+
+
 def task_of(work, name):
-    """(program, folder) of a logon task, None when there is none."""
+    """The program, the folder and the arguments of a logon task ("" for what it does not name), None when there
+    is none."""
     ran = work.start([work.world.system32("schtasks.exe"), "/Query", "/TN", name, "/XML"], MINUTES, looks=True)
     if ran.code != 0:
         return None
-    found = [re.search("<%s>(.*?)</%s>" % (tag, tag), ran.out, re.S) for tag in ("Command", "WorkingDirectory")]
-    return tuple(html.unescape(m.group(1)).strip() if m else "" for m in found)
+    found = [re.search("<%s>(.*?)</%s>" % (tag, tag), ran.out, re.S)
+             for tag in ("Command", "WorkingDirectory", "Arguments")]
+    return Task(*(html.unescape(m.group(1)).strip() if m else "" for m in found))
 
 
 def task_is_ours(work, name, program=None):
@@ -287,15 +325,41 @@ def task_is_ours(work, name, program=None):
     task = task_of(work, name)
     if task is None:
         return None
-    return same_path(task[1], work.options["repo"]) and (program is None or same_path(task[0], program))
+    return same_path(task.folder, work.options["repo"]) and (program is None or same_path(task.program, program))
 
 
-def same_path(one, other):
-    """The same path, by what is sure to arrive: schtasks prints in the console's old code page, so a letter
-    outside ASCII may be another one here."""
-    def plain(path):
-        return re.sub(r"(?:[^\x20-\x7e]|\?)+", "?", path.replace("/", "\\").rstrip("\\").lower())
-    return plain(one) == plain(other)
+def same_path(said, path):
+    """Whether what schtasks said is `path`, by what is sure to arrive: it prints in the console's old code page, so
+    a letter outside ASCII may be another one here, and in Japanese or Chinese half of it may be a plain letter."""
+    def plain(text):
+        return re.sub(r"(?:[^\x20-\x7e]|\?)+", "?", text.replace("/", "\\").rstrip("\\").lower())
+    return plain(said) == plain(path) or plain(said) == plain(as_printed(path))
+
+
+def as_printed(path, codec="oem"):
+    """A path as it arrives here from a program that prints it in the PC's old code page (`World.run` reads UTF-8)."""
+    try:
+        return path.encode(codec, "replace").decode("utf-8", "replace")
+    except LookupError:                                  # "oem" is Windows' alone
+        return path
+
+
+def another_copys(work, folder, script, printed=False):
+    """`folder` when another copy of this program is there, by its `script`; None when it is this copy's, or a
+    folder that holds none (any more). `printed`: schtasks said it, and when its name did not arrive whole, nobody
+    can look there, so it counts as another copy's."""
+    if not folder or same_path(folder, work.options["repo"]) or same_place(work.world, folder, work.options["repo"]):
+        return None
+    unsure = printed and not re.fullmatch(r"[\x20-\x3e\x40-\x7e]+", folder)
+    return folder if unsure or work.world.is_file(join(folder, script.replace("/", "\\"))) else None
+
+
+def same_place(world, one, other):
+    """The same folder under another name: a short one of Windows, a link, other letters."""
+    try:
+        return world.real_path(one).lower() == world.real_path(other).lower()
+    except (OSError, ValueError):
+        return False
 
 
 # -- the dashboard -------------------------------------------------------------------------------
@@ -445,17 +509,21 @@ def is_current(ran):
 
 def window(work, record, script, link, own_folder):
     """Open a part's window, then write its shortcuts: the Start menu's, and the Desktop's when it was asked for.
-    With the game running only the shortcuts are written, without the taskbar identity of the window."""
+    With the game running only the shortcuts are written, without the taskbar identity of the window. A Desktop
+    shortcut of that name that opens another copy's window stays, and `left` says so."""
     world, options = work.world, work.options
-    menu = home.start_menu_folder(world)
-    links = [join(menu, link)] + ([join(home.desktop_folders(world)[0], link)] if options["desktop"] else [])
+    menu, desktop = home.start_menu_folder(world), join(home.desktop_folders(world)[0], link)
+    other = options["desktop"] and another_copys(work, opens(world, desktop, script), script)
+    on_desktop = options["desktop"] and not other
+    left = {"left": [words("left.link_other", name=link[:-4], folder=world.shown(other))]} if other else {}
+    links = [join(menu, link)] + [desktop] * bool(on_desktop)
     right = all(names(world, one, work.path(script), work.pythonw) for one in links)
     marked = right and all(has_identity(world, one) for one in links)
     may_open = needs.game_closed(world)["ok"]
     own = join(work.path(own_folder), link)              # `--desktop` writes this copy's own one too
     if marked or right and not may_open:
         there = [own] if not options["in_place"] and world.is_file(own) else []
-        return work.done(links[0], window=marked, record=with_shortcuts(record, links + there))
+        return work.done(links[0], window=marked, record=with_shortcuts(record, links + there), **left)
 
     no_window = None
     if may_open:
@@ -465,7 +533,7 @@ def window(work, record, script, link, own_folder):
             no_window = stop.result
     kept = {own.lower()} if options["in_place"] and world.is_file(own) else set()
     wrote, failure = [], None
-    for where in [("--folder", menu)] + [("--desktop",)] * bool(options["desktop"]):
+    for where in [("--folder", menu)] + [("--desktop",)] * bool(on_desktop):
         ran, failure = write_links(work, script, where, wait=may_open and not no_window)
         wrote += [path for path in WROTE.findall(ran.out) if path.lower() not in kept]
         if failure:
@@ -474,7 +542,7 @@ def window(work, record, script, link, own_folder):
         return work.dry_run()
     if not failure and not world.is_file(links[0]):
         failure = work.not_done(words("why.not_written", file=links[0]))
-    fields = {"window": may_open, "record": with_shortcuts(record, wrote)}
+    fields = {"window": may_open, "record": with_shortcuts(record, wrote), **left}
     if failure or no_window:
         failure = failure or no_window
         failure["fields"].update(fields)
@@ -502,6 +570,18 @@ def names(world, link, *paths):
     """Whether a .lnk is there and holds each of `paths`: its target, its arguments or its folder."""
     held = bytes_of(world, link)
     return held is not None and all(any(form in held.lower() for form in forms(path)) for path in paths)
+
+
+def opens(world, link, script):
+    """The folder of the copy of this program whose `script` a .lnk starts, None when it names none. A .lnk holds
+    its arguments in UTF-16."""
+    held = bytes_of(world, link) or b""
+    place = re.compile(r'((?:[a-z]:|\\\\)[^":<>|?*\x00-\x1f]*?)\\' + re.escape(script.replace("/", "\\")), re.I)
+    for start in (0, 1):
+        found = place.search(held[start:].decode("utf-16-le", "replace").replace("/", "\\"))
+        if found:
+            return found.group(1)
+    return None
 
 
 def has_identity(world, link):
@@ -567,6 +647,60 @@ def undo(world, record, options, part):
         failure["fields"]["left"] = left
         return failure
     return work.done(None, "dry run" if work.dry else "undone", record={"steps_done": steps_done}, left=left)
+
+
+def remove(world, record, options, chosen, keep_data):
+    """`home.remove`, with the windows of the parts that go closed first: their browsers hold files of theirs open.
+    `chosen` is its `parts`. The windows of another copy of this program stay open, and the browser folder that all
+    copies share stays with them. A window that does not close is no failure here: what is in use is said then."""
+    work = Work("remove", world, options)
+    gone = [part for part in CLOSES if chosen is None or part in chosen]
+    shared = others_windows(work) if gone else {}
+    for part in gone:
+        for script, *rest in [] if part in shared else CLOSES[part]:
+            ran = work.close(script, *rest)
+            if ran.code == OTHERS_WINDOW:
+                shared[part] = None
+    result = home.remove(world, record, {**options, "windows_stay": list(CLOSES) if shared else []}, chosen, keep_data)
+    if shared and not keep_data and windows_at(world):
+        text = words("left.windows", path=world.shown(windows_at(world)))
+        result["fields"]["left"] = [text] + list(result["fields"].get("left") or [])
+    return result
+
+
+def windows_folder(world, record, options):
+    """The browser folder of the two windows, which `remove` deletes with the data; None when there is none, or
+    when it stays because another copy of this program uses it."""
+    folder = windows_at(world)
+    return folder if folder and not others_windows(Work("remove", world, options)) else None
+
+
+def windows_at(world):
+    local = world.env("LOCALAPPDATA")
+    folder = join(local, "scdash") if local else None
+    return folder if folder and world.is_dir(folder) else None
+
+
+def others_windows(work):
+    """The parts whose window another copy of this program opens too, each with that copy's folder: by the
+    dashboard's logon task, and by the shortcuts on the Desktop, in the taskbar and in the Start menu."""
+    world, found = work.world, {}
+    task = task_of(work, "SC Dashboard")
+    if task and another_copys(work, task.folder, SCDASH, printed=True):
+        found[DASHBOARD] = task.folder
+    roaming = world.env("APPDATA") or join(world.env("USERPROFILE") or "", "AppData\\Roaming")
+    for folder in home.desktop_folders(world) + [join(roaming, one) for one in (
+            PINNED, PROGRAMS, PROGRAMS + "\\Startup")]:
+        try:
+            names_there = world.list_dir(folder) if world.is_dir(folder) else []
+        except OSError:
+            continue
+        for name in names_there:
+            for part, script in OPENED_BY.items() if name.lower().endswith(".lnk") else ():
+                other = None if part in found else another_copys(work, opens(world, join(folder, name), script), script)
+                if other:
+                    found[part] = other
+    return found
 
 
 # -- the check afterwards ------------------------------------------------------------------------

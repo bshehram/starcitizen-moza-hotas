@@ -770,7 +770,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   (plan T854, stage S5, 2026-12-15; made from the retired window tool (plan T627, stage B2, 2026-12-11;
   its plan is `.claude/scbot/notes/T627/PLAN.md`, sections 4.1 and 4.4, requirements G-R1 to G-R9),
   importing nothing of it). Commands `open [--side] [--route "#/..."]`, `shortcut [--side] [--desktop]
-  [--folder DIR]`, `status [--side]`, `icon-link [--check]`; `--page` and `--profile` on each, and
+  [--folder DIR]`, `close [--side]` (Setup's, before it takes the guide away), `status [--side]`, `icon-link [--check]`; `--page` and `--profile` on each, and
   `--manifest` on `open` and `status`, for tests and proofs. Its docstring says each command in full.
   - **What it rests on.** It imports `scdash.window`, `scdash.winutil` and `scdash.config` from
     `../dashboard/` and nothing else of the dashboard's: no service, no server, no socket. The window

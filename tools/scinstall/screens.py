@@ -268,7 +268,10 @@ Installed: {parts}  ({date}, in {home})
     "again.foreign_profile": "A MOZA.xml that is not this one is already in the game's folder. I left it alone. "
                              "Yours to decide: move it away and run Setup again, or keep it.",
     "remove.ask": "Remove these? [y/N]",
-    "remove.data": "Your settings, recordings and the Guide's data ({size}) are in {home}. Keep them? [K/d]",
+    "remove.data": """\
+Keep what the parts have written ({size})?
+  - your settings, recordings and the Guide's data in {home}{bridge}{windows}
+K keeps all of it. D deletes all of it for good. [K/d]""",
 
     "check.bridge": "built",
     "check.bridge.no": "not built: run Setup, choose Change, and answer Y to the bridge",
@@ -371,7 +374,9 @@ Installed: {parts}  ({date}, in {home})
                          "you saved), and its telemetry option",
     "remove.stays_cockpit": "  - MOZA Cockpit and its settings",
     "remove.stays_clone": "  - every file of your Git clone",
-    "remove.data_unsized": "Your settings, recordings and the Guide's data are in {home}. Keep them? [K/d]",
+    "remove.data.bridge": "\n  - the telemetry bridge that was built there",
+    "remove.data.windows": "\n  - the browser folder of the two windows, {folder}",
+    "remove.build": "  - what building the bridge left in your Temp folder (scsdk-bridge-target)",
     "remove.done": "Removed. Setup's logs stay in {folder}",
     "check.head": "What I found:",
     "check.row": "  {label}   {says}",
@@ -396,6 +401,21 @@ Installed: {parts}  ({date}, in {home})
     "W6.bindings.held": "  The bindings     the game has loaded them",
     "dry.start": "This is a dry run: I look for real, and say what I would do instead of doing it.",
     "dry.end": "This was a dry run. Nothing was changed.",
+    # the fixes after the review (T1208): Repair and the program's own files, a removal that was cut off
+    "again.unfinished_remove": "Taking the program away was not finished on {date}. Go on with it? [Y/n]",
+    "step.U2": "Checking the program's own files",
+    "W3.files": "  - check the program's own files",
+    "repair.lost": "Some of the program's own files are missing or damaged, and I have no good copy of them here. "
+                   "Download the ZIP again, extract it and double-click its Install.cmd: say yes when it offers an "
+                   "update, or choose Repair.",
+    "repair.back": "{path}: put back.",
+    "repair.back_more": "{count} more files were put back.",
+    "repair.gone": "{path}: missing or damaged.",
+    "repair.gone_more": "{count} more files are missing or damaged.",
+    "repair.changed": "I left the changed files as they are. To get one back as it was: delete it, then choose Repair "
+                      "in a fresh download of this version.",
+    "label.program": "The program",
+    "out.files": "some of its files are missing or damaged. Download the ZIP again and double-click its Install.cmd",
     # stage 5AB: what S12's {line} says when the program itself gave no usable last line
     "why.ended": "{program} ended with {code}",
     "why.absent": "I still cannot find {program} on this PC",
@@ -416,6 +436,15 @@ Installed: {parts}  ({date}, in {home})
     "undo.ffb": "Taking force feedback's service away",
     "undo.dashboard": "Taking SC Dashboard's service away",
     "left.task_other": "The logon task {name}: it starts another copy of this program.",
+    "F2.other": "Force feedback already starts at sign-in from another copy of this program, in {folder}. I left that "
+                "as it is. To use this copy instead: run \"python ffb\\scffb.py uninstall\" in that folder, then "
+                "Setup, Repair.",
+    "F2.foreign": "Windows already has a logon task named scffb, and it is not this program's: it starts {program}. I "
+                  "left it as it is.",
+    "out.ffb_other": "another copy of this program starts it",
+    "out.ffb_task": "a logon task of another program has its name",
+    "left.link_other": "The Desktop shortcut {name}: it opens another copy of this program, in {folder}.",
+    "left.windows": "{path}: another copy of this program uses it for its windows.",
     "label.bridge": "The bridge",
     "label.telemetry": "The game",
     "label.cockpit": "MOZA Cockpit",
@@ -510,11 +539,15 @@ NOT_IN_PLAN = frozenset((
     "W3.desktop_off", "W3.time", "step.U1", "step.R", "step.R.desktop", "step.R.all", "fail.step", "fail.all",
     "again.one_home", "change.none", "remove.goes", "remove.services", "remove.program",
     "remove.rest", "remove.stays", "remove.stays_tools", "remove.stays_game", "remove.stays_cockpit",
-    "remove.stays_clone", "remove.stays_tool", "remove.data_unsized", "remove.done", "check.head", "check.row", "W6.part",
+    "remove.stays_clone", "remove.stays_tool", "remove.done", "check.head", "check.row", "W6.part",
     "W6.tail_in_place", "out.bridge", "out.failed", "out.game", "out.foreign", "out.mappings",
     "out.other", "mappings.none", "S11.setup", "answers.bad", "dry.start", "dry.end",
     # the join of the stages
     "Q3.out_ffb", "Q3.out_dashboard", "S4.tools", "ask.quit_half", "W6.bindings.held",
+    # the fixes after the review
+    "remove.data", "again.unfinished_remove", "step.U2", "W3.files", "repair.lost", "repair.back", "repair.back_more", "repair.gone",
+    "repair.gone_more", "repair.changed", "label.program", "out.files", "remove.data.bridge", "remove.data.windows",
+    "remove.build",
     # stage 5AB
     "why.ended", "why.absent", "why.busy", "why.policy", "why.no_start", "why.timeout", "why.cargo", "why.protoc",
     "why.linker",
@@ -532,6 +565,7 @@ NOT_IN_PLAN = frozenset((
     "ffb.base", "ffb.base_mode", "ffb.sdk_file", "ffb.seat", "ffb.front", "ffb.no_data", "ffb.active", "ffb.off",
     "ffb.off_unread", "check.bridge.declined",
     "ffb.fault", "ffb.fault_file", "ffb.unknown",
+    "F2.other", "F2.foreign", "out.ffb_other", "out.ffb_task", "left.link_other", "left.windows",
 ))
 
 FIELD = re.compile(r"\{(\w+)\}")

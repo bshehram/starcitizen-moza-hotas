@@ -60,9 +60,9 @@ jobs:
         run: python -B tools/install_fixture/sandbox/test_sandbox.py
 
   first-run:
-    name: A dry run, a real run, and away again
+    name: A dry run, a real run with the bridge, Repair, and away again
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,18 +79,27 @@ jobs:
           Copy-Item -Recurse tools\install_fixture\live "$work\StarCitizen\LIVE" -Container
           Get-Content "$work\examples-main\tools\scinstall\VERSION"
           if ((Get-Content -Raw "$work\examples-main\tools\scinstall\VERSION") -match 'Format') { throw 'VERSION was not filled in' }
-          '{"parts": ["dashboard"], "bridge": "n", "autostart": {"dashboard": false}, "desktop": false, "start": "y"}' | Set-Content "$work\first.json"
+          '{"parts": ["dashboard"], "bridge": "n", "autostart": {"dashboard": false}, "desktop": false, "start": "y"}' | Set-Content "$work\dry.json"
+          '{"parts": ["dashboard"], "bridge": "y", "autostart": {"dashboard": false}, "desktop": false, "start": "y"}' | Set-Content "$work\first.json"
+          '{"again": "3"}' | Set-Content "$work\repair.json"
           '{"again": "1"}' | Set-Content "$work\check.json"
           '{"again": "4", "remove": "y", "keep_data": false}' | Set-Content "$work\remove.json"
           "WORK=$work" | Add-Content $env:GITHUB_ENV
       - name: A dry run
         run: |
-          & "$env:WORK\examples-main\Install.cmd" -DryRun -Answers "$env:WORK\first.json" -Live "$env:WORK\StarCitizen\LIVE" -Home "$env:WORK\SC MOZA" | Tee-Object dry.txt
+          & "$env:WORK\examples-main\Install.cmd" -DryRun -Answers "$env:WORK\dry.json" -Live "$env:WORK\StarCitizen\LIVE" -Home "$env:WORK\SC MOZA" | Tee-Object dry.txt
           if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" }
           python tools/install_fixture/sandbox/expect.py tools/install_fixture/sandbox/dry-run.txt dry.txt
           if ($LASTEXITCODE) { throw 'the dry run did not print what it had to' }
           foreach ($made in "$env:WORK\SC MOZA", "$env:LOCALAPPDATA\starcitizen-moza-hotas") { if (Test-Path $made) { throw "the dry run made $made" } }
-      - name: A real run, the dashboard alone
+      - name: winget, which the installer fetches protoc with
+        if: ${{ !cancelled() }}
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe     # see the job "bridge"
+          }
+          winget --version
+      - name: A real run, the dashboard with the bridge built from source
         if: ${{ !cancelled() }}
         run: |
           & "$env:WORK\examples-main\Install.cmd" -Answers "$env:WORK\first.json" -Live "$env:WORK\StarCitizen\LIVE" -Home "$env:WORK\SC MOZA"
@@ -101,14 +110,27 @@ jobs:
           $said = python "$env:WORK\SC MOZA\dashboard\scdash.py" status
           $said
           if ("$($said[0])" -notlike 'Running:*') { throw 'status does not begin with Running:' }
+          $said = python "$env:WORK\SC MOZA\tools\scsdk.py" check
+          $said
+          if ("$($said | Select-Object -Last 1)" -notlike '*bridge: built') { throw 'the bridge is not built' }
       - name: Setup again, Check
         if: ${{ !cancelled() }}
         run: |
           & "$env:WORK\SC MOZA\Install.cmd" -Answers "$env:WORK\check.json"
           if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" }
-      - name: Setup again, Remove
+      - name: Setup again, Repair
         if: ${{ !cancelled() }}
         run: |
+          python "$env:WORK\SC MOZA\dashboard\scdash.py" stop
+          & "$env:WORK\SC MOZA\Install.cmd" -Answers "$env:WORK\repair.json"
+          if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" }
+          $said = python "$env:WORK\SC MOZA\dashboard\scdash.py" status
+          if ("$($said[0])" -notlike 'Running:*') { throw 'Repair did not start the dashboard again' }
+      - name: Setup again, Remove, with the dashboard's window open
+        if: ${{ !cancelled() }}
+        run: |
+          python "$env:WORK\SC MOZA\dashboard\scdash.py" open
+          if (-not (Test-Path "$env:LOCALAPPDATA\scdash\browser\lockfile")) { throw 'the window is not open, so this would show nothing' }
           & "$env:WORK\SC MOZA\Install.cmd" -Answers "$env:WORK\remove.json"
           if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" }
       - name: What is left
@@ -116,6 +138,7 @@ jobs:
         run: |
           Get-ChildItem -Recurse -Force "$env:WORK\SC MOZA", "$env:LOCALAPPDATA\starcitizen-moza-hotas", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SC MOZA" -ErrorAction SilentlyContinue | ForEach-Object FullName
           if (Test-Path "$env:WORK\SC MOZA\tools") { throw 'the program is still there' }
+          if (Test-Path "$env:LOCALAPPDATA\scdash") { throw 'the browser folder of the windows is still there' }
           if ([Environment]::GetEnvironmentVariable('SCDASH_LIVE', 'User')) { throw 'SCDASH_LIVE is still set' }
           if (Get-ChildItem -Recurse "$env:WORK\StarCitizen" -Filter *.xml) { throw 'a profile was left in the game folder' }
       - name: The installer's logs
@@ -166,13 +189,13 @@ jobs:
     name: The repo's own tests on the newest Python, ${{ matrix.suite.name }}
     runs-on: windows-latest
     timeout-minutes: 60
-    continue-on-error: true      # for information, until the known failures on this Python are settled (T1198)
     strategy:
       fail-fast: false
       matrix:
         suite:
           - name: dashboard
-            run: python dashboard/tests/run_parallel.py
+            # known.txt names the few tests that this machine is too slow for, each with the reason; any other failure counts
+            run: python tools/install_fixture/sandbox/known.py tools/install_fixture/sandbox/known.txt python dashboard/tests/run_parallel.py
           - name: tools
             run: python -B -m unittest discover -s tools -p "test_*.py"
           - name: ffb
@@ -183,9 +206,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0        # test_page_keys reads an older commit's page
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.NEWEST_PYTHON }}
+      - name: A PC like the ones the tests were written on
+        run: |
+          # The temporary folder by its whole name: this machine gives the short one (a short 8.3 path (RUNNER~1)), and 15 tests
+          # compare it with what the program says, which is the whole one. The installer's own tests keep the short one.
+          $temp = "$env:USERPROFILE\AppData\Local\Temp"
+          "TEMP=$temp", "TMP=$temp" | Add-Content $env:GITHUB_ENV
+          # The clock of the US East: test_plan (and test_run_parallel, which runs it) names a day by it.
+          tzutil /s "Eastern Standard Time"
+          $env:TEMP = $env:TMP = $temp
+          python -c "import os, tempfile, time; t = tempfile.gettempdir(); print('temporary folder', t); print('clock', time.tzname, time.strftime('%H:%M', time.localtime(0))); assert t.lower() == os.path.realpath(t).lower() and time.localtime(0).tm_hour == 19"
+          if ($LASTEXITCODE) { throw 'the temporary folder or the clock is not as it should be' }
       - run: python -m pip install -r tools/requirements.txt
       - name: ${{ matrix.suite.name }}
         run: ${{ matrix.suite.run }}

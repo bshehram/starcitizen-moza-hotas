@@ -15,6 +15,7 @@
     python dashboard/scdash.py frames read <file> [--hz 60]   # a frame-rate run file or a PresentMon CSV, per place
     python dashboard/scdash.py frames last | compare [code]   # the newest readings; the gain verdicts
     python dashboard/scdash.py open [--portrait | --landscape]   # the dashboard's own window; starts the service if needed
+    python dashboard/scdash.py close                    # asks that window to close, and waits until its browser has ended
     python dashboard/scdash.py page [daylight]          # one section by itself, in your usual browser; no name: the list
     python dashboard/scdash.py shortcut [--desktop]     # writes dashboard/SC Dashboard.lnk, which runs `open`
     python dashboard/scdash.py install [--print]        # the logon task: the service starts at sign-in
@@ -218,6 +219,10 @@ def main(argv=None):
     op.add_argument("--browser", help="the browser program: a path, or a name such as chrome.exe "
                                       "(default: the window.browser setting, else Edge, else Chrome)")
 
+    cl = sub.add_parser("close", help="ask the dashboard's own window to close and wait until its browser has ended "
+                                      "(Setup runs it before it takes the dashboard away)")
+    cl.add_argument("--data", help="the instance's data folder (default dashboard/data)")
+
     pg = sub.add_parser("page", help="open one section by itself in your usual browser: the dashboard's address when it "
                                      "runs, else the file on disk, which needs no service. Without a name: the pages "
                                      "and their addresses")
@@ -238,7 +243,7 @@ def main(argv=None):
 
     args = ap.parse_args(argv)
     return {"timeline": cmd_timeline, "record": cmd_record, "last": cmd_last, "frames": cmd_frames, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
-            "status": cmd_status, "telemetry-facts": cmd_telemetry_facts, "replay": cmd_replay, "places": cmd_places, "sun": cmd_sun, "open": cmd_open,
+            "status": cmd_status, "telemetry-facts": cmd_telemetry_facts, "replay": cmd_replay, "places": cmd_places, "sun": cmd_sun, "open": cmd_open, "close": cmd_close,
             "page": cmd_page, "shortcut": cmd_shortcut, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
 
 
@@ -1453,6 +1458,36 @@ def _open(args):
     else:
         say(text)
     return 0
+
+
+def cmd_close(args):
+    """`close`: the dashboard's own window, by its browser profile (`window.close_profile`). Exit 0 when none is
+    open now, 1 when it is still open, 2 when the settings name a profile folder that is refused, and 3 when the
+    dashboard of another copy of this repo answers: every copy's window runs from the same profile folder unless
+    the settings say otherwise, so the window is taken for that copy's and left open."""
+    from scdash import service, window
+    paths, settings, notes, log = _resolve(args)
+    live = config.live_folder(settings)
+    try:
+        profile = window.profile_dir(settings["window"].get("profile"), live=live)
+    except window.Refused as e:
+        print("%s The setting is in %s." % (e, paths.config))
+        return 2
+    info = service.instance_info(paths, settings["port"])
+    if info["port_user"] == "scdash" and not info["healthy"]:
+        print("Left open: another copy's dashboard answers on port %d, and its window uses the same browser profile."
+              % info["port"])
+        return 3
+    what, pid = window.close_profile(profile, live=live)
+    if what == "open":
+        print("Asked the dashboard's window to close, but its browser (pid %d) still runs after %d s." % (
+            pid, window.CLOSE_WAIT))
+    elif what == "unclear":
+        print("Nothing was asked to close: the browser of the profile folder could not be told.")
+    else:
+        print({"none": "No dashboard window is open.", "closed": "Closed the dashboard's window (pid %s)." % pid,
+               "fenced": window.FENCE_LINE}[what])
+    return 1 if what in ("open", "unclear") else 0
 
 
 PAGE_BUILD = "python tools/pages.py build"

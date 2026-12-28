@@ -12,6 +12,9 @@ section 7.1) removed; nothing here imported it.
         and with --desktop also onto the Desktop: pythonw running this script's `open` (with
         --side for the side screen's), the app's icon, and the taskbar id read from that open
         window. Exit 0 with the id, 3 without it (the window was not open), 1 when a write failed.
+    python tools/guide_window.py close [--side]
+        Ask that window to close and wait until its browser has ended (Setup runs it before it takes
+        the guide away). Exit 0 when none is open now, 1 when it is still open.
     python tools/guide_window.py status [--side]
         The page, the profile, the place the next window opens at, the installed build, the
         status file, and one `Taskbar` line.
@@ -753,6 +756,25 @@ def cmd_open(args):
         return 1
 
 
+def cmd_close(args):
+    """`close`: the screen's window, by its browser profile (`window.close_profile`, the dashboard's own way)."""
+    try:
+        _page, profile, screen = resolve(args)
+    except Stop as e:
+        print(e)
+        return e.code
+    name = SCREENS[screen]["window"]
+    what, pid = window.close_profile(profile, live=_live())
+    if what == "open":
+        print("Asked %s to close, but its browser (pid %d) still runs after %d s." % (name, pid, window.CLOSE_WAIT))
+    elif what == "unclear":
+        print("Nothing was asked to close: the browser of %s could not be told." % name)
+    else:
+        print({"none": "%s is not open." % name, "closed": "Closed %s (pid %s)." % (name, pid),
+               "fenced": window.FENCE_LINE}[what])
+    return 1 if what in ("open", "unclear") else 0
+
+
 # ---------------------------------------------------------------------------- shortcut, status
 
 def shortcut_arguments(page, profile, args, screen):
@@ -956,6 +978,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="command", required=True)
     op = sub.add_parser("open", parents=[common, manifest], help="write status.js, open the window or bring it forward")
     op.add_argument("--route", help='the view to open, such as "#/ores"')
+    sub.add_parser("close", parents=[common], help="ask the screen's window to close and wait until its browser has ended")
     sc = sub.add_parser("shortcut", parents=[common], help="write the screen's shortcut with its window's taskbar id")
     sc.add_argument("--desktop", action="store_true", help="also put it on your Desktop")
     sc.add_argument("--folder", help="write it into this folder instead of guide/data")
@@ -964,7 +987,7 @@ def main(argv=None):
     il = sub.add_parser("icon-link", parents=[common], help="print the page's icon line")
     il.add_argument("--check", action="store_true", help="exit 0 when the page holds exactly that line, else 1")
     args = ap.parse_args(argv)
-    return {"open": cmd_open, "shortcut": cmd_shortcut, "status": cmd_status,
+    return {"open": cmd_open, "close": cmd_close, "shortcut": cmd_shortcut, "status": cmd_status,
             "icon-link": cmd_icon_link}[args.command](args)
 
 

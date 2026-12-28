@@ -817,8 +817,9 @@ def profile_browser(profile):
     `FindWindowExW` under HWND_MESSAGE in a loop, each window's process by
     `GetWindowThreadProcessId`. A sorted tuple of distinct ids, never 0, 4 or this process. Read
     only: no process is opened and nothing is sent to any window. `()` off Windows, for an empty
-    folder, or when nothing is found. Called from `window.GameWindow._found()` and, since plan T627,
-    `window.app_identity()` (which reads the found processes' windows' taskbar ids), alone."""
+    folder, or when nothing is found. Called from `window.GameWindow._found()`, since plan T627
+    `window.app_identity()` (which reads the found processes' windows' taskbar ids), and since plan
+    T1194 `window.close_profile()` (the `close` commands), alone."""
     if not IS_WINDOWS:
         return ()
     text = str(profile) if profile is not None else ""

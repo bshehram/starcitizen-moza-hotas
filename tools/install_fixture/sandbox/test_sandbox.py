@@ -24,6 +24,7 @@ TOOLS = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(TOOLS)]
 
 import expect  # noqa: E402
+import known  # noqa: E402
 import start  # noqa: E402
 from scinstall import screens  # noqa: E402
 
@@ -422,6 +423,41 @@ class TheWorkflow(unittest.TestCase):
         self.assertIn("missing: three", expect.compare("one\nthree", "one two"))
         self.assertIn("too early: one", expect.compare("two\none", "one two"))
         self.assertIn("must not come: two", expect.compare("one\n! two", "one two"))
+
+
+class Known(unittest.TestCase):
+    """known.py: the dashboard's suite on GitHub's runner may fail in the named tests, and in no other."""
+    KNOWN = {"test_a.Case.test_slow": "too slow there"}
+    SLOW, OTHER = "FAIL: test_slow (test_a.Case.test_slow)", "ERROR: test_x (test_b.Case.test_x)"
+
+    def test_the_verdict(self):
+        for lines, code, wanted, word in (
+                ([], 0, 0, "Every test passed."), ([self.SLOW, "FAILED (failures=1, skipped=3)"], 1, 0, "too slow there"),
+                ([self.SLOW, self.OTHER, "FAILED (failures=1, errors=1)"], 1, 1, "NOT KNOWN: test_b.Case.test_x"),
+                ([self.SLOW, "FAILED (failures=2)"], 1, 1, "counted 2 failures and named 1"),       # one it did not name
+                ([self.SLOW], 1, 1, "counted no failures"), ([], 1, 1, "named 0")):                 # it ended half way
+            with self.subTest(lines=lines, code=code):
+                got, said = known.verdict(lines, code, self.KNOWN)
+                self.assertEqual(got, wanted, said)
+                self.assertIn(word, " ".join(said))
+
+    def test_the_list_names_tests_that_are_there_each_with_a_reason(self):
+        for name, reason in known.read(HERE / "known.txt").items():
+            module, case, test = name.split(".")
+            text = (TOOLS.parent / "dashboard" / "tests" / (module + ".py")).read_text(encoding="utf-8")
+            self.assertRegex(text, r"(?s)\nclass %s\(.*\n    def %s\(" % (case, test))
+            self.assertGreater(len(reason), 20, name)
+
+    def test_a_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "known.txt"
+            path.write_text("# a remark\ntest_a.Case.test_slow   too slow there\n", encoding="utf-8")
+            code = "print(%r); print('FAILED (failures=1)'); raise SystemExit(1)"
+            for line, wanted in ((self.SLOW, 0), (self.SLOW.replace("slow", "new"), 1)):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(known.main([str(path), "python", "-c", code % line]), wanted)
+                self.assertTrue(out.getvalue().startswith(line))
 
 
 if __name__ == "__main__":

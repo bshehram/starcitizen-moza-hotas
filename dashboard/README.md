@@ -957,6 +957,7 @@ python dashboard/scdash.py open              # starts the service if needed, the
 python dashboard/scdash.py open --portrait   # the same, shaped for a monitor stood on its end
 python dashboard/scdash.py open --landscape  # the same, shaped for a monitor lying flat
 python dashboard/scdash.py open --main       # on the main screen even with a second display
+python dashboard/scdash.py close             # asks the window to close; Setup runs it before it takes the dashboard away
 python dashboard/scdash.py shortcut          # writes dashboard/SC Dashboard.lnk, which runs `open`
 python dashboard/scdash.py shortcut --desktop   # ... and puts a copy on your Desktop
 ```

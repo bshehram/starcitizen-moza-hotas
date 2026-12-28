@@ -1161,6 +1161,42 @@ def hide_home(text):
     return re.sub(pattern + r"(?![^\\/\s'\"),.;:\]])", "%USERPROFILE%", text, flags=re.IGNORECASE)
 
 
+CLOSE_WAIT = 20.0                  # `close`: this long for the browser to end after its windows were asked
+CLOSE_SETTLE = 1.0                 # ... and this long after it, for what the browser itself had started
+
+
+def close_profile(folder, live=None, seconds=CLOSE_WAIT, mono=time.monotonic, sleep=time.sleep):
+    """Ask the windows of the browser that runs from the profile folder `folder` to close, and wait for that browser
+    to end, so that nothing holds the folder's files any more: `scdash.py close` and `guide_window.py close`, for
+    Setup, which takes the parts away (plan T1194). Found and asked as at the launcher's exit (`GameWindow._found`,
+    `_close`): only the one process that owns Chromium's singleton window for this very folder, in a fresh snapshot,
+    WM_CLOSE to its visible windows. Another browser is never looked at, and no process is ended.
+
+    Gives (what, pid): "none" (no browser runs from it), "closed", "open" (it still runs after `seconds`),
+    "unclear" (nothing was asked: two processes claim it, or its process could not be told) or "fenced" (a test)."""
+    if profile_fenced(folder, live=live):
+        return "fenced", None
+    pids = winutil.profile_browser(folder)
+    if not pids:
+        return "none", None
+    row = next((r for r in winutil.process_table() if r[0] == pids[0]), None) if len(pids) == 1 else None
+    if row is None or row[2] is None:
+        return "unclear", None
+    rec = {"pid": row[0], "name": row[1], "created": row[2]}
+
+    def runs():
+        return _same_process(rec, winutil.process_table()) is not None
+
+    winutil.close_windows(rec["pid"], verify=runs)
+    end = mono() + seconds
+    while runs():
+        if mono() >= end:
+            return "open", rec["pid"]
+        sleep(0.2)
+    sleep(CLOSE_SETTLE)
+    return "closed", rec["pid"]
+
+
 class GameWindow:
     """The service's half of the window: the `window`
     settings `with_game` ("off", "side": only on a display besides the main one that has the side

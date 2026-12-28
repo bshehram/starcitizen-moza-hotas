@@ -156,7 +156,7 @@ notes for changing it: **[the profile's page](reference/README.md)**.
 
 1. **Download** [the ZIP](https://github.com/bshehram/starcitizen-moza-hotas/archive/refs/heads/main.zip). It is about 14 MB, and all four parts are in it.
 2. **Unpack it:** right-click the ZIP in your Downloads folder and choose *Extract All*.
-3. **Double-click `Install.cmd`.** It is in the folder that opens, one folder further in. Windows may show it as just `Install`.
+3. **Double-click `Install.cmd`** (not *Run as administrator*). It is in the folder that opens, one folder further in. Windows may show it as just `Install`.
 
 A text window opens and asks a few questions; Enter takes the answer it suggests. Then it sets up what you
 chose, checks it, and tells you what is left for you to do. You need Windows 11 and Star Citizen, started at

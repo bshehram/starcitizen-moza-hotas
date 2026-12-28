@@ -11,6 +11,7 @@ functions that reach outside (the registry, winget, the start of a program) and 
 folder, name and PC in these runs are invented, so a log lands in the temporary folder. Set BOOTSTRAP_TOOL to test
 another copy of bootstrap.ps1 (a mutation run).
 """
+import ctypes
 import json
 import os
 import re
@@ -21,6 +22,11 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+
+try:
+    import winreg
+except ImportError:                    # not Windows: what needs it is skipped
+    winreg = None
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -56,6 +62,10 @@ FORBIDDEN = [
     "Set-ItemProperty", "New-ItemProperty", "SetValue", "Invoke-WebRequest", "Invoke-RestMethod", "WebClient",
     "HttpClient", "BitsTransfer", "curl", "http:", "https:",
 ]
+UAC_LOOK = "$rights.uacswitch = $policy.getvalue('enablelua')"
+AS_ADMINISTRATOR = ('This was started with "Run as administrator", so it could set up the wrong Windows account. Close '
+                    "this window and double-click Install.cmd instead. Nothing was changed.")
+POLICIES = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System"
 B0 = """\
 Star Citizen on a MOZA rig: setup
 This window sets up the parts you choose. It asks before it installs anything.
@@ -98,6 +108,8 @@ STAND_INS = """\
 $script:RealStart = ${function:Start-Attached}
 $script:Pythons = @()
 function Get-RegisteredPython { $script:Pythons }
+function Get-Rights { $script:Rights }
+$script:Rights = New-Object PSObject -Property @{ Elevated = $false; UacSwitch = 1; FilterAdministrator = $null; Sid = '' }
 function Test-StorePython { $false }
 function Find-Winget { '' }
 function Start-Attached([string]$Exe, [string[]]$List) {
@@ -120,6 +132,13 @@ HAVE_WINGET = "function Find-Winget { 'C:\\Fake\\winget.exe' }\n"
 
 def quoted(text):
     return "'" + str(text).replace("'", "''") + "'"
+
+
+def real_folder(path):
+    """The folder by its whole name. Windows' temporary folder may be given by a short one (C:\\Users\\EXAMPL~1\\...),
+    and a program that asks where its own file is gets the whole one: the two are the same folder and no other is."""
+    assert path.is_dir(), path
+    return Path(os.path.realpath(path))
 
 
 def flat(text):
@@ -146,6 +165,9 @@ class TheFiles(unittest.TestCase):
     def test_no_forbidden_word(self):
         for path in (INSTALL_CMD, BOOTSTRAP):
             text = path.read_text(encoding="ascii").lower()
+            if path == BOOTSTRAP:                       # UAC's switch is looked at, in this one place, and never set
+                self.assertEqual(text.count(UAC_LOOK), 1)
+                text = text.replace(UAC_LOOK, "")
             for word in FORBIDDEN:
                 self.assertNotIn(word.lower(), text, "%s in %s" % (word, path.name))
 
@@ -236,7 +258,7 @@ class Runs(unittest.TestCase):
     def test_self_test_passes(self):
         run = self.powershell(self.bootstrap, "-SelfTest", "-Home", "D:\\SC MOZA")
         self.assertEqual(run.returncode, 0, run.stdout)
-        self.assertRegex(run.stdout, r"(?m)^3\d cases, 0 failed$")
+        self.assertRegex(run.stdout, r"(?m)^(39|[4-9]\d) cases, 0 failed$")
         self.nothing_started()
         self.assertEqual(self.logs(), [])
 
@@ -256,6 +278,41 @@ class Runs(unittest.TestCase):
 
     # --- the hand-over ---
 
+    # --- "Run as administrator" ---
+
+    def test_run_as_administrator_stops_before_anything_else(self):
+        for arguments in ("", "-DryRun", "-Check", "-Home 'D:\\SC MOZA'"):
+            with self.subTest(arguments):
+                run = self.drive(arguments, HAVE_WINGET + self.python_lines() + REAL_START + "$script:Rights.Elevated = $true\n", "y\n")
+                self.said(run, AS_ADMINISTRATOR, 2)
+                self.assertEqual(flat(run.stdout), AS_ADMINISTRATOR)              # not even the welcome before it
+                self.nothing_started()
+                self.assertEqual(self.logs(), [])
+
+    def test_where_every_program_is_elevated_it_goes_on(self):
+        for more in ("$script:Rights.UacSwitch = 0", "$script:Rights.Sid = 'S-1-5-21-1-2-3-500'", "$script:Rights.Sid = 'S-1-5-21-1-2-3-504'"):
+            with self.subTest(more):
+                run = self.drive("", self.python_lines() + REAL_START + "$script:Rights.Elevated = $true\n" + more + "\n")
+                self.assertEqual((run.returncode, run.stdout), (0, B0))
+                self.assertTrue(self.stub_out.exists())
+                self.stub_out.unlink()
+
+    def test_the_rights_it_reads_are_this_windows_own(self):
+        """The look itself, against what Python sees: whether the token is elevated, UAC's switch and the account."""
+        def policy(name):
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, POLICIES, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+                    return winreg.QueryValueEx(key, name)[0]
+            except OSError:
+                return None
+        driver = self.tmp / "rights.ps1"
+        driver.write_text(". %s\nConvertTo-Json (Get-Rights)\n" % quoted(self.bootstrap), encoding="utf-8-sig")
+        got = json.loads(self.powershell(driver).stdout)
+        whoami = subprocess.run([str(POWERSHELL.parents[2] / "whoami.exe"), "/user", "/fo", "csv", "/nh"], capture_output=True, text=True)
+        self.assertEqual(got.pop("Sid"), whoami.stdout.strip().rsplit(",", 1)[1].strip('"'))
+        self.assertEqual(got, {"Elevated": bool(ctypes.windll.shell32.IsUserAnAdmin()), "UacSwitch": policy("EnableLUA"),
+                               "FilterAdministrator": policy("FilterAdministratorToken")})
+
     def test_hands_over_with_its_arguments(self):
         self.env["STUB_EXIT"] = "3"
         run = self.drive("-Home 'D:\\SC MOZA\\' -Live 'E:\\' -Answers 'my answers.json'",
@@ -265,7 +322,7 @@ class Runs(unittest.TestCase):
         got = self.stub()
         self.assertEqual(got["argv"], ["--bootstrap", "--home", "D:\\SC MOZA", "--live", "E:\\",
                                        "--answers", "my answers.json"])
-        self.assertEqual(Path(got["here"]), self.source)
+        self.assertEqual(Path(got["here"]), real_folder(self.source))
         self.assertEqual(got["utf8"], 1)
         self.assertEqual([got["log"]], [str(p) for p in self.logs()])
 

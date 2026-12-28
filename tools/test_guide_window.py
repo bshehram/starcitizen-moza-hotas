@@ -200,7 +200,7 @@ class HelpRuns(unittest.TestCase):
     """Each command's --help prints its usage and exits 0, run in process (T919 found every subcommand's --help
     ending in a ValueError: the --profile help names %LOCALAPPDATA%, and argparse formats a help text again)."""
 
-    COMMANDS = ("open", "shortcut", "status", "icon-link")
+    COMMANDS = ("open", "close", "shortcut", "status", "icon-link")
 
     def help_of(self, argv):
         out = io.StringIO()
@@ -849,10 +849,10 @@ class Profile(Base):
         self.assertEqual(self.launches(), [])
 
     def refused(self, profile, word):
-        """`open`, `shortcut` and `status` with this --profile: each exits 1, nothing is started or
+        """`open`, `close`, `shortcut` and `status` with this --profile: each exits 1, nothing is started or
         seeded, nothing is made under the folder, no status.js is written, and the box names why."""
         before = Path(profile).exists() and sorted(p.name for p in Path(profile).rglob("*"))
-        for cmd in ("open", "shortcut", "status"):
+        for cmd in ("open", "close", "shortcut", "status"):
             self.calls.clear()
             code, text = self.run_main(cmd, "--page", self.page, "--profile", profile, *(
                 ("--folder", self.tmp / "links") if cmd == "shortcut" else ()))

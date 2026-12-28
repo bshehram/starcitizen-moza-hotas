@@ -17,6 +17,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from unittest import mock
 
 from install_test_support import LIVE, LOCAL, PROFILE, PY, SOURCE, USB, FakeWorld, fold, stock_pc
 from scinstall import checks, parts, screens
@@ -347,11 +348,11 @@ class EveryStep(Case):
             w.DryWorld(fresh()))))
 
     def test_a_dry_run_before_the_copy_is_made(self):
-        pc = Pc(stock_pc())
+        pc = Pc(stock_pc(runs={key(QUERY): NO_TASK}))
         for step in PLAN:
             with self.subTest(step=step):
                 self.assertTrue(self.step(step, w.DryWorld(pc))["ok"])
-        self.assertEqual((pc.changed, pc.ran), ([], []))
+        self.assertEqual((pc.changed, pc.made(), pc.looked()), ([], [], [cmd(QUERY)]))       # whose the task is
 
     def test_done_already_nothing_is_run_again(self):
         """R14; the shortcuts are named again, so that a record that was lost has them (R17)."""
@@ -471,6 +472,47 @@ class ForceFeedback(Case):
             with self.subTest(why):
                 self.assertEqual(self.step("F2", pc)["detail"], "set up")
                 self.assertEqual(pc.made(), self.commands("F2"))
+
+    def test_f2_another_copys_task_is_left_as_it_is(self):
+        """Its command would write over it: the task's name is the same for every copy (review T1206, F2)."""
+        for name in ("an older copy", "Zoë's copy"):                 # the second does not arrive whole: nobody can look
+            theirs = "C:\\Users\\example\\Downloads\\" + name
+            for world, state in ((lambda pc: pc, NO_FFB), (lambda pc: pc, ffb_says("idle")), (w.DryWorld, NO_FFB)):
+                pc = fresh(files={theirs + "\\ffb\\scffb.py": ""} if name.isascii() else {}, runs={
+                    key(QUERY): xml(theirs.replace("ë", "\ufffd")), key(FFB_STATUS): state})
+                with self.subTest(name, world=world, state=state[:20]):
+                    result = self.step("F2", world(pc))
+                    self.assertEqual((pc.made(), pc.changed, pc.printed), ([], [], []))
+                    self.assertEqual((result["ok"], result["fields"]["skipped"], result["fields"]["cause"]), (True, True, "F2.other"))
+                    self.assertEqual(result["fields"]["folder"], pc.shown(theirs.replace("ë", "\ufffd")))
+                    self.assertEqual(result["fields"]["why"], "another copy of this program starts it")
+                    self.assertIn("scffb.py uninstall", screens.render("F2.other", folder=result["fields"]["folder"]))
+
+    def test_f2_a_task_of_another_program_is_left_as_it_is(self):
+        for folder in (HOME, ""):
+            theirs = xml(folder, "C:\\Tools\\other.exe").replace("ffb\\scffb.py run --background", "/quiet")
+            pc = self.ready(theirs)
+            result = self.step("F2", pc)
+            self.assertEqual((pc.made(), result["fields"]["cause"], result["fields"]["program"]), ([], "F2.foreign", "C:\\Tools\\other.exe"))
+            self.assertTrue(result["fields"]["skipped"])
+
+    def test_f2_this_copy_by_another_name_is_no_other_copy(self):
+        pc = self.ready(xml("C:\\Users\\EXAMPL~1\\copy"))
+        pc.lay(files={"C:\\Users\\EXAMPL~1\\copy\\ffb\\scffb.py": ""})
+        with mock.patch.object(pc, "real_path", lambda path: path.replace("C:\\Users\\EXAMPL~1\\copy", HOME)):
+            self.assertEqual(self.step("F2", pc)["detail"], "set up")
+
+    def test_f2_a_japanese_name(self):
+        """In the code page of a Japanese PC half a letter may be a backslash or another plain letter."""
+        home = "D:\\表 ソフト ア\\moza"
+        printed = home.encode("cp932").decode("utf-8", "replace")
+        self.assertEqual((printed.count("\\"), printed.count("A")), (4, 1))
+        pc = fresh(home, runs={key(QUERY): xml(printed), key(FFB_STATUS, home): ffb_says("idle")})
+        said = parts.as_printed
+        with mock.patch.object(parts, "as_printed", lambda path: said(path, "cp932")):
+            self.assertEqual(self.step("F2", pc, repo=home)["detail"], "already")
+            self.assertFalse(parts.same_path(printed, home + " 2"))
+        self.assertEqual(said("D:\\moza", "no such codec"), "D:\\moza")
 
     def test_f2_names_that_schtasks_cannot_print(self):
         """It prints in the console's old code page, where a letter may be another one, or a question mark."""
@@ -777,6 +819,33 @@ class Windows(Case):
                     pc.lay(files={p: pc.read_bytes(p).replace(old.encode(coding), new.encode(coding)) for p in links[2:]})
                 pc.forget()
                 self.assertEqual(self.step(step, pc)["detail"], "opened")
+
+    def test_another_copys_desktop_shortcut_stays(self):
+        """Review T1206, F2: `shortcut --desktop` writes over it, and *Remove* would delete it then."""
+        for step, lines, links in self.each():
+            script = {"D4": "\\dashboard\\scdash.py", "G3": "\\tools\\guide_window.py"}[step]
+            for target in (OTHER, "\\\\server\\share\\Zoë"):
+                theirs = lnk(PYW, '"%s%s" open' % (target, script), target)
+                pc = fresh(files={links[2]: theirs, target + script: ""})
+                with self.subTest(step=step, target=target):
+                    said = "The Desktop shortcut %s: it opens another copy of this program, in %s." % (
+                        links[2].rsplit("\\", 1)[1][:-4], pc.shown(target))
+                    result = self.step(step, pc)
+                    self.assertEqual((pc.made(), pc.read_bytes(links[2])), ([cmd(line) for line in lines[:2]], theirs))
+                    self.assertEqual((result["ok"], result["fields"]["left"]), (True, [said]))
+                    self.assertEqual(result["fields"]["record"], {"shortcuts": links[:1]})       # *Remove* leaves it too
+                    again = self.step(step, pc)
+                    self.assertEqual((again["detail"], again["fields"]["left"]), ("already", [said]))
+                    self.assertNotIn("left", self.step(step, pc, desktop=False)["fields"])
+
+    def test_a_desktop_shortcut_that_opens_no_copy_is_written_over(self):
+        for step, lines, links in self.each():
+            script = {"D4": "\\dashboard\\scdash.py", "G3": "\\tools\\guide_window.py"}[step]
+            for held in (lnk(PYW, '"%s%s" open' % (OTHER, script), OTHER), b"", lnk("C:\\x.exe", "", "C:\\")):
+                pc = fresh(files={links[2]: held})                   # that copy is gone; an empty file; no copy at all
+                with self.subTest(step=step, held=held[:9]):
+                    self.assertNotIn("left", self.step(step, pc)["fields"])
+                    self.assertEqual(pc.made(), [cmd(line) for line in lines])
 
     def test_in_place_a_shortcut_the_clone_had_stays_the_persons(self):
         for (step, name, _), own in zip(self.KINDS, ("dashboard", "guide\\data")):
@@ -1179,6 +1248,102 @@ class Undo(Case):
                 self.assertNotIn("record", result["fields"])
                 self.assertEqual(pc.made()[-1], cmd(line))
         self.assertFalse(self.undo("dashboard", fresh(runs={key(self.D_UNINSTALL): [2, 'The task named "x"\n']}))["ok"])
+
+
+class Remove(Case):
+    """`remove`: the parts' own windows closed first, then `home.remove`."""
+    D, G, SIDE = ("python dashboard/scdash.py close", "python tools/guide_window.py close",
+                  "python tools/guide_window.py close --side")
+    BROWSER = LOCAL + "\\scdash"
+
+    def pc(self, repo=HOME, task=NO_TASK, close=0, **changes):
+        query = " ".join(["C:\\Windows\\System32\\schtasks.exe", "/Query", "/TN", "SC Dashboard", "/XML"])
+        runs = {query: task, **{key(line, repo): [close, "It said something.\n"] for line in (self.D, self.G, self.SIDE)}}
+        files = {self.BROWSER + "\\browser\\Default\\Affiliation Database": "x"}
+        return fresh(repo, runs=runs, files={**files, **changes.pop("files", {})}, **changes)
+
+    def remove(self, pc, chosen=None, keep=False, left=(), ok=True, **given):
+        """(what home.remove got as `windows_stay`, what is left). home.remove is played, and nothing runs after it."""
+        got, before = [], options(**given)
+        kept = copy.deepcopy(before)
+
+        def played(world, record, ways, parts_, keep_data):
+            got.append((ways.pop("windows_stay"), ways, parts_, keep_data, len(pc.calls)))
+            return checks.result("remove", ok, None, "removed", None if ok else "remove.busy", left=list(left), record={"a": 1})
+        with mock.patch.object(parts.home, "remove", played):
+            result = parts.remove(pc, {"shortcuts": []}, before, chosen, keep)
+        self.assertEqual(before, kept)
+        self.assertEqual((result["ok"], result["fields"]["record"]), (ok, {"a": 1}))
+        (stay, ways, parts_, keep_data, calls), = got
+        self.assertEqual((ways, parts_, keep_data, calls), (kept, chosen, keep, len(pc.calls)))
+        return stay, result["fields"]["left"]
+
+    def test_the_windows_of_what_goes_are_closed_first(self):
+        for chosen, lines in ((None, [self.D, self.G, self.SIDE]), (["dashboard"], [self.D]), (["guide"], [self.G, self.SIDE]),
+                              (["ffb"], []), (["bindings"], []), (["desktop"], [])):
+            for keep in (True, False):
+                pc = self.pc()
+                with self.subTest(chosen, keep=keep):
+                    self.assertEqual(self.remove(pc, chosen, keep, left=["a line"]), ([], ["a line"]))
+                    self.assertEqual(pc.made(), [cmd(line) for line in lines])
+
+    def test_a_window_that_stays_open_stops_nothing(self):
+        """What is in use then is home.remove's to say, in its own sentence."""
+        for close in (1, 2, {"code": None, "why": "timeout"}):
+            pc = self.pc(close=close) if isinstance(close, int) else self.pc()
+            self.assertEqual(self.remove(pc, ok=False), ([], []))
+            self.assertEqual(len(pc.made()), 3)
+
+    def test_a_program_that_is_half_gone(self):
+        """A removal that was cut off, gone on with from the downloaded folder: that one's commands do it."""
+        source = {SOURCE + "\\dashboard\\scdash.py": "", SOURCE + "\\tools\\guide_window.py": ""}
+        pc = self.pc(repo=SOURCE, files=source)
+        self.remove(pc)                                          # the home's own scripts are not there
+        self.assertEqual(pc.made(), [cmd(line, SOURCE) for line in (self.D, self.G, self.SIDE)])
+        pc = Pc(stock_pc(files={}, runs={key(QUERY).replace("scffb", "SC Dashboard"): NO_TASK}))
+        self.assertEqual(self.remove(pc), ([], []))
+        self.assertEqual(pc.made(), [])
+
+    def test_a_dry_run(self):
+        pc = self.pc()
+        parts.remove(w.DryWorld(pc), {"shortcuts": [], "home": HOME}, options(), ["guide"], True)
+        self.assertEqual(pc.printed[:2], ["would: run " + pc.shown(w.command_words(cmd(line))) for line in (self.G, self.SIDE)])
+        self.assertEqual((pc.changed, pc.made()), ([], []))
+
+    def test_another_copys_windows_stay_open_and_the_folder_with_them(self):
+        said = ["%LOCALAPPDATA%\\scdash: another copy of this program uses it for its windows."]
+        both, roaming = ["dashboard", "guide"], PROFILE + "\\AppData\\Roaming\\"
+        link = {"dashboard": lnk(PYW, '"%s\\dashboard\\scdash.py" open' % OTHER, OTHER),
+                "guide": lnk(PYW, '"%s\\tools\\guide_window.py" open --side' % OTHER, OTHER)}
+        there = {OTHER + "\\dashboard\\scdash.py": "", OTHER + "\\tools\\guide_window.py": ""}
+        cases = [("dashboard", {"task": xml(OTHER)}, {})]
+        cases += [(part, {}, {folder + "\\Any name.lnk": link[part]}) for part in both for folder in (
+            DESKTOP, roaming + parts.PINNED, roaming + parts.PROGRAMS, roaming + parts.PROGRAMS + "\\Startup")]
+        for part, more, files in cases:
+            pc = self.pc(files={**there, **files}, **more)
+            with self.subTest(part, files=list(files)):
+                self.assertIsNone(parts.windows_folder(pc, {}, options()))
+                pc.forget()
+                stay, left = self.remove(pc)
+                self.assertEqual((stay, [one.replace(pc.shown(self.BROWSER), "%LOCALAPPDATA%\\scdash") for one in left]), (both, said))
+                self.assertEqual(pc.made(), [cmd(line) for line in ([self.G, self.SIDE] if part == "dashboard" else [self.D])])
+                self.assertEqual(self.remove(pc, keep=True), (both, []))         # the folder stays anyway: no word of it
+        pc = self.pc(close=3)                                    # `close` itself met another copy's dashboard
+        self.assertEqual(self.remove(pc)[0], both)
+
+    def test_what_is_no_other_copys_use(self):
+        mine = lnk(PYW, '"%s\\dashboard\\scdash.py" open' % HOME, HOME)
+        gone = lnk(PYW, '"%s\\dashboard\\scdash.py" open' % OTHER, OTHER)
+        text = '"%s\\dashboard\\scdash.py" open' % OTHER
+        for why, more in (("nothing there", {}), ("this copy's task", {"task": xml(HOME)}), ("a copy that is gone", {"task": xml(OTHER)}),
+                          ("this copy's shortcut", {"files": {DESKTOP + "\\a.lnk": mine}}),
+                          ("a shortcut to nothing", {"files": {DESKTOP + "\\a.lnk": gone}}),
+                          ("no shortcut", {"files": {DESKTOP + "\\a.txt": text, OTHER + "\\dashboard\\scdash.py": ""}})):
+            pc = self.pc(**more)
+            with self.subTest(why):
+                self.assertEqual(parts.windows_folder(pc, {}, options()), self.BROWSER)
+                self.assertEqual(self.remove(pc), ([], []))
+        self.assertIsNone(parts.windows_folder(fresh(runs={key(QUERY).replace("scffb", "SC Dashboard"): NO_TASK}), {}, options()))
 
 
 class TheRealWords(unittest.TestCase):

@@ -90,6 +90,17 @@ function Test-WindowsUsable([int]$Major, [int]$Build, [bool]$Is64) {
     return ($Is64 -and $Major -ge 10 -and $Build -ge 19045)
 }
 
+# Whether this window was started with "Run as administrator" on a PC where other programs are not: then the parts
+# would be set up for whichever account gave the password, or with files the person's own programs cannot change.
+# Where every program runs elevated there is nothing to correct: with UAC off (its switch is 0), and in two accounts
+# that Windows itself makes, told by the end of their SID: 500, the built-in Administrator (unless a policy,
+# FilterAdministratorToken, treats it like the others), and 504, the one of Windows Sandbox.
+function Test-AsAdministrator([bool]$Elevated, $UacSwitch, $FilterAdministrator, [string]$Sid) {
+    if (-not $Elevated -or $UacSwitch -eq 0) { return $false }
+    if ($Sid -like 'S-1-5-21-*-504') { return $false }
+    return (-not ($Sid -like 'S-1-5-21-*-500' -and $FilterAdministrator -ne 1))
+}
+
 # A folder without its last \, which PowerShell 5.1 would join with the closing quote mark on the way to Python.
 function Limit-Path([string]$Value) {
     $short = $Value.TrimEnd('\', '/')
@@ -180,6 +191,24 @@ function Get-Windows {
             Major = $version.Major; Minor = $version.Minor; Build = $version.Build
             Is64  = [bool][Environment]::Is64BitOperatingSystem
         })
+}
+
+# What Test-AsAdministrator needs to know. What cannot be read is $null, and does not stop anybody.
+function Get-Rights {
+    $rights = New-Object PSObject -Property @{ Elevated = $false; UacSwitch = $null; FilterAdministrator = $null; Sid = '' }
+    try {
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $rights.Sid = $me.User.Value
+        $role = [Security.Principal.WindowsBuiltInRole]::Administrator
+        $rights.Elevated = (New-Object Security.Principal.WindowsPrincipal $me).IsInRole($role)
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+        $policy = $base.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System')
+        if ($null -ne $policy) {
+            $rights.UacSwitch = $policy.GetValue('EnableLUA')
+            $rights.FilterAdministrator = $policy.GetValue('FilterAdministratorToken')
+        }
+    } catch { }
+    return $rights
 }
 
 # The python.exe of every Python registered on this PC, the user's own first (PEP 514). The 64-bit view is named,
@@ -369,6 +398,12 @@ function Get-VersionLine {
 }
 
 function Invoke-Steps {
+    $rights = Get-Rights
+    if (Test-AsAdministrator $rights.Elevated $rights.UacSwitch $rights.FilterAdministrator $rights.Sid) {
+        Write-Sentence 'This was started with "Run as administrator", so it could set up the wrong Windows account. Close this window and double-click Install.cmd instead. Nothing was changed.'
+        $script:ExitCode = 2
+        return
+    }
     Show-Welcome
 
     # Windows reads the end of "D:\My Games\" as a quote mark in the name, and takes the rest of the line into it.
@@ -492,6 +527,16 @@ function Invoke-SelfTest {
     Test-Case 'the name of 26100' (Get-WindowsName 10 0 26100 $true) 'Windows 11, build 26100, 64-bit'
     Test-Case 'the name of 19045' (Get-WindowsName 10 0 19045 $false) 'Windows 10, build 19045, 32-bit'
     Test-Case 'the name of 9600' (Get-WindowsName 6 3 9600 $true) 'Windows 6.3, build 9600, 64-bit'
+
+    $person = 'S-1-5-21-1-2-3-1001'
+    Test-Case 'not elevated' (Test-AsAdministrator $false 1 $null $person) $false
+    Test-Case 'run as administrator' (Test-AsAdministrator $true 1 $null $person) $true
+    Test-Case 'the same, UAC not to be read' (Test-AsAdministrator $true $null $null $person) $true
+    Test-Case 'UAC off' (Test-AsAdministrator $true 0 $null $person) $false
+    Test-Case 'the built-in Administrator' (Test-AsAdministrator $true 1 $null 'S-1-5-21-1-2-3-500') $false
+    Test-Case 'the same, treated like others' (Test-AsAdministrator $true 1 1 'S-1-5-21-1-2-3-500') $true
+    Test-Case 'the account of Windows Sandbox' (Test-AsAdministrator $true 1 $null 'S-1-5-21-1-2-3-504') $false
+    Test-Case 'an account whose SID ends alike' (Test-AsAdministrator $true 1 $null 'S-1-5-21-1-2-3-1500') $true
 
     Test-Case 'a folder with a last \' (Limit-Path 'D:\SC MOZA\') 'D:\SC MOZA'
     Test-Case 'a drive' (Limit-Path 'D:\') 'D:\'
