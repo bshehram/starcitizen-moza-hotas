@@ -442,6 +442,32 @@ class Known(unittest.TestCase):
                 self.assertEqual(got, wanted, said)
                 self.assertIn(word, " ".join(said))
 
+    def test_a_failure_counts_when_it_fails_by_itself_too(self):
+        lines = [self.OTHER, "ERROR: test_y (test_b.Case.test_y)", "FAILED (errors=2)"]
+        asked = []
+
+        def alone(name):
+            asked.append(name)
+            return name.endswith("test_x")
+
+        got, said = known.verdict(lines, 1, self.KNOWN, alone)
+        self.assertEqual((got, asked), (1, ["test_b.Case.test_x", "test_b.Case.test_y"]))
+        self.assertIn("passed by itself, not counted: test_b.Case.test_x", " ".join(said))
+        self.assertIn("NOT KNOWN: test_b.Case.test_y", said)
+        self.assertEqual(known.verdict(lines, 1, self.KNOWN, lambda name: True)[0], 0)
+        many = ["FAIL: t (test_b.Case.test_%d)" % n for n in range(known.AGAIN + 1)] + ["FAILED (failures=%d)" % (known.AGAIN + 1)]
+        self.assertEqual(known.verdict(many, 1, self.KNOWN, lambda name: self.fail("run again"))[0], 1)
+
+    def test_a_test_is_run_by_itself(self):
+        self.assertTrue(known.passes_alone("test_install_screens.%s" % self.first_test("test_install_screens")))
+        self.assertFalse(known.passes_alone("test_install_screens.NoSuchCase.test_nothing"))
+        self.assertFalse(known.passes_alone("test_no_such_file.Case.test_nothing"))
+
+    def first_test(self, module):
+        text = (TOOLS / (module + ".py")).read_text(encoding="utf-8")
+        found = re.search(r"(?s)\nclass (\w+)\(.*?\n    def (test_\w+)\(", text)
+        return "%s.%s" % found.groups()
+
     def test_the_list_names_tests_that_are_there_each_with_a_reason(self):
         for name, reason in known.read(HERE / "known.txt").items():
             module, case, test = name.split(".")
