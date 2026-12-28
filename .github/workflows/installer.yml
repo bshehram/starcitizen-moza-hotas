@@ -200,7 +200,8 @@ jobs:
         suite:
           - name: dashboard
             # known.txt names the few tests that this machine is too slow for, each with the reason; any other failure counts
-            run: python tools/install_fixture/sandbox/known.py tools/install_fixture/sandbox/known.txt python dashboard/tests/run_parallel.py
+            # four at once: ten kept this machine of 4 cores at 90 %, and another test missed its time in each run
+            run: python tools/install_fixture/sandbox/known.py tools/install_fixture/sandbox/known.txt python dashboard/tests/run_parallel.py -j 4
           - name: tools
             run: python -B -m unittest discover -s tools -p "test_*.py"
           - name: ffb
