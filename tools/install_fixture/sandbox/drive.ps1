@@ -140,6 +140,31 @@ public static class SandboxDesktop {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr w, StringBuilder t, int n);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr w, StringBuilder t, int n);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, Each each, IntPtr more);
+    [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, uint what, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeoutW(IntPtr w, uint what, IntPtr n, StringBuilder text, uint how, uint ms, out IntPtr result);
+
+    // The parts of an old-style dialog: {handle, text, class}. UI Automation gave nothing for Explorer's
+    // "Open File - Security Warning" (seen in the Sandbox, Dec 28, 2026).
+    public static List<object[]> Parts(IntPtr window) {
+        List<object[]> found = new List<object[]>();
+        EnumChildWindows(window, delegate(IntPtr part, IntPtr more) {
+            StringBuilder text = new StringBuilder(1024), kind = new StringBuilder(256);
+            IntPtr result;
+            SendMessageTimeoutW(part, 0x000D, new IntPtr(1024), text, 2, 2000, out result);     // WM_GETTEXT
+            GetClassNameW(part, kind, 256);
+            if (IsWindowVisible(part)) found.Add(new object[] { part, text.ToString().Replace("&", ""), kind.ToString() });
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    // What the dialog is told when that button of it is pressed (WM_COMMAND, BN_CLICKED).
+    public static bool Press(IntPtr window, IntPtr button) {
+        return PostMessageW(window, 0x0111, new IntPtr(GetDlgCtrlID(button)), button);
+    }
 
     public static List<object[]> Windows() {
         List<object[]> found = new List<object[]>();
@@ -200,6 +225,9 @@ function Get-WindowWord($Window) {
         }
         if ($words.Count -ge 60) { break }
     }
+    if (-not $words) {
+        foreach ($part in [SandboxDesktop]::Parts($Window.Handle)) { if ($part[1]) { $words += "$($part[2]): $($part[1])" } }
+    }
     return $words
 }
 
@@ -212,6 +240,9 @@ function Push-Button($Window, [string]$Name) {
             $way.Invoke()
             return $true
         }
+    }
+    foreach ($part in [SandboxDesktop]::Parts($Window.Handle)) {
+        if ($part[2] -eq 'Button' -and $part[1] -eq $Name) { return [SandboxDesktop]::Press($Window.Handle, $part[0]) }
     }
     return $false
 }
