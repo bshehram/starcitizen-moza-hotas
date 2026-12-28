@@ -749,6 +749,17 @@ function Add-Winget {
 
 # Nobody can click a UAC question here, and its desktop cannot be pictured. So this throwaway Windows is told to say
 # yes by itself. The installer never does this; the event says that it was done.
+# Python's installer had not ended after ten minutes in the Sandbox (Dec 28, 2026; a minute or two on a PC). Smart App
+# Control, in evaluation there, looks at every file an installer unpacks; one report of the same, and of this way out:
+# qiita.com/DaisukeDaisuke/items/57321866addab567d035. Run a keeps the Windows as it is.
+function Set-QuickInstall {
+    Invoke-Step 'Smart App Control off, in this throwaway Windows only' {
+        Set-Setting 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' 'VerifiedAndReputablePolicyState' 0
+        $ran = Invoke-Quiet "$env:SystemRoot\System32\CiTool.exe" '--refresh -json' 2
+        "CiTool ended with $($ran.Code)"
+    }
+}
+
 function Set-ConsentByItself {
     Invoke-Step 'UAC, in this throwaway Windows only' {
         if (-not $script:UacOn) { return 'off from the start: no question comes' }
@@ -865,6 +876,7 @@ function Invoke-RunA {
 # folder with a space, an "&" and a letter that is not English, with the temporary folder and cargo's home there too.
 function Invoke-RunB {
     Install-Game $Place.UsualGame, $Place.TypedGame
+    Set-QuickInstall
     Add-Winget
     Set-ConsentByItself
     Get-RepoZip
@@ -881,6 +893,7 @@ function Invoke-RunB {
 # c: the ZIP unblocked first, Python installed by hand, the dashboard alone; then Check, Repair and Remove.
 function Invoke-RunC {
     Install-Game $Place.TypedGame
+    Set-QuickInstall
     Get-RepoZip
     Invoke-Step 'the ZIP unblocked' { Clear-Mark $script:Zip; "its mark now: '$(Get-Mark $script:Zip)'" } -Must
     Expand-RepoZip
@@ -905,6 +918,7 @@ function Invoke-RunD {
     $parts = '--add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.Windows11SDK.26100'
     $look = '-products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion'
     Install-Game $Place.UsualGame, $Place.TypedGame
+    Set-QuickInstall
     Add-Winget
     if ($script:UacOn -and $script:Uac -ne 0) {
         # Nobody answers, and Windows takes that for a No after two minutes.

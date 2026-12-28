@@ -21,6 +21,7 @@ The game's folder in each is `tools/install_fixture/live/`, invented and without
 
 - Nobody can click in the Sandbox. `drive.ps1` presses Windows' buttons through UI Automation, and types into the installer's window through the console, where keys arrive as the keyboard's do.
 - The administrator question (UAC) has a desktop of its own that no script can press or picture. For `b` and the later part of `d` the script tells the throwaway Windows to say yes by itself, and writes down that it did. The installer never does that.
+- Smart App Control is switched off inside the Sandbox for `b`, `c` and `d` (never on your PC): with it, Python's installer alone took over ten minutes there.
 - When Edge cannot be driven, the ZIP comes by a plain download and the browser's mark is written on it by the script; when *Extract All* cannot be driven, Explorer's copy out of the ZIP is used. The step says which it was.
 
 `drive.ps1` refuses to run outside the Sandbox. Its logic is tested on any Windows PC, against stand-ins and with nothing started: `python tools/install_fixture/sandbox/test_sandbox.py`.
