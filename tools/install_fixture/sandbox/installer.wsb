@@ -1,0 +1,26 @@
+<!-- A clean, throwaway Windows for the installer's runs. start.py fills in the two folders ({in}, {out}) in a copy
+     of this file outside the repo; this file is never started as it is. -->
+<Configuration>
+  <VGpu>Disable</VGpu>
+  <Networking>Default</Networking>
+  <AudioInput>Disable</AudioInput>
+  <VideoInput>Disable</VideoInput>
+  <PrinterRedirection>Disable</PrinterRedirection>
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <MemoryInMB>8192</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>{in}</HostFolder>
+      <SandboxFolder>C:\SandboxIn</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>{out}</HostFolder>
+      <SandboxFolder>C:\SandboxOut</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File C:\SandboxIn\drive.ps1</Command>
+  </LogonCommand>
+</Configuration>

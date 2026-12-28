@@ -1,0 +1,91 @@
+{
+ "about": "What drive.ps1 answers, and what has to come out. `questions`: a question is asked when the window's text ends with `ends` and holds `says` (regular expressions; `says` across line breaks). `usual` is typed unless a run's `answers` has one of its own for that opening: a list gives one answer a time, the last again and again; {game} is the invented game folder. `expect`: `has` and `hasnot` are looked for in all an opening showed.",
+ "quiet_minutes": 30,
+ "extract": {"title": "^Extract Compressed", "press": "Extract"},
+ "prompts": [
+  {"id": "open-file", "title": "^Open File - Security Warning", "press": ["Run"]},
+  {"id": "smartscreen", "title": "^Windows protected your PC", "process": "^smartscreen$", "press": ["More info", "Run anyway"]}
+ ],
+ "questions": [
+  {"id": "P1", "says": "Install Python [0-9.]+ now", "ends": "\\[Y/n\\]", "usual": "y"},
+  {"id": "Q1", "says": "Which parts do you want\\?", "ends": "\\[[1-4 ]+\\]", "usual": "2"},
+  {"id": "Q2", "says": "found Star Citizen in more than one place", "ends": "\\[1\\]", "usual": ""},
+  {"id": "Q2.none", "says": "I could not find Star Citizen\\.", "ends": "press Enter to stop: every part needs the game\\.", "usual": "{game}"},
+  {"id": "Q3", "says": "N not now:", "ends": "\\[[YN]\\]", "usual": "n"},
+  {"id": "S9", "says": "Build the bridge anyway\\?", "ends": "\\[y/N\\]", "usual": "n"},
+  {"id": "Q4", "says": "by itself each time you sign in", "ends": "\\[Y/n\\]", "usual": "y"},
+  {"id": "Q5", "says": "Put shortcuts for .+ on your Desktop\\?", "ends": "\\[Y/n\\]", "usual": "y"},
+  {"id": "W3", "says": "Start\\?", "ends": "\\[Y/n\\]", "usual": "y"},
+  {"id": "R1", "says": "Installed: ", "ends": "\\[1\\]", "usual": "1"},
+  {"id": "unfinished", "says": "Setup was not finished on", "ends": "Go on from there\\?\\s+\\[Y/n\\]", "usual": "y"},
+  {"id": "newer", "says": "This copy is newer", "ends": "Update\\?\\s+\\[Y/n\\]", "usual": "y"},
+  {"id": "remove", "says": "Remove these\\?", "ends": "\\[y/N\\]", "usual": "y"},
+  {"id": "data", "says": "Keep them\\?", "ends": "\\[K/d\\]", "usual": "k"},
+  {"id": "failed", "says": "\\[R\\]etry", "ends": "\\[Q\\]uit", "usual": ["r", "s", "s", "s"]},
+  {"id": "game-runs", "says": "(Star Citizen is running\\.|Close Star Citizen)", "ends": "\\(S: [^)]+\\)", "usual": "s"},
+  {"id": "close", "says": "Press Enter to close\\.", "ends": "Press Enter to close\\.", "usual": ""},
+  {"id": "pause", "says": "Press any key to continue", "ends": "Press any key to continue \\. \\. \\.", "usual": ""}
+ ],
+ "runs": {
+  "a": {
+   "what": "The clean Windows as it is: no winget, no Python. The installer says so and stops.",
+   "minutes": 25,
+   "answers": {},
+   "expect": [
+    {"in": "a1", "what": "the sentence for a PC without winget", "has": "Windows' installer tool \\(winget\\) is missing on this PC\\."},
+    {"in": "a1", "what": "it says how to go on without winget", "has": "python\\.org/downloads/windows"},
+    {"in": "a1", "what": "it asks nothing it cannot do", "hasnot": "\\[Y/n\\]"},
+    {"in": "a1", "what": "exit code 2: nothing was changed", "exit": 2}
+   ]
+  },
+  "b": {
+   "what": "With winget: the parts 2 and 3 and the bridge, every tool from nothing. Removed, then built again under a folder with a space, an & and a letter that is not English.",
+   "minutes": 200,
+   "answers": {
+    "b1": {"Q1": "2 3", "Q3": "y"},
+    "b2": {"R1": "4", "data": "d", "failed": ["r", "r", "q"]},
+    "b3": {"Q1": "2", "Q3": "y", "Q4": "n", "Q5": "n"}
+   },
+   "expect": [
+    {"in": "b1", "what": "Python is installed", "has": "Python 3\\.[0-9.]+ is installed\\."},
+    {"in": "b1", "what": "the bridge is asked for, with its tools", "has": "Microsoft's C\\+\\+ build tools"},
+    {"in": "b1", "what": "the dashboard runs", "has": "SC Dashboard running: http"},
+    {"in": "b1", "what": "the bridge is not left out", "hasnot": "The bridge left out"},
+    {"in": "b1", "what": "the Guide is left out: this game folder has no Data.p4k", "has": "SC Guide left out: "},
+    {"in": "b1", "what": "exit code 1: a part was left out", "exit": 1},
+    {"in": "b2", "what": "it removes", "has": "Removed\\.", "exit": 0},
+    {"in": "b3", "what": "the bridge is built under the odd folder too", "hasnot": "The bridge left out"},
+    {"in": "b3", "what": "the dashboard runs from the odd folder", "has": "SC Dashboard running: http", "exit": 0}
+   ]
+  },
+  "c": {
+   "what": "The ZIP unblocked first, Python by hand from python.org (no winget), the dashboard alone; then Check, Repair and Remove, and what is left.",
+   "minutes": 45,
+   "answers": {
+    "c1": {"Q1": "2", "Q3": "n"},
+    "c2": {"R1": "1"},
+    "c3": {"R1": "3"},
+    "c4": {"R1": "4", "data": "d", "failed": ["r", "r", "q"]}
+   },
+   "expect": [
+    {"in": "c1", "what": "it does without winget when Python is there", "hasnot": "Install Python"},
+    {"in": "c1", "what": "the dashboard runs", "has": "SC Dashboard running: http", "exit": 0},
+    {"in": "c2", "what": "Check says what it found", "has": "What I found: .*SC Dashboard running: http", "exit": 0},
+    {"in": "c3", "what": "Repair leaves the dashboard running", "has": "SC Dashboard running: http", "exit": 0},
+    {"in": "c4", "what": "Remove finishes", "has": "Removed\\.", "exit": 0}
+   ]
+  },
+  "d": {
+   "what": "Three points left to try: a No to the UAC question; Microsoft's build tools without their C++ parts; the tools' words with no internet.",
+   "minutes": 200,
+   "answers": {
+    "d1": {"Q1": "2", "Q3": "y", "Q4": "n", "Q5": "n"}
+   },
+   "expect": [
+    {"in": "d1", "what": "the C++ parts are asked for", "has": "Microsoft's C\\+\\+ build tools"},
+    {"in": "d1", "what": "the bridge is built", "hasnot": "The bridge left out"},
+    {"in": "d1", "what": "the dashboard runs", "has": "SC Dashboard running: http", "exit": 0}
+   ]
+  }
+ }
+}

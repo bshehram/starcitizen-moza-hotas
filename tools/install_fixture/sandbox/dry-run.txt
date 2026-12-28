@@ -1,0 +1,33 @@
+# What `Install.cmd -DryRun` has to print on a clean Windows with Python, for part 2 alone (expect.py compares it).
+Star Citizen on a MOZA rig: setup
+This is a dry run
+Four parts, take any of them:
+Looking at this PC...
+Star Citizen: LIVE in
+MOZA AB6: not seen
+Which parts do you want?
+[2 3] 2
+N not now: the dashboard works without ship readings
+[N] N
+Start the dashboard's service by itself each time you sign in to Windows?
+[Y/n] N
+Put shortcuts for SC Dashboard on your Desktop?
+[Y/n] N
+This is what I will do:
+- put the program in
+- tell the parts where the game is
+- set up SC Dashboard, and open its window
+Start? [Y/n] Y
+Copying the program to its folder...
+would: put
+Making the Start menu folder, SC MOZA...
+would: write the shortcut
+Telling the parts where the game is...
+would: set the user variable SCDASH_LIVE
+Turning off the dashboard's joystick check...
+would: write
+Starting SC Dashboard...
+would: run
+This was a dry run. Nothing was changed.
+! did not work
+! [R]etry

@@ -1,0 +1,14 @@
+{
+    "Data": {
+        "Branch": "sc-alpha-0.0.0",
+        "BuildDateStamp": "Thu Jan 01 2026",
+        "BuildId": "00000000-0000-0000-0000-000000000000",
+        "BuildTimeStamp": "12:00:00 PM CST",
+        "Config": "shipping",
+        "Platform": "pc",
+        "RequestedP4ChangeNum": "1",
+        "Shelved_Change": "",
+        "Tag": "public",
+        "Version": "0.0.1.1"
+    }
+}

@@ -1,0 +1,191 @@
+# Tries the installer on a clean Windows that GitHub lends for the run. It only tests: it uploads nothing, keeps
+# nothing, and the telemetry bridge it builds from source is gone with the machine. (Plan T1194, stage 7.)
+name: installer
+
+on:
+  push:
+    branches: [installer, main]
+    paths:
+      - "Install.cmd"
+      - ".gitattributes"
+      - ".github/workflows/installer.yml"
+      - "tools/install*"
+      - "tools/install_fixture/**"
+      - "tools/test_install*"
+      - "tools/scinstall/**"
+      - "tools/scsdk.py"
+      - "scsdk/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEWEST_PYTHON: "3.15"          # the one bootstrap.ps1 installs ($PythonId)
+  PYTHONUTF8: "1"
+
+jobs:
+  tests:
+    name: The installer's tests, Python ${{ matrix.python }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.15"]     # the oldest it takes and the newest it installs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: The newest Python here is the one the bootstrap installs
+        if: matrix.python != '3.12'
+        run: |
+          if (-not (Select-String -SimpleMatch "'Python.Python.$env:NEWEST_PYTHON'" tools/scinstall/bootstrap.ps1)) { throw "bootstrap.ps1 installs another Python than $env:NEWEST_PYTHON" }
+          if ('${{ matrix.python }}' -ne $env:NEWEST_PYTHON) { throw 'the matrix and NEWEST_PYTHON differ' }
+      - name: The installer's own tests
+        run: python -B -m unittest discover -s tools -p "test_install*.py"
+      - name: The bridge tool's tests
+        run: python -B tools/test_scsdk.py
+      - name: The bootstrap's self-test, Windows PowerShell 5.1
+        shell: cmd
+        run: '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools\scinstall\bootstrap.ps1 -SelfTest'
+      - name: The Sandbox run's own logic
+        run: python -B tools/install_fixture/sandbox/test_sandbox.py
+
+  first-run:
+    name: A dry run, a real run, and away again
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.NEWEST_PYTHON }}
+      - name: The ZIP as GitHub makes it, extracted, and the invented game folder
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'Zoë & Sam'
+          New-Item -ItemType Directory -Path $work | Out-Null
+          git archive --format=zip --prefix=examples-main/ -o "$work\examples-main.zip" HEAD
+          Expand-Archive "$work\examples-main.zip" $work
+          Copy-Item -Recurse tools\install_fixture\live "$work\StarCitizen\LIVE" -Container
+          Get-Content "$work\examples-main\tools\scinstall\VERSION"
+          if ((Get-Content -Raw "$work\examples-main\tools\scinstall\VERSION") -match 'Format') { throw 'VERSION was not filled in' }
+          '{"parts": ["dashboard"], "bridge": "n", "autostart": {"dashboard": false}, "desktop": false, "start": "y"}' | Set-Content "$work\first.json"
+          '{"again": "1"}' | Set-Content "$work\check.json"
+          '{"again": "4", "remove": "y", "keep_data": false}' | Set-Content "$work\remove.json"
+          "WORK=$work" | Add-Content $env:GITHUB_ENV
+      - name: A dry run
+        run: |
+          & "$env:WORK\examples-main\Install.cmd" -DryRun -Answers "$env:WORK\first.json" -Live "$env:WORK\StarCitizen\LIVE" -Home "$env:WORK\SC MOZA" | Tee-Object dry.txt
+          if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" }
+          python tools/install_fixture/sandbox/expect.py tools/install_fixture/sandbox/dry-run.txt dry.txt
+          if ($LASTEXITCODE) { throw 'the dry run did not print what it had to' }
+          foreach ($made in "$env:WORK\SC MOZA", "$env:LOCALAPPDATA\starcitizen-moza-hotas") { if (Test-Path $made) { throw "the dry run made $made" } }
+      - name: A real run, the dashboard alone
+        if: ${{ !cancelled() }}
+        run: |
+          & "$env:WORK\examples-main\Install.cmd" -Answers "$env:WORK\first.json" -Live "$env:WORK\StarCitizen\LIVE" -Home "$env:WORK\SC MOZA"
+          if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" }
+      - name: The dashboard runs
+        if: ${{ !cancelled() }}
+        run: |
+          $said = python "$env:WORK\SC MOZA\dashboard\scdash.py" status
+          $said
+          if ("$($said[0])" -notlike 'Running:*') { throw 'status does not begin with Running:' }
+      - name: Setup again, Check
+        if: ${{ !cancelled() }}
+        run: |
+          & "$env:WORK\SC MOZA\Install.cmd" -Answers "$env:WORK\check.json"
+          if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" }
+      - name: Setup again, Remove
+        if: ${{ !cancelled() }}
+        run: |
+          & "$env:WORK\SC MOZA\Install.cmd" -Answers "$env:WORK\remove.json"
+          if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" }
+      - name: What is left
+        if: ${{ !cancelled() }}
+        run: |
+          Get-ChildItem -Recurse -Force "$env:WORK\SC MOZA", "$env:LOCALAPPDATA\starcitizen-moza-hotas", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SC MOZA" -ErrorAction SilentlyContinue | ForEach-Object FullName
+          if (Test-Path "$env:WORK\SC MOZA\tools") { throw 'the program is still there' }
+          if ([Environment]::GetEnvironmentVariable('SCDASH_LIVE', 'User')) { throw 'SCDASH_LIVE is still set' }
+          if (Get-ChildItem -Recurse "$env:WORK\StarCitizen" -Filter *.xml) { throw 'a profile was left in the game folder' }
+      - name: The installer's logs
+        if: ${{ !cancelled() }}
+        run: Get-ChildItem "$env:LOCALAPPDATA\starcitizen-moza-hotas\setup\logs\*.log" | ForEach-Object { "=== $($_.Name)"; Get-Content $_ }
+
+  bridge:
+    name: The bridge from source (built, checked, thrown away)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.NEWEST_PYTHON }}
+      - name: protoc, with the installer's own line (plan, step B2)
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            # Part of Windows Server 2025, but not registered yet for a user who just signed in (Microsoft Learn, WinGet).
+            Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
+          }
+          winget --version
+          winget install --id Google.Protobuf --exact --source winget --accept-source-agreements --accept-package-agreements
+          if ($LASTEXITCODE) { throw ('winget ended with 0x{0:X8}' -f $LASTEXITCODE) }
+          $protoc = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet", "$env:ProgramFiles\WinGet" -Recurse -Filter protoc.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $protoc) { throw 'winget installed no protoc.exe that can be found' }
+          "PROTOC=$($protoc.FullName)" | Add-Content $env:GITHUB_ENV
+      - name: The versions it is built with
+        run: |
+          rustc --version
+          cargo --version
+          & $env:PROTOC --version
+          $where = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          & $where -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property catalog_productDisplayVersion
+          & $where -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\link.exe'
+          Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Lib" | ForEach-Object Name
+      - name: The build
+        run: python tools/scsdk.py build --progress
+      - name: The check
+        run: |
+          $said = python tools/scsdk.py check
+          $said
+          if ("$($said | Select-Object -Last 1)" -notlike '*bridge: built') { throw 'the bridge is not built' }
+
+  suites:
+    name: The repo's own tests on the newest Python, ${{ matrix.suite.name }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    continue-on-error: true      # for information, until the known failures on this Python are settled (T1198)
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - name: dashboard
+            run: python dashboard/tests/run_parallel.py
+          - name: tools
+            run: python -B -m unittest discover -s tools -p "test_*.py"
+          - name: ffb
+            run: python -B -m unittest discover -s ffb/tests -p "test_*.py"
+    env:
+      SCDASH_BROWSER_TESTS: "0"  # they guard a person's Windows sign-in, which this machine has none of
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.NEWEST_PYTHON }}
+      - run: python -m pip install -r tools/requirements.txt
+      - name: ${{ matrix.suite.name }}
+        run: ${{ matrix.suite.run }}

@@ -1,0 +1,2 @@
+An invented game folder, for the installer's tests on a clean Windows. Nothing in it comes from the game.
+It has no Data.p4k, so SC Guide cannot be built from it. No .xml file belongs anywhere under it.
