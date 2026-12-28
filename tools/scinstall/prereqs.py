@@ -16,7 +16,10 @@ not there (Build Tools without their C++ parts, a tool whose files are gone), th
 winget's `--force`, which skips that look and nothing else: the installer's hash is still checked.
 
 **The build** is `scsdk.py`'s own, with its own time limits. Its `cargo: ` lines become the one counting line of W4
-(`Count`), and the end of its output says why it failed (`why_no_build`).
+(`Count`), and the end of its output says why it failed (`why_no_build`). When protoc cannot read one of its paths (a
+user name with a letter outside ASCII), it builds in a plain folder under %ProgramData% and deletes that at the end; a
+build this step had to end itself could not, so the step does it (`clean_up`). S10 is left for a PC on which no such
+folder can be made, and only where another home helps: when the program's own folder is the one with the letter.
 """
 import ntpath
 import re
@@ -37,9 +40,11 @@ TOOLS = {
                "--add Microsoft.VisualStudio.Component.Windows11SDK.26100",
                "vs_BuildTools.exe", "download.microsoft.com", 4, 4 * 3600),
 }
-BUILD_GB = 3                             # the build's own folder, and some to spare
+BUILD_GB = 3                             # cargo's downloads and its build folder: 0.7 GB (Dec 28 2026), and some to
+                                         # spare; as much in the plain folder, which is on the system drive too
 PIP_S = 900
 BUILD_S = 2 * 1800 + 600                 # scsdk.py gives cargo's two steps 1,800 s each
+CLEAN_S = 120
 BUILD_MINUTES = 30
 PIECES = 130                             # when Cargo.lock cannot be read
 STABLE = {"RUSTUP_TOOLCHAIN": "stable"}
@@ -66,6 +71,7 @@ CARGO_OFFLINE = re.compile(r"failed to (?:download|fetch|clone)|resolve host|net
 DENIED = re.compile(r"os error (?:5|225)\)|WinError (?:5|225)\]|Errno 13\]|PermissionError|LNK1104|"
                     r"BUILD-MISSING|cargo made no ")
 DISK_FULL = re.compile(r"os error 112\)|WinError 112\]|Errno 28\]|LNK1180|No space left")
+NO_PLAIN_FOLDER = re.compile(r"no plain folder could be made .* in the path of: the repo's folder: nothing built")
 NO_LINKER = re.compile(r"linker `?link\.exe`? not found|LNK1181|LNK1104[^\n]*\.lib")
 A_PATH = re.compile(r"[`'\"]([A-Za-z]:[\\/][^`'\"]+)[`'\"]")
 CARGO_LINE = re.compile(r"cargo:\s+(Compiling|Downloaded|Running)\s+(\S.*)")
@@ -323,7 +329,13 @@ def bridge(world, record, options):
     short = no_room(world, "B4", BUILD_GB, "looked at before the build")
     if short:
         return short
-    ran = world.run(line, BUILD_S, env=env, cwd=repo, on_line=Count(world, pieces(world, repo)).line)
+    try:
+        ran = world.run(line, BUILD_S, env=env, cwd=repo, on_line=Count(world, pieces(world, repo)).line)
+    except BaseException:                              # Ctrl+C above all
+        clean_up(world, options)
+        raise
+    if ran.why == "timeout":
+        clean_up(world, options)
     detail = "\n".join(["scsdk.py build ended with %s" % (ran.why or ran.code)] + last_lines(ran.out, 40))
     if ran.code == 0:
         found = checks.bridge(world, repo, python)
@@ -331,10 +343,15 @@ def bridge(world, record, options):
             return done("B4", found, detail, record={"bridge": "built"})
         ran = ran._replace(out=ran.out + "\n" + found["detail"])
         detail += "\nthen: " + found["detail"]
-    result = why_no_build(world, ran, detail)
+    result = why_no_build(world, ran, detail, repo)
     if result["fields"]["cause"] != "game_running":
         result["fields"]["record"] = {"bridge": "failed"}
     return result
+
+
+def clean_up(world, options):
+    """Delete the plain folder of a build that was ended before it could do so itself."""
+    world.run([options["python"], "-X", "utf8", join(options["repo"], "tools\\scsdk.py"), "clean"], CLEAN_S)
 
 
 def game_runs(detail):
@@ -347,7 +364,7 @@ def blocked_file(text, otherwise):
     return paths[-1] if paths else otherwise
 
 
-def why_no_build(world, ran, detail):
+def why_no_build(world, ran, detail, repo):
     """The sentence for a build that failed, by the cause its last lines name (plan, section 7.4)."""
     end = "\n".join(last_lines(ran.out, 80))
     if ran.code == 3 and "StarCitizen.exe runs" in end:
@@ -360,6 +377,8 @@ def why_no_build(world, ran, detail):
         return did_not_work("B4", detail, why("cargo"))
     if "protoc is not on PATH" in end:
         return did_not_work("B4", detail, why("protoc"))
+    if NO_PLAIN_FOLDER.search(end):
+        return failed("B4", "S10", detail, path=repo)
     if NO_LINKER.search(end):
         return did_not_work("B4", detail, why("linker"))
     if DISK_FULL.search(end):

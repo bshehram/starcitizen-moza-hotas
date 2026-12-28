@@ -1067,6 +1067,20 @@ class Remove(RealFiles):
         self.assertEqual(([], {}, None), tuple(self.record[k] for k in ("shortcuts", "env", "profile_copy")))
         self.assertEqual(program(OLD).keys(), {n for n in self.tree(self.source)})
 
+    def test_what_a_cut_off_build_left_under_program_data(self):
+        data = self.root + "\\ProgramData"
+        ours, others = "scsdk-build-0123456789abcdef", ("scsdk-build-0123456789abcdef-kept", "scsdk-build-x")
+        self.write(data, {ours + "/target/release/x.d": "x", others[0] + "/a": "1", others[1] + "/a": "1"})
+        env = self.world.env
+        self.world.env = lambda name: data if name == "ProgramData" else env(name)
+        with open(data + "\\" + ours + "\\in-use", "xb"):              # another person's build: it stays, and so be it
+            out = self.ok(self.remove())
+            self.assertNotIn("scsdk-build", str(out["fields"]["left"]))
+            self.assertEqual({ours, *others}, set(os.listdir(data)))
+        self.install()
+        self.ok(self.remove())
+        self.assertEqual(set(others), set(os.listdir(data)))
+
     def test_everything_but_the_data(self):
         out = self.ok(self.remove())
         self.assertEqual({"dashboard/data/log.txt", "ffb/data/x/y.txt", "guide/data/a", "scsdk/bin/scbridge.exe"},

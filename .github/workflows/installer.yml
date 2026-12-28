@@ -84,7 +84,11 @@ jobs:
           '{"again": "3"}' | Set-Content "$work\repair.json"
           '{"again": "1"}' | Set-Content "$work\check.json"
           '{"again": "4", "remove": "y", "keep_data": false}' | Set-Content "$work\remove.json"
-          "WORK=$work" | Add-Content $env:GITHUB_ENV
+          # What else sits under a person's name: Windows' temporary folder, and cargo's home with rustup's programs. With
+          # a letter that is not English in it, protoc finds nothing there, and the bridge is built in a plain folder.
+          New-Item -ItemType Directory -Path "$work\Temp" | Out-Null
+          Copy-Item -Recurse "$env:USERPROFILE\.cargo\bin" "$work\cargo\bin" -Container
+          "WORK=$work", "TEMP=$work\Temp", "TMP=$work\Temp", "CARGO_HOME=$work\cargo" | Add-Content $env:GITHUB_ENV
       - name: A dry run
         run: |
           & "$env:WORK\examples-main\Install.cmd" -DryRun -Answers "$env:WORK\dry.json" -Live "$env:WORK\StarCitizen\LIVE" -Home "$env:WORK\SC MOZA" | Tee-Object dry.txt
@@ -139,6 +143,7 @@ jobs:
           Get-ChildItem -Recurse -Force "$env:WORK\SC MOZA", "$env:LOCALAPPDATA\starcitizen-moza-hotas", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SC MOZA" -ErrorAction SilentlyContinue | ForEach-Object FullName
           if (Test-Path "$env:WORK\SC MOZA\tools") { throw 'the program is still there' }
           if (Test-Path "$env:LOCALAPPDATA\scdash") { throw 'the browser folder of the windows is still there' }
+          if (Get-ChildItem $env:ProgramData, "$env:SystemDrive\" -Force -Filter 'scsdk-build-*') { throw 'the plain folder the bridge was built in is still there' }
           if ([Environment]::GetEnvironmentVariable('SCDASH_LIVE', 'User')) { throw 'SCDASH_LIVE is still set' }
           if (Get-ChildItem -Recurse "$env:WORK\StarCitizen" -Filter *.xml) { throw 'a profile was left in the game folder' }
       - name: The installer's logs

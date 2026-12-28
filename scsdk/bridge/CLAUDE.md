@@ -77,6 +77,7 @@ frame come with a later one is not known.
 `cargo test --release --locked`, the programs into `../bin/`, `../bin/build.json` last. By hand:
 `cargo test --release --locked` here, with `CARGO_TARGET_DIR` outside the repo (the tool's default is
 `<temp>/scsdk-bridge-target`; never let cargo write `target/` under the repo) and `protoc` on PATH.
+That needs paths of plain ASCII: with any other letter in one, only the tool builds (`../CLAUDE.md`, "The plain folder").
 Never while the game runs. No test opens anything but loopback ports of CIG's mock.
 
 Tests (31, about 13 s when built): in `src/` 12 unit tests (`sha256` among them) (`wire`: R-S5 `altitude` absent then

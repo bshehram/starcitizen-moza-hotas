@@ -21,6 +21,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -757,6 +758,251 @@ class Build(FixtureCase):
     def test_a_step_that_takes_too_long_is_ended(self):
         with self.assertRaises(subprocess.TimeoutExpired):
             self.child("import time\nprint('one', flush=True)\ntime.sleep(60)", timeout=1)
+
+
+@unittest.skipUnless(sys.platform == "win32", "protoc reads any path elsewhere")
+class PlainFolder(FixtureCase):
+    """A build under a path protoc cannot read (T1209): it runs in a plain folder, and leaves nothing there."""
+
+    def setUp(self):
+        super().setUp()
+        self.bridge()
+        (self.dir / "bin").mkdir()
+        (self.dir / "bin" / "old.txt").write_bytes(b"the build does not read this")
+        (self.dir / "bridge" / "src" / "bin").mkdir(parents=True)
+        (self.dir / "bridge" / "src" / "bin" / "one.rs").write_bytes(b"but this it does")
+        self.odd = self.tmp / "Zo\u00eb & Sam"
+        self.data, self.drive = self.tmp / "ProgramData", self.tmp / "drive"
+        for folder in (self.odd, self.data, self.drive, self.tmp / "Temp", self.tmp / "home" / "bin"):
+            folder.mkdir(parents=True)
+        self.protoc(self.tmp / "protoc")
+        self.places = {"folder": self.dir, "home": self.tmp / "home", "temp": self.tmp / "Temp",
+                       "protoc": self.tmp / "protoc"}
+        self.calls = []
+
+    def protoc(self, folder, include=True):
+        (folder / "bin").mkdir(parents=True)
+        (folder / "bin" / "protoc.exe").write_bytes(b"MZ invented")
+        if include:
+            (folder / "include" / "google" / "protobuf").mkdir(parents=True)
+            (folder / "include" / "google" / "protobuf" / "any.proto").write_bytes(b"// invented")
+
+    def cargo(self, args, cwd=None, env=None, **_):
+        """cargo as it is on Windows with protoc 36.2: a letter outside ASCII in any path protoc gets ends it."""
+        self.calls.append((list(args), cwd, env))
+        if args[-1] == "--version":
+            return subprocess.CompletedProcess(args, 0, b"rustc 9.9.9 (invented)\n", b"")
+        given = [cwd] + [env.get(name, "") for name in ("CARGO_HOME", "CARGO_TARGET_DIR", "TEMP", "TMP", "PROTOC")]
+        if not all(path.isascii() for path in given):
+            return subprocess.CompletedProcess(args, 101, b"", b"directory does not exist.\n")
+        release = Path(env["CARGO_TARGET_DIR"]) / "release"
+        release.mkdir(parents=True, exist_ok=True)
+        for program in sd.PROGRAMS:
+            (release / (program + ".exe")).write_bytes(b"invented " + program.encode())
+        kept = Path(env["CARGO_TARGET_DIR"]) / "objects"
+        if not kept.exists():
+            kept.write_bytes(b"git keeps its objects read-only")
+            os.chmod(kept, 0o444)
+            self.addCleanup(lambda: kept.exists() and os.chmod(kept, 0o666))
+        self.seen(args, Path(cwd), env)
+        return subprocess.CompletedProcess(args, 0, b"", b"")
+
+    def seen(self, args, cwd, env):
+        """What a test looks at while cargo runs."""
+
+    def build(self, runner=None, **places):
+        p = {**self.places, **places}
+        env = dict(PROTOC=str(p["protoc"] / "bin" / "protoc.exe"), CARGO_TARGET_DIR=None, CARGO_HOME=str(p["home"]),
+                   TEMP=str(p["temp"]), TMP=str(p["temp"]), ProgramData=str(self.data), SystemDrive=str(self.drive))
+        with mock_env(**env), mock.patch.object(tempfile, "tempdir", str(p["temp"])):
+            return run(sd.cmd_build, p["folder"], processes=lambda: [], runner=runner or self.cargo,
+                       which=lambda name: str(self.tmp / "rust" / (name + ".exe")))
+
+    def nothing_left(self):
+        return [p.name for base in (self.data, self.drive) for p in base.iterdir()]
+
+    def move(self, place):
+        """That one place, moved to a path with a letter protoc cannot read."""
+        shutil.copytree(self.places[place], self.odd / place)
+        return {place: self.odd / place}
+
+    def test_one_letter_in_any_of_the_four_places(self):
+        for place, said in (("folder", "the repo's folder"), ("home", "cargo's home"),
+                            ("temp", "the temporary folder, cargo's build folder"), ("protoc", "protoc's folder")):
+            with self.subTest(place=place):
+                moved = self.move(place)
+                code, lines = self.build(**moved)
+                self.assertEqual(code, 0, lines)
+                self.assertIn("cannot read a letter in the path of: %s. The build runs in %s" % (said, self.data), lines[0])
+                self.assertTrue(lines[-1].endswith("bridge: built"), lines)
+                there = moved.get("folder", self.dir)
+                self.assertEqual((there / "bin" / "scbridge.exe").read_bytes(), b"invented scbridge")
+                self.assertEqual(json.loads((there / "bin" / "build.json").read_bytes())["rustc"], "rustc 9.9.9 (invented)")
+                self.assertEqual(self.nothing_left(), [])
+
+    def test_a_letter_that_only_the_real_path_has(self):
+        moved = self.move("temp")["temp"]
+        with mock.patch.object(os.path, "realpath", lambda p, real=os.path.realpath: str(moved) if "TEMP~1" in str(p) else real(p)):
+            self.assertFalse(sd.is_plain("C:\\TEMP~1"))
+            self.assertTrue(sd.is_plain(self.dir))
+
+    def test_a_plain_path_builds_where_it_always_did(self):
+        self.data.rmdir()                        # a plain folder would have to be made in the other one
+        code, lines = self.build()
+        self.assertEqual((code, lines), (0, [
+            "scsdk build: cargo build --release --locked ...", "scsdk build: cargo test --release --locked ...",
+            "scsdk build: scbridge.exe 17 bytes, SHA-256 " + sd.sha256(b"invented scbridge"),
+            "scsdk: sc-0.0.1 (0123456789ab), 5 files, bridge: built"]))
+        for _, cwd, env in self.calls[:2]:
+            self.assertEqual((cwd, env["CARGO_TARGET_DIR"]), (str(self.dir / "bridge"), str(self.tmp / "Temp" / "scsdk-bridge-target")))
+            changed = {name for name in env if env[name] != os.environ.get(name)}
+            self.assertLessEqual(changed, {"CARGO_TARGET_DIR", "PROTOC", "CARGO_HOME", "TEMP", "TMP", "PROGRAMDATA", "SYSTEMDRIVE"})
+            self.assertEqual((env["CARGO_HOME"], env["TEMP"]), (str(self.tmp / "home"), str(self.tmp / "Temp")))
+        self.assertEqual(list(self.drive.iterdir()), [])
+
+    def test_what_is_in_the_folder_while_cargo_runs(self):
+        (self.places["home"] / "config.toml").write_bytes(b"[http]\nproxy = \"invented\"\n")
+        (self.places["home"] / "credentials.toml").write_bytes(b"[registry]\ntoken = \"invented\"\n")
+        looked = []
+
+        def seen(args, cwd, env):
+            plain = cwd.parent.parent
+            looked.append(args[1])
+            self.assertEqual((plain.parent, cwd), (self.data, plain / "scsdk" / "bridge"))
+            self.assertTrue(sd.PLAIN_NAME.fullmatch(plain.name), plain)
+            copied = {n: b for n, b in snapshot(self.places["folder"]).items() if not n.startswith("bin/")}
+            self.assertEqual(snapshot(plain / "scsdk"), copied)
+            self.assertIn("bridge/src/bin/one.rs", copied)
+            self.assertEqual(snapshot(plain / "protoc"), snapshot(self.odd / "protoc"))
+            self.assertEqual([p.name for p in (plain / "cargo").iterdir()], ["config.toml"])
+            self.assertEqual({env[n] for n in ("CARGO_HOME", "CARGO_TARGET_DIR", "TEMP", "TMP", "PROTOC")},
+                             {str(plain / n) for n in ("cargo", "target", "temp", "protoc/bin/protoc.exe")})
+            self.assertEqual(env["PATH"].split(os.pathsep)[0], str(self.tmp / "rust"))     # rustc, for rustup's cargo
+            with self.assertRaises(OSError):
+                (plain / sd.IN_USE).unlink()
+
+        self.seen = seen
+        self.assertEqual(self.build(**self.move("protoc"))[0], 0)
+        self.assertEqual(looked, ["build", "test"])
+
+    def test_protoc_stays_where_it_is_with_a_plain_path_or_without_its_include(self):
+        self.build(**self.move("home"))
+        self.assertEqual(self.calls[0][2]["PROTOC"], str(self.tmp / "protoc" / "bin" / "protoc.exe"))
+        self.protoc(self.odd / "shim", include=False)
+        self.calls.clear()
+        self.build(protoc=self.odd / "shim")
+        self.assertEqual(self.calls[0][2]["PROTOC"], str(self.odd / "shim" / "bin" / "protoc.exe"))
+
+    def test_nothing_is_left_when_it_fails(self):
+        moved = self.move("folder")
+        there = snapshot(moved["folder"])
+
+        def failing(args, **kw):
+            self.cargo(args, **kw)
+            return subprocess.CompletedProcess(args, 101, b"", b"invented")
+
+        def not_run(args, **kw):
+            self.cargo(args, **kw)
+            raise subprocess.TimeoutExpired(args, 1)
+
+        def no_program(args, **kw):
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+
+        for runner in (failing, not_run, no_program):
+            with self.subTest(runner=runner.__name__):
+                code, lines = self.build(runner, **moved)
+                self.assertEqual((code, self.nothing_left()), (1, []), lines)
+                self.assertIn("nothing built", lines[-1])
+        with mock.patch.object(shutil, "copytree", side_effect=OSError(28, "No space left on device")):
+            code, lines = self.build(**moved)
+        self.assertEqual((code, self.nothing_left()), (1, []))
+        self.assertIn("No space left", lines[-1])
+        self.assertEqual(snapshot(moved["folder"]), there)
+
+    def test_nothing_is_left_after_ctrl_c(self):
+        moved = self.move("folder")
+
+        def stopped(args, **kw):
+            self.cargo(args, **kw)
+            self.assertEqual(len(self.nothing_left()), 1)
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.build(stopped, **moved)
+        self.assertEqual(self.nothing_left(), [])
+
+    def test_the_system_drive_when_program_data_cannot_be_used(self):
+        moved = self.move("folder")
+        self.data.rmdir()
+        code, lines = self.build(**moved)
+        self.assertEqual(code, 0, lines)
+        self.assertIn("The build runs in %s" % self.drive, lines[0])
+        self.data.mkdir()
+        self.assertEqual(self.nothing_left(), [])
+
+    def test_no_plain_folder_at_all(self):
+        moved = {**self.move("folder"), **self.move("home")}
+        self.data.rmdir()
+        self.drive.rmdir()
+        code, lines = self.build(**moved)
+        self.assertEqual((code, len(lines), self.calls), (1, 1, []))
+        self.assertTrue(lines[0].endswith("in the path of: the repo's folder, cargo's home: nothing built"), lines)
+
+    def cut_off(self, base, name):
+        folder = base / name
+        (folder / "target").mkdir(parents=True)
+        (folder / sd.IN_USE).write_bytes(b"")
+        return folder
+
+    def test_what_a_cut_off_build_left_goes_with_the_next_or_with_clean(self):
+        digits = "0123456789abcdef"
+        for way in ("build", "clean"):
+            with self.subTest(way=way):
+                gone = [self.cut_off(self.data, sd.PLAIN_PREFIX + digits), self.cut_off(self.drive, sd.PLAIN_PREFIX + digits)]
+                used = self.cut_off(self.data, sd.PLAIN_PREFIX + digits[::-1])
+                other = self.cut_off(self.data, sd.PLAIN_PREFIX + "of-mine")
+                with open(used / sd.IN_USE, "rb"):
+                    if way == "build":
+                        self.assertEqual(self.build(**self.move("folder"))[0], 0)
+                    else:
+                        with mock_env(ProgramData=str(self.data), SystemDrive=str(self.drive)):
+                            self.assertEqual(run(sd.cmd_clean), (0, ["scsdk clean: %s deleted" % p for p in gone]))
+                    self.assertEqual(sorted(self.nothing_left()), sorted([used.name, other.name]))
+                with mock_env(ProgramData=str(self.data), SystemDrive=str(self.drive)):
+                    self.assertEqual(run(sd.cmd_clean), (0, ["scsdk clean: %s deleted" % used]))
+                    self.assertEqual(run(sd.cmd_clean), (0, ["scsdk clean: no build left anything"]))
+                shutil.rmtree(other)
+
+    def test_a_folder_that_cannot_be_deleted_is_said(self):
+        held = []
+
+        def holding(args, **kw):
+            done = self.cargo(args, **kw)
+            if args[1] == "test":
+                held.append(open(Path(kw["env"]["TEMP"]) / "held", "wb"))
+            return done
+
+        with mock.patch.object(sd.time, "sleep") as slept:
+            code, lines = self.build(holding, **self.move("folder"))
+        held[0].close()
+        self.assertEqual((code, slept.call_count), (0, sd.DELETE_TRIES - 1))
+        self.assertTrue(any("could not be deleted: python tools/scsdk.py clean" in line for line in lines), lines)
+        self.assertTrue(lines[-1].endswith("bridge: built"))
+
+    def test_a_step_that_takes_too_long_is_ended_with_what_it_started(self):
+        # The grandchild holds a file open, as rustc does under cargo: it must be gone when run_held gives up.
+        held, ready = self.tmp / "held", self.tmp / "ready"
+        inner = "import time\nf = open(%r, 'wb')\nopen(%r, 'wb').close()\ntime.sleep(60)" % (str(held), str(ready))
+        outer = "import subprocess, sys\nsubprocess.run([sys.executable, '-c', %r])" % inner
+        began = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            sd.run_held([sys.executable, "-c", outer], timeout=5)
+        self.assertLess(time.monotonic() - began, 40, "it waited for the grandchild's own end")
+        self.assertTrue(ready.exists(), "the grandchild never started: nothing was shown")
+        self.assertTrue(sd.delete_folder(held.parent))
+        done = sd.run_held([sys.executable, "-c", "import sys; print('one'); print('two', file=sys.stderr); sys.exit(7)"],
+                           capture_output=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout.split(), done.stderr.split()), (7, [b"one"], [b"two"]))
 
 
 @contextlib.contextmanager

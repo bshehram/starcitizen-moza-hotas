@@ -119,7 +119,7 @@ ignores. R-S2 also wants the Python side to start only a `scbridge.exe` whose SH
   then stale (`LOCK-REV`) until cargo updates it in `bridge/`: S2's build routine.
 - **Untrusted data:** a member name or a tag from the network is printed only as a bounded `repr`.
 
-## `status --online` and `build`
+## `status --online`, `build` and `clean`
 
 `status --online` is one GET of `https://api.github.com/repos/cig-oss/starcitizen-sdk/releases?per_page=100`
 (anonymous: 60 requests an hour per address), and lists the `sc-X.Y.Z` tags newer than the pin,
@@ -136,14 +136,37 @@ CIG's files is missing or not the manifest's (`copy_faults`, the same `MISSING` 
 folder outside the repo (`CARGO_TARGET_DIR`, else `<temp>/scsdk-bridge-target`); only when both pass
 are `scbridge.exe` and `scbridge-mock.exe` copied into `bin/` and `bin/build.json` written last
 (`sdk_commit`, `sha256`, `mock_sha256`, `rustc`, `built_unix_ms`); it ends with `check`'s line and
-exit code. A cold build is about a minute here **[seen, T1007]**. Rust and
+exit code. A cold build is about a minute here **[seen, T1007]**, 105 s with everything downloaded again
+**[seen, T1209, Dec 28 2026]**. A step that takes too long, or that Ctrl+C stops, is ended with the programs it
+started (`run_held`, `run_shown`). Rust and
 `protoc` are installed on the user's PC since Dec 18 (T1002: Rust 1.100.1 with the MSVC toolchain,
 `protoc` 36.2) **[told, by the lead]**.
 
+**The plain folder (T1209, Dec 28 2026).** On Windows `protoc` reads its arguments in the PC's old code page and takes
+them for UTF-8, so with a letter outside ASCII in an absolute path it says "directory does not exist" (36.2; a space
+and an `&` are fine) **[seen]**. It gets such paths from our `build.rs` (the repo, cargo's build folder) and from the
+build script of CIG's `sc-telemetry-proto` (cargo's home, the temporary folder), which is not ours to change, and it
+does not find its own `include` beside itself under one. All of them sit under the user's name, so a name such as Zoë
+was enough for no bridge. When the path of the repo's folder, cargo's home, the temporary folder, cargo's build folder
+or `protoc` has such a letter (`is_plain`: as given, and with short names and links followed), `cmd_build` runs cargo
+in a new folder `%ProgramData%\scsdk-build-<16 hex digits>` (under the system drive's root when that one cannot be
+made; exit 1 and "no plain folder could be made" when neither can):
+
+- **In it** (`lay_out`): this folder without `bin/`, `protoc` with its `include` (one with a plain path, or with no
+  `include` beside it, such as a shim, is used where it is), `CARGO_HOME`, `CARGO_TARGET_DIR`, `TEMP` and `TMP`. The
+  person's `config.toml` of cargo comes along (a proxy, a mirror), their credentials do not. cargo's own folder goes
+  first on `PATH`: rustup's cargo looks for `rustc` in `<CARGO_HOME>/bin`, where there is none now, and then on `PATH`.
+- **Rust stays where it is**: with rustup's home under `Zoë & Sam` and under `美咲` both builds passed **[seen]**.
+- **It is deleted at the end**, also after a failure and Ctrl+C **[seen, real builds stopped after 50 s]**. A build
+  that is ended from outside cannot: its folder goes with the next such build, with `scsdk.py clean`, with Setup when
+  Setup ended it, or with Setup's Remove. The open file `in-use` in it keeps a second build's hands off.
+- It takes 0.65 GB at its largest and downloads the crates each time (110 s here) **[seen]**. With plain paths nothing
+  of this happens, and every line printed is what it was.
+
 ## Tests
 
-`python tools/test_scsdk.py` (57 tests, under a second **[seen, T1010, Dec 18]**; the six
-added by T1007 and the one by T1010 run `build` with a stand-in for cargo). They read the
+`python tools/test_scsdk.py` (75 tests, 8 s **[seen, T1209, Dec 28]**; those of `build` run it with a stand-in for
+cargo, and `PlainFolder`'s stand-in fails, as the real one does, on any path with a letter outside ASCII). They read the
 real folder without writing to it (`check` passes, the manifest's form, the five names, LF and
 `git check-attr` saying `text: unset`, the counts above while the pin is sc-5.0.4, the
 `.gitignore` line), and work on copies of `../tools/scsdk_fixture/` in temporary folders for the

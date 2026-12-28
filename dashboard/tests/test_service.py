@@ -1315,8 +1315,9 @@ class NothingEndsAProcess(unittest.TestCase):
         self.assertEqual(where.get("open_to_wait"), {("winutil.py", "def"), ("window.py", "EndWatch.watch")},
                          where.get("open_to_wait"))
         # Plan T627: `window.app_identity` reads the found processes' windows' taskbar ids (read only).
+        # Plan T1194: `window.close_profile`, the `close` commands' (test_close_profile_asks_only_its_own_window).
         self.assertEqual(where.get("profile_browser"), {("winutil.py", "def"), ("window.py", "GameWindow._found"),
-                                                        ("window.py", "app_identity")},
+                                                        ("window.py", "app_identity"), ("window.py", "close_profile")},
                          where.get("profile_browser"))
         self.assertEqual(len(calls), 1, "one call with _SYNCHRONIZE")
         self.assertEqual(len(calls[0].args), 3)
@@ -1491,10 +1492,11 @@ class NothingEndsAProcess(unittest.TestCase):
 
     def test_each_closer_is_called_from_its_one_place(self):
         """Stage LW: `close_windows` is used only where it was before (the service's close of the
-        window it opened, `GameWindow._close`), and `close_launcher_window` only by the watch after a
-        quit (`LauncherWatch._watch_loop`): any other name of either, a second caller (inside one
-        of the two closers included), an import under another name, or a mention outside a
-        function, fails here."""
+        window it opened, `GameWindow._close`) and, since plan T1194, by `window.close_profile`, which
+        only `scdash.py close` uses here (Setup's, never the service's); `close_launcher_window` only
+        by the watch after a quit (`LauncherWatch._watch_loop`): any other name of one of them, a
+        second caller (inside one of the closers included), an import under another name, or a
+        mention outside a function, fails here."""
         import ast
 
         class Users(ast.NodeVisitor):
@@ -1530,7 +1532,7 @@ class NothingEndsAProcess(unittest.TestCase):
                 if isinstance(node.value, str):
                     self.note(node.value)
 
-        TARGETS = ("close_windows", "close_launcher_window")
+        TARGETS = ("close_windows", "close_launcher_window", "close_profile")
         found = []
         for f in self.files():
             tree = ast.parse(f.read_text(encoding="utf-8"), f.name)
@@ -1543,7 +1545,32 @@ class NothingEndsAProcess(unittest.TestCase):
             v.visit(tree)
             found += v.found
         self.assertEqual(sorted(found), [("close_launcher_window", "window.py", "LauncherWatch._watch_loop"),
-                                         ("close_windows", "window.py", "GameWindow._close")])
+                                         ("close_profile", "scdash.py", "cmd_close"),
+                                         ("close_windows", "window.py", "GameWindow._close"),
+                                         ("close_windows", "window.py", "close_profile")])
+
+    def test_close_profile_asks_only_its_own_window(self):
+        """Plan T1194: `window.close_profile` asks the one process that holds the browser profile it is
+        given, and it alone, only while it is still that process; with none or two it asks nobody.
+        (That it ends nothing is what the rest of this class holds; `test_close.py` has real windows.)"""
+        from scdash import window
+        table = [(11, "msedge.exe", 100), (12, "msedge.exe", 200), (13, "chrome.exe", 300)]
+        for owners, said, asked in (((12,), ("closed", 12), [12]), ((), ("none", None), []),
+                                    ((11, 12), ("unclear", None), []), ((99,), ("unclear", None), [])):
+            with self.subTest(owners=owners):
+                looked, posted, now = [], [], list(table)
+
+                def close_windows(pid, verify=None):
+                    posted.append(pid)
+                    self.assertTrue(verify(), "still the process that was found")
+                    now[:] = [(p, n, c + 1 if p == pid else c) for p, n, c in now]       # its id is another's now
+                    self.assertFalse(verify(), "the id alone is not enough")
+
+                with mock.patch.multiple(window.winutil, profile_browser=lambda f: looked.append(f) or owners,
+                                         process_table=lambda: list(now), close_windows=close_windows), \
+                        mock.patch.object(window, "profile_fenced", return_value=False):
+                    self.assertEqual(window.close_profile("C:/invented/profile", sleep=lambda s: None), said)
+                self.assertEqual((looked, posted), (["C:/invented/profile"], asked))
 
     def test_no_process_handle_is_opened_outside_winutil(self):
         """Rewritten for plan T452 (until then: no file named OpenProcess at all). No file but

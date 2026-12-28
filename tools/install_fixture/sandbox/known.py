@@ -21,18 +21,20 @@ def read(path):
 
 
 def verdict(lines, code, known):
-    """(exit code, the lines to say). The suite's own last total must be the number of tests it named."""
+    """(exit code, the lines to say). The suite's own last total must be the number of failures it named; a
+    test counts each time (a file that imports another file's cases runs them too)."""
     if code == 0:
         return 0, ["Every test passed."]
-    failed = {found.group(1) for found in map(FAILED.match, lines) if found}
+    named = [found.group(1) for found in map(FAILED.match, lines) if found]
+    failed = set(named)
     totals = [found.group(1) for found in map(TOTAL.match, lines) if found]
     total = sum(int(n) for n in re.findall(r"(?:failures|errors)=(\d+)", totals[-1])) if totals else -1
     said = ["Known on this machine, not counted: %s: %s" % (name, known[name]) for name in sorted(failed & set(known))]
     new = sorted(failed - set(known))
     said += ["NOT KNOWN: %s" % name for name in new]
-    if total != len(failed):
-        said.append("The suite counted %s failures and named %d." % (total if totals else "no", len(failed)))
-    return (1 if new or not failed or total != len(failed) else 0), said
+    if total != len(named):
+        said.append("The suite counted %s failures and named %d." % (total if totals else "no", len(named)))
+    return (1 if new or not failed or total != len(named) else 0), said
 
 
 def main(argv):

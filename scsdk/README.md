@@ -47,6 +47,10 @@ python tools/scsdk.py check     # should end with "bridge: built"
 The first build goes online for CIG's crates and takes a few minutes. It also runs the bridge's
 tests, against CIG's own stand-in for the game.
 
+If your Windows user name has a letter that is not English (ë, 美), the build says so and runs in a folder of its own
+under `C:\ProgramData`, because `protoc` cannot read such a path. It deletes that folder at the end. If you closed the
+window in the middle, `python tools/scsdk.py clean` deletes what is left.
+
 Then switch the telemetry on in the game: *Options → Comms, FOIP, VR & Head Tracking → Game
 Telemetry* → **Yes**. The game makes a passphrase, which the bridge finds by itself and never shows.
 Leave *Game Telemetry Actions* off: nothing here presses anything in the game.
@@ -91,7 +95,7 @@ converting them.
 
 ## Commands
 
-All from the repo's root folder, with Python 3.11 or newer (standard library only):
+All from the repo's root folder, with Python 3.12 or newer (standard library only):
 
 | Command | What it does |
 | --- | --- |
@@ -99,6 +103,7 @@ All from the repo's root folder, with Python 3.11 or newer (standard library onl
 | `python tools/scsdk.py status` | Prints the pin. With `--online` it also asks GitHub's public release list (one anonymous request, nothing about you sent) and lists the SDK releases newer than the pin. |
 | `python tools/scsdk.py update --tag sc-X.Y.Z` | Takes a new SDK release: downloads its ZIP and `SHA256SUMS` into a new temporary folder, checks the ZIP against the sum, reads the copied files out of it (nothing else is unpacked), prints what changed in the telemetry's layout and its field catalog, and only then rewrites the copies and the pin. `--dry-run` prints and writes nothing. `--zip FILE --sums FILE` uses a release already downloaded, and `--commit` gives the tag's commit when working offline. |
 | `python tools/scsdk.py build` | Builds the bridge from source, runs its tests against CIG's mock of the game, and puts the program in `scsdk/bin/` (git-ignored). [Build the bridge](#build-the-bridge) has what it needs. It refuses to run while Star Citizen runs. |
+| `python tools/scsdk.py clean` | Deletes the folder under `C:\ProgramData` of a build that was cut off. Only a build under a path with a letter that is not English makes one. |
 
 ## After a game patch
 

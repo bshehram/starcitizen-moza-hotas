@@ -230,17 +230,22 @@ function Get-ExitCode($Process) {
 # What a double-click does: Explorer itself opens the file.
 function Start-InExplorer([string]$Path) { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$Path`"" }
 
-# Install.cmd with a -Home, as a person types it in a console window, with Windows' temporary folder moved too.
-function Start-WithHome([string]$Path, [string]$HomeDir, [string]$Temp) {
-    [void][IO.Directory]::CreateDirectory($Temp)
+# Install.cmd with a -Home, as a person types it in a console window, with what else a person's name is in the path of
+# moved too: Windows' temporary folder, and cargo's home with rustup's programs in it.
+function Start-WithHome([string]$Path, [string]$HomeDir, [string]$Temp, [string]$Cargo) {
+    foreach ($folder in @($Temp, $Cargo)) { [void][IO.Directory]::CreateDirectory($folder) }
+    $rust = "$env:USERPROFILE\.cargo\bin"
+    if (Test-Path -LiteralPath $rust) { Copy-Item -Recurse -LiteralPath $rust -Destination "$Cargo\bin" }
     $before = $env:TEMP
     $env:TEMP = $Temp
     $env:TMP = $Temp
+    $env:CARGO_HOME = $Cargo
     try {
         Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList "/s /c `"`"$Path`" -Home `"$HomeDir`"`""
     } finally {
         $env:TEMP = $before
         $env:TMP = $before
+        Remove-Item Env:CARGO_HOME
     }
 }
 
@@ -793,7 +798,7 @@ function Save-Listing([string]$Of, [string]$Program) {
         foreach ($folder in @($Program, $Place.Setup, $Place.StartMenu, $Place.Desktop, "$env:LOCALAPPDATA\scdash", $script:Game)) {
             if ($folder) { $lines += Get-Listing $folder 6 }
         }
-        foreach ($folder in @($env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs", $env:TEMP)) { $lines += Get-Listing $folder 0 }
+        foreach ($folder in @($env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs", $env:TEMP, $env:ProgramData)) { $lines += Get-Listing $folder 0 }
         $lines += "SCDASH_LIVE: $(Get-Setting 'HKCU:\Environment' 'SCDASH_LIVE')"
         Write-Text "$Of-listing.txt" ($lines -join "`r`n")
         "$($lines.Count) lines in $Of-listing.txt; the program: $(Get-FileCount $Program) files; SCDASH_LIVE: '$(Get-Setting 'HKCU:\Environment' 'SCDASH_LIVE')'"
@@ -825,7 +830,7 @@ function Invoke-RunA {
 }
 
 # b: with winget, the parts 2 and 3 and the bridge, every tool from nothing. Then removed, and built again under a
-# folder with a space, an "&" and a letter that is not English, with the temporary folder under such a name too.
+# folder with a space, an "&" and a letter that is not English, with the temporary folder and cargo's home there too.
 function Invoke-RunB {
     Install-Game $Place.UsualGame, $Place.TypedGame
     Add-Winget
@@ -837,7 +842,7 @@ function Invoke-RunB {
     $program = Get-Home
     Invoke-Installer 'b2' { Open-StartMenu }
     Save-Listing 'b2' $program
-    Invoke-Installer 'b3' { Start-WithHome $script:Install "$Odd\SC MOZA" "$Odd\Temp" }
+    Invoke-Installer 'b3' { Start-WithHome $script:Install "$Odd\SC MOZA" "$Odd\Temp" "$Odd\cargo" }
     Save-After 'b3'
 }
 

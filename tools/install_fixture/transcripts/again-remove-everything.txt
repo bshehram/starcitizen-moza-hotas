@@ -12,7 +12,7 @@ This is what I will take away:
   - the program in %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
   - the shortcuts, the setting SCDASH_LIVE and the MOZA.xml that Setup made,
     each only if it is still as Setup left it
-  - what building the bridge left in your Temp folder (scsdk-bridge-target)
+  - what building the bridge left behind, in your Temp folder and ProgramData
 This stays:
   - Python: other programs may use it. To remove it: Windows Settings, Apps,
     Installed apps

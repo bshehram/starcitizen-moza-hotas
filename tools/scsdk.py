@@ -4,6 +4,7 @@
     python tools/scsdk.py status [--online]     the pin; with --online, the SDK releases newer than it
     python tools/scsdk.py update --tag sc-X.Y.Z [--zip FILE --sums FILE] [--commit SHA] [--dry-run]
     python tools/scsdk.py build [--progress]    the bridge, from source, tested; refuses while the game runs
+    python tools/scsdk.py clean                 the folder a build left that was ended from outside
 
 `scsdk/sdk_manifest.json` pins CIG's SDK release (its tag, the commit the tag names, the release
 ZIP's SHA-256) and lists the files of CIG's this repo holds a copy of, each with the path it has in
@@ -39,13 +40,18 @@ from changing their line endings).
   `sha256`, `mock_sha256`, `rustc`, `built_unix_ms`). It ends with `check`'s line and exit code.
   With `--progress` each line of cargo's is printed as it comes, after `cargo: `, for a program that
   shows how far the build is (`tools/scinstall/prereqs.py`); without it cargo's output is held back,
-  and the end of it printed only when a step fails.
+  and the end of it printed only when a step fails. On Windows, when a path the build uses has a letter
+  outside ASCII (a user name such as Zoe with two dots is enough), it runs in a plain folder instead
+  ("a plain folder for the build" below), which is deleted at the end, also after a failure or Ctrl+C.
+- **clean** deletes such a folder when its build was ended before it could (a closed window, a power
+  cut). The next build in a plain folder does the same first.
 
 The fence: with `SCSDK_TEST` set in the environment, the real network calls (the HTTPS opener and
 `git ls-remote`) refuse; tests hand in stand-ins. Standard library only.
 """
 import argparse
 import collections
+import contextlib
 import csv
 import functools
 import hashlib
@@ -53,8 +59,10 @@ import io
 import json
 import os
 import re
+import secrets
 import shutil
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1001,6 +1009,12 @@ EXE_SUFFIX = ".exe" if sys.platform == "win32" else ""
 PROGRAMS = ("scbridge", "scbridge-mock")
 KEPT_LINES = 60                          # of cargo's with --progress, for the text of a failure
 
+ODD_PATHS_FAIL = sys.platform == "win32"
+PLAIN_PREFIX = "scsdk-build-"            # a plain folder's name: this and 16 hex digits, so no word of anyone's
+PLAIN_NAME = re.compile(re.escape(PLAIN_PREFIX) + "[0-9a-f]{16}")
+IN_USE = "in-use"                        # a file in it that its build holds open
+DELETE_TRIES = 40                        # half a second apart: cargo's last programs, or the antivirus, let go
+
 
 def default_target():
     """Cargo's build folder: outside the repo, kept between builds so that a rebuild is quick."""
@@ -1034,6 +1048,18 @@ def end_tree(started):
         started.kill()
 
 
+def run_held(args, capture_output=True, cwd=None, env=None, timeout=None):
+    """`subprocess.run` with its output held back, but a program that takes too long, or that Ctrl+C stops, is
+    ended with the programs it started: they would go on in cargo's folder."""
+    with subprocess.Popen(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as started:
+        try:
+            out, err = started.communicate(timeout=timeout)
+        except BaseException:
+            end_tree(started)
+            raise
+    return subprocess.CompletedProcess(args, started.returncode, out, err)
+
+
 def run_shown(args, cwd=None, env=None, timeout=None, out=print):
     """`subprocess.run` for a step of cargo's whose lines are printed as they come, each after `cargo: `.
     Both of its streams come as one; the last lines are kept as the result's `stdout`."""
@@ -1065,12 +1091,134 @@ def run_shown(args, cwd=None, env=None, timeout=None, out=print):
     return subprocess.CompletedProcess(args, code, b"".join(kept), b"")
 
 
+# -- a plain folder for the build ----------------------------------------------------------------
+#
+# protoc on Windows reads its arguments in the PC's old code page and takes them for UTF-8: a folder with a letter
+# outside ASCII "does not exist" for it (protoc 36.2, seen Dec 28 2026). It is given paths under the repo, under
+# cargo's home and cargo's build folder (by the build script of CIG's sc-telemetry-proto) and under the temporary
+# folder, and it looks for its own `include` beside itself. All of them sit under the user's name, so a build with
+# such a letter in any of them runs in a new folder whose path has none. Rust stays where it is: it takes any path.
+
+def is_plain(path):
+    """True when a path is ASCII, as it is given and with its short names and links followed."""
+    return str(path).isascii() and os.path.realpath(path).isascii()
+
+
+def plain_bases():
+    """Where a plain folder can be made, the first choice first: %ProgramData%, the system drive."""
+    system = (os.environ.get("SystemDrive") or "C:") + "\\"
+    return [Path(base) for base in (os.environ.get("ProgramData"), system) if base and is_plain(base)]
+
+
+@contextlib.contextmanager
+def plain_folder(out):
+    """A new folder with a plain path, deleted at the end whatever happens; None when none can be made. Only this
+    person and the PC's administrators get into it (mode 0o700, which Windows keeps since Python 3.12.4)."""
+    path = held = None
+    try:
+        for base in plain_bases():
+            path = base / (PLAIN_PREFIX + secrets.token_hex(8))
+            try:
+                path.mkdir(mode=0o700)
+                held = open(path / IN_USE, "xb")
+                break
+            except OSError:
+                delete_folder(path, tries=1)
+        yield path if held else None
+    finally:
+        if held:
+            held.close()
+        if path and not delete_folder(path):
+            out("scsdk build: %s could not be deleted: python tools/scsdk.py clean deletes it later" % path)
+
+
+def delete_folder(path, tries=DELETE_TRIES):
+    """Delete a folder and what is in it; False when something of it is left."""
+    def once_more(function, name, _error):             # git keeps its objects read-only
+        os.chmod(name, stat.S_IWRITE)
+        function(name)
+
+    whole = ("\\\\?\\" if sys.platform == "win32" else "") + str(path)     # its deepest paths may pass 260 characters
+    for left in reversed(range(tries)):
+        try:
+            shutil.rmtree(whole, onexc=once_more)
+        except OSError:
+            if os.path.lexists(whole) and left:
+                time.sleep(0.5)
+                continue
+        break
+    return not os.path.lexists(whole)
+
+
+def delete_cut_off():
+    """Delete the plain folders of builds that were ended before they could. Gives those deleted and those that
+    could not be; one that a build is using now, or that is another person's, is in neither."""
+    gone, stuck = [], []
+    for base in plain_bases():
+        for path in sorted(base.glob(PLAIN_PREFIX + "*")):
+            if not PLAIN_NAME.fullmatch(path.name) or path.is_symlink() or path.is_junction():
+                continue
+            try:
+                (path / IN_USE).unlink(missing_ok=True)          # Windows refuses while its build holds it open
+            except OSError:
+                continue
+            (gone if delete_folder(path) else stuck).append(path)
+    return gone, stuck
+
+
+def cmd_clean(out=print):
+    gone, stuck = delete_cut_off()
+    for path in gone:
+        out("scsdk clean: %s deleted" % path)
+    for path in stuck:
+        out("scsdk clean: %s could not be deleted" % path)
+    if not gone and not stuck:
+        out("scsdk clean: no build left anything")
+    return 1 if stuck else 0
+
+
+def lay_out(plain, folder, cargo, cargo_home, protoc):
+    """Copy into the plain folder what the build reads, and give its bridge folder and its environment."""
+    shutil.copytree(folder, plain / "scsdk",
+                    ignore=lambda where, names: {"bin"} if Path(where) == Path(folder) else set())
+    for name in ("cargo", "temp"):
+        (plain / name).mkdir()
+    for name in ("config.toml", "config"):             # the person's own settings for cargo, such as a proxy
+        if (Path(cargo_home) / name).is_file():
+            shutil.copyfile(Path(cargo_home) / name, plain / "cargo" / name)
+    temp = str(plain / "temp")
+    env = {"CARGO_HOME": str(plain / "cargo"), "CARGO_TARGET_DIR": str(plain / "target"), "TEMP": temp, "TMP": temp,
+           "PROTOC": plain_protoc(plain, protoc),
+           # rustup's cargo looks for rustc in <CARGO_HOME>/bin, where there is none now, and then on PATH.
+           "PATH": os.pathsep.join([str(Path(cargo).parent), os.environ.get("PATH", "")])}
+    return plain / "scsdk" / "bridge", env
+
+
+def plain_protoc(plain, protoc):
+    """protoc for a build in the plain folder: a copy with its `include`, which it does not find itself under an
+    odd path. One with a plain path, or with no `include` beside it (a shim), is used where it is."""
+    real = Path(os.path.realpath(protoc))
+    if is_plain(protoc):
+        return str(protoc)
+    for beside in (real.parent, real.parent.parent):
+        if (beside / "include" / "google" / "protobuf").is_dir():
+            copy = plain / "protoc" / real.relative_to(beside)
+            copy.parent.mkdir(parents=True)
+            shutil.copyfile(real, copy)
+            shutil.copytree(beside / "include" / "google" / "protobuf",
+                            plain / "protoc" / "include" / "google" / "protobuf")
+            return str(copy)
+    return str(protoc)
+
+
+# -- build ---------------------------------------------------------------------------------------
+
 def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which, out=print,
-              runner=subprocess.run, target=None, cargo_home=None, progress=False):
+              runner=run_held, target=None, cargo_home=None, progress=False):
     """Build the bridge from source: the pins first, then `cargo build --release --locked`,
     `cargo test --release --locked`, the two programs copied into `bin/`, and `bin/build.json`
     last. Nothing is written into `bin/` unless every step passed. With `progress`, cargo's lines
-    are printed as they come (`run_shown`)."""
+    are printed as they come (`run_shown`). A path protoc cannot read moves it all into a plain folder."""
     try:
         running = set(processes())
     except (OSError, subprocess.SubprocessError) as e:
@@ -1079,7 +1227,8 @@ def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which,
     if GAME_PROCESS in running:
         out("scsdk build: StarCitizen.exe runs, and nothing heavy runs beside the game: nothing built")
         return 3
-    cargo = find_cargo(which, cargo_home or default_cargo_home())
+    cargo_home = cargo_home or default_cargo_home()
+    cargo = find_cargo(which, cargo_home)
     if cargo is None:
         out("scsdk build: cargo is not installed (Rust 1.88 or later, with protoc): nothing built")
         return 2
@@ -1114,6 +1263,44 @@ def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which,
         return 1
     target = Path(target or os.environ.get("CARGO_TARGET_DIR") or default_target())
     env = dict(os.environ, CARGO_TARGET_DIR=str(target), PROTOC=str(protoc))
+    places = (("the repo's folder", folder), ("cargo's home", cargo_home), ("the temporary folder", tempfile.gettempdir()),
+              ("cargo's build folder", target), ("protoc's folder", protoc))
+    odd = ", ".join(name for name, path in places if ODD_PATHS_FAIL and not is_plain(path))
+    if not odd:
+        built = run_cargo(cargo, bridge, target, env, which, runner, progress, out)
+    else:
+        delete_cut_off()
+        with plain_folder(out) as plain:
+            if plain is None:
+                out("scsdk build: no plain folder could be made in %s, and protoc cannot read a letter in the path of: "
+                    "%s: nothing built" % (" or ".join(map(str, plain_bases())), odd))
+                return 1
+            out("scsdk build: protoc cannot read a letter in the path of: %s. The build runs in %s, which is deleted "
+                "at the end" % (odd, plain))
+            try:
+                bridge, moved = lay_out(plain, folder, cargo, cargo_home, protoc)
+            except OSError as e:
+                out("scsdk build: %s could not be filled (%s: %s): nothing built" % (plain, type(e).__name__, e))
+                return 1
+            env.update(moved)
+            built = run_cargo(cargo, bridge, plain / "target", env, which, runner, progress, out)
+    if built is None:
+        return 1
+    programs, rustc_version = built
+    bin_dir = folder / "bin"
+    for program, data in programs.items():
+        # Always `.exe`: the name `check` and the Python side look for.
+        write_through_temp(bin_dir / (program + ".exe"), data)
+    record = {"sdk_commit": commit, "sha256": sha256(programs["scbridge"]),
+              "mock_sha256": sha256(programs["scbridge-mock"]), "rustc": rustc_version,
+              "built_unix_ms": int(time.time() * 1000)}
+    write_through_temp(bin_dir / "build.json", (json.dumps(record, indent=2) + "\n").encode("utf-8"))
+    out("scsdk build: scbridge.exe %d bytes, SHA-256 %s" % (len(programs["scbridge"]), record["sha256"]))
+    return cmd_check(folder, out=out)
+
+
+def run_cargo(cargo, bridge, target, env, which, runner, progress, out):
+    """cargo's two steps: ({program: its bytes}, rustc's version), or None when one failed, which it says."""
     run_step = functools.partial(runner, capture_output=True)
     if progress:
         env["CARGO_TERM_COLOR"] = "never"              # the lines are read by a program
@@ -1126,12 +1313,12 @@ def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which,
             done = run_step(args, cwd=str(bridge), env=env, timeout=BUILD_TIMEOUT)
         except (OSError, subprocess.SubprocessError) as e:
             out("scsdk build: cargo %s did not run (%s): nothing built" % (name, type(e).__name__))
-            return 1
+            return None
         if done.returncode != 0:
             for line in tail(done.stdout) + tail(done.stderr):
                 out("  " + line)
             out("scsdk build: cargo %s failed (exit %d): nothing built" % (name, done.returncode))
-            return 1
+            return None
     built = {}
     for program in PROGRAMS:
         exe = target / "release" / (program + EXE_SUFFIX)
@@ -1139,7 +1326,7 @@ def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which,
             built[program] = exe.read_bytes()
         except OSError:
             out("scsdk build: cargo made no %s: nothing built" % exe.name)
-            return 1
+            return None
     rustc = Path(cargo).with_name("rustc" + EXE_SUFFIX)
     rustc = str(rustc) if rustc.is_file() else (which("rustc") or "rustc")
     try:
@@ -1147,16 +1334,7 @@ def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which,
         rustc_version = version.stdout.decode("utf-8", "replace").strip() if version.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
         rustc_version = None
-    bin_dir = folder / "bin"
-    for program, data in built.items():
-        # Always `.exe`: the name `check` and the Python side look for.
-        write_through_temp(bin_dir / (program + ".exe"), data)
-    record = {"sdk_commit": commit, "sha256": sha256(built["scbridge"]),
-              "mock_sha256": sha256(built["scbridge-mock"]), "rustc": rustc_version,
-              "built_unix_ms": int(time.time() * 1000)}
-    write_through_temp(bin_dir / "build.json", (json.dumps(record, indent=2) + "\n").encode("utf-8"))
-    out("scsdk build: scbridge.exe %d bytes, SHA-256 %s" % (len(built["scbridge"]), record["sha256"]))
-    return cmd_check(folder, out=out)
+    return built, rustc_version
 
 
 # -- main ----------------------------------------------------------------------------------------
@@ -1167,7 +1345,8 @@ def main(argv=None):
     texts = (("check", "compare the copies, the bridge's revs and its build with the pin; writes nothing"),
              ("status", "print the pin; with --online, the releases newer than it"),
              ("update", "take a new SDK release: check its sum, show what changed, rewrite the pin"),
-             ("build", "build and test the bridge from source; refuses while the game runs"))
+             ("build", "build and test the bridge from source; refuses while the game runs"),
+             ("clean", "delete the plain folder of a build that was ended from outside"))
     parsers = {}
     for name, text in texts:
         p = parsers[name] = sub.add_parser(name, help=text, description=text)
@@ -1190,9 +1369,11 @@ def main(argv=None):
             return cmd_status(args.dir, online=args.online)
         if args.command == "update":
             return cmd_update(args.dir, args.tag, args.zip, args.sums, args.commit, args.dry_run)
+        if args.command == "clean":
+            return cmd_clean()
+        if hasattr(sys.stdout, "reconfigure"):         # cargo may print what this window cannot show
+            sys.stdout.reconfigure(errors="replace")
         if args.progress:
-            if hasattr(sys.stdout, "reconfigure"):     # cargo may print what this window cannot show
-                sys.stdout.reconfigure(errors="replace")
             return cmd_build(args.dir, out=functools.partial(print, flush=True), progress=True)
         return cmd_build(args.dir)
     except Refusal as e:

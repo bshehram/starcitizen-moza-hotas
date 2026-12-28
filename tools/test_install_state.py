@@ -5,8 +5,10 @@
 Invented names only (`example`, `Sam`), on `install_test_support.FakeWorld`.
 """
 import json
+import secrets
 import unittest
 
+import scsdk
 from install_test_support import LOCAL, PROFILE, PY, FakeWorld, stock_pc
 from scinstall import state
 from scinstall.state import Log, LoggedWorld, scrub
@@ -52,6 +54,13 @@ class Scrub(unittest.TestCase):
     def test_a_longer_word_is_left_alone(self):
         for text in ("examples", "counterexample", "C:\\Users\\examples\\x", "DESK-10", "xDESK-1"):
             self.assertEqual(text, self.clean(text))
+
+    def test_the_plain_folder_of_the_build_has_no_name_in_it(self):
+        line = "cargo:    Compiling scbridge v0.1.0 (C:\\ProgramData\\%s%s\\scsdk\\bridge)"
+        for name in ("Zo\u00eb", "Zo", "Sam", "\u7f8e\u54b2"):
+            for _ in range(50):
+                text = line % (scsdk.PLAIN_PREFIX, secrets.token_hex(8))
+                self.assertEqual(text, scrub(text, ["C:\\Users\\" + name], [name], [PC]))
 
     def test_other_ways_to_write_a_name(self):
         name = "Sam \u00c9x"

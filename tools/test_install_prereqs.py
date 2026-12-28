@@ -7,6 +7,7 @@ Every step runs on an invented PC (`install_test_support.FakeWorld`), which play
 the names, versions and paths in them are invented.
 """
 import copy
+import fnmatch
 import io
 import re
 import sys
@@ -14,7 +15,7 @@ import unittest
 from unittest import mock
 
 from install_test_support import CARGO, GB, LIVE, LOCAL, PROBE, PY, SOURCE, VSWHERE, X86, FakeWorld, stock_pc
-from scinstall import checks, prereqs, screens
+from scinstall import checks, home, prereqs, screens
 from scinstall import world as w
 
 WINGET = LOCAL + "\\Microsoft\\WindowsApps\\winget.exe"
@@ -28,6 +29,8 @@ NOT_BUILT = "scsdk: sc-5.0.4 (0123456789ab), 5 files, bridge: not built\n"
 BUILT = "scsdk: sc-5.0.4 (0123456789ab), 5 files, bridge: built\n"
 BEFORE = ("Windows will now ask whether Microsoft's installer may make changes. Answer Yes. Its own window shows the "
           "progress; this one waits.")
+NO_PLAIN = ("scsdk build: no plain folder could be made in C:\\ProgramData or C:\\, and protoc cannot read a letter in "
+            "the path of: %s: nothing built")
 AGREED = ["--accept-source-agreements", "--accept-package-agreements"]
 NO_RUST = {CARGO + "cargo.exe": None, CARGO + "rustc.exe": None}
 GONE = {"B1": {"files": NO_RUST}, "B2": {"files": {LINK: None}}, "B3": {"files": {VSWHERE: None, KIT: None}}}
@@ -376,7 +379,8 @@ class Bridge(Case):
     def pc(self, out="\n".join(OUTPUT), code=0, after=BUILT, kind=PC, **more):
         lock = "version = 4\n\n" + "[[package]]\nname = \"invented\"\n\n" * 129
         script = stock_pc(files={SOURCE + "\\scsdk\\bridge\\Cargo.lock": lock},
-                          runs={CHECK: (NOT_BUILT, after), BUILD: out if isinstance(out, dict) else [code, out]})
+                          runs={CHECK: (NOT_BUILT, after), BUILD: out if isinstance(out, dict) else [code, out],
+                                "python -X utf8 " + SCSDK + " clean": ""})
         script.update(more)
         return kind(script)
 
@@ -472,6 +476,10 @@ class Bridge(Case):
                  did + "scsdk build: cargo build failed (exit 101): nothing built. The whole output is in the log."),
                 ("scsdk build: cannot tell whether Star Citizen runs (OSError): nothing built", 3, "S12",
                  did + "scsdk build: cannot tell whether"),
+                (NO_PLAIN % "the repo's folder", 1, "S10",
+                 "The bridge could not be built in %s. Run .\\Install.cmd -Home \"C:\\SCMOZA\"" % SOURCE),
+                (NO_PLAIN % "the repo's folder, cargo's home", 1, "S12", did + "scsdk build: no plain folder"),
+                (NO_PLAIN % "cargo's home", 1, "S12", did + "scsdk build: no plain folder"),
                 ("", 1, "S12", did + "scsdk.py ended with 1.")):
             with self.subTest(out=out[:70]):
                 result = self.step("B4", self.pc(out, code))
@@ -490,6 +498,39 @@ class Bridge(Case):
     def test_a_tool_that_does_not_answer_or_never_ends(self):
         for why, words in (("timeout", "it took longer than 30 minutes"), ("denied", "Windows did not start Python")):
             self.assertIn(words, sentence(self.step("B4", self.pc({"code": None, "why": why}))))
+
+    def test_a_build_ended_here_leaves_no_folder(self):
+        clean = [PY, "-X", "utf8", SCSDK, "clean"]
+        pc = self.pc({"code": None, "why": "timeout"})
+        self.step("B4", pc)
+        self.assertEqual(pc.made()[1:], [clean])
+        for out, code in (("\n".join(OUTPUT), 0), ("scsdk build: cargo build failed (exit 101): nothing built", 1)):
+            pc = self.pc(out, code)                            # it ended by itself, and deleted its folder itself
+            self.step("B4", pc)
+            self.assertEqual(len(pc.made()), 1)
+
+        class Stopped(PC):
+            def run(self, args, timeout, **ways):
+                ran = super().run(args, timeout, **ways)
+                if args[-1] == "--progress":
+                    raise KeyboardInterrupt
+                return ran
+
+        pc = self.pc(kind=Stopped)
+        with self.assertRaises(KeyboardInterrupt):
+            self.step("B4", pc)
+        self.assertEqual(pc.made()[1:], [clean])
+
+    def test_the_words_and_the_command_are_scsdks(self):
+        import scsdk
+        with open(scsdk.__file__, encoding="utf-8") as f:
+            said = "".join(re.findall(r'"([^"\n]*)"', f.read()))
+        self.assertIn(NO_PLAIN.split(" in C:")[0], said)
+        self.assertIn("in the path of: %s: nothing built", said)
+        with mock.patch.object(scsdk, "cmd_clean", return_value=0) as cleaned:
+            self.assertEqual((scsdk.main(["clean"]), cleaned.call_count), (0, 1))
+        self.assertTrue(fnmatch.fnmatchcase(scsdk.PLAIN_PREFIX + "0123456789abcdef", home.PLAIN_BUILDS))
+        self.assertFalse(fnmatch.fnmatchcase(scsdk.PLAIN_PREFIX + "0123456789abcdef-old", home.PLAIN_BUILDS))
 
     def test_a_program_taken_away_after_the_build(self):
         gone = [1, "BUILD-MISSING bin/scbridge.exe is not there\n"]

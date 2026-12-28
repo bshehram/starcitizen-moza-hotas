@@ -4352,7 +4352,11 @@ failed look), `ThroughTheService` (a quit read live, a crash, a restart's catch-
 last log at the start, a replay, the game unfollowed and an end that is not a quit (made by hand), a second quit of one session,
 the wall clock against the service's, the code's default, the window's stop, the fence) and
 `TheSetting`;
-`test_service.NothingEndsAProcess` has the two posting functions and their one caller each (since review
+`test_service.NothingEndsAProcess` has the two posting functions and their one caller each (`close_windows` has
+a second since plan T1194: `window.close_profile`, for `scdash.py close` and `guide_window.py close`, which Setup
+runs. It ends no process either: it asks only the windows of the one process that holds the browser profile it is
+given, `winutil.profile_browser`'s third caller, and the service never uses it;
+`test_close_profile_asks_only_its_own_window` and `test_close.py` hold it. Since review
 T176: any name beginning `PostMessage`, the closers' own bodies scanned, and `SendInput`, `keybd_event`
 and `SetForegroundWindow` forbidden; since review T635 F2 also `ShowWindow` (`ShowWindowAsync` too),
 `BringWindowToTop`, `SetActiveWindow` and `SwitchToThisWindow`, all of them allowed only inside

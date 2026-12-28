@@ -63,6 +63,7 @@ DATA = {DASHBOARD: "dashboard/data", FFB: "ffb/data", GUIDE: "guide/data", "brid
 LEFT_OUT = (".git",) + tuple(DATA.values())
 BROWSER_DATA = {DASHBOARD: ("browser",), GUIDE: ("guide", "guide-side")}       # under %LOCALAPPDATA%\scdash
 CARGO_FOLDER = "scsdk-bridge-target"                                           # under %TEMP%, `tools/scsdk.py`
+PLAIN_BUILDS = "scsdk-build-" + 16 * "[0-9a-f]"          # under %ProgramData%, what a build that was cut off left there
 
 SETUP_LINK, CARDS_LINK = "Setup.lnk", "Button cards.lnk"
 LINK_OF = {CARDS_LINK.lower(): BINDINGS, "start force feedback.lnk": FFB, "sc dashboard.lnk": DASHBOARD,
@@ -953,6 +954,9 @@ def remove(world, record, options, parts, keep_data):
         take_browser_data(world, everything, chosen, options.get("windows_stay") or (), busy)
     if everything and not clone and is_full(world.env("TEMP") or ""):
         delete_tree(world, join(world.env("TEMP"), CARGO_FOLDER), busy)
+    if everything and not clone and is_full(world.env("ProgramData") or ""):
+        for folder in world.folders_like(world.env("ProgramData"), PLAIN_BUILDS):
+            delete_tree(world, folder, [])             # one that is another person's stays, and holds up nothing
     if names and not dry(world):
         drop_empty_folders(world, home, names)
     if not busy:

@@ -175,7 +175,7 @@ class DryRuns(unittest.TestCase):
         self.assertEqual(["2", "y", "n", "n", "y", ""], typed[13:])
         self.assertIn("set ConsentPromptBehaviorAdmin to 0", calls)
         self.assertIn("changed from 5 to 0", self.one(steps, "UAC, in this throwaway Windows only")["note"])
-        self.assertIn("cmd Install.cmd -Home C:\\Zo\u00eb & Sam\\SC MOZA, TEMP C:\\Zo\u00eb & Sam\\Temp", calls)
+        self.assertIn("cmd Install.cmd -Home C:\\Zo\u00eb & Sam\\SC MOZA, TEMP C:\\Zo\u00eb & Sam\\Temp, CARGO_HOME C:\\Zo\u00eb & Sam\\cargo", calls)
         self.assertEqual(11, len([s for s in steps if s["name"] == "b3 step"]))
         self.assertTrue(all(isinstance(s["seconds"], int) for s in steps if s["name"].endswith(" step")))
         self.assertIn("run python.exe -X utf8 \"C:/home\\tools\\scsdk.py\" check", calls)
@@ -435,6 +435,7 @@ class Known(unittest.TestCase):
                 ([], 0, 0, "Every test passed."), ([self.SLOW, "FAILED (failures=1, skipped=3)"], 1, 0, "too slow there"),
                 ([self.SLOW, self.OTHER, "FAILED (failures=1, errors=1)"], 1, 1, "NOT KNOWN: test_b.Case.test_x"),
                 ([self.SLOW, "FAILED (failures=2)"], 1, 1, "counted 2 failures and named 1"),       # one it did not name
+                ([self.SLOW, self.SLOW, "FAILED (failures=2)"], 1, 0, "too slow there"),           # in two files
                 ([self.SLOW], 1, 1, "counted no failures"), ([], 1, 1, "named 0")):                 # it ended half way
             with self.subTest(lines=lines, code=code):
                 got, said = known.verdict(lines, code, self.KNOWN)

@@ -75,8 +75,8 @@ function Start-InExplorer([string]$Path) {
     if ($Path -like '*ask.cmd') { [IO.File]::WriteAllText(($Path -replace '\.cmd$', '.txt'), "-1978335226`r`n") } else { Open-Next }
 }
 
-function Start-WithHome([string]$Path, [string]$HomeDir, [string]$Temp) {
-    Write-Call "cmd $(Split-Path -Leaf $Path) -Home $HomeDir, TEMP $Temp"
+function Start-WithHome([string]$Path, [string]$HomeDir, [string]$Temp, [string]$Cargo) {
+    Write-Call "cmd $(Split-Path -Leaf $Path) -Home $HomeDir, TEMP $Temp, CARGO_HOME $Cargo"
     Open-Next
 }
 
