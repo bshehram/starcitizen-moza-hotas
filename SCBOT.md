@@ -144,8 +144,8 @@ at `LIVE\user\client\0\controls\mappings`.
   and Interaction Mode moved from RB to Y so that RB carries the push alone. **A second one, my word
   of 2026-12-24:** the hand mining tool, mining on RT, gathering on LT (the laser power stays on the
   mouse wheel: the game refuses it on the pad). The rest of the controller stays stock.
-- **The MOZA rig is primary, the Stream Deck is secondary** (my word of 2026-12-19). My Stream Deck XL
-  runs CIG's StarDeck on its stock layout, with Game Telemetry Actions on, and takes the keyboard's
+- **The MOZA rig is primary, the Stream Deck is secondary** (my word of 2026-12-19). My Stream Deck + XL
+  (the XL until 2026-12-27) runs CIG's StarDeck on its stock layout, with Game Telemetry Actions on, and takes the keyboard's
   place for what the rig doesn't carry. Something the rig has no room for goes to the deck before the
   keyboard; nothing moves off the rig because the deck has it too.
 - **One-shot rig buttons fire on the press** (my word of 2026-12-18): a toggle or a cycle step on the rig gets
