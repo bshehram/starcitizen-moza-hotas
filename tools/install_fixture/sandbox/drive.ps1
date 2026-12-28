@@ -161,7 +161,8 @@ public static class SandboxDesktop {
         return found;
     }
 
-    // What the dialog is told when that button of it is pressed (WM_COMMAND, BN_CLICKED).
+    // What the dialog is told when that button of it is pressed (WM_COMMAND, BN_CLICKED). Explorer's Extract All
+    // is a wizard and does not take it, nor a click sent to its button from behind (both tried, Dec 28, 2026).
     public static bool Press(IntPtr window, IntPtr button) {
         return PostMessageW(window, 0x0111, new IntPtr(GetDlgCtrlID(button)), button);
     }
@@ -710,7 +711,7 @@ function Expand-RepoZip {
         $wizard = Wait-For 30 { Get-TopWindow | Where-Object { $_.Title -match $Table.extract.title } | Select-Object -First 1 }
         if ($wizard) {
             [void](Save-Picture 'extract-all')
-            if (Push-Button $wizard $Table.extract.press) { [void](Wait-For 300 { Test-Whole $folder }) }
+            if ((Push-Button $wizard $Table.extract.press) -and (Wait-For 20 { Test-File $folder })) { [void](Wait-For 300 { Test-Whole $folder }) }
         }
         Stop-Mine $helper
         if (-not (Find-Below $folder 'Install.cmd')) {
