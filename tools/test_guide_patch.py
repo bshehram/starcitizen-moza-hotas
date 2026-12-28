@@ -194,6 +194,19 @@ class Diff(Tree):
         self.assertEqual(subprocess.run(['git', '-C', str(self.root), 'status', '--porcelain', 'dashboard'],
                                         capture_output=True).stdout.decode().strip(), 'M dashboard/reference/ships.json')
 
+    def test_a_copy_that_is_no_clone_leaves_the_dashboard_tables_out(self):
+        """A stranger's copy comes from GitHub's ZIP: no .git, and maybe no git at all."""
+        ref = self.root / 'dashboard' / 'reference'
+        ref.mkdir(parents=True)
+        (ref / 'ships.json').write_text('{"_meta": {}, "ships": {}}', encoding='utf-8')
+        (self.root / '.git').rename(self.root / 'was-git')
+        code, out = self.diff('--report')
+        self.assertEqual(code, 0, out)
+        self.assertIn('not a Git clone', out)
+        folder = self.data / 'changes' / '9.9.100.1__9.9.200.2'
+        self.assertEqual([p.name for p in folder.glob('dashboard.*')], [])
+        self.assertIn('not a Git clone', (folder / 'report.md').read_text(encoding='utf-8'))
+
     def test_address_maps_agree_with_ids(self):
         docs = {p.stem: json.loads(p.read_text(encoding='utf-8')) for p in COMPILE_REF.glob('*.json')}
         checked = 0

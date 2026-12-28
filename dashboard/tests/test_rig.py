@@ -151,7 +151,7 @@ def canon(node):
                 and isinstance(value[0], ast.Expr) and isinstance(value[0].value, ast.Constant) \
                 and isinstance(value[0].value.value, str):
             value = value[1:]
-        if value is None or value == [] or name in ("kind", "type_comment"):
+        if value is None or value == [] or name in ("kind", "type_comment") or (name == "is_lazy" and not value):
             continue
         fields.append("%s=%s" % (name, canon(value)))
     return "%s(%s)" % (kind, ", ".join(fields))

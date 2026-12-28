@@ -554,12 +554,17 @@ def _label(r):
     return '%s (%s)' % (r['name'], r.get('addr') or ('%s/%s' % (r['map'], r['key']) if r.get('map') else r['key']))
 
 
-def report(summary, tables):
-    """The report's text."""
+NO_CLONE = "The dashboard's own tables were not compared: this copy is not a Git clone, so it has no older ones."
+
+
+def report(summary, tables, note=None):
+    """The report's text; `note` is one line more under the count of tables."""
     f, t = summary['from'], summary['to']
     lines = ['# SC Guide changes: %s %s -> %s %s' % (f['channel'], f['build'], t['channel'], t['build']), '']
     changed = [d for d in tables if any(d['counts'].values())]
     lines.append('%d table(s) compared, %d with changes.' % (len(tables), len(changed)))
+    if note:
+        lines.append(note)
     for d in changed:
         c = d['counts']
         if d.get('side'):
@@ -618,7 +623,8 @@ def make(data, frm='prev', to='live', only=None, root=None, store_links=None):
             if t not in old_t or t not in new_t:
                 d['side'] = 'new' if t not in old_t else 'old'      # a table on one side only
             diffs.append(d)
-    if to == 'live' and root is not None:
+    cloned = root is None or (Path(root) / '.git').exists()          # a folder, or a worktree's file
+    if to == 'live' and root is not None and cloned:
         for stem, o, n, same in dashboard_pairs(root):
             if want is not None and stem not in want and 'dashboard/' + stem not in want:
                 continue
@@ -655,7 +661,7 @@ def make(data, frm='prev', to='live', only=None, root=None, store_links=None):
     for d in diffs:
         files['%s.json' % d['table'].replace('/', '.')] = dump(d)
     files['summary.json'] = dump(summary)
-    files['report.md'] = report(summary, diffs)
+    files['report.md'] = report(summary, diffs, None if cloned or to != 'live' else NO_CLONE)
     return folder, files, summary, diffs
 
 

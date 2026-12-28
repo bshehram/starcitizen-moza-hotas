@@ -2221,10 +2221,12 @@ class Refuse:
 
 @contextlib.contextmanager
 def no_dll():
-    """`ctypes.WinDLL` replaced by a recorder that refuses, and under it ctypes' own `_dlopen` too, so
+    """`ctypes.WinDLL` replaced by a recorder that refuses, and under it ctypes' own `_dlopen` too
+    (`_LoadLibrary` on Windows since Python 3.14), so
     that even a loader bound before the patch (the mutation `loader=ctypes.WinDLL`) loads nothing real."""
     refuse, dlopen = Refuse(), Refuse()
-    with mock.patch.object(ri.ctypes, "WinDLL", refuse), mock.patch.object(ctypes, "_dlopen", dlopen):
+    under = "_dlopen" if hasattr(ctypes, "_dlopen") else "_LoadLibrary"
+    with mock.patch.object(ri.ctypes, "WinDLL", refuse), mock.patch.object(ctypes, under, dlopen):
         yield refuse, dlopen
 
 
