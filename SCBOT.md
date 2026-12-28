@@ -196,7 +196,8 @@ at `LIVE\user\client\0\controls\mappings`.
 - **Community tools: source, not binaries.** I don't like precompiled programs from community
   projects. If someone's tool would do a job, it has to be open source and we build or run it
   from source ourselves; a project with no license doesn't count as open source. Otherwise we
-  build our own.
+  build our own. The same for what we give others (my word of 2026-12-28): no precompiled downloads, people
+  build it on their own PC.
 - **CIG's own Star Citizen SDK is primary for telemetry** (my word of 2026-12-18): it comes from
   the game's makers and is better than ours, so the dashboard and the force feedback use it alone
   (our own stream reader is gone since 2026-12-19). It is first-party, not a community tool; still
