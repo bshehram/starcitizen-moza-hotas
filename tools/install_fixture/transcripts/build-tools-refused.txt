@@ -9,6 +9,9 @@ for a password, and sends nothing anywhere. Downloads come only from
 python.org (on an older Python also pypi.org), Microsoft, the Rust project
 (rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
 Games' own SDK).
+
+Enter takes the answer in [brackets]. Q stops, and nothing more is changed.
+Where it says [Y/n], Enter means yes. Where it says [y/N], it means no.
 Looking at this PC...
 
   Windows 11, 64-bit                      ok
@@ -106,19 +109,21 @@ ok
 One thing only you can do. Do it, then run Setup again (Start menu, SC MOZA)
 and it will tell you whether it is done.
 
- [ ] In the game: save your present bindings under a name of their own first.
-     Then Options, Keybindings, Control Profiles, Load, pick MOZA, and set the
-     GamePad row to "1: N/A" (that is your controller).
+ [ ] In the game: Options, Keybindings, Control Profiles. First save your
+     present bindings under a name of their own. Then Load, pick MOZA, and set
+     the GamePad row to "1: N/A" (that is your controller).
 
 Done.
   The bridge       left out: Installing Microsoft's C++ build tools did not
                    work
-  Force feedback   left out: it needs the bridge, which was not built
+  Force feedback   left out: it needs the bridge, which was not built. To add
+                   it later: run Setup, Change
   SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
   SC Guide         built: open it from the Start menu, SC MOZA
   The bindings     MOZA.xml is in the game's folder: load it when you like
-You can delete the folder you downloaded. To check, change, update or remove:
-Start menu, SC MOZA, Setup.
+You can delete the folder you downloaded.
+To check, change, repair or remove: Start menu, SC MOZA, Setup.
+To update: download the ZIP again and double-click the new Install.cmd.
 Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
 Log:
 %USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log

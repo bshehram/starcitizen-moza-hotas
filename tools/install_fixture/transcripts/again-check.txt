@@ -1,8 +1,10 @@
-Installed: SC Dashboard, SC Guide  (Dec 28, in C:\...\starcitizen-moza-hotas)
+Installed: SC Dashboard, SC Guide, The bindings  (Dec 28, in
+C:\...\starcitizen-moza-hotas)
   1. Check that everything works
   2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
   3. Repair: set the installed parts up again
   4. Remove
+To update, download the ZIP again and double-click the new Install.cmd.
 [1] 
 
 What I found:
@@ -10,6 +12,16 @@ What I found:
   The game           Game Telemetry is off
   SC Dashboard       running: http://127.0.0.1:47826/
   SC Guide           current
+  The bindings       not loaded yet, or loaded and changed since
+
+Two things only you can do. Do them in any order, then run Setup again
+(Start menu, SC MOZA) and it will tell you what is still missing.
+
+ [ ] In the game: Options, then "Comms, FOIP, VR & Head Tracking", set
+     Game Telemetry to Yes. Leave Game Telemetry Actions off. Then quit.
+ [ ] In the game: Options, Keybindings, Control Profiles. First save your
+     present bindings under a name of their own. Then Load, pick MOZA, and set
+     the GamePad row to "1: N/A" (that is your controller).
 
 Press Enter to close.
 

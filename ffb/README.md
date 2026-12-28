@@ -127,8 +127,9 @@ what to do. The words in brackets at the end of that sentence are the ones in th
 | `ready` | `not seated`, `not pilot`, `not a spaceship` | You are not in a ship's pilot or crew seat. | Take a seat. |
 | `ready` | `game not in front` | Another window has the focus. | Click the game. |
 | `ready` | `no fresh data` | The telemetry has stopped. | Usually passes. If not, restart the game. |
-| `active` | | Effects may play now. | Raise `master`, and check that the effect is on. |
+| `active` | | Effects may play now. | Turn the overall strength up: `python ffb/scffb.py set master 100` (0 to 100; 100 is the full size). Then check that the effect itself is on: [On, off and strength](#on-off-and-strength). |
 | `off` | | You switched it off. | `python ffb/scffb.py set enabled true` |
+| `off` | the sentence says that the settings file could not be read | Its settings file cannot be read, so it stays off. | Delete `ffb/data/settings.json`: the default settings come back, switched on. |
 | `fault` | `base faults`, `sdk file changed` | It stopped itself. | `set enabled false`, wait a few seconds, `set enabled true`. For the file, first `sdk verify` and `sdk fetch`. |
 
 `status --json` prints every reading.

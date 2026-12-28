@@ -1,0 +1,96 @@
+Four parts, take any of them:
+  1. Force feedback   the ship on a MOZA AB6 stick
+  2. SC Dashboard     a second-screen page that follows what you do (any gear)
+  3. SC Guide         the game's ships, items, blueprints and jobs (any gear)
+  4. The bindings     my profile for the MOZA MHG + AB6 + MTQ, and its cards
+
+It never changes your bindings, the game's files or MOZA Cockpit, never asks
+for a password, and sends nothing anywhere. Downloads come only from
+python.org (on an older Python also pypi.org), Microsoft, the Rust project
+(rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
+Games' own SDK).
+
+Enter takes the answer in [brackets]. Q stops, and nothing more is changed.
+Where it says [Y/n], Enter means yes. Where it says [y/N], it means no.
+Looking at this PC...
+
+  Windows 11, 64-bit                      ok
+  Python 3.15.3                           ok
+  Star Citizen: LIVE in C:\...\LIVE       ok
+  MOZA AB6: seen    MOZA MTQ: seen
+  Microsoft Edge                          ok
+  Free space on C: 5 GB                   ok
+
+Which parts do you want? Type their numbers, or A for all four.
+  1. Force feedback
+  2. SC Dashboard
+  3. SC Guide
+  4. The bindings
+[1 2 3 4] 1 2
+
+The ship's readings (and all of force feedback) come through a small program,
+the telemetry bridge, that is built on this PC from its source. Nobody ships
+it ready-made. Building it needs three free tools:
+  Rust                         about 1 GB    no administrator rights
+  Protobuf (protoc)            about 10 MB   no administrator rights
+  Microsoft's C++ build tools  about 3.5 GB  Windows will ask "Do you want to
+                               allow this app to make changes?": that is
+                               Microsoft's installer. Only the two pieces Rust
+                               needs are installed, not Visual Studio.
+Together: about 5 GB of disk and 20 to 40 minutes, most of it Microsoft's
+download. The game may run during the downloads; it must be closed for the
+build itself, the last 5 minutes or so. By going on you accept each maker's
+license terms (Microsoft's:
+https://visualstudio.microsoft.com/license-terms/).
+  Y  build it
+  N  not now: force feedback cannot work without it, so I will leave force
+     feedback out. You can run this setup again any time to add it.
+[Y] 
+
+The bridge and its tools need about 8 GB free on C:, and there is 5 GB. To add
+them later: free some space, then run Setup and choose Change.
+Then I do not build the bridge, and I leave force feedback out: it cannot work
+without the bridge.
+
+Start the dashboard's service by itself each time you sign in to Windows? It
+waits quietly until the game runs, with your ordinary rights. [Y/n] 
+
+Put shortcuts for SC Dashboard on your Desktop? They are in the Start menu
+under SC MOZA either way. [Y/n] 
+
+This is what I will do:
+  - put the program in
+    %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
+    (another folder: close this window and run
+    .\Install.cmd -Home "D:\Folder")
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - set up SC Dashboard, start it at sign-in, and open its window
+About 60 MB of disk and 2 minutes.
+Start? [Y/n] 
+
+[1/7] Copying the program to its folder...
+ok
+[2/7] Making the Start menu folder, SC MOZA...
+ok
+[3/7] Telling the parts where the game is...
+ok
+[4/7] Setting SC Dashboard to start at sign-in...
+ok
+[5/7] Starting SC Dashboard...
+ok
+[6/7] Opening SC Dashboard's window and making its shortcuts...
+ok
+[7/7] Checking everything...
+ok
+
+Done.
+  SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
+You can delete the folder you downloaded.
+To check, change, repair or remove: Start menu, SC MOZA, Setup.
+To update: download the ZIP again and double-click the new Install.cmd.
+Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
+Log:
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
+Press Enter to close.
+
+(exit code 0; steps: H1 Z1 H2 D2 D3 D4 Z2)

@@ -39,6 +39,9 @@ for a password, and sends nothing anywhere. Downloads come only from
 python.org (on an older Python also pypi.org), Microsoft, the Rust project
 (rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
 Games' own SDK).
+
+Enter takes the answer in [brackets]. Q stops, and nothing more is changed.
+Where it says [Y/n], Enter means yes. Where it says [y/N], it means no.
 Looking at this PC...""",
 
     "W2.windows": "{name}, {bits}-bit\tok",
@@ -105,7 +108,7 @@ I found Star Citizen in more than one place:
 Which one do you play? The parts follow that one.
 [1]""",
     "Q2.none": "I could not find Star Citizen. Type the path of its LIVE folder (it holds Data.p4k and Game.log), "
-               "or press Enter to leave out the parts that need it.",
+               "or press Enter to stop: every part needs the game.",
     "Q2.wrong": "That folder has no Data.p4k or Game.log. Start the game once from the RSI Launcher, or try "
                 "another folder.",
 
@@ -209,24 +212,25 @@ bindings still work. Build the bridge anyway? [y/N]""",
     "W5.head_one": "One thing only you can do. Do it, then run Setup again (Start menu, SC MOZA) and it will tell "
                    "you whether it is done.",
     "W5.telemetry": """\
- [{mark}] In the game: Options, then Comms, FOIP, VR & Head Tracking, set
+ [{mark}] In the game: Options, then "Comms, FOIP, VR & Head Tracking", set
      Game Telemetry to Yes. Leave Game Telemetry Actions off. Then quit.""",
     "W5.cockpit": """\
  [{mark}] In MOZA Cockpit: on the AB6, force feedback mode Integrated, force
      feedback on, Spring above zero. Leave Cockpit running when you fly.""",
     "W5.bindings": """\
- [{mark}] In the game: save your present bindings under a name of their own first.
-     Then Options, Keybindings, Control Profiles, Load, pick MOZA, and set the
-     GamePad row to "1: N/A" (that is your controller).""",
+ [{mark}] In the game: Options, Keybindings, Control Profiles. First save your
+     present bindings under a name of their own. Then Load, pick MOZA, and set
+     the GamePad row to "1: N/A" (that is your controller).""",
     "W5.joystick": """\
- [{mark}] SC Dashboard's launch check expects my two MOZA devices. I turned it off
-     for you. To have it check your own stick: see the dashboard's guide,
-     "The joystick check".""",
+Good to know: SC Dashboard can check, each time the game starts, that your
+sticks are there. It expects my two MOZA devices, so I turned that off for
+you. To have it check your own stick, see "The joystick check" in the
+dashboard's guide, dashboard\\README.md.""",
     "W5.joystick_yours": """\
- [{mark}] SC Dashboard's launch check expects my two MOZA devices. You have
-     settings of your own there, so I left them alone. To turn the check off,
-     or to have it check your own stick: see the dashboard's guide,
-     "The joystick check".""",
+Good to know: SC Dashboard checks, each time the game starts, that my two MOZA
+devices are there. You have settings of your own for it, so I left them alone.
+To turn the check off, or to have it check your own stick, see "The joystick
+check" in the dashboard's guide, dashboard\\README.md.""",
 
     "W6.head": "Done.",
     "W6.ffb": "  Force feedback   set up; waiting for: {what}",
@@ -240,10 +244,12 @@ bindings still work. Build the bridge anyway? [y/N]""",
     "W6.left_out": "  {part}   left out: {why}",
     "W6.window_later": "The windows were not opened, because the game is running. When it is closed, run Setup, "
                        "Repair: it makes their taskbar buttons right.",
+    "W6.delete": "You can delete the folder you downloaded.",
     "W6.tail": """\
-You can delete the folder you downloaded. To check, change, update or remove:
-Start menu, SC MOZA, Setup.""",
-    "W6.paths": "Guides: {home}\\README.md     Log: {log}",
+To check, change, repair or remove: Start menu, SC MOZA, Setup.
+To update: download the ZIP again and double-click the new Install.cmd.""",
+    "W6.guides": "Guides: {home}\\README.md",
+    "W6.log": "Log: {log}",
     "W6.close": "Press Enter to close.",
 
     # -- running it again ----------------------------------------------------------------------
@@ -252,8 +258,9 @@ Installed: {parts}  ({date}, in {home})
   1. Check that everything works
   2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
   3. Repair: set the installed parts up again
-  4. Remove
+  4. Remove{update}
 [1]""",
+    "R1.update": "To update, download the ZIP again and double-click the new Install.cmd.",
     "again.unfinished": "Setup was not finished on {date}. Go on from there? [Y/n]",
     "again.newer": "This copy is newer ({new}) than the installed one ({old}). Update? [Y/n]",
     "again.kept_yours": "You changed {name}: I kept yours; the new one is {name}.new",
@@ -264,7 +271,7 @@ Installed: {parts}  ({date}, in {home})
     "remove.data": "Your settings, recordings and the Guide's data ({size}) are in {home}. Keep them? [K/d]",
 
     "check.bridge": "built",
-    "check.bridge.no": "not built: run Setup, Change, Build the bridge",
+    "check.bridge.no": "not built: run Setup, choose Change, and answer Y to the bridge",
     "check.telemetry": "Game Telemetry is on",
     "check.cockpit.later": "checked when the game is closed",
     "check.guide.old": "the game was patched since: run Setup, Repair",
@@ -280,7 +287,7 @@ Installed: {parts}  ({date}, in {home})
     "S2": "You opened this inside the ZIP. Right-click the ZIP, choose Extract All, then double-click Install.cmd "
           "in the new folder.",
     "W0": "Windows' installer tool (winget) is missing on this PC. Either open the Microsoft Store, update "
-          "'App Installer', and run this again; or install {program} yourself from {address} and run this again.",
+          "'App Installer', and press R; or install {program} yourself from {address} and press R.",
     "W0.python": "python.org/downloads",
     "W0.rust": "rustup.rs",
     "W0.protoc": "github.com/protocolbuffers/protobuf/releases",
@@ -308,7 +315,8 @@ Installed: {parts}  ({date}, in {home})
     # -- by hand -------------------------------------------------------------------------------
     "old_python": "This needs Python 3.12 or newer, and this is Python {version}. Double-click Install.cmd: it finds "
                   "or installs the right one.",
-    "not_built": "not built yet",
+    "not_built": "A file of this program is missing. Download the ZIP again, extract it, and double-click Install.cmd in "
+                 "the new folder.",
     # stage 4: the program's folder, the update, the profile's folder, and what Remove leaves
     "home.same": "The program's folder cannot be the folder you downloaded, or a folder inside it. Extract the ZIP "
                  "again somewhere else and double-click Install.cmd there, or choose another folder with -Home.",
@@ -356,6 +364,7 @@ Installed: {parts}  ({date}, in {home})
     "remove.rest": "  - the shortcuts, the setting SCDASH_LIVE and the MOZA.xml that Setup made, each only if it is "
                    "still as Setup left it",
     "remove.stays": "This stays:",
+    "remove.stays_tool": "  - {tools}: other programs may use it. To remove it: Windows Settings, Apps, Installed apps",
     "remove.stays_tools": "  - {tools}: other programs may use them. To remove them: Windows Settings, Apps, Installed "
                           "apps",
     "remove.stays_game": "  - everything in the game, the bindings it has loaded too (to go back, load the profile "
@@ -368,17 +377,23 @@ Installed: {parts}  ({date}, in {home})
     "check.row": "  {label}   {says}",
     "W6.part": "  {part}   {says}",
     "W6.tail_in_place": "To check, change or remove: Start menu, SC MOZA, Setup.",
-    "W6.guides": "Guides: {home}\\README.md",
-    "out.bridge": "it needs the bridge, which was not built",
+    "out.bridge": "it needs the bridge, which was not built. To add it later: run Setup, Change",
     "out.failed": "{step} did not work",
     "out.game": "the game was running. Close it and run Setup, Repair",
-    "out.foreign": "another MOZA.xml is in the game's folder",
+    "out.foreign": "another MOZA.xml is in the game's folder. To use mine: move that one away, then run Setup, Repair",
     "out.mappings": "MOZA.xml could not be copied to the game's folder",
     "out.other": "one step was skipped (see above)",
     "mappings.none": "The game has not made its folder for profiles yet, so MOZA.xml has no place to go. Start the "
                      "game once, then run Setup, Repair.",
     "S11.setup": "I cannot write to {folder}, where Setup keeps its record. Nothing more was changed.",
     "answers.bad": "I could not use the answers file {file}: {why}. Nothing was changed.",
+    # the join of the stages (T1204)
+    "Q3.out_ffb": "Then I do not build the bridge, and I leave force feedback out: it cannot work without the bridge.",
+    "Q3.out_dashboard": "Then I do not build the bridge now. The dashboard works without ship readings.",
+    "S4.tools": "The bridge and its tools need about {need} GB free on {drive}, and there is {free} GB. To add them later: "
+                "free some space, then run Setup and choose Change.",
+    "ask.quit_half": "Nothing more was changed. To go on from here, double-click Install.cmd again.",
+    "W6.bindings.held": "  The bindings     the game has loaded them",
     "dry.start": "This is a dry run: I look for real, and say what I would do instead of doing it.",
     "dry.end": "This was a dry run. Nothing was changed.",
     # stage 5AB: what S12's {line} says when the program itself gave no usable last line
@@ -412,7 +427,9 @@ Installed: {parts}  ({date}, in {home})
     "label.dashboard_bridge": "Dashboard bridge",
     "label.guide": "SC Guide",
     "label.bindings": "The bindings",
-    "check.bridge.fault": "not as it should be: run Setup, Change, Build the bridge",
+    "check.bridge.fault": "not as it should be: run Setup, choose Change, and answer Y to the bridge",
+    "check.bridge.declined": "not built, as you chose: the dashboard works without ship readings. To add it: run Setup, "
+                             "choose Change, and answer Y to the bridge",
     "check.telemetry.unknown": "Game Telemetry: not known, the bridge has to be built to read it",
     "check.telemetry.unread": "Game Telemetry: not known, the game's settings could not be read",
     "check.cockpit": "set as force feedback needs it",
@@ -431,17 +448,18 @@ Installed: {parts}  ({date}, in {home})
     "check.guide.newer": "made by an older version of this program: run Setup, Repair",
     "check.guide.no": "not built, or not whole: run Setup, Repair",
     "check.profile.missing": "MOZA.xml is not in the game's folder: run Setup, Repair",
-    "check.profile.changed": "not loaded, and the MOZA.xml in the game's folder is not the one of this copy",
+    "check.profile.changed": "the MOZA.xml in the game's folder is another one, or was changed since. To use mine: "
+                             "move it away, then run Setup, Repair",
     # the force feedback guide's table "When you feel nothing", a row each: what it means, then what to do
     "ffb.none": "It is not started. Run Setup, Repair: that starts it.",
     "ffb.none.by_hand": "It is not started. Start it from the Start menu: SC MOZA, Start force feedback.",
     "ffb.idle": "The game is not running. Start the game.",
     "ffb.stream.other": "No telemetry from the game: {why}. Its guide says more: ffb/README.md.",
-    "ffb.no_bridge": "The bridge is not built, failed its check, or keeps exiting. Run Setup, Change, Build the "
-                     "bridge.",
+    "ffb.no_bridge": "The bridge is not built, failed its check, or keeps exiting. Run Setup, choose Change, and "
+                     "answer Y to the bridge.",
     "ffb.no_game_folder": "The game's folder was not found. Run Setup, Repair: that tells it where the game is.",
-    "ffb.off_in_game": "Game Telemetry is off. In the game: Options, then Comms, FOIP, VR & Head Tracking, set Game "
-                       "Telemetry to Yes.",
+    "ffb.off_in_game": "Game Telemetry is off. In the game: Options, then \"Comms, FOIP, VR & Head Tracking\", set "
+                       "Game Telemetry to Yes.",
     "ffb.refused": "The game refused the passphrase, or none was found. Check that Game Telemetry is on, then "
                    "restart the game. If it stays, set it to No and back to Yes.",
     "ffb.stream": "Nothing is sent yet, which is normal in the menus. Wait until you are in the game world.",
@@ -456,8 +474,12 @@ Installed: {parts}  ({date}, in {home})
     "ffb.seat": "You are not in a ship's pilot or crew seat. Take a seat.",
     "ffb.front": "Another window has the focus. Click the game.",
     "ffb.no_data": "The telemetry has stopped. Usually passes. If not, restart the game.",
-    "ffb.active": "Effects may play now. If you feel nothing, raise master, and check that the effect is on.",
+    "ffb.active": "Effects may play now. If you feel nothing, turn the overall strength up. In the program's folder run: "
+                  "python ffb/scffb.py set master 100 (0 to 100; 100 is the full size). Then check that the effect "
+                  "itself is on: ffb/README.md, \"On, off and strength\".",
     "ffb.off": "You switched it off. In the program's folder run: python ffb/scffb.py set enabled true",
+    "ffb.off_unread": "Its settings file cannot be read, so it stays off. In the program's folder delete "
+                      "ffb/data/settings.json: the default settings come back, switched on.",
     "ffb.fault": "It stopped itself. In the program's folder run: python ffb/scffb.py set enabled false, wait a few "
                  "seconds, then the same with true.",
     "ffb.fault_file": "It stopped itself. In the program's folder run: python ffb/scffb.py sdk fetch, then set enabled "
@@ -488,9 +510,11 @@ NOT_IN_PLAN = frozenset((
     "W3.desktop_off", "W3.time", "step.U1", "step.R", "step.R.desktop", "step.R.all", "fail.step", "fail.all",
     "again.one_home", "change.none", "remove.goes", "remove.services", "remove.program",
     "remove.rest", "remove.stays", "remove.stays_tools", "remove.stays_game", "remove.stays_cockpit",
-    "remove.stays_clone", "remove.data_unsized", "remove.done", "check.head", "check.row", "W6.part",
-    "W6.tail_in_place", "W6.guides", "out.bridge", "out.failed", "out.game", "out.foreign", "out.mappings",
+    "remove.stays_clone", "remove.stays_tool", "remove.data_unsized", "remove.done", "check.head", "check.row", "W6.part",
+    "W6.tail_in_place", "out.bridge", "out.failed", "out.game", "out.foreign", "out.mappings",
     "out.other", "mappings.none", "S11.setup", "answers.bad", "dry.start", "dry.end",
+    # the join of the stages
+    "Q3.out_ffb", "Q3.out_dashboard", "S4.tools", "ask.quit_half", "W6.bindings.held",
     # stage 5AB
     "why.ended", "why.absent", "why.busy", "why.policy", "why.no_start", "why.timeout", "why.cargo", "why.protoc",
     "why.linker",
@@ -506,6 +530,7 @@ NOT_IN_PLAN = frozenset((
     "check.profile.missing", "check.profile.changed", "ffb.none", "ffb.none.by_hand", "ffb.idle", "ffb.stream.other",
     "ffb.no_bridge", "ffb.no_game_folder", "ffb.off_in_game", "ffb.refused", "ffb.stream", "ffb.rig", "ffb.cockpit",
     "ffb.base", "ffb.base_mode", "ffb.sdk_file", "ffb.seat", "ffb.front", "ffb.no_data", "ffb.active", "ffb.off",
+    "ffb.off_unread", "check.bridge.declined",
     "ffb.fault", "ffb.fault_file", "ffb.unknown",
 ))
 

@@ -1,30 +1,36 @@
 This copy is newer (Dec 28) than the installed one (Dec 20). Update? [Y/n] 
 
-[1/4] Updating the program...
+[1/6] Updating the program...
 ok
 You changed MOZA.xml: I kept yours; the new one is MOZA.xml.new
-[2/4] Starting SC Dashboard...
+[2/6] Starting SC Dashboard...
 ok
-[3/4] Copying MOZA.xml to the game's profiles...
+[3/6] Copying MOZA.xml to the game's profiles...
 ok
-[4/4] Checking everything...
+[4/6] Reading your game for SC Guide (about 3 minutes)...
+ok
+[5/6] Building SC Guide...
+ok
+[6/6] Checking everything...
 ok
 
 One thing only you can do. Do it, then run Setup again (Start menu, SC MOZA)
 and it will tell you whether it is done.
 
- [ ] In the game: save your present bindings under a name of their own first.
-     Then Options, Keybindings, Control Profiles, Load, pick MOZA, and set the
-     GamePad row to "1: N/A" (that is your controller).
+ [ ] In the game: Options, Keybindings, Control Profiles. First save your
+     present bindings under a name of their own. Then Load, pick MOZA, and set
+     the GamePad row to "1: N/A" (that is your controller).
 
 Done.
   SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
+  SC Guide         built: open it from the Start menu, SC MOZA
   The bindings     MOZA.xml is in the game's folder: load it when you like
-You can delete the folder you downloaded. To check, change, update or remove:
-Start menu, SC MOZA, Setup.
+You can delete the folder you downloaded.
+To check, change, repair or remove: Start menu, SC MOZA, Setup.
+To update: download the ZIP again and double-click the new Install.cmd.
 Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
 Log:
 %USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
 Press Enter to close. 
 
-(exit code 0; steps: U1 D3 M1 Z2)
+(exit code 0; steps: U1 D3 M1 G1 G2 Z2)

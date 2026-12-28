@@ -54,7 +54,7 @@ def check(world, args, source=SOURCE):
 
 
 def modules():
-    """The steps, or None while one of their modules is not built yet."""
+    """The steps, or None when one of their files is not there: a download that is not whole."""
     found = []
     for name in ("home", "prereqs", "parts"):
         try:

@@ -172,13 +172,14 @@ def run(world, log, steps, source, **ways):
     except Stop as stop:
         code = stop.args[0]
     except (Quit, KeyboardInterrupt):
-        flow.say("ask.quit")
+        flow.say_stopped()
         code = QUIT
     except OSError as error:                           # the record: every other write is a step's, and caught there
         log.add("the record could not be written: %s" % error)
         flow.say("S11.setup", folder=world.shown(flow.folder))
         code = FAILED
     flow.dry_end()
+    flow.hold(code)
     log.add("ended with exit code %d" % code)
     return code
 
@@ -195,7 +196,7 @@ class Flow:
         self.folder = steps.setup_folder(world)
         self.copy_from = source                        # where H1 and U1 take the program from
         self.record = None
-        self.saved = self.dry_said = False
+        self.saved = self.dry_said = self.at_work = False
 
     # -- saying and asking
 
@@ -210,6 +211,19 @@ class Flow:
             self.dry_said = True
             self.gap()
             self.say("dry.end")
+
+    def say_stopped(self):
+        """The person stopped the run. In the middle of the work it can go on later, and the log says how far it was."""
+        half = self.at_work and not self.dry
+        self.say("ask.quit_half" if half else "ask.quit")
+        if half and self.log.path:
+            self.say("W6.log", log=self.world.shown(self.log.path))
+
+    def hold(self, code):
+        """`Install.cmd` keeps the window open when a run did not end well, but not once *Remove* has deleted it."""
+        if code != DONE and self.at_work and self.answers is None and "R.all" in self.record["steps"] \
+                and not self.world.is_file(join(self.source, "Install.cmd")):
+            self.world.ask(screens.TEXTS["W6.close"] + " ")
 
     def ask(self, key, text, default, read, choices):
         """The answer to a question. `default` is (the value, how it would be typed); `read` turns what was typed
@@ -430,12 +444,15 @@ class Flow:
             build = self.yes("bridge", screens.bridge_question(missing, disk, minutes, FFB in parts), FFB in parts)
         else:
             build = self.yes("bridge", screens.TEXTS["S9"], False)
+        told = found["smart_app_control"]["ok"]        # Q3's own N says what is left out; S9 does not
         if build and {"rust", "cpp"} & set(missing):
             room = checks.disk(self.world, self.record["home"], bridge=True)
             if not room["ok"]:
                 self.gap()
-                self.world.say(self.sentence(room["sentence"], room))
-                build = False
+                self.say("S4.tools", **{name: room["fields"][name] for name in ("need", "drive", "free")})
+                build = told = False
+        if not build and not told:
+            self.say("Q3.out_ffb" if FFB in parts else "Q3.out_dashboard")
         picked.update(bridge="build" if build else "declined", missing=missing)
         if not build and FFB in parts:
             parts.remove(FFB)
@@ -541,6 +558,7 @@ class Flow:
 
     def work(self):
         """Do what is left of the plan of work."""
+        self.at_work = True
         if not self.resumed:                           # else the lines go on under the first copy's
             self.gap()
         record, results = self.record, []
@@ -585,6 +603,8 @@ class Flow:
                                          record["keep_data"] if what == "all" else True)
             if step == "U1":
                 return self.steps.update(self.world, record, options)
+            if step == "Z2" and self.dry:              # nothing was done, and the look opens the flight base
+                return checks.result(step, True, None, "dry run", results=[])
             if step == "Z2":
                 return checks.result(step, True, results=self.steps.checks(self.world, record, options))
             return self.steps.run(step, self.world, record, options)
@@ -702,7 +722,6 @@ class Flow:
 
     def finish(self, results):
         record = self.record
-        results = [] if self.dry else results          # nothing was done, so there is nothing to find fault with
         record.update(finished=True, date=self.world.now().isoformat(timespec="seconds"))
         self.save()
         told = ("telemetry", "cockpit", "ffb", "dashboard", "guide", "bindings")
@@ -719,12 +738,12 @@ class Flow:
             code = self.end_of(part, {one["id"]: one for one in results}, code)
         if record["window_later"]:
             self.say("W6.window_later")
+        if {"H1", "U1"} & set(record["steps"]):
+            self.say("W6.delete")
         self.say("W6.tail" if record["mode"] == "copy" else "W6.tail_in_place")
-        home = self.world.shown(record["home"])
+        self.say("W6.guides", home=self.world.shown(record["home"]))
         if self.log.path:
-            self.say("W6.paths", home=home, log=self.world.shown(self.log.path))
-        else:
-            self.say("W6.guides", home=home)
+            self.say("W6.log", log=self.world.shown(self.log.path))
         return self.close(code)
 
     def end_of(self, part, found, code):
@@ -741,7 +760,7 @@ class Flow:
             else:
                 self.say("W6.ffb.ready")
         elif part == BINDINGS:
-            self.say("W6.bindings")
+            self.say("W6.bindings.held" if one and one["ok"] else "W6.bindings")
         elif one and not one["ok"]:
             self.say("W6.part", part=name, says=one["fields"].get("says") or one["detail"])
             return FAILED
@@ -753,35 +772,42 @@ class Flow:
             self.say("W6.guide")
         return code
 
-    def by_hand(self, results):
-        """W5: what only the person can do, each with what the check says of it. The count is of what is open."""
+    def by_hand(self, results, checking=False):
+        """W5: what only the person can do, each with what the check says of it. The count is of what is open. After
+        *Check* only what is known to be open: its rows say the rest."""
         record, found = self.record, {one["id"]: one for one in results}
         chosen = {part for part in PARTS if record["parts"].get(part)}
         wanted = [("telemetry", FFB in chosen or (DASHBOARD in chosen and record["bridge"] == "built")),
-                  ("cockpit", FFB in chosen), ("bindings", BINDINGS in chosen)]
-        items, open_ones = [], 0
+                  ("cockpit", FFB in chosen), ("bindings", BINDINGS in chosen and self.ours_to_load(found.get(BINDINGS)))]
+        items = []
         for need, matters in wanted:
             if matters:
                 one = found.get(need)
                 known = one is None or one["fields"].get("known", True)
                 items.append(("W5." + need, "x" if one and one["ok"] else " " if known else "?"))
-                open_ones += items[-1][1] != "x"
-        if not open_ones:
-            items = []
-        note = {"off": "W5.joystick", "yours": "W5.joystick_yours"}.get(record["joystick"])
-        if DASHBOARD in chosen and note:
-            items.append((note, " "))
-        if not items:
-            return
-        self.gap()
-        if open_ones == 1:
-            self.say("W5.head_one")
-        elif open_ones:
-            self.say("W5.head", count=screens.TEXTS["W5." + {2: "two", 3: "three"}[open_ones]])
+        if checking:
+            items = [item for item in items if item[1] == " "]
+        open_ones = sum(mark != "x" for _, mark in items)
         if open_ones:
             self.gap()
-        for text_id, mark in items:
-            self.say(text_id, mark=mark)
+            if open_ones == 1:
+                self.say("W5.head_one")
+            else:
+                self.say("W5.head", count=screens.TEXTS["W5." + {2: "two", 3: "three"}[open_ones]])
+            self.gap()
+            for text_id, mark in items:
+                self.say(text_id, mark=mark)
+        note = {"off": "W5.joystick", "yours": "W5.joystick_yours"}.get(record["joystick"])
+        if DASHBOARD in chosen and note and not checking:
+            self.gap()
+            self.say(note)
+
+    def ours_to_load(self, one):
+        """Whether the MOZA.xml in the game's folder is this program's: beside another one, "Load, pick MOZA" would load
+        that. `one`: the final check's row, None when nothing was checked."""
+        if one is None:
+            return BINDINGS not in self.record["left_out"]
+        return one["ok"] or one["fields"].get("copy", "same") == "same"
 
     def show_rows(self, results):
         width = max(16, *(len(one["fields"].get("label", "")) for one in results))
@@ -829,6 +855,8 @@ class Flow:
             ids.append("D3")
         if record["parts"].get(BINDINGS) and not self.in_the_game():
             ids.append("M1")
+        if record["parts"].get(GUIDE):                 # each looks first: a newer program may read the game another way
+            ids += ["G1", "G2"]
         return self.begin(ids + ["Z2"], left_out={})
 
     def after_update(self, step, fields):
@@ -841,7 +869,8 @@ class Flow:
         """R1 and its four ways."""
         record = self.record
         parts = ", ".join(label(part) for part in PARTS if record["parts"].get(part))
-        text = screens.render("R1", parts=parts, date=self.day(record["date"]),
+        update = "\n" + screens.TEXTS["R1.update"] if record["mode"] == "copy" else ""
+        text = screens.render("R1", parts=parts, date=self.day(record["date"]), update=update,
                               home=self.world.shown(screens.short_path(record["home"], 32)))
         way = self.ask("again", text, ("check", "1"), read_way, "1, 2, 3, 4, Q")
         return getattr(self, way)()
@@ -855,7 +884,7 @@ class Flow:
         results, record = result["fields"]["results"], self.record
         self.say("check.head")
         self.show_rows(results)
-        self.by_hand(results)
+        self.by_hand(results, checking=True)
         self.gap()
         told = [one for one in results if one["id"] in (DASHBOARD, GUIDE) or (one["id"] == "bridge" and
                                                                              record["bridge"] == "built")]
@@ -920,7 +949,7 @@ class Flow:
         if clone:
             self.say("remove.stays_clone")
         if tools:
-            self.say("remove.stays_tools", tools=listed(tools))
+            self.say("remove.stays_tools" if len(tools) > 1 else "remove.stays_tool", tools=listed(tools))
         self.say("remove.stays_game")
         self.say("remove.stays_cockpit")
         if not self.yes("remove", screens.TEXTS["remove.ask"], False):

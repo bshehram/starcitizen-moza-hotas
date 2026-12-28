@@ -9,6 +9,9 @@ for a password, and sends nothing anywhere. Downloads come only from
 python.org (on an older Python also pypi.org), Microsoft, the Rust project
 (rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
 Games' own SDK).
+
+Enter takes the answer in [brackets]. Q stops, and nothing more is changed.
+Where it says [Y/n], Enter means yes. Where it says [y/N], it means no.
 Looking at this PC...
 
   Windows 11, 64-bit                      ok

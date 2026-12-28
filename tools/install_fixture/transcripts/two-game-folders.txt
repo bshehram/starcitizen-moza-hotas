@@ -1,0 +1,75 @@
+Four parts, take any of them:
+  1. Force feedback   the ship on a MOZA AB6 stick
+  2. SC Dashboard     a second-screen page that follows what you do (any gear)
+  3. SC Guide         the game's ships, items, blueprints and jobs (any gear)
+  4. The bindings     my profile for the MOZA MHG + AB6 + MTQ, and its cards
+
+It never changes your bindings, the game's files or MOZA Cockpit, never asks
+for a password, and sends nothing anywhere. Downloads come only from
+python.org (on an older Python also pypi.org), Microsoft, the Rust project
+(rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
+Games' own SDK).
+
+Enter takes the answer in [brackets]. Q stops, and nothing more is changed.
+Where it says [Y/n], Enter means yes. Where it says [y/N], it means no.
+Looking at this PC...
+
+  Windows 11, 64-bit                      ok
+  Python 3.15.3                           ok
+  Star Citizen: LIVE in C:\...\LIVE       ok
+  MOZA AB6: seen    MOZA MTQ: seen
+  Microsoft Edge                          ok
+  Free space on C: 140 GB                 ok
+
+Which parts do you want? Type their numbers, or A for all four.
+  1. Force feedback
+  2. SC Dashboard
+  3. SC Guide
+  4. The bindings
+[1 2 3 4] 3
+
+I found Star Citizen in more than one place:
+  1. LIVE   C:\Program Files\Roberts Space Industries\StarCitizen\LIVE
+  2. PTU    D:\RSI\StarCitizen\PTU
+Which one do you play? The parts follow that one.
+[1] 2
+
+Put shortcuts for SC Guide on your Desktop? They are in the Start menu under
+SC MOZA either way. [Y/n] 
+
+This is what I will do:
+  - put the program in
+    %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
+    (another folder: close this window and run
+    .\Install.cmd -Home "D:\Folder")
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - build SC Guide from your game (about 3 minutes, game closed)
+About 200 MB of disk and 4 minutes.
+Start? [Y/n] 
+
+[1/7] Copying the program to its folder...
+ok
+[2/7] Making the Start menu folder, SC MOZA...
+ok
+[3/7] Telling the parts where the game is...
+ok
+[4/7] Reading your game for SC Guide (about 3 minutes)...
+ok
+[5/7] Building SC Guide...
+ok
+[6/7] Opening SC Guide's window and making its shortcuts...
+ok
+[7/7] Checking everything...
+ok
+
+Done.
+  SC Guide         built: open it from the Start menu, SC MOZA
+You can delete the folder you downloaded.
+To check, change, repair or remove: Start menu, SC MOZA, Setup.
+To update: download the ZIP again and double-click the new Install.cmd.
+Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
+Log:
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
+Press Enter to close. 
+
+(exit code 0; steps: H1 Z1 H2 G1 G2 G3 Z2)

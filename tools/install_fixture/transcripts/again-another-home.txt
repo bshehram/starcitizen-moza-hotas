@@ -1,0 +1,13 @@
+The parts are in %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
+already. To move them: Remove first, then run Install.cmd from the downloaded
+folder again.
+Installed: SC Dashboard, SC Guide  (Dec 28, in C:\...\starcitizen-moza-hotas)
+  1. Check that everything works
+  2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
+  3. Repair: set the installed parts up again
+  4. Remove
+To update, download the ZIP again and double-click the new Install.cmd.
+[1] q
+Nothing more was changed.
+
+(exit code 3; steps: none)

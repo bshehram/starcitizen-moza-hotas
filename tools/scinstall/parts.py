@@ -579,7 +579,11 @@ def checks(world, record, options):
     rows = [need_row(world, found[need]) for need in AFTERWARDS
             if chosen & set(needs.NEEDED_BY[need]) and (need != "smart_app_control" or not found[need]["ok"])]
     if chosen & {FFB, DASHBOARD}:
-        rows += [bridge_row(found["bridge"]), telemetry_row(work, found["bridge"]["ok"])]
+        # The dashboard works without the bridge: one the person did not want is no fault, nor is what it would read.
+        declined = FFB not in chosen and record.get("bridge") in ("declined", "not-asked")
+        rows.append(bridge_row(found["bridge"], declined))
+        if found["bridge"]["ok"] or not declined:
+            rows.append(telemetry_row(work, found["bridge"]["ok"]))
     if FFB in chosen:
         rows += [cockpit_row(work, found), ffb_row(work)]
         waits = [one["id"] for one in rows if one["id"] in ("telemetry", "cockpit") and not one["ok"]
@@ -608,8 +612,9 @@ def need_row(world, one):
     return {**one, "fields": {**fields, "label": label, "says": says, "part": "all"}}
 
 
-def bridge_row(one):
-    text_id = "check.bridge" if one["ok"] else "check.bridge.fault" if one["fields"]["fault"] else "check.bridge.no"
+def bridge_row(one, declined=False):
+    text_id = "check.bridge" + ("" if one["ok"] else ".fault" if one["fields"]["fault"] else
+                                ".declined" if declined else ".no")
     return row("bridge", "bridge", one["ok"], words(text_id), one["detail"])
 
 
@@ -669,6 +674,8 @@ def ffb_row(work):
     answer = (text["state"], text.get("why", ""), third if text.get("why") == "stream" else "")
     said = ", ".join(word for word in answer if word)
     text_id, right, waiting = FFB_ANSWERS.get(answer, ("ffb.unknown", False, None))
+    if text_id == "ffb.off" and state.get("settings") == "invalid":        # nobody switched it off
+        text_id = "ffb.off_unread"
     if text_id == "ffb.unknown" and answer[:2] == ("waiting", "stream"):
         return row("ffb", FFB, False, words("ffb.stream.other", why=third), said, waiting=None)
     fields = {"words": said} if text_id == "ffb.unknown" else {}

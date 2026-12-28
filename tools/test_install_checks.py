@@ -638,9 +638,24 @@ class Entry(unittest.TestCase):
     def test_check_with_things_missing_is_still_done(self):
         self.assertEqual(0, self.main("--check", world=FakeWorld(stock_pc(processes=["starcitizen.exe"])))[0])
 
-    def test_the_rest_is_not_built_yet(self):
-        for args in ((), ("--dry-run",), ("--home", "D:\\SC"), ("--continue",), ("--answers", "a.json")):
-            self.assertEqual((2, ["not built yet"]), self.main(*args))
+    def test_a_download_that_is_not_whole(self):
+        """A module of the steps is missing: one sentence and nothing done. One missing inside a module is a fault."""
+        there = self.install.importlib.import_module
+        for name in ("home", "prereqs", "parts"):
+            for gone, args in (("scinstall." + name, ()), ("scinstall." + name, ("--dry-run", "--home", "D:\\SC"))):
+                def load(wanted, gone=gone):
+                    if wanted == gone:
+                        raise ModuleNotFoundError("No module named '%s'" % gone, name=gone)
+                    return there(wanted)
+
+                with self.subTest(gone=gone, args=args), mock.patch.object(self.install.importlib, "import_module", load):
+                    world = FakeWorld(stock_pc())
+                    code, printed = self.main(*args, world=world)
+                    self.assertEqual((2, []), (code, world.changed))
+                    self.assertTrue(printed[0].startswith("A file of this program is missing."), printed)
+        inside = ModuleNotFoundError("No module named 'json5'", name="json5")
+        with mock.patch.object(self.install.importlib, "import_module", side_effect=inside):
+            self.assertRaises(ModuleNotFoundError, self.install.modules)
 
     def test_what_it_does_not_know(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as end:

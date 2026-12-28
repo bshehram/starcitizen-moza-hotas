@@ -17,7 +17,8 @@ even go on with a newer copy.
 
 **What a person changed stays.** The new file is put beside it as `<name>.new`, which is recorded like any other;
 the manifest then holds the new file's hash under the name itself too, so that a person who takes the new one is
-back in step.
+back in step. A file that is the same in the new version as in the one installed before gets no `.new`: there is
+nothing new to show, and a person who deleted the `.new` of an earlier update does not get it again.
 
 **In place** (a Git clone, R19): no copy, no manifest, no update, and *Remove* deletes no file of the clone.
 
@@ -447,6 +448,7 @@ def bring_over(world, step, home, files, stamp, manifest):
     """Make the home hold `files` {name: bytes}, the version `stamp`, by the cases of section 8.3. `kept` in the
     result: the files a person changed, whose new form lies beside them. Raises OSError."""
     known = ours(manifest)
+    before = {name.lower(): one for name, one in (manifest or {"files": {}})["files"].items()}
     recorded, writing, kept, linked = {}, {}, [], []
     for name, data in files.items():
         new, now = sha(data), seen(world, home, name)
@@ -458,8 +460,12 @@ def bring_over(world, step, home, files, stamp, manifest):
             if now != new:
                 writing[name] = data
         elif now != new:
-            kept.append(name)
             beside = seen(world, home, name + NEW)
+            if before.get(name.lower()) == new:        # nothing new since: one that lies there already stays Setup's
+                if beside and (beside == new or beside in ours_beside(known, name)):
+                    recorded[name + NEW] = beside
+                continue
+            kept.append(name)
             if beside in ("", new) or beside in ours_beside(known, name):
                 recorded[name + NEW] = new
                 if beside != new:

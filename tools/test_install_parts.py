@@ -850,6 +850,7 @@ FFB_ROWS = {                              # (state, why, the stream's why): is t
     ("ready", "not seated", ""): (True, None), ("ready", "not pilot", ""): (True, None),
     ("ready", "not a spaceship", ""): (True, None), ("ready", "game not in front", ""): (True, None),
     ("ready", "no fresh data", ""): (True, None), ("active", "", ""): (True, None), ("off", "settings", ""): (False, None),
+    ("off", "settings", "invalid"): (False, None),      # the third word here: the settings file cannot be read
     ("fault", "base faults", ""): (False, None), ("fault", "sdk file changed", ""): (False, None),
 }
 
@@ -866,7 +867,7 @@ def ffb_table():
         if first:
             state = first.strip("`")
             for why in words or [""]:
-                rows.append((state, "" if state == "off" else why, "", means))
+                rows.append((state, "" if state == "off" else why, "invalid" if "settings file" in second else "", means))
         else:
             rows.extend(("waiting", "stream", third, means) for third in words or [""])
     return rows
@@ -904,11 +905,27 @@ class Checks(Case):
 
     def test_the_bridge(self):
         for said, ok, words in (([0, "x, bridge: built\n"], True, "built"),
-                                ([0, "x, bridge: not built\n"], False, "not built: run Setup, Change, Build the bridge"),
+                                ([0, "x, bridge: not built\n"], False,
+                                 "not built: run Setup, choose Change, and answer Y to the bridge"),
                                 ([1, "x, bridge: the file changed\n"], False,
-                                 "not as it should be: run Setup, Change, Build the bridge")):
+                                 "not as it should be: run Setup, choose Change, and answer Y to the bridge")):
             one = self.rows(fresh(runs={key(BRIDGE): said}))["bridge"]
             self.assertEqual((one["ok"], one["fields"]["says"]), (ok, words))
+
+    def test_a_bridge_the_person_did_not_want_is_no_fault(self):
+        """The dashboard alone, without the bridge: said so, and nothing about the option only the bridge can read."""
+        no_bridge, wanted = {key(BRIDGE): "x, bridge: not built\n"}, "not built: run Setup"
+        for bridge, chosen, says, telemetry in (("declined", ["dashboard"], "not built, as you chose", False),
+                                                ("not-asked", ["dashboard"], "not built, as you chose", False),
+                                                ("failed", ["dashboard"], wanted, True), ("built", ["dashboard"], wanted, True),
+                                                ("declined", ["ffb", "dashboard"], wanted, True)):
+            with self.subTest(bridge=bridge, chosen=chosen):
+                rows = {one["id"]: one for one in parts.checks(fresh(runs=no_bridge), {"bridge": bridge},
+                                                               options(parts=only(*chosen)))}
+                self.assertTrue(rows["bridge"]["fields"]["says"].startswith(says), rows["bridge"])
+                self.assertEqual("telemetry" in rows, telemetry)
+        rows = parts.checks(fresh(), {"bridge": "declined"}, options(parts=only("dashboard")))
+        self.assertIn("telemetry", [one["id"] for one in rows])             # built since, by hand
 
     def telemetry(self, answer, **given):
         return self.rows(fresh(runs={key(FACTS): answer}), **given)["telemetry"]
@@ -918,7 +935,7 @@ class Checks(Case):
         self.assertEqual((one["ok"], one["fields"]["says"], one["fields"]["known"]), (True, "Game Telemetry is on", True))
         one = self.telemetry(facts(False))
         self.assertEqual((one["ok"], one["fields"]["known"]), (False, True))
-        self.assertEqual(one["fields"]["says"], "In the game: Options, then Comms, FOIP, VR & Head Tracking, set Game "
+        self.assertEqual(one["fields"]["says"], "In the game: Options, then \"Comms, FOIP, VR & Head Tracking\", set Game "
                                                 "Telemetry to Yes. Leave Game Telemetry Actions off. Then quit.")
 
     def test_the_games_telemetry_option_not_known(self):
@@ -992,7 +1009,8 @@ class Checks(Case):
         for state, why, third, means in rows:
             why = "settings" if state == "off" else why
             with self.subTest(state=state, why=why, third=third):
-                one = self.ffb(ffb_says(state, why, third or None))
+                one = self.ffb(ffb_says(state, why, settings=third) if state == "off" else
+                               ffb_says(state, why, third or None))
                 right, waits = FFB_ROWS[state, why, third]
                 self.assertEqual(one["ok"], right)
                 self.assertEqual(one["fields"]["waiting"], waits)
@@ -1069,8 +1087,8 @@ class Checks(Case):
 
     def test_the_bindings(self):
         differs, saved = [1, "2 MISMATCH\n"], {SAVED: "<ActionMaps/>"}
-        no, changed = "not loaded yet, or loaded and changed since", ("not loaded, and the MOZA.xml in the game's folder is "
-                                                                     "not the one of this copy")
+        no, changed = "not loaded yet, or loaded and changed since", ("the MOZA.xml in the game's folder is another one, or was changed "
+                                                                     "since. To use mine: move it away, then run Setup, Repair")
         missing = "MOZA.xml is not in the game's folder: run Setup, Repair"
         for files, answer, ok, copied, words in (
                 (saved, PROFILE_ACCEPTED, True, "same", "the game holds the profile"), (saved, differs, False, "same", no),

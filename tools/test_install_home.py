@@ -410,6 +410,33 @@ class Update(RealFiles):
         self.assertEqual(b"four", self.tree(self.home)["MOZA.xml"])
         self.assertNotIn("MOZA.xml.new", self.tree(self.home))
 
+    def test_a_changed_file_that_is_the_same_in_the_new_version_gets_no_new_one(self):
+        """Its hash in the manifest is the new version's: there is nothing new to put beside it."""
+        self.write(self.home, {"MOZA.xml": "Sam's bindings", "README.md": "Sam's words"})
+        self.from_newer(README_DOT_md="# New\n")
+        self.assertEqual(["README.md"], self.ok(self.update())["fields"]["kept"])
+        tree = self.tree(self.home)
+        self.assertEqual((b"Sam's bindings", b"Sam's words", b"# New\n"),
+                         tuple(tree[n] for n in ("MOZA.xml", "README.md", "README.md.new")))
+        self.assertNotIn("MOZA.xml.new", tree)
+        # A later version without a newer README: the `.new` of the last update stays, and stays Setup's own ...
+        self.from_newer(NEWEST, README_DOT_md="# New\n", new_DOT_txt="new")
+        self.assertEqual([], self.ok(self.update())["fields"]["kept"])
+        self.assertEqual(b"# New\n", self.tree(self.home)["README.md.new"])
+        self.assertEqual(h.sha(b"# New\n"), self.manifest()["files"]["README.md.new"])
+        # ... and one the person deleted is not made again.
+        os.remove(self.home + "\\README.md.new")
+        self.from_newer(("cdefabcd" * 5, "2027-01-05T08:00:00+01:00"), README_DOT_md="# New\n")
+        self.assertEqual([], self.ok(self.update())["fields"]["kept"])
+        self.assertNotIn("README.md.new", self.tree(self.home))
+        self.assertEqual(b"Sam's words", self.tree(self.home)["README.md"])
+
+    def test_the_same_version_once_more_writes_no_new_one(self):
+        self.write(self.home, {"MOZA.xml": "Sam's bindings"})
+        out = self.ok(self.step("H1"))
+        self.assertEqual(([], 0), (out["fields"]["kept"], out["fields"]["written"]))
+        self.assertNotIn("MOZA.xml.new", self.tree(self.home))
+
     def test_a_new_file_of_the_persons_own_is_not_replaced(self):
         self.write(self.home, {"MOZA.xml": "Sam's", "MOZA.xml.new": "Sam's too", "notes.txt": "Sam's"})
         self.from_newer(MOZA_DOT_xml="two", notes_DOT_txt="ours")

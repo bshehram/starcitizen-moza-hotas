@@ -9,6 +9,9 @@ for a password, and sends nothing anywhere. Downloads come only from
 python.org (on an older Python also pypi.org), Microsoft, the Rust project
 (rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
 Games' own SDK).
+
+Enter takes the answer in [brackets]. Q stops, and nothing more is changed.
+Where it says [Y/n], Enter means yes. Where it says [y/N], it means no.
 Looking at this PC...
 
   Windows 11, 64-bit                      ok
@@ -111,21 +114,22 @@ ok
 Two things only you can do. Do them in any order, then run Setup again
 (Start menu, SC MOZA) and it will tell you what is still missing.
 
- [ ] In the game: Options, then Comms, FOIP, VR & Head Tracking, set
+ [ ] In the game: Options, then "Comms, FOIP, VR & Head Tracking", set
      Game Telemetry to Yes. Leave Game Telemetry Actions off. Then quit.
  [x] In MOZA Cockpit: on the AB6, force feedback mode Integrated, force
      feedback on, Spring above zero. Leave Cockpit running when you fly.
- [ ] In the game: save your present bindings under a name of their own first.
-     Then Options, Keybindings, Control Profiles, Load, pick MOZA, and set the
-     GamePad row to "1: N/A" (that is your controller).
+ [ ] In the game: Options, Keybindings, Control Profiles. First save your
+     present bindings under a name of their own. Then Load, pick MOZA, and set
+     the GamePad row to "1: N/A" (that is your controller).
 
 Done.
   Force feedback   set up; waiting for: Game Telemetry in the game
   SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
   SC Guide         built: open it from the Start menu, SC MOZA
   The bindings     MOZA.xml is in the game's folder: load it when you like
-You can delete the folder you downloaded. To check, change, update or remove:
-Start menu, SC MOZA, Setup.
+You can delete the folder you downloaded.
+To check, change, repair or remove: Start menu, SC MOZA, Setup.
+To update: download the ZIP again and double-click the new Install.cmd.
 Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
 Log:
 %USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log

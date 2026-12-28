@@ -3,4 +3,5 @@ Installed: SC Dashboard, SC Guide  (Dec 28, in C:\...\starcitizen-moza-hotas)
   2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
   3. Repair: set the installed parts up again
   4. Remove
+To update, download the ZIP again and double-click the new Install.cmd.
 [1]

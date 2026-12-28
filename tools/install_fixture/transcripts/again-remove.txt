@@ -3,6 +3,7 @@ Installed: SC Dashboard, SC Guide  (Dec 28, in C:\...\starcitizen-moza-hotas)
   2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
   3. Repair: set the installed parts up again
   4. Remove
+To update, download the ZIP again and double-click the new Install.cmd.
 [1] 4
 
 This is what I will take away:
@@ -11,8 +12,8 @@ This is what I will take away:
   - the shortcuts, the setting SCDASH_LIVE and the MOZA.xml that Setup made,
     each only if it is still as Setup left it
 This stays:
-  - Python: other programs may use them. To remove them: Windows Settings,
-    Apps, Installed apps
+  - Python: other programs may use it. To remove it: Windows Settings, Apps,
+    Installed apps
   - everything in the game, the bindings it has loaded too (to go back, load
     the profile you saved), and its telemetry option
   - MOZA Cockpit and its settings

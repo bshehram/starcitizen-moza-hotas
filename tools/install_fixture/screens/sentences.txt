@@ -1,6 +1,6 @@
 S1: This needs 64-bit Windows 10 (22H2) or Windows 11. This PC has <what>. Nothing was changed.
 S2: You opened this inside the ZIP. Right-click the ZIP, choose Extract All, then double-click Install.cmd in the new folder.
-W0: Windows' installer tool (winget) is missing on this PC. Either open the Microsoft Store, update 'App Installer', and run this again; or install <program> yourself from <official address> and run this again.
+W0: Windows' installer tool (winget) is missing on this PC. Either open the Microsoft Store, update 'App Installer', and press R; or install <program> yourself from <official address> and press R.
 S3: I could not reach <host>. Check your internet connection, then press R. Nothing is half-installed: the step starts over.
 S4: This needs about <n> GB free on <drive>; there is <m> GB. Free some space, or run .\Install.cmd -Home "<other drive>\Folder".
 S5: Microsoft's build tools were not installed: Windows needs an administrator's Yes for them. I never ask for a password; if Windows asked for one, an administrator of this PC has to type it. Without them there is no bridge: <what the parts do without it>.
@@ -12,7 +12,7 @@ S11: I cannot write to <folder>. <For the home: choose another with -Home.> <For
 S12: <step> did not work: <the command's last line>. The whole output is in the log.
 Q1.anyway1: No AB6 was seen. It may play on another MOZA flight base; that is not tested, and it does nothing on other makers' bases.
 Q1.anyway4: On other hardware the game will not load this profile cleanly: it names these devices by their ids. I will still copy it for you to read or change.
-Q2.none: I could not find Star Citizen. Type the path of its LIVE folder (it holds Data.p4k and Game.log), or press Enter to leave out the parts that need it.
+Q2.none: I could not find Star Citizen. Type the path of its LIVE folder (it holds Data.p4k and Game.log), or press Enter to stop: every part needs the game.
 Q2.wrong: That folder has no Data.p4k or Game.log. Start the game once from the RSI Launcher, or try another folder.
 Q5: Put shortcuts for <SC Dashboard and SC Guide> on your Desktop? They are in the Start menu under SC MOZA either way. [Y/n]
 W3.no: Nothing was changed.
@@ -33,7 +33,7 @@ again.foreign_profile: A MOZA.xml that is not this one is already in the game's 
 remove.ask: Remove these? [y/N]
 remove.data: Your settings, recordings and the Guide's data (<size>) are in <home>. Keep them? [K/d]
 check.bridge: built
-check.bridge.no: not built: run Setup, Change, Build the bridge
+check.bridge.no: not built: run Setup, choose Change, and answer Y to the bridge
 check.telemetry: Game Telemetry is on
 check.cockpit.later: checked when the game is closed
 check.guide.old: the game was patched since: run Setup, Repair

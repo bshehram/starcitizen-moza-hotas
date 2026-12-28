@@ -265,9 +265,9 @@ function Get-Stamp([string]$Format) {
 }
 
 # install.py goes on writing in the same file: SCINSTALL_LOG, set for this window alone, names it. A log that
-# cannot be made is no reason to stop.
+# cannot be made is no reason to stop. A dry run and -Check, which only looks, leave no file behind.
 function Start-Log {
-    if ($DryRun -or -not $env:LOCALAPPDATA) { return }
+    if ($DryRun -or $Check -or -not $env:LOCALAPPDATA) { return }
     try {
         $folder = [IO.Path]::Combine($env:LOCALAPPDATA, 'starcitizen-moza-hotas\setup\logs')
         [void][IO.Directory]::CreateDirectory($folder)

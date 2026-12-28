@@ -145,21 +145,23 @@ class Screens(unittest.TestCase):
 
     def test_W5(self):
         shown = [show("W5.head", count=show.text("W5.three")), ""]
-        shown += [show("W5." + item, mark=" ") for item in ("telemetry", "cockpit", "bindings", "joystick")]
+        shown += [show("W5." + item, mark=" ") for item in ("telemetry", "cockpit", "bindings")]
+        shown += ["", show("W5.joystick")]
         self.assertEqual(plan("W5"), "\n".join(shown))
         self.assertTrue(render("W5.cockpit", mark="x").startswith(" [x] In MOZA Cockpit"))
 
     def test_W6(self):
         shown = [show("W6.head"), show("W6.ffb", what=show.text("W6.ffb.telemetry")),
                  show("W6.dashboard", address="http://127.0.0.1:47826/", signin=show.text("W6.dashboard.signin")),
-                 show("W6.guide"), show("W6.bindings"), show("W6.tail"), show("W6.paths", home=HOME, log=LOG),
-                 show("W6.close")]
+                 show("W6.guide"), show("W6.bindings"), show("W6.delete"), show("W6.tail"), show("W6.guides", home=HOME),
+                 show("W6.log", log=LOG), show("W6.close")]
         self.same("W6", "\n".join(shown), ("<home>", HOME), ("<path of the log>", LOG))
         self.assertIn("\n" + LOG + "\n", "\n".join(shown))
 
     def test_R1(self):
         home = screens.short_path(HOME.replace("%USERPROFILE%", "C:\\Users\\example"), 32)
-        self.assertEqual(plan("R1"), show("R1", parts="SC Dashboard, SC Guide", date="Dec 28", home=home))
+        self.assertEqual(plan("R1"), show("R1", parts="SC Dashboard, SC Guide", date="Dec 28", home=home,
+                                          update="\n" + show("R1.update")))
 
     def test_every_sentence(self):
         without = "the dashboard works without ship readings"
@@ -214,7 +216,7 @@ class Screens(unittest.TestCase):
 
     def test_every_text_fits_and_is_ascii(self):
         fill = {"home": HOME, "log": LOG, "folder": HOME, "path": HOME, "file": HOME, "places": "  1. LIVE   " + LIVE,
-                "version": "1.100.1", "mark": " ", "note1": TEXTS["Q1.no_ab6"], "note4": TEXTS["Q1.no_mtq"]}
+                "version": "1.100.1", "mark": " ", "update": "", "note1": TEXTS["Q1.no_ab6"], "note4": TEXTS["Q1.no_mtq"]}
         for text_id in TEXTS:
             with self.subTest(text_id):
                 text = render(text_id, **{f: fill.get(f, "word word") for f in screens.fields_of(text_id)})

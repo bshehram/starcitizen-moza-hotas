@@ -9,6 +9,9 @@ for a password, and sends nothing anywhere. Downloads come only from
 python.org (on an older Python also pypi.org), Microsoft, the Rust project
 (rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
 Games' own SDK).
+
+Enter takes the answer in [brackets]. Q stops, and nothing more is changed.
+Where it says [Y/n], Enter means yes. Where it says [y/N], it means no.
 Looking at this PC...
 
   Windows 11, 64-bit                      ok
@@ -74,15 +77,17 @@ ok
 [11/11] Checking everything...
 ok
 
- [ ] SC Dashboard's launch check expects my two MOZA devices. I turned it off
-     for you. To have it check your own stick: see the dashboard's guide,
-     "The joystick check".
+Good to know: SC Dashboard can check, each time the game starts, that your
+sticks are there. It expects my two MOZA devices, so I turned that off for
+you. To have it check your own stick, see "The joystick check" in the
+dashboard's guide, dashboard\README.md.
 
 Done.
   SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
   SC Guide         built: open it from the Start menu, SC MOZA
-You can delete the folder you downloaded. To check, change, update or remove:
-Start menu, SC MOZA, Setup.
+You can delete the folder you downloaded.
+To check, change, repair or remove: Start menu, SC MOZA, Setup.
+To update: download the ZIP again and double-click the new Install.cmd.
 Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
 Log:
 %USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log

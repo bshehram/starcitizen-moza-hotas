@@ -3,6 +3,7 @@ Installed: SC Dashboard, SC Guide  (Dec 28, in C:\...\starcitizen-moza-hotas)
   2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
   3. Repair: set the installed parts up again
   4. Remove
+To update, download the ZIP again and double-click the new Install.cmd.
 [1] 2
 
 Which parts do you want? Type their numbers, or A for all four.
@@ -38,15 +39,15 @@ ok
 One thing only you can do. Do it, then run Setup again (Start menu, SC MOZA)
 and it will tell you whether it is done.
 
- [ ] In the game: save your present bindings under a name of their own first.
-     Then Options, Keybindings, Control Profiles, Load, pick MOZA, and set the
-     GamePad row to "1: N/A" (that is your controller).
+ [ ] In the game: Options, Keybindings, Control Profiles. First save your
+     present bindings under a name of their own. Then Load, pick MOZA, and set
+     the GamePad row to "1: N/A" (that is your controller).
 
 Done.
   SC Guide         built: open it from the Start menu, SC MOZA
   The bindings     MOZA.xml is in the game's folder: load it when you like
-You can delete the folder you downloaded. To check, change, update or remove:
-Start menu, SC MOZA, Setup.
+To check, change, repair or remove: Start menu, SC MOZA, Setup.
+To update: download the ZIP again and double-click the new Install.cmd.
 Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
 Log:
 %USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log

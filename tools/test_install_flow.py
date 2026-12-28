@@ -11,7 +11,7 @@ import json
 import sys
 import unittest
 
-from install_test_support import FIXTURE, GB, LIVE, LOCAL, PY, SOURCE, FakeWorld, stock_pc
+from install_test_support import (FIXTURE, GB, LAUNCHER_LOG, LIVE, LOCAL, PY, SOURCE, FakeWorld, launched, stock_pc)
 from scinstall import flow, home, state
 from scinstall.checks import result
 from scinstall.world import DryWorld, Ran
@@ -27,6 +27,9 @@ NO_TOOLS = {"files": {LOCAL + "\\Microsoft\\WinGet\\Links\\protoc.exe": None,
             "runs": NOT_BUILT}
 NO_MOZA = {"reg": {"HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_346E&PID_1002\\1": None,
                    "HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_346E&PID_1101\\1": None}}
+PTU = "D:\\RSI\\StarCitizen\\PTU"
+TWO_GAMES = {LAUNCHER_LOG: launched("LIVE", LIVE) + launched("PTU", PTU, 2), PTU + "\\Data.p4k": ""}
+NO_GAME = {LAUNCHER_LOG: None, LIVE + "\\Data.p4k": None, LIVE + "\\Game.log": None}
 
 
 class PowerCut(BaseException):
@@ -93,21 +96,23 @@ class Steps:
 
     def checks(self, world, record, options):
         self.calls.append("Z2")
-        rows = [("bridge", "The bridge", record["bridge"] == "built", "built"),
+        built = record["bridge"] == "built"
+        rows = [("bridge", "The bridge", built, "built" if built else "not built, as you chose"),
                 ("telemetry", "The game", False, "Game Telemetry is off"),
                 ("cockpit", "MOZA Cockpit", True, "set as force feedback needs it"),
                 ("ffb", "Force feedback", True, "The game is not running. Start the game."),
                 ("dashboard", "SC Dashboard", True, "running: http://127.0.0.1:47826/"),
                 ("guide", "SC Guide", True, "current"),
                 ("bindings", "The bindings", False, "not loaded yet, or loaded and changed since")]
+        rows = [row for row in rows if built or row[0] != "telemetry"]
         chosen = {part for part, taken in record["parts"].items() if taken}
         extra = {"bridge": {"ffb", "dashboard"}, "telemetry": {"ffb", "dashboard"}, "cockpit": {"ffb"}}
         out = []
         for need, name, ok, says in rows:
             if chosen & extra.get(need, {need}):
-                ok, says = self.rows.get(need, (ok, says))
-                out.append(result(need, ok, says, label=name, says=says, known=True,
-                                  waiting="telemetry" if need == "ffb" else None))
+                ok, says, *more = self.rows.get(need, (ok, says))
+                out.append(result(need, ok, says, **dict({"label": name, "says": says, "known": True,
+                                                          "waiting": "telemetry" if need == "ffb" else None}, **dict(*more))))
         return out
 
 
@@ -145,6 +150,8 @@ def played(world, steps, **ways):
 W0_RUST = failed("B1", "W0", program="Rust", address="rustup.rs")
 WINGET_FAILED = failed("B1", "S12", "winget ended with 0x8A150008")
 FOREIGN = dict(result("M1", True, None, "another MOZA.xml", skipped=True), sentence="again.foreign_profile")
+ANOTHER = {"bindings": (False, "another MOZA.xml is there", {"copy": "changed"})}
+ALL_WELL = {"telemetry": (True, "Game Telemetry is on"), "bindings": (True, "the game holds the profile", {"copy": "same"})}
 CASES = {
     "stock-all-four": lambda: played(a_pc(["", "", "", "", "", "", "", ""], **NO_TOOLS), Steps()),
     "no-moza-gear": lambda: played(a_pc(["", "", "", "", "", ""], **NO_MOZA, runs=NOT_BUILT), Steps()),
@@ -162,13 +169,21 @@ CASES = {
     "too-little-disk": lambda: played(a_pc(free={"C:": GB // 2}), Steps()),
     "smart-app-control": lambda: played(a_pc(["", "", "", "", "", ""], runs=NOT_BUILT, reg={
         "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy": {"VerifiedAndReputablePolicyState": 1}}), Steps()),
-    "foreign-profile": lambda: played(a_pc(["4", ""]), Steps({"M1": FOREIGN})),
+    "no-room-for-the-tools": lambda: played(a_pc(["1 2", "", "", "", ""], free={"C:": 5 * GB}, **NO_TOOLS), Steps()),
+    "two-game-folders": lambda: played(a_pc(["3", "2", "", "", ""], files=TWO_GAMES), Steps()),
+    "no-game-found": lambda: played(a_pc(["3", "C:\\Games", ""], files=NO_GAME, dirs=[]), Steps()),
+    "foreign-profile": lambda: played(a_pc(["4", ""]), Steps({"M1": FOREIGN}, rows=ANOTHER)),
+    "quit-in-the-middle": lambda: played(a_pc(["3", "", "", "q"]), Steps({"G1": failed("G1", "S6", cause="game_running")})),
     "in-place": lambda: played(a_pc(["3", "n", ""], files={SOURCE + "\\.git": ""}), Steps()),
-    "again-check": lambda: played(a_pc([""], files=installed()), Steps(), source=HOME),
+    "again-check": lambda: played(a_pc([""], files=installed(("dashboard", "guide", "bindings"), bridge="built")),
+                                  Steps(), source=HOME),
+    "again-check-all-well": lambda: played(a_pc([""], files=installed(("ffb", "dashboard", "bindings"), bridge="built",
+                                                                      joystick="off")), Steps(rows=ALL_WELL), source=HOME),
+    "again-another-home": lambda: played(a_pc(["q"], files=installed()), Steps(), home="D:\\SC MOZA"),
     "again-change": lambda: played(a_pc(["2", "3 4", "", "", ""], files=installed()), Steps(), source=HOME),
     "again-repair": lambda: played(a_pc(["3", "", ""], files=installed()), Steps(), source=HOME),
     "again-remove": lambda: played(a_pc(["4", "y", "", ""], files=installed()), Steps(), source=HOME),
-    "again-update": lambda: played(a_pc(["", ""], files=installed(("dashboard", "bindings"))), Steps(newer=result(
+    "again-update": lambda: played(a_pc(["", ""], files=installed(("dashboard", "guide", "bindings"))), Steps(newer=result(
         "update", True, None, "", newer=True, offered="Dec 28", installed="Dec 20"))),
 }
 
@@ -261,6 +276,99 @@ class Rules(unittest.TestCase):
         self.assertEqual(0, go(world, steps))
         self.assertEqual(["H1", "Z1", "G1", "Z2"], steps.calls)
 
+    def test_check_says_what_to_do_about_what_is_open(self):
+        """W5's steps after *Check*, only the open ones; what could not be told, and what is no step, is not there."""
+        telemetry, cockpit, load = 'Options, then "Comms, FOIP', "In MOZA Cockpit: on the AB6", "Then Load, pick MOZA"
+        parts, later = ("ffb", "dashboard", "bindings"), (False, "checked when the game is closed", {"known": False})
+        for rows, shown in ((ALL_WELL, ()), (dict(ALL_WELL, telemetry=(False, "off")), (telemetry,)),
+                            (dict(ALL_WELL, cockpit=(False, "Spring is at zero")), (cockpit,)),
+                            (dict(ALL_WELL, cockpit=later), ()),
+                            (dict(ALL_WELL, bindings=(False, "not loaded", {"copy": "same"})), (load,)),
+                            (dict(ALL_WELL, **ANOTHER), ()),
+                            (dict(ALL_WELL, bindings=(False, "not there", {"copy": "missing"})), ()),
+                            ({"cockpit": (False, "Spring is at zero")}, (telemetry, cockpit, load))):
+            with self.subTest(rows=rows):
+                world = a_pc([""], files=installed(parts, bridge="built", joystick="off"))
+                self.assertEqual(0, go(world, Steps(rows=rows), HOME))
+                text = "\n".join(world.printed).split("What I found:")[1]
+                self.assertEqual(shown, tuple(one for one in (telemetry, cockpit, load) if one in text))
+                self.assertEqual(bool(shown), "only you can do" in text)
+                self.assertNotIn("Good to know", text)
+
+    def test_load_moza_is_not_said_beside_another_one(self):
+        """Not after a run, nor in a dry run, which has no final check."""
+        for dry in (False, True):
+            world = a_pc(["4", "", ""])
+            go(world, Steps({"M1": FOREIGN}, rows=ANOTHER), dry=dry)
+            text = " ".join(" ".join(world.printed).split())
+            self.assertNotIn("pick MOZA", text)
+            self.assertIn("left out: another MOZA.xml is in the game's folder. To use mine: move that one away, then run "
+                          "Setup, Repair", text)
+
+    def test_a_removal_that_failed_waits_for_enter_when_its_install_cmd_is_gone(self):
+        """Install.cmd keeps the window open after a failure, and *Remove* has deleted it by then."""
+        busy = {"R.all": failed("R.all", "S12", "in use")}
+        for there, asked in ((False, 1), (True, 0)):
+            files = dict(installed(), **({HOME + "\\Install.cmd": ""} if there else {}))
+            for keys, code in ((["4", "y", "", "r", "s", ""], 1), (["4", "y", "", "q", ""], 3)):
+                world = a_pc(keys, files=files)
+                self.assertEqual(code, go(world, Steps(busy), HOME))
+                self.assertEqual(asked, "\n".join(world.printed).count("Press Enter to close."), (there, keys))
+
+    def test_the_end_does_not_ask_for_what_is_done(self):
+        """After a *Repair* with everything loaded and switched on: no step, and the bindings are not "to load"."""
+        for rows, says in ((ALL_WELL, "the game has loaded them"), ({}, "load it when you like")):
+            world = a_pc(["3", "", ""], files=installed(("dashboard", "bindings"), bridge="built"))
+            self.assertEqual(0, go(world, Steps(rows=rows), HOME))
+            text = "\n".join(world.printed)
+            self.assertIn("  The bindings     ", text)
+            self.assertIn(says, text)
+            self.assertEqual(rows is ALL_WELL, "only you can do" not in text)
+
+    def test_an_update_brings_the_guide_up_to_date(self):
+        newer = result("update", True, None, "", newer=True, offered="Dec 28", installed="Dec 20")
+        for parts, wanted in ((("guide",), ["U1", "G1", "G2", "Z2"]), (("dashboard",), ["U1", "D3", "Z2"])):
+            steps = Steps(newer=newer)
+            self.assertEqual(0, go(a_pc(["", ""], files=installed(parts)), steps))
+            self.assertEqual(wanted, steps.calls)
+
+    def test_repair_copies_and_updates_nothing(self):
+        """Only the copy (H1) and the update (U1) can put a `.new` beside a changed file."""
+        steps = Steps()
+        self.assertEqual(0, go(a_pc(["3", "", ""], files=installed()), steps, HOME))
+        self.assertEqual(set(), {"H1", "U1"} & set(steps.calls))
+
+    def test_the_chosen_game_folder_is_the_one_that_is_used(self):
+        for keys, live, channel in ((["3", "", "", "", ""], LIVE, "LIVE"), (["3", "2", "", "", ""], PTU, "PTU")):
+            world = a_pc(keys, files=TWO_GAMES)
+            self.assertEqual(0, go(world, Steps()))
+            record = state.load(world, SETUP)
+            self.assertEqual((live, channel), (record["live"], record["channel"]))
+        typed = LIVE.replace("C:", "E:")
+        world = a_pc(["3", '"%s\\"' % typed, "", "", ""], files=dict(NO_GAME, **{typed + "\\Data.p4k": ""}), dirs=[])
+        self.assertEqual(0, go(world, Steps()))
+        self.assertEqual((typed, "LIVE"), tuple(state.load(world, SETUP)[key] for key in ("live", "channel")))
+
+    def test_too_little_room_for_the_tools_leaves_only_the_bridge_out(self):
+        """The tools go on Windows' drive, so another home is no way out, and the parts without the bridge go on."""
+        for parts, asks, said, steps_wanted in (
+                ("1 2", 5, "I leave force feedback out", "H1 Z1 H2 D2 D3 D4 Z2"),
+                ("2", 5, "The dashboard works without ship readings.", "H1 Z1 H2 D2 D3 D4 Z2")):
+            world, steps = a_pc([parts, "y"] + [""] * asks, free={"C:": 5 * GB}, **NO_TOOLS), Steps()
+            self.assertEqual(0, go(world, steps))
+            text = " ".join(" ".join(world.printed).split())
+            self.assertIn("need about 8 GB free on C:, and there is 5 GB.", text)
+            self.assertIn(said, text)
+            self.assertEqual(steps_wanted, " ".join(steps.calls))
+            self.assertEqual("declined", state.load(world, SETUP)["bridge"])
+
+    def test_another_home_than_the_recorded_one_moves_nothing(self):
+        world, steps = a_pc(["", ""], files=installed()), Steps()
+        self.assertEqual(0, go(world, steps, home="D:\\SC MOZA"))
+        self.assertIn("Remove first", " ".join(world.printed))
+        self.assertEqual(HOME, state.load(world, SETUP)["home"])
+        self.assertEqual((["Z2"], []), (steps.calls, self.changes_of(world)))
+
     def test_no_record_is_left_after_a_removal(self):
         world = a_pc(["4", "y", "", ""], files=installed())
         self.assertEqual(0, go(world, Steps(), HOME))
@@ -277,7 +385,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(0, go(world, steps, answers=flow.read_answers(data), dry=True))
         self.assertEqual([], world.changed)
         self.assertIn("[1 2 3 4] 2 3", world.printed)
-        self.assertEqual("H1 Z1 H2 D3 D4 G1 G2 G3 Z2".split(), steps.calls)
+        self.assertEqual("H1 Z1 H2 D3 D4 G1 G2 G3".split(), steps.calls)      # and no final check: it opens the base
         for bad in (b"{", b"[]", b'{"part": []}', b'{"parts": ["x"]}', b'{"start": "maybe"}', b'{"desktop": "y"}'):
             with self.assertRaises(flow.BadAnswers):
                 flow.read_answers(bad)

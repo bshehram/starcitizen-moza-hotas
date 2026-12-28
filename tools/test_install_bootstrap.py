@@ -41,7 +41,7 @@ INSTALL_LINES = [
     "title Star Citizen on a MOZA rig: setup",
     'if not exist "%~dp0tools\\scinstall\\bootstrap.ps1" echo ' + S2 + "& pause & exit /b 2",
     '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass '
-    '-File "%~dp0tools\\scinstall\\bootstrap.ps1" %*',
+    '-File "%~dp0tools\\scinstall\\bootstrap.ps1" %* && ((goto) 2>nul & cmd /c exit 0)',
     'if not "%errorlevel%"=="0" pause & exit /b %errorlevel%',
 ]
 ATTRIBUTE_LINES = [
@@ -183,12 +183,12 @@ class Runs(unittest.TestCase):
         self.install_py.write_text(STUB, encoding="utf-8")
         self.stub_out = self.tmp / "stub.json"
         self.started = self.tmp / "started.json"
-        person = self.tmp / "Users" / "pat.example"
+        person = self.tmp / "Users" / "sam.example"
         self.local = person / "AppData" / "Local"
         self.local.mkdir(parents=True)
         self.env = dict(os.environ, STUB_OUT=str(self.stub_out), TEST_STARTED=str(self.started),
                         TEST_PYTHON=sys.executable, LOCALAPPDATA=str(self.local), USERPROFILE=str(person),
-                        USERNAME="pat.example", COMPUTERNAME="PC-EXAMPLE")
+                        USERNAME="sam.example", COMPUTERNAME="PC-EXAMPLE")
         for name in ("SCINSTALL_LOG", "STUB_EXIT", "PSModulePath"):   # a PowerShell 7 parent's module path upsets 5.1
             self.env.pop(name, None)
 
@@ -258,12 +258,12 @@ class Runs(unittest.TestCase):
 
     def test_hands_over_with_its_arguments(self):
         self.env["STUB_EXIT"] = "3"
-        run = self.drive("-Check -Home 'D:\\SC MOZA\\' -Live 'E:\\' -Answers 'my answers.json'",
+        run = self.drive("-Home 'D:\\SC MOZA\\' -Live 'E:\\' -Answers 'my answers.json'",
                          self.python_lines() + REAL_START)
         self.assertEqual(run.returncode, 3)
         self.assertEqual(run.stdout, B0)
         got = self.stub()
-        self.assertEqual(got["argv"], ["--bootstrap", "--check", "--home", "D:\\SC MOZA", "--live", "E:\\",
+        self.assertEqual(got["argv"], ["--bootstrap", "--home", "D:\\SC MOZA", "--live", "E:\\",
                                        "--answers", "my answers.json"])
         self.assertEqual(Path(got["here"]), self.source)
         self.assertEqual(got["utf8"], 1)
@@ -322,6 +322,16 @@ class Runs(unittest.TestCase):
         self.assertFalse((self.local / "starcitizen-moza-hotas").exists())
         self.assertEqual(sorted(self.source.rglob("*")), before)
 
+    def test_check_writes_nothing(self):
+        """-Check changes nothing, so it leaves no log either, and install.py is told of none."""
+        before = sorted(self.source.rglob("*"))
+        run = self.drive("-Check", self.python_lines())
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertEqual(self.stub()["argv"], ["--bootstrap", "--check"])
+        self.assertIsNone(self.stub()["log"])
+        self.assertFalse((self.local / "starcitizen-moza-hotas").exists())
+        self.assertEqual(sorted(self.source.rglob("*")), before)
+
     def test_dry_run_without_install_py(self):
         self.install_py.unlink()
         python = Path(self.env["USERPROFILE"]) / "Python" / "python.exe"
@@ -335,7 +345,7 @@ class Runs(unittest.TestCase):
         self.assertIn("\nPython 3.12.10 at %USERPROFILE%\\Python\\python.exe: ok\n"
                       "Would start: tools\\install.py --bootstrap --dry-run\n"
                       "tools\\install.py is not there, so nothing was started.\n", run.stdout)
-        self.assertNotIn("pat.example", run.stdout)
+        self.assertNotIn("sam.example", run.stdout)
 
     def test_dry_run_prints_the_install(self):
         run = self.drive("-DryRun", HAVE_WINGET, "y\n")
@@ -488,7 +498,7 @@ class Runs(unittest.TestCase):
                      "winget ended with 0", "said: Python ", 'Starting: tools\\install.py --bootstrap --home '
                      '"%USERPROFILE%\\SC MOZA"', "tools\\install.py ended with 0"):
             self.assertIn(part, text)
-        self.assertNotIn("pat.example", text.lower())
+        self.assertNotIn("sam.example", text.lower())
         self.assertNotIn("pc-example", text.lower())
 
     def test_no_place_for_a_log_is_no_stop(self):
@@ -520,6 +530,28 @@ class Runs(unittest.TestCase):
             run = self.command()
             self.assertEqual(bool(run.stdout.strip()), code != 0, code)
             self.assertEqual(run.returncode & 0xFFFFFFFF, code & 0xFFFFFFFF)
+            self.assertEqual(run.stderr, "", code)
+
+    def test_install_cmd_may_be_deleted_while_it_runs(self):
+        """*Remove* deletes the program's folder, this file in it, while cmd.exe is still reading it."""
+        self.bootstrap.write_text("Remove-Item -LiteralPath '%s'\r\nexit 0\r\n" % str(self.cmd).replace("'", "''"),
+                                  encoding="utf-8-sig")
+        run = self.command()
+        self.assertFalse(self.cmd.exists())
+        self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "", ""))
+
+    def test_install_cmd_typed_at_a_prompt_or_called_leaves_it_open(self):
+        """After a good run the window a person typed it in stays, and a batch file that called it goes on."""
+        self.bootstrap.write_text("exit 0\r\n", encoding="ascii")
+        shell = os.environ.get("ComSpec", "cmd.exe")
+        typed = subprocess.run([shell, "/d", "/q"], capture_output=True, text=True, env=self.env, timeout=120,
+                               input=".\\Install.cmd\necho code %errorlevel%, still here\n", cwd=self.source)
+        self.assertIn("code 0, still here", typed.stdout)
+        caller = self.source / "caller.cmd"
+        caller.write_text("@call .\\Install.cmd\n@echo code %errorlevel%, still here\n", encoding="ascii")
+        run = subprocess.run([shell, "/d", "/c", ".\\caller.cmd"], capture_output=True, text=True, cwd=self.source,
+                             stdin=subprocess.DEVNULL, env=self.env, timeout=120)
+        self.assertEqual((run.stdout, run.stderr), ("code 0, still here\n", ""))
 
 
 if __name__ == "__main__":

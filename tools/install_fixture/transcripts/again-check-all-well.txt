@@ -1,0 +1,20 @@
+Installed: Force feedback, SC Dashboard, The bindings  (Dec 28, in
+C:\...\starcitizen-moza-hotas)
+  1. Check that everything works
+  2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
+  3. Repair: set the installed parts up again
+  4. Remove
+To update, download the ZIP again and double-click the new Install.cmd.
+[1] 
+
+What I found:
+  The bridge         built
+  The game           Game Telemetry is on
+  MOZA Cockpit       set as force feedback needs it
+  Force feedback     The game is not running. Start the game.
+  SC Dashboard       running: http://127.0.0.1:47826/
+  The bindings       the game holds the profile
+
+Press Enter to close.
+
+(exit code 0; steps: Z2)
