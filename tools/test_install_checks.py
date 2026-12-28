@@ -376,8 +376,8 @@ LOOKING = {
     "windows": (), "this_python": (), "env": ("LOCALAPPDATA",), "reg_exists": (USB + "VID_346E&PID_1002",),
     "reg_subkeys": ("HKCU\\Software\\Python\\PythonCore",), "is_file": (PY,), "is_dir": (LIVE,),
     "reg_value": (POLICY, "VerifiedAndReputablePolicyState"), "is_link": (LIVE,), "real_path": (LIVE,),
-    "list_dir": (LIVE,), "read_bytes": (LAUNCHER_LOG,), "free_bytes": (LIVE,), "processes": (), "now": (),
-    "monotonic": (), "sleep": (1,), "print_line": ("a",), "read_line": ("b",),
+    "list_dir": (LIVE,), "read_bytes": (LAUNCHER_LOG,), "file_size": (LAUNCHER_LOG,), "free_bytes": (LIVE,),
+    "processes": (), "now": (), "monotonic": (), "sleep": (1,), "print_line": ("a",), "read_line": ("b",),
 }
 
 
@@ -424,7 +424,8 @@ class DryRun(unittest.TestCase):
         self.assertEqual([], world.changed)
 
     def test_every_method_is_marked_or_made_of_marked_ones(self):
-        made = {"say", "ask", "shown", "profile_folders", "user_env", "which", "system32", "folders_like", "is_running"}
+        made = {"say", "say_over", "ask", "shown", "profile_folders", "user_env", "which", "system32", "folders_like",
+                "is_running"}
         public = {n for n in vars(w.World) if not n.startswith("_")}
         self.assertEqual(public, set(w.READS) | set(w.CHANGES) | made)
         for name in w.READS + w.CHANGES:

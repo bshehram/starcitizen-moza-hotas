@@ -24,6 +24,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -680,6 +681,82 @@ class Build(FixtureCase):
         self.assertEqual(sd.find_cargo(lambda name: None, home), str(home / "bin" / ("cargo" + sd.EXE_SUFFIX)))
         self.assertIsNone(sd.find_cargo(lambda name: None, self.tmp / "nothing"))
         self.assertEqual(sd.find_cargo(lambda name: "/on/path/cargo", home), "/on/path/cargo")
+
+    # -- build --progress (plan T1194, stage 5) ---------------------------------------------------
+
+    def test_without_progress_every_line_is_what_it_was(self):
+        self.bridge()
+        runner, calls, target = self.fake_cargo()
+        with mock_env(PROTOC=None, CARGO_TARGET_DIR=None, CARGO_TERM_COLOR="always"):
+            code, lines = self.build(runner, target)
+        self.assertEqual((code, lines), (0, [
+            "scsdk build: cargo build --release --locked ...", "scsdk build: cargo test --release --locked ...",
+            "scsdk build: scbridge.exe 17 bytes, SHA-256 " + sd.sha256(b"invented scbridge"),
+            "scsdk: sc-0.0.1 (0123456789ab), 5 files, bridge: built"]))
+        for args, kw in calls[:2]:
+            self.assertEqual(set(kw), {"cwd", "env", "capture_output", "timeout"})
+            self.assertEqual((kw["capture_output"], kw["timeout"]), (True, sd.BUILD_TIMEOUT))
+            self.assertEqual(kw["env"]["CARGO_TERM_COLOR"], "always")
+        runner, calls, target = self.fake_cargo(fail="build")
+        self.assertEqual(self.build(runner, target), (1, [
+            "scsdk build: cargo build --release --locked ...", "  invented output", "  ",
+            "scsdk build: cargo build failed (exit 101): nothing built"]))
+
+    def test_the_flag_reaches_the_build_and_nothing_else_does(self):
+        for argv, given in ((["build"], {}), (["build", "--progress"], {"progress": True})):
+            with self.subTest(argv=argv), mock.patch.object(sd, "cmd_build", return_value=0) as build:
+                self.assertEqual(sd.main(argv + ["--dir", str(self.dir)]), 0)
+                self.assertEqual(build.call_args.args, (self.dir,))
+                self.assertEqual({k: v for k, v in build.call_args.kwargs.items() if k != "out"}, given)
+
+    def test_with_progress_cargos_lines_come_through_and_a_failure_keeps_the_last(self):
+        self.bridge()
+        fake, calls, target = self.fake_cargo(fail="test")
+
+        def shown(args, out, **kw):
+            out("cargo:    Compiling invented v0.1.0")
+            return fake(args, **kw)
+
+        with mock.patch.object(sd, "run_shown", shown):
+            code, lines = run(sd.cmd_build, self.dir, processes=lambda: [], which=lambda name: "/bin/" + name,
+                              runner=fake, target=target, cargo_home=self.tmp / "no-cargo-home", progress=True)
+        self.assertEqual((code, lines), (1, [
+            "scsdk build: cargo build --release --locked ...", "cargo:    Compiling invented v0.1.0",
+            "scsdk build: cargo test --release --locked ...", "cargo:    Compiling invented v0.1.0",
+            "  invented output", "  ", "scsdk build: cargo test failed (exit 101): nothing built"]))
+        for args, kw in calls:
+            self.assertEqual(set(kw), {"cwd", "env", "timeout"})
+            self.assertEqual((kw["timeout"], kw["env"]["CARGO_TERM_COLOR"]), (sd.BUILD_TIMEOUT, "never"))
+
+    def child(self, code, timeout=60, out=None):
+        """`run_shown` of a small Python program, and the lines it gave."""
+        lines = []
+        done = sd.run_shown([sys.executable, "-c", code], timeout=timeout, out=out or lines.append)
+        return done, lines
+
+    def test_a_line_is_passed_on_before_the_program_ends(self):
+        seen = self.tmp / "seen"             # the child ends well only when its first line was passed on at once
+        code = ("import os,sys,time\nprint('   Compiling one v1', flush=True)\nfor _ in range(300):\n"
+                "    if os.path.exists(%r): break\n    time.sleep(0.1)\nelse: sys.exit(9)\nprint('two')" % str(seen))
+        lines = []
+
+        def out(line):
+            lines.append(line)
+            seen.write_bytes(b"")
+
+        done, _ = self.child(code, out=out)
+        self.assertEqual((done.returncode, lines), (0, ["cargo:    Compiling one v1", "cargo: two"]))
+
+    def test_both_streams_are_shown_and_the_last_lines_kept(self):
+        done, lines = self.child("import sys\nfor n in range(100): print(n, file=(sys.stdout, sys.stderr)[n % 2], "
+                                 "flush=True)\nsys.exit(101)")
+        self.assertEqual((done.returncode, lines), (101, ["cargo: %d" % n for n in range(100)]))
+        self.assertEqual(sd.tail(done.stdout, 2), ["98", "99"])
+        self.assertEqual(len(sd.tail(done.stdout, 500)), sd.KEPT_LINES)
+
+    def test_a_step_that_takes_too_long_is_ended(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.child("import time\nprint('one', flush=True)\ntime.sleep(60)", timeout=1)
 
 
 @contextlib.contextmanager

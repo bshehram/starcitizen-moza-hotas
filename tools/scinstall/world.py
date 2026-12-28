@@ -53,6 +53,7 @@ USER_ENV_KEY = "HKCU\\Environment"
 KEPT_LINES = 20000                       # of a program's output: the newest
 AFTER_EXIT_S = 2.0                       # how long to wait for the rest of the output of a program that ended
 TICK_S = 1.0                             # `on_line(None)` this often while a program prints nothing
+OVER_S = 15                              # between two of `say_over`'s lines when the output is not a console
 REPLACE_TRIES = 20                       # a virus scanner may hold a new file for a moment
 
 # What a run gave. `code` is the exit code, None when there is none; `why` is "" for a program that ended by
@@ -85,7 +86,7 @@ READING_SCRIPTS = {                      # a script of the repo and the first wo
     "scsdk.py": (("check",),),
     "scffb.py": (("status",), ("probe",), ("sdk", "verify")),
     "scdash.py": (("status",),),
-    "guide.py": (("check",),),
+    "guide.py": (("check",), ("status",)),
     "validate_actionmaps.py": ((),),
 }
 
@@ -208,6 +209,11 @@ class World:
         raise NotImplementedError
 
     @reads
+    def file_size(self, path):
+        """A file's size in bytes. Raises OSError."""
+        raise NotImplementedError
+
+    @reads
     def free_bytes(self, path):
         """The free bytes of the drive that holds `path` (which need not exist), or None."""
         raise NotImplementedError
@@ -293,6 +299,11 @@ class World:
         """Print a text; every line goes through `shown`."""
         for line in str(text).split("\n"):
             self.print_line(self.shown(line))
+
+    def say_over(self, text):
+        """Print a line that the next one of these writes over: a count that moves. Here it is an ordinary
+        line; the real console rewrites it."""
+        self.say(text)
 
     def ask(self, prompt):
         """The person's answer without the blanks around it, or None when there is no more input."""
@@ -426,6 +437,7 @@ class RealWorld(World):
         for stream in (sys.stdout, sys.stderr):
             if hasattr(stream, "reconfigure"):         # a name the window's code page lacks must not stop a run
                 stream.reconfigure(errors="replace")
+        self._over, self._over_next = 0, 0.0           # the length of a `say_over` line, and when the next may come
 
     def windows(self):
         return sys.getwindowsversion().build, 64 if platform.machine().endswith("64") else 32
@@ -485,6 +497,9 @@ class RealWorld(World):
         with open(path, "rb") as f:
             return f.read()
 
+    def file_size(self, path):
+        return os.path.getsize(path)
+
     def free_bytes(self, path):
         path = os.path.abspath(path)
         while not os.path.isdir(path):
@@ -517,9 +532,25 @@ class RealWorld(World):
         time.sleep(seconds)
 
     def print_line(self, text):
+        self._end_over()
         print(text, flush=True)
 
+    def say_over(self, text):
+        text = self.shown(text)
+        if sys.stdout.isatty():
+            print("\r" + text.ljust(self._over), end="", flush=True)
+            self._over = len(text)
+        elif time.monotonic() >= self._over_next:
+            print(text, flush=True)
+            self._over_next = time.monotonic() + OVER_S
+
+    def _end_over(self):
+        if self._over:
+            print()
+            self._over = 0
+
     def read_line(self, prompt):
+        self._end_over()
         try:
             return input(prompt)
         except EOFError:

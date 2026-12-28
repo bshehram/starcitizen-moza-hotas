@@ -3,7 +3,7 @@
     python tools/scsdk.py check                 the copies, the bridge's pins and its build against the pin
     python tools/scsdk.py status [--online]     the pin; with --online, the SDK releases newer than it
     python tools/scsdk.py update --tag sc-X.Y.Z [--zip FILE --sums FILE] [--commit SHA] [--dry-run]
-    python tools/scsdk.py build                 the bridge, from source, tested; refuses while the game runs
+    python tools/scsdk.py build [--progress]    the bridge, from source, tested; refuses while the game runs
 
 `scsdk/sdk_manifest.json` pins CIG's SDK release (its tag, the commit the tag names, the release
 ZIP's SHA-256) and lists the files of CIG's this repo holds a copy of, each with the path it has in
@@ -37,12 +37,17 @@ from changing their line endings).
   outside the repo (`<temp>/scsdk-bridge-target`); only when both pass are `scbridge.exe` and
   `scbridge-mock.exe` copied into `scsdk/bin/`, and `bin/build.json` written last (`sdk_commit`,
   `sha256`, `mock_sha256`, `rustc`, `built_unix_ms`). It ends with `check`'s line and exit code.
+  With `--progress` each line of cargo's is printed as it comes, after `cargo: `, for a program that
+  shows how far the build is (`tools/scinstall/prereqs.py`); without it cargo's output is held back,
+  and the end of it printed only when a step fails.
 
 The fence: with `SCSDK_TEST` set in the environment, the real network calls (the HTTPS opener and
 `git ls-remote`) refuse; tests hand in stand-ins. Standard library only.
 """
 import argparse
+import collections
 import csv
+import functools
 import hashlib
 import io
 import json
@@ -53,6 +58,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 import urllib.error
@@ -993,6 +999,7 @@ def running_processes():
 BUILD_TIMEOUT = 1800                     # seconds for each cargo step (a cold build is a few minutes)
 EXE_SUFFIX = ".exe" if sys.platform == "win32" else ""
 PROGRAMS = ("scbridge", "scbridge-mock")
+KEPT_LINES = 60                          # of cargo's with --progress, for the text of a failure
 
 
 def default_target():
@@ -1019,11 +1026,51 @@ def tail(data, lines=30):
     return text.strip().split("\n")[-lines:]
 
 
+def end_tree(started):
+    """End a program this one started, with the programs it started (cargo's rustc and link)."""
+    if started.poll() is None and sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(started.pid)], capture_output=True, timeout=30)
+    if started.poll() is None:
+        started.kill()
+
+
+def run_shown(args, cwd=None, env=None, timeout=None, out=print):
+    """`subprocess.run` for a step of cargo's whose lines are printed as they come, each after `cargo: `.
+    Both of its streams come as one; the last lines are kept as the result's `stdout`."""
+    started = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT)
+    late = threading.Event()
+
+    def stop():
+        late.set()
+        end_tree(started)
+
+    timer = threading.Timer(timeout, stop)
+    timer.daemon = True
+    timer.start()
+    kept = collections.deque(maxlen=KEPT_LINES)
+    try:
+        for line in started.stdout:
+            kept.append(line)
+            out("cargo: " + line.decode("utf-8", "replace").rstrip())
+        code = started.wait()
+    except BaseException:                # Ctrl+C above all: leave no cargo running
+        end_tree(started)
+        raise
+    finally:
+        timer.cancel()
+        started.stdout.close()
+    if late.is_set():
+        raise subprocess.TimeoutExpired(args, timeout)
+    return subprocess.CompletedProcess(args, code, b"".join(kept), b"")
+
+
 def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which, out=print,
-              runner=subprocess.run, target=None, cargo_home=None):
+              runner=subprocess.run, target=None, cargo_home=None, progress=False):
     """Build the bridge from source: the pins first, then `cargo build --release --locked`,
     `cargo test --release --locked`, the two programs copied into `bin/`, and `bin/build.json`
-    last. Nothing is written into `bin/` unless every step passed."""
+    last. Nothing is written into `bin/` unless every step passed. With `progress`, cargo's lines
+    are printed as they come (`run_shown`)."""
     try:
         running = set(processes())
     except (OSError, subprocess.SubprocessError) as e:
@@ -1067,12 +1114,16 @@ def cmd_build(folder=SCSDK_DIR, processes=running_processes, which=shutil.which,
         return 1
     target = Path(target or os.environ.get("CARGO_TARGET_DIR") or default_target())
     env = dict(os.environ, CARGO_TARGET_DIR=str(target), PROTOC=str(protoc))
+    run_step = functools.partial(runner, capture_output=True)
+    if progress:
+        env["CARGO_TERM_COLOR"] = "never"              # the lines are read by a program
+        run_step = functools.partial(run_shown, out=out)
     steps = (("build", [cargo, "build", "--release", "--locked"]),
              ("test", [cargo, "test", "--release", "--locked"]))
     for name, args in steps:
         out("scsdk build: cargo %s --release --locked ..." % name)
         try:
-            done = runner(args, cwd=str(bridge), env=env, capture_output=True, timeout=BUILD_TIMEOUT)
+            done = run_step(args, cwd=str(bridge), env=env, timeout=BUILD_TIMEOUT)
         except (OSError, subprocess.SubprocessError) as e:
             out("scsdk build: cargo %s did not run (%s): nothing built" % (name, type(e).__name__))
             return 1
@@ -1129,6 +1180,8 @@ def main(argv=None):
     u.add_argument("--sums", type=Path, help="the release's SHA256SUMS (with --zip)")
     u.add_argument("--commit", help="the commit the tag names (else asked with git ls-remote)")
     u.add_argument("--dry-run", action="store_true", help="print what would change, write nothing")
+    parsers["build"].add_argument("--progress", action="store_true",
+                                  help="print each line of cargo's as it comes, after 'cargo: '")
     args = ap.parse_args(argv)
     try:
         if args.command == "check":
@@ -1137,6 +1190,10 @@ def main(argv=None):
             return cmd_status(args.dir, online=args.online)
         if args.command == "update":
             return cmd_update(args.dir, args.tag, args.zip, args.sums, args.commit, args.dry_run)
+        if args.progress:
+            if hasattr(sys.stdout, "reconfigure"):     # cargo may print what this window cannot show
+                sys.stdout.reconfigure(errors="replace")
+            return cmd_build(args.dir, out=functools.partial(print, flush=True), progress=True)
         return cmd_build(args.dir)
     except Refusal as e:
         print("REFUSED: %s. Nothing was written." % e)

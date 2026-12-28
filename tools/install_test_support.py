@@ -187,6 +187,9 @@ class FakeWorld(w.World):
             raise FileNotFoundError(path)
         return self.files[fold(path)][1]
 
+    def file_size(self, path):
+        return len(self.read_bytes(path))
+
     def free_bytes(self, path):
         return self.script.get("free", {}).get(ntpath.splitdrive(path)[0].upper())
 
