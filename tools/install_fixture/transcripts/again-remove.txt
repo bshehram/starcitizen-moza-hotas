@@ -1,0 +1,34 @@
+Installed: SC Dashboard, SC Guide  (Dec 28, in C:\...\starcitizen-moza-hotas)
+  1. Check that everything works
+  2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
+  3. Repair: set the installed parts up again
+  4. Remove
+[1] 4
+
+This is what I will take away:
+  - SC Dashboard: stopped, and no longer started at sign-in
+  - the program in %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
+  - the shortcuts, the setting SCDASH_LIVE and the MOZA.xml that Setup made,
+    each only if it is still as Setup left it
+This stays:
+  - Python: other programs may use them. To remove them: Windows Settings,
+    Apps, Installed apps
+  - everything in the game, the bindings it has loaded too (to go back, load
+    the profile you saved), and its telemetry option
+  - MOZA Cockpit and its settings
+Remove these? [y/N] y
+
+Your settings, recordings and the Guide's data (160 MB) are in
+%USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas. Keep them? [K/d] 
+
+[1/2] Taking SC Dashboard's service away...
+ok
+[2/2] Taking away everything else on the list...
+ok
+Your settings stay.
+
+Removed. Setup's logs stay in
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs
+Press Enter to close. 
+
+(exit code 0; steps: O.dashboard R.all)

@@ -1,0 +1,59 @@
+Four parts, take any of them:
+  1. Force feedback   the ship on a MOZA AB6 stick
+  2. SC Dashboard     a second-screen page that follows what you do (any gear)
+  3. SC Guide         the game's ships, items, blueprints and jobs (any gear)
+  4. The bindings     my profile for the MOZA MHG + AB6 + MTQ, and its cards
+
+It never changes your bindings, the game's files or MOZA Cockpit, never asks
+for a password, and sends nothing anywhere. Downloads come only from
+python.org (on an older Python also pypi.org), Microsoft, the Rust project
+(rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
+Games' own SDK).
+Looking at this PC...
+
+  Windows 11, 64-bit                      ok
+  Python 3.15.3                           ok
+  Star Citizen: LIVE in C:\...\LIVE       ok
+  MOZA AB6: seen    MOZA MTQ: seen
+  Microsoft Edge                          ok
+  Free space on C: 140 GB                 ok
+
+Which parts do you want? Type their numbers, or A for all four.
+  1. Force feedback
+  2. SC Dashboard
+  3. SC Guide
+  4. The bindings
+[1 2 3 4] 3
+
+Put shortcuts for SC Guide on your Desktop? They are in the Start menu under
+SC MOZA either way. [Y/n] n
+
+This is what I will do:
+  - use the program where it is (a Git clone), in
+    %USERPROFILE%\Downloads\starcitizen-moza-hotas-main
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - build SC Guide from your game (about 3 minutes, game closed)
+About 140 MB of disk and 3 minutes.
+Start? [Y/n] 
+
+[1/6] Making the Start menu folder, SC MOZA...
+ok
+[2/6] Telling the parts where the game is...
+ok
+[3/6] Reading your game for SC Guide (about 3 minutes)...
+ok
+[4/6] Building SC Guide...
+ok
+[5/6] Opening SC Guide's window and making its shortcuts...
+ok
+[6/6] Checking everything...
+ok
+
+Done.
+  SC Guide         built: open it from the Start menu, SC MOZA
+To check, change or remove: Start menu, SC MOZA, Setup.
+Guides: %USERPROFILE%\Downloads\starcitizen-moza-hotas-main\README.md     Log:
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
+Press Enter to close.
+
+(exit code 0; steps: Z1 H2 G1 G2 G3 Z2)

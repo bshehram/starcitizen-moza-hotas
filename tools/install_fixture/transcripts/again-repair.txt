@@ -1,0 +1,44 @@
+Installed: SC Dashboard, SC Guide  (Dec 28, in C:\...\starcitizen-moza-hotas)
+  1. Check that everything works
+  2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
+  3. Repair: set the installed parts up again
+  4. Remove
+[1] 3
+
+This is what I will do:
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - set up SC Dashboard, start it at sign-in, and open its window
+  - build SC Guide from your game (about 3 minutes, game closed)
+About 140 MB of disk and 4 minutes.
+Start? [Y/n] 
+
+[1/9] Making the Start menu folder, SC MOZA...
+ok
+[2/9] Telling the parts where the game is...
+ok
+[3/9] Setting SC Dashboard to start at sign-in...
+ok
+[4/9] Starting SC Dashboard...
+ok
+[5/9] Opening SC Dashboard's window and making its shortcuts...
+ok
+[6/9] Reading your game for SC Guide (about 3 minutes)...
+ok
+[7/9] Building SC Guide...
+ok
+[8/9] Opening SC Guide's window and making its shortcuts...
+ok
+[9/9] Checking everything...
+ok
+
+Done.
+  SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
+  SC Guide         built: open it from the Start menu, SC MOZA
+You can delete the folder you downloaded. To check, change, update or remove:
+Start menu, SC MOZA, Setup.
+Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
+Log:
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
+Press Enter to close. 
+
+(exit code 0; steps: Z1 H2 D2 D3 D4 G1 G2 G3 Z2)

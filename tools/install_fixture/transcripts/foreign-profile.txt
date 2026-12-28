@@ -1,0 +1,67 @@
+Four parts, take any of them:
+  1. Force feedback   the ship on a MOZA AB6 stick
+  2. SC Dashboard     a second-screen page that follows what you do (any gear)
+  3. SC Guide         the game's ships, items, blueprints and jobs (any gear)
+  4. The bindings     my profile for the MOZA MHG + AB6 + MTQ, and its cards
+
+It never changes your bindings, the game's files or MOZA Cockpit, never asks
+for a password, and sends nothing anywhere. Downloads come only from
+python.org (on an older Python also pypi.org), Microsoft, the Rust project
+(rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
+Games' own SDK).
+Looking at this PC...
+
+  Windows 11, 64-bit                      ok
+  Python 3.15.3                           ok
+  Star Citizen: LIVE in C:\...\LIVE       ok
+  MOZA AB6: seen    MOZA MTQ: seen
+  Microsoft Edge                          ok
+  Free space on C: 140 GB                 ok
+
+Which parts do you want? Type their numbers, or A for all four.
+  1. Force feedback
+  2. SC Dashboard
+  3. SC Guide
+  4. The bindings
+[1 2 3 4] 4
+
+This is what I will do:
+  - put the program in
+    %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
+    (another folder: close this window and run
+    .\Install.cmd -Home "D:\Folder")
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - copy MOZA.xml to the game's profiles (the game loads it only when you say)
+About 60 MB of disk and 2 minutes.
+Start? [Y/n] 
+
+[1/6] Copying the program to its folder...
+ok
+[2/6] Making the Start menu folder, SC MOZA...
+ok
+[3/6] Telling the parts where the game is...
+ok
+[4/6] Copying MOZA.xml to the game's profiles...
+skipped: A MOZA.xml that is not this one is already in the game's folder. I
+left it alone. Yours to decide: move it away and run Setup again, or keep it.
+[5/6] Making the shortcut to the button cards...
+ok
+[6/6] Checking everything...
+ok
+
+One thing only you can do. Do it, then run Setup again (Start menu, SC MOZA)
+and it will tell you whether it is done.
+
+ [ ] In the game: save your present bindings under a name of their own first.
+     Then Options, Keybindings, Control Profiles, Load, pick MOZA, and set the
+     GamePad row to "1: N/A" (that is your controller).
+
+Done.
+  The bindings     left out: another MOZA.xml is in the game's folder
+You can delete the folder you downloaded. To check, change, update or remove:
+Start menu, SC MOZA, Setup.
+Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
+Log:
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
+
+(exit code 1; steps: H1 Z1 H2 M1 M2 Z2)

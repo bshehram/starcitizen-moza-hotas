@@ -1,0 +1,55 @@
+Installed: SC Dashboard, SC Guide  (Dec 28, in C:\...\starcitizen-moza-hotas)
+  1. Check that everything works
+  2. Change: add or remove a part, sign-in start, shortcuts, build the bridge
+  3. Repair: set the installed parts up again
+  4. Remove
+[1] 2
+
+Which parts do you want? Type their numbers, or A for all four.
+  1. Force feedback
+  2. SC Dashboard
+  3. SC Guide
+  4. The bindings
+[2 3] 3 4
+
+Put shortcuts for SC Guide on your Desktop? They are in the Start menu under
+SC MOZA either way. [Y/n] 
+
+This is what I will do:
+  - take away SC Dashboard
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - copy MOZA.xml to the game's profiles (the game loads it only when you say)
+About 2 minutes.
+Start? [Y/n] 
+
+[1/6] Taking SC Dashboard's service away...
+ok
+[2/6] Taking away what SC Dashboard has outside the program's folder...
+ok
+[3/6] Telling the parts where the game is...
+ok
+[4/6] Copying MOZA.xml to the game's profiles...
+ok
+[5/6] Making the shortcut to the button cards...
+ok
+[6/6] Checking everything...
+ok
+
+One thing only you can do. Do it, then run Setup again (Start menu, SC MOZA)
+and it will tell you whether it is done.
+
+ [ ] In the game: save your present bindings under a name of their own first.
+     Then Options, Keybindings, Control Profiles, Load, pick MOZA, and set the
+     GamePad row to "1: N/A" (that is your controller).
+
+Done.
+  SC Guide         built: open it from the Start menu, SC MOZA
+  The bindings     MOZA.xml is in the game's folder: load it when you like
+You can delete the folder you downloaded. To check, change, update or remove:
+Start menu, SC MOZA, Setup.
+Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
+Log:
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
+Press Enter to close. 
+
+(exit code 0; steps: O.dashboard R.dashboard H2 M1 M2 Z2)

@@ -1,0 +1,91 @@
+Four parts, take any of them:
+  1. Force feedback   the ship on a MOZA AB6 stick
+  2. SC Dashboard     a second-screen page that follows what you do (any gear)
+  3. SC Guide         the game's ships, items, blueprints and jobs (any gear)
+  4. The bindings     my profile for the MOZA MHG + AB6 + MTQ, and its cards
+
+It never changes your bindings, the game's files or MOZA Cockpit, never asks
+for a password, and sends nothing anywhere. Downloads come only from
+python.org (on an older Python also pypi.org), Microsoft, the Rust project
+(rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
+Games' own SDK).
+Looking at this PC...
+
+  Windows 11, 64-bit                      ok
+  Python 3.15.3                           ok
+  Star Citizen: LIVE in C:\...\LIVE       ok
+  MOZA AB6: not seen    MOZA MTQ: not seen
+  Microsoft Edge                          ok
+  Free space on C: 140 GB                 ok
+
+Which parts do you want? Type their numbers, or A for all four.
+  1. Force feedback   needs a MOZA AB6: none was seen on this PC
+  2. SC Dashboard
+  3. SC Guide
+  4. The bindings     for the MHG + AB6 + MTQ: no MTQ was seen on this PC
+[2 3] 
+
+The ship's readings (and all of force feedback) come through a small program,
+the telemetry bridge, that is built on this PC from its source. Nobody ships
+it ready-made. The tools it needs are on this PC already.
+It takes 5 minutes or so, and the game must be closed for it.
+  Y  build it
+  N  not now: the dashboard works without ship readings. You can run this
+     setup again any time to add it.
+[N] 
+
+Start the dashboard's service by itself each time you sign in to Windows? It
+waits quietly until the game runs, with your ordinary rights. [Y/n] 
+
+Put shortcuts for SC Dashboard and SC Guide on your Desktop? They are in the
+Start menu under SC MOZA either way. [Y/n] 
+
+This is what I will do:
+  - put the program in
+    %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
+    (another folder: close this window and run
+    .\Install.cmd -Home "D:\Folder")
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - set up SC Dashboard, start it at sign-in, and open its window
+  - build SC Guide from your game (about 3 minutes, game closed)
+About 200 MB of disk and 5 minutes.
+Start? [Y/n] 
+
+[1/11] Copying the program to its folder...
+ok
+[2/11] Making the Start menu folder, SC MOZA...
+ok
+[3/11] Telling the parts where the game is...
+ok
+[4/11] Turning off the dashboard's joystick check...
+ok
+[5/11] Setting SC Dashboard to start at sign-in...
+ok
+[6/11] Starting SC Dashboard...
+ok
+[7/11] Opening SC Dashboard's window and making its shortcuts...
+ok
+[8/11] Reading your game for SC Guide (about 3 minutes)...
+ok
+[9/11] Building SC Guide...
+ok
+[10/11] Opening SC Guide's window and making its shortcuts...
+ok
+[11/11] Checking everything...
+ok
+
+ [ ] SC Dashboard's launch check expects my two MOZA devices. I turned it off
+     for you. To have it check your own stick: see the dashboard's guide,
+     "The joystick check".
+
+Done.
+  SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
+  SC Guide         built: open it from the Start menu, SC MOZA
+You can delete the folder you downloaded. To check, change, update or remove:
+Start menu, SC MOZA, Setup.
+Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
+Log:
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
+Press Enter to close. 
+
+(exit code 0; steps: H1 Z1 H2 D1 D2 D3 D4 G1 G2 G3 Z2)

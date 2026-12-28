@@ -1,0 +1,7 @@
+{
+ "parts": ["dashboard", "guide"],
+ "bridge": "n",
+ "autostart": {"dashboard": false},
+ "desktop": false,
+ "start": "y"
+}

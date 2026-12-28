@@ -1,0 +1,131 @@
+Four parts, take any of them:
+  1. Force feedback   the ship on a MOZA AB6 stick
+  2. SC Dashboard     a second-screen page that follows what you do (any gear)
+  3. SC Guide         the game's ships, items, blueprints and jobs (any gear)
+  4. The bindings     my profile for the MOZA MHG + AB6 + MTQ, and its cards
+
+It never changes your bindings, the game's files or MOZA Cockpit, never asks
+for a password, and sends nothing anywhere. Downloads come only from
+python.org (on an older Python also pypi.org), Microsoft, the Rust project
+(rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
+Games' own SDK).
+Looking at this PC...
+
+  Windows 11, 64-bit                      ok
+  Python 3.15.3                           ok
+  Star Citizen: LIVE in C:\...\LIVE       ok
+  MOZA AB6: seen    MOZA MTQ: seen
+  Microsoft Edge                          ok
+  Free space on C: 140 GB                 ok
+
+Which parts do you want? Type their numbers, or A for all four.
+  1. Force feedback
+  2. SC Dashboard
+  3. SC Guide
+  4. The bindings
+[1 2 3 4] 
+
+The ship's readings (and all of force feedback) come through a small program,
+the telemetry bridge, that is built on this PC from its source. Nobody ships
+it ready-made. Building it needs three free tools:
+  Rust                         about 1 GB    no administrator rights
+  Protobuf (protoc)            about 10 MB   no administrator rights
+  Microsoft's C++ build tools  about 3.5 GB  Windows will ask "Do you want to
+                               allow this app to make changes?": that is
+                               Microsoft's installer. Only the two pieces Rust
+                               needs are installed, not Visual Studio.
+Together: about 5 GB of disk and 20 to 40 minutes, most of it Microsoft's
+download. The game may run during the downloads; it must be closed for the
+build itself, the last 5 minutes or so. By going on you accept each maker's
+license terms (Microsoft's:
+https://visualstudio.microsoft.com/license-terms/).
+  Y  build it
+  N  not now: force feedback cannot work without it, so I will leave force
+     feedback out. You can run this setup again any time to add it.
+[Y] 
+
+Start force feedback by itself each time you sign in to Windows? It waits
+quietly until the game runs, with your ordinary rights. [Y/n] 
+
+Start the dashboard's service by itself each time you sign in to Windows? It
+waits quietly until the game runs, with your ordinary rights. [Y/n] 
+
+Put shortcuts for SC Dashboard and SC Guide on your Desktop? They are in the
+Start menu under SC MOZA either way. [Y/n] 
+
+This is what I will do:
+  - put the program in
+    %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
+    (another folder: close this window and run
+    .\Install.cmd -Home "D:\Folder")
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - install Rust, Protobuf and Microsoft's C++ build tools, and build the
+    bridge
+  - set up force feedback, start it at sign-in
+  - set up SC Dashboard, start it at sign-in, and open its window
+  - build SC Guide from your game (about 3 minutes, game closed)
+  - copy MOZA.xml to the game's profiles (the game loads it only when you say)
+About 5.2 GB of disk and 25 to 45 minutes.
+Start? [Y/n] 
+
+[1/18] Copying the program to its folder...
+ok
+[2/18] Making the Start menu folder, SC MOZA...
+ok
+[3/18] Telling the parts where the game is...
+ok
+[4/18] Installing Rust...
+ok
+[5/18] Installing Protobuf...
+ok
+[6/18] Installing Microsoft's C++ build tools...
+ok
+[7/18] Building the telemetry bridge...
+ok
+[8/18] Checking MOZA's own SDK file...
+ok
+[9/18] Setting force feedback to start at sign-in...
+ok
+[10/18] Setting SC Dashboard to start at sign-in...
+ok
+[11/18] Starting SC Dashboard...
+ok
+[12/18] Opening SC Dashboard's window and making its shortcuts...
+ok
+[13/18] Reading your game for SC Guide (about 3 minutes)...
+ok
+[14/18] Building SC Guide...
+ok
+[15/18] Opening SC Guide's window and making its shortcuts...
+ok
+[16/18] Copying MOZA.xml to the game's profiles...
+ok
+[17/18] Making the shortcut to the button cards...
+ok
+[18/18] Checking everything...
+ok
+
+Two things only you can do. Do them in any order, then run Setup again
+(Start menu, SC MOZA) and it will tell you what is still missing.
+
+ [ ] In the game: Options, then Comms, FOIP, VR & Head Tracking, set
+     Game Telemetry to Yes. Leave Game Telemetry Actions off. Then quit.
+ [x] In MOZA Cockpit: on the AB6, force feedback mode Integrated, force
+     feedback on, Spring above zero. Leave Cockpit running when you fly.
+ [ ] In the game: save your present bindings under a name of their own first.
+     Then Options, Keybindings, Control Profiles, Load, pick MOZA, and set the
+     GamePad row to "1: N/A" (that is your controller).
+
+Done.
+  Force feedback   set up; waiting for: Game Telemetry in the game
+  SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
+  SC Guide         built: open it from the Start menu, SC MOZA
+  The bindings     MOZA.xml is in the game's folder: load it when you like
+You can delete the folder you downloaded. To check, change, update or remove:
+Start menu, SC MOZA, Setup.
+Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
+Log:
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
+Press Enter to close. 
+
+(exit code 0; steps: H1 Z1 H2 B1 B2 B3 B4 F1 F2 D2 D3 D4 G1 G2 G3 M1 M2 Z2)

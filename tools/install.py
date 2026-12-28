@@ -3,7 +3,7 @@
 
     python tools/install.py --check             what the parts need and what this PC has; changes nothing
     python tools/install.py --dry-run --check   the same
-    python tools/install.py                     the first run, or the menu of a later one (not built yet)
+    python tools/install.py                     the first run, or the menu of a later one
 
     --home DIR       the folder the program is put in (default: %LOCALAPPDATA%\\Programs\\starcitizen-moza-hotas)
     --live DIR       the game's LIVE folder, when it should not be looked for
@@ -15,15 +15,17 @@
 Exit codes: 0 done, 1 a step failed or was skipped, 2 it could not run, 3 the person quit.
 
 The work is in `tools/scinstall/`: `world.py` (the one door to the PC), `checks.py` (what is needed), `screens.py`
-(every sentence). Python 3.12 or newer, standard library only.
+(every sentence), `flow.py` (the questions and the order of the work), `state.py` (the record and the log), and the
+steps in `home.py`, `prereqs.py` and `parts.py`. Python 3.12 or newer, standard library only.
 """
 import argparse
+import importlib
 import os
 import sys
 
 sys.dont_write_bytecode = True           # a look must leave nothing behind, not even a __pycache__
 
-from scinstall import checks, screens  # noqa: E402
+from scinstall import checks, flow, screens, state  # noqa: E402
 from scinstall.world import DryWorld, RealWorld  # noqa: E402
 
 DONE, FAILED, CANNOT_RUN, QUIT = 0, 1, 2, 3
@@ -51,21 +53,54 @@ def check(world, args, source=SOURCE):
     return DONE
 
 
-def main(argv=None, world=None):
+def modules():
+    """The steps, or None while one of their modules is not built yet."""
+    found = []
+    for name in ("home", "prereqs", "parts"):
+        try:
+            found.append(importlib.import_module("scinstall." + name))
+        except ModuleNotFoundError as error:
+            if error.name != "scinstall." + name:
+                raise
+            return None
+    return flow.Modules(*found)
+
+
+def setup(world, args, steps, source=SOURCE):
+    """The questions and the work. In a dry run the world that looks is written down, and the one that would
+    change something is tied up around it."""
+    log = state.Log(world, steps.setup_folder(world), args.dry_run)
+    world = state.LoggedWorld(world, log)
+    if args.dry_run:
+        world = DryWorld(world)
+    answers = None
+    if args.answers:
+        try:
+            answers = flow.read_answers(world.read_bytes(args.answers))
+        except (OSError, flow.BadAnswers) as error:
+            why = str(error) if isinstance(error, flow.BadAnswers) else type(error).__name__
+            world.say(screens.render("answers.bad", file=world.shown(args.answers), why=why.rstrip(".")))
+            return CANNOT_RUN
+    return flow.run(world, log, steps, source, home=args.home, live=args.live, answers=answers,
+                    answers_file=args.answers, resumed=args.resumed)
+
+
+def main(argv=None, world=None, steps=None):
     args = parser().parse_args(argv)
-    for name in ("home", "live"):
+    for name in ("home", "live", "answers"):
         if getattr(args, name):
             setattr(args, name, os.path.abspath(getattr(args, name)))
     world = world or RealWorld()
     if sys.version_info[:2] < checks.OLDEST_PYTHON:
         world.say(screens.render("old_python", version=".".join(map(str, sys.version_info[:3]))))
         return CANNOT_RUN
-    if args.dry_run or args.check:
-        world = DryWorld(world)
     if args.check:
-        return check(world, args)
-    world.say(screens.render("not_built"))
-    return CANNOT_RUN
+        return check(DryWorld(world), args)
+    steps = steps or modules()
+    if steps is None:
+        world.say(screens.render("not_built"))
+        return CANNOT_RUN
+    return setup(world, args, steps)
 
 
 if __name__ == "__main__":
