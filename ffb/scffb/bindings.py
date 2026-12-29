@@ -31,6 +31,14 @@ reads the same.
   Two ids of one slot name (an AB6 and an AB9, both the base) fall together in it: a caller that knows
   which of them is held leaves the other out of `slots`.
 
+- `extras(profile, slots)` gives the profile's OTHER joysticks a slot (T1220, stage S2): {id: "x1" or "x2"}.
+  Another joystick is an instance with an id of its own (no other instance has it) that `slots` does not
+  name, with at least one action of ACTIONS on a button of it as `derive` reads them (or its number in
+  `also`); the two lowest numbers get the slots, a third none. `doubled(profile, slots)` gives the ids that
+  `slots` does not name and two instances have. A caller hands derive `{**slots, **extras, **doubled}`: an
+  action on a third other joystick then comes out `another device`, and one on a doubled id `two devices of
+  one id`, so such an id is never in the map.
+
 The game's rules it goes by (root CLAUDE.md section 2.5 [seen]): an action holds one joystick input
 across all instances, so the last `js<N>_` rebind counts, a clear (`js1_ `) included; a rebind only to
 a keyboard, a mouse or a gamepad leaves the stock joystick input live; a stock input is instance 1's.
@@ -92,6 +100,7 @@ EMPTY = {role: () for role in ROLES}
 MAX_BYTES = 2 * 1024 * 1024
 _PIECE = 64 * 1024                                     # read at once: more than the whole of a usual file
 MAX_BUTTON = 128
+EXTRA = ("x1", "x2")                                   # the slots of the other joysticks (T1220, stage S2)
 
 # instances: {number: (vendor id, product id) or None}; binds: {(actionmap, action): (input, mode or None)},
 # an action's last joystick rebind, the input as the file has it.
@@ -166,6 +175,23 @@ def derive(profile, slots):
                 pairs[role].add((slots[profile.instances[instance]], button))
             lines.append(Line(role, *key, source, instance, button, outcome, mode or stock_mode))
     return {role: tuple(sorted(pairs[role])) for role in ROLES}, tuple(lines)
+
+
+def extras(profile, slots, also=()):
+    """{(vendor id, product id): "x1" or "x2"}: the other joysticks of a profile, the two lowest numbers of
+    them (module text). `also`: joystick numbers that need no action on them."""
+    held = Counter(profile.instances.values())
+    used = {line.instance for line in derive(profile, slots)[1] if line.button is not None}.union(also)
+    ids = [device for number, device in sorted(profile.instances.items())
+           if number in used and device is not None and device not in slots and held[device] == 1]
+    return dict(zip(ids, EXTRA))
+
+
+def doubled(profile, slots):
+    """{(vendor id, product id): None}: the ids that `slots` does not name and more than one instance has.
+    Added to the slots, derive says `two devices of one id` of their buttons and follows none (T1220)."""
+    held = Counter(profile.instances.values())
+    return {device: None for device, n in held.items() if n > 1 and device is not None and device not in slots}
 
 
 def modes(lines):
