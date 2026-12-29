@@ -92,7 +92,8 @@ class Screens(unittest.TestCase):
 
     def test_Q1(self):
         self.same("Q1", show("Q1", note1=show.text("Q1.no_ab6"), note4=show.text("Q1.no_mtq"), default="2 3"),
-                  ("<needs a MOZA AB6: none was seen on this PC>", "needs a MOZA AB6: none was seen on this PC"),
+                  ("<for a MOZA AB6 or AB9: no AB6 was seen on this PC>",
+                   "for a MOZA AB6 or AB9: no AB6 was seen on this PC"),
                   ("<for the MHG + AB6 + MTQ: no MTQ was seen on this PC>",
                    "for the MHG + AB6 + MTQ: no MTQ was seen on this PC"), ("<2 3>", "2 3"))
         self.assertIn("\n  1. Force feedback\n", render("Q1", note1="", note4="", default="1 2 3 4"))

@@ -10,7 +10,7 @@ S8: Windows would not let me write to your Desktop (Controlled folder access). T
 S10: The bridge could not be built in <path>. Run .\Install.cmd -Home "C:\SCMOZA" to use a folder with plain letters.
 S11: I cannot write to <folder>. <For the home: choose another with -Home.> <For the game: copy MOZA.xml there yourself: Explorer will ask for permission.>
 S12: <step> did not work: <the command's last line>. The whole output is in the log.
-Q1.anyway1: No AB6 was seen. It may play on another MOZA flight base; that is not tested, and it does nothing on other makers' bases.
+Q1.anyway1: No AB6 was seen. Two players report that it works on an AB9, with the strength turned down. Other MOZA flight bases are not tested, and it does nothing on other makers' bases.
 Q1.anyway4: On other hardware the game will not load this profile cleanly: it names these devices by their ids. I will still copy it for you to read or change.
 Q2.none: I could not find Star Citizen. Type the path of its LIVE folder (it holds Data.p4k and Game.log), or press Enter to stop: every part needs the game.
 Q2.wrong: That folder has no Data.p4k or Game.log. Start the game once from the RSI Launcher, or try another folder.

@@ -25,7 +25,8 @@ feels exactly as it did before.
 | Your gear | What to expect |
 | --- | --- |
 | **MOZA AB6** | Tested. One base, mine (firmware 1.1.6.2), flown on it since December 2026. |
-| **AB9 or another MOZA flight base** | Not tested. The service opens the first MOZA flight base the SDK lists, so it may well play on one. Its strengths are percentages of the base's own torque, so a stronger base pushes harder: start with `set master 20`. |
+| **MOZA AB9** | Reported to work: two players on Reddit told me it plays on theirs. I have no AB9 to test on. Turn the strength down first, see [below](#on-an-ab9). |
+| **Another MOZA flight base** | Not tested. The service opens the first MOZA flight base the SDK lists, so it may well play on one. A stronger base pushes harder: start with `set master 20`. |
 | **Another maker's base** | No. The effects go through MOZA's SDK. |
 | **Another grip, or your own bindings** | 24 effects come from the game's telemetry and don't care. The other nine follow buttons of [my binding profile](../README.md#the-binding-profile), because the game does not say when you fire or press a mining module. They are marked in the [list](#all-33-effects); switch off the ones that don't fit. |
 
@@ -34,6 +35,21 @@ salvage beams never play, the mining laser's hum keeps one pitch, and in a turre
 salvage effects stay silent. Everything else plays, and you can plug the throttle in or out at any time.
 
 It works in ships, from a pilot's or a crew seat: not on foot and not in ground vehicles.
+
+### On an AB9
+
+The service is made for the AB6, and its sizes are what feels right to me on that base.
+
+- **Turn it down before you fly.** Every strength is a percentage of the base's own torque, and the AB9 has more of
+  it, so the same setting pushes harder. Both players had to go lower than on an AB6. Start at half and go up or down
+  from there: `python ffb/scffb.py set master 50`, or *Overall strength* in [the dashboard](#on-off-and-strength).
+- **Expect 24 of the 33 effects.** The other nine (guns, missile launch, radar ping, and the mining and salvage ones)
+  follow button presses, and the service reads the stick's buttons from an AB6 only. That is how the code is written;
+  nobody with an AB9 has told me about those nine yet. With an MTQ throttle, the effects that follow its buttons
+  should still play.
+
+You fly it on an AB9, or on another base? [Tell me how it goes](https://github.com/bshehram/starcitizen-moza-hotas/issues),
+and which strength felt right.
 
 ## Set it up
 

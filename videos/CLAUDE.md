@@ -31,6 +31,9 @@ READMEs of `dashboard/`, `guide/`, `ffb/`, `reference/` and `cards/`, and in eve
 of a video that is up, so a video made again is a new upload with a new link: search the repo for the old one, change it
 everywhere, and hand the user the five texts to paste. `test_videos.py` fails when a page has a link the table has not.
 
+**Video 5 says the AB6 is the one tested base.** Since then two players reported that it works on their AB9 (told to the user on
+Reddit, Dec 29); the description says so. When that video is made again, change its step `bases` (the storyboard's words, `drawn.py`'s picture).
+
 `clips/` is what the pages show, one a video (`out/<name>/<name>.gif`): copy it again after a new cut. `.gitattributes`
 leaves the folder out of GitHub's ZIP (`export-ignore`), which would otherwise be 38 MB instead of 15.
 

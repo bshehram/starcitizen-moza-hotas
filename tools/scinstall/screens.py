@@ -94,11 +94,11 @@ Which parts do you want? Type their numbers, or A for all four.
   3. SC Guide
   4. The bindings     {note4}
 [{default}]""",
-    "Q1.no_ab6": "needs a MOZA AB6: none was seen on this PC",
+    "Q1.no_ab6": "for a MOZA AB6 or AB9: no AB6 was seen on this PC",
     "Q1.no_mtq": "for the MHG + AB6 + MTQ: no MTQ was seen on this PC",
     "Q1.no_ab6_4": "for the MHG + AB6 + MTQ: no AB6 was seen on this PC",
-    "Q1.anyway1": "No AB6 was seen. It may play on another MOZA flight base; that is not tested, and it does "
-                  "nothing on other makers' bases.",
+    "Q1.anyway1": "No AB6 was seen. Two players report that it works on an AB9, with the strength turned down. Other "
+                  "MOZA flight bases are not tested, and it does nothing on other makers' bases.",
     "Q1.anyway4": "On other hardware the game will not load this profile cleanly: it names these devices by "
                   "their ids. I will still copy it for you to read or change.",
 

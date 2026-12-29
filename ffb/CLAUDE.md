@@ -412,6 +412,10 @@ The repo was posted publicly that day, and two things stopped a stranger without
   no word from the ship and no knob (a turret's view) no tool is live. Unplugged in flight, a belief that
   came from an MTQ button ends (`beliefs` rule 3) and the rest plays on; plugged in, it is read within
   `RETRY_S`. Which buttons an AB6 without the MHG grip, or with another grip, gives is not known.
+- **On an AB9** (two Reddit users told the user, by Dec 29, 2026, that it works on theirs, with the strength turned down further
+  than on an AB6) **[told, second-hand]**: `moza.py` opens the first flight base the SDK lists, whatever its model, so the force
+  plays. The buttons do not: `riginput.DEVICES` knows the AB6 by its id alone, so `ab6_held` stays None and the nine Button effects
+  have nothing to follow but an MTQ **[read in the code; no AB9 owner has said]**. The AB9's id and its button numbers are not known here.
 - **With both devices there nothing changed.** The six traces of Dec 24 and 25 (396,670 snapshots) through
   the whole service, before and after: every tick's state, every command and every stop the same **[seen,
   Dec 25]**; and with the MTQ taken out of them the same 25,004 sends, where the old code waited throughout.

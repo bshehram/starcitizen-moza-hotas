@@ -1,5 +1,5 @@
 Which parts do you want? Type their numbers, or A for all four.
-  1. Force feedback   <needs a MOZA AB6: none was seen on this PC>
+  1. Force feedback   <for a MOZA AB6 or AB9: no AB6 was seen on this PC>
   2. SC Dashboard
   3. SC Guide
   4. The bindings     <for the MHG + AB6 + MTQ: no MTQ was seen on this PC>
