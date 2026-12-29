@@ -20,9 +20,9 @@ Don't want to install anything? Daylight, ores, blueprints and contracts are als
 THE VIDEOS
 Each part gets a short video of its own on this channel:
 1. Setup
-2. SC Dashboard: what it shows you and how to use it (coming soon)
-3. SC Guide: finding things in it (coming soon)
-4. The bindings and the printable cards (coming soon)
+2. SC Dashboard: what it shows you and how to use it
+3. SC Guide: finding things in it
+4. The bindings and the printable cards
 5. Force feedback on the MOZA AB6 (this video)
 
 CHAPTERS
