@@ -911,6 +911,16 @@ class Guide(Case):
         self.assertEqual(result["fields"]["cause"], "S12")
         self.assertIn("the process list could not be read", sentence(result))
 
+    def test_g2_after_a_patch_it_lists_what_changed_first(self):
+        """G1 left the tables of the build before; without the list the guide's Changes page stays empty."""
+        diff = "python tools/guide.py kb diff"
+        for answer, ok in (("kb diff: live 1 -> live 2, 40 table(s) compared\n", True), ([2, "kb diff: no game tables\n"], True),
+                           ([1, "Traceback\n"], False)):
+            with self.subTest(answer=answer):
+                pc = fresh(runs={key(diff): answer}, files={HOME + "\\guide\\data\\game\\prev\\armor.json": "{}"})
+                self.assertEqual(self.step("G2", pc)["ok"], ok)
+                self.assertEqual(pc.made(), [cmd(diff)] + (self.commands("G2") if ok else []))
+
     def test_g2_the_check_after_the_build_decides(self):
         pc = fresh(runs={key(PLAN["G2"][0]): "build: 120 files\n"})
         self.assertIn("did not work: check: there are no game tables yet", sentence(self.step("G2", pc)))
