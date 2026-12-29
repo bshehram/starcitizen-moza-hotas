@@ -467,6 +467,30 @@ class InTheService(Folder):
                 self.assertTrue(self.fires(h, name, 5))
                 self.assertEqual(h.svc._rig_buttons, h.svc.bindings.ab9_buttons if name == "ab9" else ())
 
+    def test_an_ab9_s_binding_that_moves_leaves_the_rig_of_the_ab6_held_alone(self):
+        both = {1: product(AB6), 3: product(AB9)}
+        self.write(both, [(GUNS1, "js1_button3"), (GUNS2, "js3_button5")])
+        h = self.make({"ab6": 0, "mtq": 0})
+        self.fly(h, 1.0)
+        first = h.svc.bindings.ab9_buttons
+        self.write(both, [(GUNS1, "js1_button3"), (GUNS2, "js3_button6")])
+        self.fly(h, 10.0)
+        self.assertNotEqual(h.svc.bindings.ab9_buttons, first)
+        self.assertEqual((len(h.made), h.backend.closed), (1, 0))
+
+    def test_a_read_that_raises_is_a_file_that_cannot_be_read(self):
+        self.write({1: product(AB6)}, [(GUNS1, "js1_button3")])
+        h = self.make({"ab6": 0, "mtq": 0})
+        self.fly(h, 1.0)
+        kept = h.svc.bindings.buttons
+        self.write({1: product(AB6)}, [(GUNS1, "js1_button3"), (GUNS2, "js1_button5")])
+        with mock.patch.object(bindings, "read", side_effect=MemoryError):
+            self.fly(h, 10.0)
+        self.assertEqual((h.svc.bindings.state, h.svc.bindings.buttons), (sources.UNREADABLE, kept))
+        self.fly(h, 10.0)                        # read again as soon as it can be
+        self.assertEqual(h.svc.bindings.state, sources.READ)
+        self.assertNotEqual(h.svc.bindings.buttons, kept)
+
     def test_RD2_the_rig_of_the_service_watches_the_owner_s_buttons(self):
         self.write(*OWNER)
         svc = service.Service(tempfile.mkdtemp(dir=self.tmp), dry=True, clock=tl.Clock(0.0),

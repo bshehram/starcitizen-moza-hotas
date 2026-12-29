@@ -340,7 +340,10 @@ class Bindings:
         stamp = (st.st_size, st.st_mtime_ns)
         if stamp == self._stamp:
             return False
-        profile = bindings.read(self._path, _open_shared)
+        try:
+            profile = bindings.read(self._path, _open_shared)
+        except Exception:                        # nothing the file holds may stop the loop (T1227)
+            profile = None
         if profile is None:
             self.state, self._stamp = UNREADABLE, None
             return False

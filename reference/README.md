@@ -60,7 +60,8 @@ own layout, but for two small blocks that are in the profile too:
   Interaction Mode moves from RB to Y to make room. LB + Y is still the game's third-person switch, so
   a Y while you pull changes the view.
 - **The hand mining tool:** RT mines, LT gathers; the game has both on RT. LT then also carries the
-  second function of the other hand tools: repair, aim at self, detach.
+  second function of the other hand tools: repair, aim at self, and the tractor beam that ends when you
+  let go. RT alone starts the tractor beam that stays on.
 
 If you want neither, leaving the GamePad row on *None* in the game's Load dialog should keep both out.
 I have always loaded them.
