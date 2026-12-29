@@ -1,0 +1,185 @@
+# Video 4: the bindings and the printable cards. `python videos/make.py bindings` makes it again from this file.
+#
+# The keys are the ones of ../setup/storyboard.toml and ../dashboard/storyboard.toml, with one more:
+#   draw            a function draw_<name> of drawn.py, with `with` for it: the cards with a light on the button that is named,
+#                   the game's own window (load-window.png), and what is only a drawing (its small line says so)
+# A button's job is named in drawn.py, beside its action in MOZA.xml; test_bindings.py compares the two.
+# The Rig reference is filmed on the dashboard's own page (film = "page"), as video 2 is.
+
+title = "Star Citizen: A MOZA HOTAS profile for MHG, AB6 and MTQ (Part 4)"
+film = "page"
+note = "From the two cards you can print"
+voice = "af_heart"
+rate = "-3%"
+page = "github.com/bshehram/starcitizen-moza-hotas"
+
+clip = [["who.1", 2.5], ["stick.3", 4], ["throttle.1", 5], ["modes.2", 5.5], ["modes.4", 3.5], ["cards.2", 2.5], ["rig.1", 3]]
+
+[sounds]
+MOZA = "Mohza"
+AB6 = "A.B. six"
+SC = "S.C."
+"1: N/A" = "one, N.A"
+
+[[scene]]
+id = "who"
+chapter = "Is it for you?"
+caption = "For one set of gear: MOZA MHG, AB6 and MTQ"
+[[scene.step]]
+draw = "gear"
+note = "The drawings are MOZA's"
+say = "This is a complete set of bindings for one set of gear: the MOZA MHG grip, the AB6 base, and the MTQ throttle."
+[[scene.step]]
+draw = "others"
+note = "Another stick? The dashboard and the guide are for you"
+say = "You fly with something else? Then it won't fit your stick. But SC Dashboard and SC Guide work with any gear, so take those."
+
+[[scene]]
+id = "stick"
+chapter = "On the stick"
+caption = "On the stick: fly and fight with one hand"
+[[scene.step]]
+draw = "card"
+with = "trigger"
+say = "So, what's in your hand? The trigger has two steps. The first fires one group of guns, the second fires the other."
+[[scene.step]]
+draw = "card"
+with = "top"
+say = "The little stick on top slides your ship up, down and sideways. Press it and hold it, and you fly backwards."
+[[scene.step]]
+draw = "card"
+with = "enemies"
+say = "This hat is for your enemies. Left or right finds the next one, a press locks on, and up throws a decoy."
+
+[[scene]]
+id = "power"
+caption = "On the base: who gets the power?"
+[[scene.step]]
+draw = "card"
+with = "power"
+note = "Loaded in the game, but not every button is flown yet"
+say = "On the base, you move your power: more for the weapons, the engines or the shields. And hold this one, and the shields get it all."
+
+[[scene]]
+id = "throttle"
+chapter = "On the throttle"
+caption = "On the throttle: a whole trip on five keys"
+[[scene.step]]
+draw = "card"
+with = "trip"
+say = "Your other hand does the travel. Switch to travel mode, open the map, jump, ask for a landing pad, and Autoland brings you down."
+
+[[scene]]
+id = "levers"
+caption = "On the throttle: full power, and the gear"
+[[scene.step]]
+draw = "card"
+with = "levers"
+say = "The two big levers are your throttle. And the one that looks like a landing gear? That's your landing gear."
+
+[[scene]]
+id = "modes"
+chapter = "One hand, three jobs"
+caption = "Turn the knob, and your hand has a new job"
+[[scene.step]]
+draw = "card"
+with = "knob"
+say = "Now the best part. This knob says what you're doing: guns, missiles, scanning, mining or salvage."
+[[scene.step]]
+draw = "jobs"
+with = "mining"
+say = "Turn it to mining. The same trigger now fires the mining laser, and the hat on the right runs the laser's modules."
+[[scene.step]]
+draw = "jobs"
+with = "power"
+say = "Your thumb sets the laser's power. And a press goes from breaking the rock to collecting it."
+[[scene.step]]
+draw = "jobs"
+with = "salvage"
+note = "Salvage is loaded in the game, but not every button is flown yet"
+say = "Turn it to salvage, and they all change again. Your hand stays where it is. Only the job is new."
+
+[[scene]]
+id = "cards"
+chapter = "Print the cards"
+caption = "Two cards, with every button on them"
+[[scene.step]]
+draw = "sheets"
+say = "That's a lot to remember, so there are two cards: every button, and what it does in each mode."
+[[scene.step]]
+draw = "printer"
+note = "Drawing"
+say = "They're in the Start menu: SC MOZA, then Button cards. Print them in landscape, with Fit to page, and keep them by your stick."
+
+[[scene]]
+id = "rig"
+chapter = "The same cards, live"
+caption = "SC Dashboard: Rig reference"
+set = "cockpit"
+[[scene.step]]
+do = "pick-a-mode"
+with = "mining"
+note = "The dashboard, with example data"
+say = "Or keep them on your second screen. In SC Dashboard, open Rig reference and pick Mining. Now you see what every button does while you mine."
+[[scene.step]]
+do = "find-it"
+with = "jettison"
+note = "The dashboard, with example data"
+say = "Looking for one thing? Press Find, type it, and click it in the list. There's your button, on the drawing."
+
+[[scene]]
+id = "load"
+chapter = "Load it in the game"
+caption = "Load it: Options, Keybindings, Control Profiles"
+[[scene.step]]
+draw = "file"
+note = "Drawing"
+say = "Now let's load it. The setup has already put the file in place."
+[[scene.step]]
+draw = "window"
+with = "way"
+note = "The game's own menu, brighter here"
+say = "In the game, go to Options, then Keybindings, and then Control Profiles, down here."
+[[scene.step]]
+draw = "profiles"
+note = "Drawing"
+say = "First, save what you have now, under a name of your own. That's your way back. Then load the one called MOZA."
+
+[[scene]]
+id = "which"
+caption = "Which device is which?"
+[[scene.step]]
+draw = "window"
+with = "devices"
+note = "The game's own window, brighter here"
+say = "Now the game asks where each part goes. The first joystick is the base, with your grip on it. The second is the throttle."
+[[scene.step]]
+draw = "window"
+with = "gamepad"
+note = "The game's own window. No controller? Leave it on None"
+say = "And the third is your game controller. It says None, so open it, and pick 1: N/A. Then press Load, and you're done."
+
+[[scene]]
+id = "cockpit"
+chapter = "Check MOZA Cockpit"
+caption = "In MOZA Cockpit: two settings to check"
+[[scene.step]]
+draw = "cockpit"
+note = "Drawing. The whole list is linked in the description"
+say = "One last check, in MOZA Cockpit. The little stick needs Button Mapping, and Press stick to switch mode has to be off. If not, you can't slide or fly backwards."
+
+[[scene]]
+id = "back"
+caption = "Want your old bindings back?"
+[[scene.step]]
+draw = "back"
+note = "Drawing"
+say = "And if you want your old bindings back, load the ones you saved, the same way."
+
+[[scene]]
+id = "end"
+caption = "That's it. See you out there!"
+[[scene.step]]
+card = "end"
+note = ""
+say = "That's the bindings. The links are below. Fly safe!"

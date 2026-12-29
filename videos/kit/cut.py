@@ -1,5 +1,6 @@
 """Cuts a take into the finished video: fits it to the words, zooms, draws the pointer, the captions and the keys."""
 import bisect
+import importlib.util
 import json
 import math
 import subprocess
@@ -9,7 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from desk import Desk
-from story import REPO, Wrong
+from story import REPO, VIDEOS, Wrong
 
 FPS = 30
 WIDE, HIGH, PICTURE = 1920, 1080, 904          # the picture on top, the caption's bar below it
@@ -285,6 +286,19 @@ def still(file, part=None):
     return image
 
 
+def drawn(name, step, words, seconds):
+    """The pictures of a step that <video>/drawn.py draws: a function of the time in it. `words`: how long its words are."""
+    if name not in DRAWN:
+        spec = importlib.util.spec_from_file_location("drawn_" + name, VIDEOS / name / "drawn.py")
+        DRAWN[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(DRAWN[name])
+    paint = getattr(DRAWN[name], "draw_" + step["draw"].replace("-", "_"))
+    return lambda t: paint(step, t, words, seconds)
+
+
+DRAWN = {}
+
+
 # --- The video ----------------------------------------------------------------------------------------------------
 
 def minutes_said(seconds):
@@ -368,7 +382,7 @@ def cut(story, take, files, lengths, out, quick=False):
             begins = painter.count
             room = lengths[step["id"]] + step.get("pause", 0.35)
             total = max(1, math.ceil(room * FPS))
-            kind = next(k for k in ("do", "picture", "card") if k in step)
+            kind = next(k for k in ("do", "picture", "card", "draw") if k in step)
             change = kind != before or kind != "do"
             if kind == "do":
                 shown, jump = None, change
@@ -388,9 +402,10 @@ def cut(story, take, files, lengths, out, quick=False):
                     t += 1 / FPS / 1000                  # the words are longer than the film: its last picture stays
                     painter.put(painter.filmed(step, t, image, False), painter.bar_for(step, t, clock))
             else:
-                picture = card(story) if kind == "card" else still(step["picture"], step.get("part"))
+                paint = drawn(out.name, step, lengths[step["id"]], total / FPS) if kind == "draw" else None
+                picture = paint(0) if paint else card(story) if kind == "card" else still(step["picture"], step.get("part"))
                 for n in range(total + (FPS if kind == "card" else 0)):
-                    painter.put(picture, painter.bar_for(step), change and n == 0)
+                    painter.put(paint(n / FPS) if paint else picture, painter.bar_for(step), change and n == 0)
             before = kind
             times[step["id"]] = (begins / FPS, painter.count / FPS)
             painter.last.save(pictures / ("%02d-%s.jpg" % (len(times), step["id"])), quality=90)
