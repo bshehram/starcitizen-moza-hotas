@@ -543,7 +543,7 @@ These reuse MHG controls; active only in **Salvage** operator mode.
 | `js1_button16` | MHG right hat - **press** | `v_salvage_reset_gimbal` → *Salvage Mode Gimbal Reset* | Reset the salvage gimbal to center. |
 | `js2_button2` | MTQ keypad **A2** | `v_salvage_toggle_fire_left` → *Toggle Fire Left* | Toggle-fire the **left** beam (regardless of focus). On the press since 2026-12-18 (`activationMode="press"`, the user's choice, §2.3; `reference/ISSUES.md` item 40): each press toggles. Its stock mode, `smart_toggle`, fires on the press and again on a release after 0.25 s **[game]**, so a hold fired the beam only while held **[inferred from its flags]**. Alone on A2. |
 | `js2_button3` | MTQ keypad **A3** | `v_salvage_toggle_fire_right` → *Toggle Fire Right* | Toggle-fire the **right** beam. On the press since 2026-12-18, as A2. Alone on A3. |
-| `js1_button17` | MHG lower hat ↑ | `tractor_beam_vehicle_increase_distance` → *Tractor Beam Vehicle- Increase Distance* | **Trial (2026-11-26):** push an object held by the vehicle tractor beam further out - for the Golem OX, whose tractor turret hangs off a *salvage* controller in the game files. Scan mode keeps scan angle + on this input. Unverified in-ship (`reference/ISSUES.md` item 15). **Moves while the hat is held since 2026-12-29** (`activationMode="all"`, the user's word; stock `press`, one 0.1 m step a push **[game]**): written, not loaded yet. |
+| `js1_button17` | MHG lower hat ↑ | `tractor_beam_vehicle_increase_distance` → *Tractor Beam Vehicle- Increase Distance* | **Trial (2026-11-26):** push an object held by the vehicle tractor beam further out - for the Golem OX, whose tractor turret hangs off a *salvage* controller in the game files. Scan mode keeps scan angle + on this input. Unverified in-ship (`reference/ISSUES.md` item 15). **Moves while the hat is held since 2026-12-29** (`activationMode="all"`, the user's word; stock `press`, one 0.1 m step a push **[game]**): loaded and accepted that afternoon, not tried yet. |
 | `js1_button19` | MHG lower hat ↓ | `tractor_beam_vehicle_decrease_distance` → *Tractor Beam Vehicle - Decrease Distance* | **Trial:** pull the held object closer. Scan mode keeps scan angle −. While held, as the push. |
 
 > **Salvage bank on the MHG right hat (since 2026-11-26):** ↑ focus all · ← / → focus left / right · ↓ flip the beam axis · press = gimbal reset, with fire left / right on MTQ A2 / A3. Head focus now sits on the same hand as the left hat's fracture / disintegrate fire and modifier cycle. The bank used to be on the AB6 wings, which are now the always-live power panel. The MHG rocker is the salvage tool cluster: ↑/↓ (22/23) step the beam spacing, complementing the SPEEDBRAKE absolute axis, and the center press (24) cycles the structural field's mode. None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings).
@@ -679,8 +679,8 @@ Open or waiting on the user (the item has the detail):
   Assault left the fleet on 2026-12-07: the Liberator is the one ship left to settle the pilot-seat
   question on, and the other two wait for a ship that uses them.
 - **Item 15:** the Golem OX tractor distance on the MHG lower hat in Salvage mode is a trial. Since
-  2026-12-29 the box moves while the hat is held (`activationMode="all"`, the user's word): written,
-  not loaded. Open: whether it moves the box at all, and how fast.
+  2026-12-29 the box moves while the hat is held (`activationMode="all"`, the user's word): loaded and
+  accepted that day, not tried. Open: whether it moves the box at all, and how fast.
 - **Item 19:** the structural-field mode on the rocker center has not been tried on the Hyūn. The
   Hyūn left the fleet on 2026-12-07. The Salvation, which left with it, is back since 2026-12-13
   and has a disintegration field too (§11 **[game]**), so the trial can be run in it; that its field
@@ -1525,7 +1525,8 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > **State on 2026-12-29:** `MOZA.xml` changed after the last load: the Golem OX's tractor distance on js1 17 / 19 sets
 > `activationMode="all"` (`reference/ISSUES.md` item 15). Step 1, game closed: 145 OK, 0 unknown, 0 wrong-map, 0 multi-bind,
 > exit 0. Step 2, before any load: 132 OK, 2 input-diff (the two, held with no mode), 0 leftover, the usual 11
-> `NOT-IN-EXPORT`, exit 1 **[seen]**. After the next load both should be `OK`.
+> `NOT-IN-EXPORT`, exit 1 **[seen]**. Loaded that afternoon: the saved profile of 2:29 PM gives 134 OK, 0 input-diff and
+> the usual 11 `NOT-IN-EXPORT`, exit 0 **[seen]**.
 
 ---
 
@@ -1637,7 +1638,7 @@ Per-ship notes:
   the Focus III's place), then two Surge, fired; one Overrun + one Deluge, once crafted, for a trip to the
   four hardest ores (`dashboard/DECISIONS.md`, PG-36).
 - **Golem Teach's Special - crafted parts (2026-12-13).** It now carries a crafted Pitman and two crafted GOLEM MC-4 ore pods, made on the New Babbage hangar fabricator and fitted that morning, its insured loadout saved with them (the user's word; the Pitman on the fabricator at 6:59 AM **[seen]**, a Game Bar capture). The laser is a Pitman as before, so the bindings and the two module slots above are unchanged **[inferred]**.
-- **Golem OX - tractor.** Trial bindings in Salvage mode (knob 5), all loaded and accepted by the game (§10.3), none known to work: MHG lower hat ↑/↓ = tractor distance (since 2026-11-26; while held since 2026-12-29, that mode not loaded yet), and since 2026-12-05 js1 5 = detach, js1 2 = throw, the COM hat press = reset rotation, from the game's on-foot `tractor_beam` map; its stock distance pair on js1 3 / 4 is cleared. The game files put the OX's beam in Salvage mode (a strong inference), and its turret answers only inside its remote camera view **[game]**: since 2026-12-14 knob detent 5 enters that view and detent 4 leaves it (loaded; on 2026-12-14 detent 5 took the user into the view and the beam worked there, by their report, with none of the trial buttons pressed), so turning the knob to Salvage in the cockpit is no longer all there is to it. Whether the on-foot actions reach the beam is not known. The turret deploys with the cockpit interaction *Deploy Turret* (no keybind does it; whether Salvage mode deploys it by itself is not in the records) - `reference/ISSUES.md` items 15, 22, 33, 38.
+- **Golem OX - tractor.** Trial bindings in Salvage mode (knob 5), all loaded and accepted by the game (§10.3), none known to work: MHG lower hat ↑/↓ = tractor distance (since 2026-11-26; while held since 2026-12-29), and since 2026-12-05 js1 5 = detach, js1 2 = throw, the COM hat press = reset rotation, from the game's on-foot `tractor_beam` map; its stock distance pair on js1 3 / 4 is cleared. The game files put the OX's beam in Salvage mode (a strong inference), and its turret answers only inside its remote camera view **[game]**: since 2026-12-14 knob detent 5 enters that view and detent 4 leaves it (loaded; on 2026-12-14 detent 5 took the user into the view and the beam worked there, by their report, with none of the trial buttons pressed), so turning the knob to Salvage in the cockpit is no longer all there is to it. Whether the on-foot actions reach the beam is not known. The turret deploys with the cockpit interaction *Deploy Turret* (no keybind does it; whether Salvage mode deploys it by itself is not in the records) - `reference/ISSUES.md` items 15, 22, 33, 38.
 - **Golem OX - cargo.** *Request Cargo Loading* is off the rig since 2026-12-08: by the game files it
   serves only ships that take cargo on an external cargo deck with their spindles out (the Hull
   series), and the OX's record does not **[game]** (`reference/ISSUES.md` item 35). "ALT" is
