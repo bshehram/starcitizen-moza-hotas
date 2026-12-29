@@ -18,12 +18,12 @@ The bindings are one of the four parts of my free Star Citizen project. All four
 Don't want to install anything? Daylight, ores, blueprints and contracts are also web pages, for a PC or a phone: https://bshehram.github.io/starcitizen-moza-hotas/
 
 THE VIDEOS
-Each part gets a short video of its own on this channel:
-1. Setup
-2. SC Dashboard: what it shows you and how to use it
-3. SC Guide: finding things in it
+All five in one playlist: https://www.youtube.com/playlist?list=PLBovFVKs1wcY
+1. Setup: https://youtu.be/DOIdTk7hS5g
+2. SC Dashboard: what it shows you and how to use it: https://youtu.be/Yn58-8DC-t8
+3. SC Guide: finding things in it: https://youtu.be/zcAihwiTEnk
 4. The bindings and the printable cards (this video)
-5. Force feedback on the MOZA AB6
+5. Force feedback on the MOZA AB6: https://youtu.be/_DNRww_3WU4
 
 CHAPTERS
 {chapters}

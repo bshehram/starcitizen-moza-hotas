@@ -10,7 +10,7 @@
 #   note     a small line under the caption, only during this step.
 # A step lasts as long as its words or its action, whichever is longer.
 
-title = "Star Citizen: Setting up SC Dashboard, step by step (Part 1)"
+title = "Star Citizen: Setting up SC Dashboard, step by step (Part 1 of 5)"
 film = "sandbox"
 branch = "main"
 voice = "af_heart"

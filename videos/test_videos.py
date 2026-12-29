@@ -215,6 +215,21 @@ class Cutting(unittest.TestCase):
             make.youtube("setup", told, {"a.1": (0, 9), "b.1": (9, 71), "c.1": (71, 75)})
 
 
+class Links(unittest.TestCase):
+    def test_every_page_has_the_tables_links_and_its_clip(self):
+        found = re.compile(r"(?:youtube\.com/watch\?v=|youtu\.be/)([\w-]{11})")
+        table = found.findall((HERE / "README.md").read_text(encoding="utf-8"))
+        self.assertEqual(len(VIDEOS), len(set(table)))
+        pages = [HERE.parent / p / "README.md" for p in (".", "dashboard", "guide", "ffb", "reference", "cards")]
+        for page in pages + [HERE / name / "youtube.txt" for name in VIDEOS]:
+            text = page.read_text(encoding="utf-8")
+            with self.subTest(page=str(page)):
+                self.assertTrue(found.findall(text))
+                self.assertLessEqual(set(found.findall(text)), set(table))
+                for clip in re.findall(r"videos/clips/(\w+\.gif)", text):
+                    self.assertTrue((HERE / "clips" / clip).is_file(), clip)
+
+
 class Speaking(unittest.TestCase):
     def test_a_word_it_says_wrong_gets_its_sound(self):
         text = voice.ssml("MOZA & MOZAIC", "-4%", {"MOZA": "moe-zah"})

@@ -26,11 +26,27 @@ throttle. It is free, my part of it is MIT-licensed, and you can take one piece 
 All but the web pages runs on Windows with your own copy of Star Citizen. To set it up,
 **[download one ZIP and double-click one file](#quick-start)**.
 
+## The videos
+
+Five short videos: one sets it all up, and one shows each part. They are on YouTube, also as [one playlist](https://www.youtube.com/playlist?list=PLBovFVKs1wcY).
+
+| | Video | What you see | Length | On this page |
+| --- | --- | --- | --- | --- |
+| 1 | **[Setup](https://www.youtube.com/watch?v=DOIdTk7hS5g)** | From the ZIP to the dashboard on your screen, filmed on a clean Windows 11 | 3:20 | [Quick start](#quick-start) |
+| 2 | **[SC Dashboard](https://www.youtube.com/watch?v=Yn58-8DC-t8)** | What it shows while you travel, mine, fight and haul, and the few things you can press | 2:45 | [SC Dashboard](#sc-dashboard) |
+| 3 | **[SC Guide](https://www.youtube.com/watch?v=zcAihwiTEnk)** | One question followed to its answer: how do I get my own Karna rifle? | 2:35 | [SC Guide](#sc-guide) |
+| 4 | **[The bindings](https://www.youtube.com/watch?v=Z76Kw1O0cKo)** | What is on the stick and the throttle, the cards to print, and loading the profile in the game | 2:58 | [The bindings](#the-binding-profile) |
+| 5 | **[Force feedback](https://www.youtube.com/watch?v=_DNRww_3WU4)** | What you feel in a short flight, switching it on, how strong it is, and what to check when you feel nothing | 2:49 | [Force feedback](#force-feedback) |
+
 ## Force feedback
 
 In Star Citizen an AB6 centers the stick with its own spring and does little else. This service
 reads the telemetry the game itself sends out, works out what is happening to the ship, and plays
 it on the stick through MOZA's Flight SDK.
+
+[![Force feedback in 25 seconds: the stick moves as the ship boosts, fires, makes a quantum jump and touches down](videos/clips/ffb.gif)](https://www.youtube.com/watch?v=_DNRww_3WU4)
+
+*The stick and the ship are drawings: the movement is enlarged and five times slower. The picture opens the whole video on YouTube (2:49), with sound.*
 
 | In the ship | On the stick |
 | --- | --- |
@@ -69,6 +85,10 @@ A page for a second monitor, next to the game. It reads the game's log as you pl
 you are doing, and shows the view for it: the rocks to scan for, the contract you are on, your cargo
 stops, a refinery order counting down. You don't touch it. Alerts that need you (a missile, low
 fuel, a crime, a finished order) run across the top.
+
+[![SC Dashboard in 24 seconds: the page beside the game changes by itself from travel to mining, a job, a fight and hauling](videos/clips/dashboard.gif)](https://www.youtube.com/watch?v=Yn58-8DC-t8)
+
+*Example data. The picture opens the whole video on YouTube (2:45), with sound.*
 
 <table>
 <tr>
@@ -122,6 +142,10 @@ It is built on your PC from the game you have installed, so it is right for your
 the next patch it has a page of what changed. It can also keep your own record: a journal, plans,
 your ships and what is stored where.
 
+[![SC Guide in 24 seconds: from a rifle to its recipe, the jobs that pay out the blueprint, and where the ores are](videos/clips/guide.gif)](https://www.youtube.com/watch?v=zcAihwiTEnk)
+
+*The picture opens the whole video on YouTube (2:35), with sound.*
+
 [![A blueprint in SC Guide: the CF-227 Badger Repeater with its recipe, what the quality of each part changes, and the pool it comes from, beside the list of size 2 ship weapons](guide/screenshots/blueprint.png)](guide/screenshots/blueprint.png)
 
 *One blueprint: what goes into it, what the quality of each part changes, and the reward pool it
@@ -137,6 +161,10 @@ throttle**: flight, combat, mining and salvage on one set of controls. The trigg
 the hats change their job with the seat's mode, the base's wing buttons are a power panel that is
 always live, and the game's stock bindings that would fire along with mine are cleared. It binds
 ships only: on foot and in ground vehicles I use an Xbox controller.
+
+[![The bindings in 26 seconds: the grip, the base and the throttle, one hand with a new job for mining and for salvage, and the cards to print](videos/clips/bindings.gif)](https://www.youtube.com/watch?v=Z76Kw1O0cKo)
+
+*The picture opens the whole video on YouTube (2:58), with sound.*
 
 Two printable cards (US Letter) show what every button does:
 
@@ -154,7 +182,9 @@ notes for changing it: **[the profile's page](reference/README.md)**.
 
 ### The quick way
 
-![The setup in 26 seconds: download the ZIP, extract it, double-click Install, answer a few questions, and the dashboard opens](videos/clips/setup.gif)
+[![The setup in 26 seconds: download the ZIP, extract it, double-click Install, answer a few questions, and the dashboard opens](videos/clips/setup.gif)](https://www.youtube.com/watch?v=DOIdTk7hS5g)
+
+*The picture opens the whole video on YouTube (3:20), with sound.*
 
 1. **Download** [the ZIP](https://github.com/bshehram/starcitizen-moza-hotas/archive/refs/heads/main.zip). It is about 14 MB, and all four parts are in it.
 2. **Unpack it:** right-click the ZIP in your Downloads folder and choose *Extract All*.
@@ -383,7 +413,7 @@ python tools/guide_window.py open   # open it in its own window
 | [`cards/`](cards/README.md), [`diagrams/`](diagrams/README.md) | The printable cards, and MOZA's button-number drawings they are made from |
 | [`reference/`](reference/README.md) | The profile in detail, and every action of the game with its defaults |
 | [`cockpit/`](cockpit/README.md) | The MOZA Cockpit settings: what the profile expects, and my AB6 preset |
-| [`videos/`](videos/README.md) | How the how-to videos are made |
+| [`videos/`](videos/README.md) | The how-to videos, and how they are made |
 | [`tools/`](tools/README.md) | The commands: profile checks, cards, the guide, trade prices |
 | [`scsdk/`](scsdk/README.md) | The telemetry bridge, on Cloud Imperium Games' SDK |
 | [`prompts/`](prompts/README.md) | How the Claude Code sessions behind this are run |

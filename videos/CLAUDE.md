@@ -23,6 +23,17 @@ and at the top of `make.py`.
 | `kit/cut.py` | Take and words into the video, picture by picture with Pillow. |
 | `<video>/storyboard.toml`, `youtube.txt` | The video itself: change these first. |
 
+## On YouTube
+
+All five are up since 2026-12-29 on the user's channel (@bshehram), in one playlist; they upload, publish and paste the
+texts. [`README.md`](README.md)'s table holds the links. The same links stand in the front page's list and clips, in the
+READMEs of `dashboard/`, `guide/`, `ffb/`, `reference/` and `cards/`, and in every `youtube.txt`. YouTube cannot swap the file
+of a video that is up, so a video made again is a new upload with a new link: search the repo for the old one, change it
+everywhere, and hand the user the five texts to paste. `test_videos.py` fails when a page has a link the table has not.
+
+`clips/` is what the pages show, one a video (`out/<name>/<name>.gif`): copy it again after a new cut. `.gitattributes`
+leaves the folder out of GitHub's ZIP (`export-ignore`), which would otherwise be 38 MB instead of 15.
+
 ## What to know before you change something
 
 - **A new action** for a storyboard is a function `Do-Name` in `film.ps1`; `do = "name"` calls it. `story.py` reads the

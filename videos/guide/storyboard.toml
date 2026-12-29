@@ -5,7 +5,7 @@
 # The film is the guide itself, built from the installed game's own tables (session.py says how). Before it is made again after
 # a patch: the numbers that are spoken (the recipe, six blueprints, nine jobs, two that start at zero) are Alpha 5.0's.
 
-title = "Star Citizen: How to find anything with SC Guide (Part 3)"
+title = "Star Citizen: How to find anything with SC Guide (Part 3 of 5)"
 film = "page"
 window = "SC Guide"
 note = "The game's own data, Alpha 5.0"

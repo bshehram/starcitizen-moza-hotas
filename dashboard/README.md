@@ -5,6 +5,12 @@ log file, works out what you are doing, and shows the view that fits: the place 
 the rocks you are scanning for, the refinery order you are waiting on, the contract you are flying. The
 alerts that need you and your timers stand above it. You don't operate it; you look at it.
 
+[![SC Dashboard in 24 seconds: the page beside the game changes by itself from travel to mining, a job, a fight and hauling](../videos/clips/dashboard.gif)](https://www.youtube.com/watch?v=Yn58-8DC-t8)
+
+*Example data. The picture opens the whole video on YouTube (2:45), with sound.*
+
+**All five videos:** 1. [Setup](https://www.youtube.com/watch?v=DOIdTk7hS5g) · 2. **SC Dashboard** · 3. [SC Guide](https://www.youtube.com/watch?v=zcAihwiTEnk) · 4. [The bindings](https://www.youtube.com/watch?v=Z76Kw1O0cKo) · 5. [Force feedback](https://www.youtube.com/watch?v=_DNRww_3WU4) · [the playlist](https://www.youtube.com/playlist?list=PLBovFVKs1wcY)
+
 **It works with any stick, throttle or gamepad.** You need Windows, Python and the game. MOZA hardware, a
 second monitor, the game's telemetry and Claude Code are all optional.
 

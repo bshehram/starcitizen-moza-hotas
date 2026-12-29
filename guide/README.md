@@ -5,6 +5,12 @@ what a blueprint needs and which job hands it out, who sells what kind of thing,
 It is built on your PC from the game's own files, so it says what your patch says, not what a wiki said
 two patches ago.
 
+[![SC Guide in 24 seconds: from a rifle to its recipe, the jobs that pay out the blueprint, and where the ores are](../videos/clips/guide.gif)](https://www.youtube.com/watch?v=zcAihwiTEnk)
+
+*The picture opens the whole video on YouTube (2:35), with sound.*
+
+**All five videos:** 1. [Setup](https://www.youtube.com/watch?v=DOIdTk7hS5g) · 2. [SC Dashboard](https://www.youtube.com/watch?v=Yn58-8DC-t8) · 3. **SC Guide** · 4. [The bindings](https://www.youtube.com/watch?v=Z76Kw1O0cKo) · 5. [Force feedback](https://www.youtube.com/watch?v=_DNRww_3WU4) · [the playlist](https://www.youtube.com/playlist?list=PLBovFVKs1wcY)
+
 [![A blueprint in SC Guide: the CF-227 Badger Repeater with its recipe, what the quality of each part changes, and the pool it comes from, beside the list of size 2 ship weapons](screenshots/blueprint.png)](screenshots/blueprint.png)
 
 *One blueprint: what goes into it, what the quality of each part changes, and the reward pool it comes from, one

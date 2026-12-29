@@ -7,6 +7,12 @@ folder also holds a list worth having with any stick:
 **[all 1,096 actions of the game](SC_KEYBINDS_DATABASE_v5.0.md)** with their default keys, read from
 the game's own files for Alpha 5.0.
 
+[![The bindings in 26 seconds: the grip, the base and the throttle, one hand with a new job for mining and for salvage, and the cards to print](../videos/clips/bindings.gif)](https://www.youtube.com/watch?v=Z76Kw1O0cKo)
+
+*The picture opens the whole video on YouTube (2:58), with sound.*
+
+**All five videos:** 1. [Setup](https://www.youtube.com/watch?v=DOIdTk7hS5g) · 2. [SC Dashboard](https://www.youtube.com/watch?v=Yn58-8DC-t8) · 3. [SC Guide](https://www.youtube.com/watch?v=zcAihwiTEnk) · 4. **The bindings** · 5. [Force feedback](https://www.youtube.com/watch?v=_DNRww_3WU4) · [the playlist](https://www.youtube.com/playlist?list=PLBovFVKs1wcY)
+
 To load the profile, see the [quick start](../README.md#the-bindings). The settings it expects in MOZA
 Cockpit are on [another page](../cockpit/README.md#what-the-profile-expects).
 

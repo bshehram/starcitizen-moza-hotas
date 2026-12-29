@@ -2,7 +2,7 @@
 
 One card for the grip and the base, one for the throttle: MOZA's drawing with its button numbers on the
 left, what each button does in [my profile](../README.md#the-binding-profile) on the right. I print them
-and keep them next to the rig.
+and keep them next to the rig. The [video of the bindings](https://www.youtube.com/watch?v=Z76Kw1O0cKo) (2:58) shows them in use.
 
 | MHG grip and AB6 base | MTQ throttle |
 | --- | --- |

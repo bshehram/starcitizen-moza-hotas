@@ -1,3 +1,4 @@
 Install.cmd                     text eol=crlf
 tools/scinstall/bootstrap.ps1   text eol=crlf
 tools/scinstall/VERSION         export-subst
+videos/clips                    export-ignore

@@ -6,13 +6,14 @@ changed and one command makes the video again.
 
 | Video | Storyboard | What it shows |
 | --- | --- | --- |
-| 1. Setup | `setup/storyboard.toml` | From the ZIP to the dashboard on the screen, filmed on a clean Windows |
-| 2. SC Dashboard | `dashboard/storyboard.toml` | What the dashboard shows while you play, and what you can press |
-| 3. SC Guide | `guide/storyboard.toml` | One question followed to its answer: how do I get my own Karna rifle? |
-| 4. The bindings | `bindings/storyboard.toml` | The stick and the throttle on the printable cards, and loading the profile in the game |
-| 5. Force feedback | `ffb/storyboard.toml` | What you feel in a short flight, switching it on, and how strong it is |
+| [1. Setup](https://www.youtube.com/watch?v=DOIdTk7hS5g) (3:20) | `setup/storyboard.toml` | From the ZIP to the dashboard on the screen, filmed on a clean Windows |
+| [2. SC Dashboard](https://www.youtube.com/watch?v=Yn58-8DC-t8) (2:45) | `dashboard/storyboard.toml` | What the dashboard shows while you play, and what you can press |
+| [3. SC Guide](https://www.youtube.com/watch?v=zcAihwiTEnk) (2:35) | `guide/storyboard.toml` | One question followed to its answer: how do I get my own Karna rifle? |
+| [4. The bindings](https://www.youtube.com/watch?v=Z76Kw1O0cKo) (2:58) | `bindings/storyboard.toml` | The stick and the throttle on the printable cards, and loading the profile in the game |
+| [5. Force feedback](https://www.youtube.com/watch?v=_DNRww_3WU4) (2:49) | `ffb/storyboard.toml` | What you feel in a short flight, switching it on, and how strong it is |
 
-The finished videos go to YouTube (none is up yet), not into this repo: `out/` is left out of git.
+All five are on YouTube since December 29, 2026, also as [one playlist](https://www.youtube.com/playlist?list=PLBovFVKs1wcY). The finished files are not in this repo: `out/` is
+left out of git. `clips/` has the moving pictures the pages show; they are left out of the ZIP that GitHub makes.
 
 ## Make one
 

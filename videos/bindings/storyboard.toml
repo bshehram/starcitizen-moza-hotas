@@ -6,7 +6,7 @@
 # A button's job is named in drawn.py, beside its action in MOZA.xml; test_bindings.py compares the two.
 # The Rig reference is filmed on the dashboard's own page (film = "page"), as video 2 is.
 
-title = "Star Citizen: A MOZA HOTAS profile for MHG, AB6 and MTQ (Part 4)"
+title = "Star Citizen: A MOZA HOTAS profile for MHG, AB6 and MTQ (Part 4 of 5)"
 film = "page"
 note = "From the two cards you can print"
 voice = "af_heart"

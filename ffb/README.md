@@ -9,6 +9,12 @@ thunks home, a jump point slams you in and shakes you through, and the stick sti
 settings stay as they are: the service only adds short effects on top, and with it off the stick
 feels exactly as it did before.
 
+[![Force feedback in 25 seconds: the stick moves as the ship boosts, fires, makes a quantum jump and touches down](../videos/clips/ffb.gif)](https://www.youtube.com/watch?v=_DNRww_3WU4)
+
+*The stick and the ship are drawings: the movement is enlarged and five times slower. The picture opens the whole video on YouTube (2:49), with sound.*
+
+**All five videos:** 1. [Setup](https://www.youtube.com/watch?v=DOIdTk7hS5g) · 2. [SC Dashboard](https://www.youtube.com/watch?v=Yn58-8DC-t8) · 3. [SC Guide](https://www.youtube.com/watch?v=zcAihwiTEnk) · 4. [The bindings](https://www.youtube.com/watch?v=Z76Kw1O0cKo) · 5. **Force feedback** · [the playlist](https://www.youtube.com/playlist?list=PLBovFVKs1wcY)
+
 **Contents:** [Does it work with my base?](#does-it-work-with-my-base) · [Set it up](#set-it-up) ·
 [When you feel nothing](#when-you-feel-nothing) · [On, off and strength](#on-off-and-strength) ·
 [How strong, and why it is safe](#how-strong-and-why-it-is-safe) · [All 33 effects](#all-33-effects) ·

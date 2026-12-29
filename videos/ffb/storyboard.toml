@@ -4,7 +4,7 @@
 #   draw   a picture made by a function draw_<name> of drawn.py, with `with` for it. The stick's shapes come from the
 #          force feedback program's own effects, worked out from invented readings; nothing is sent to a stick.
 
-title = "Star Citizen: Force feedback on the MOZA AB6 (Part 5)"
+title = "Star Citizen: Force feedback on the MOZA AB6 (Part 5 of 5)"
 film = "page"
 note = "Drawing: movement enlarged, 5 times slower. The shapes come from the program"
 voice = "af_heart"
