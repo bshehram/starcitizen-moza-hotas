@@ -1,0 +1,42 @@
+TITLE
+{title}
+
+DESCRIPTION
+Get it here: https://{page}#the-bindings
+
+This is a complete set of Star Citizen bindings for one set of gear: the MOZA MHG grip, the AB6 base and the MTQ throttle. This video shows the best of what is on the stick and the throttle, how the same hand gets a new job for mining and salvage, the two cards you can print, and how to load it all in the game, step by step.
+
+What you need: Windows 11, Star Citizen, and those three from MOZA. You have another stick? Then this part won't fit yours, but SC Dashboard and SC Guide work with any stick, throttle or gamepad.
+
+PART OF A BIGGER PROJECT
+The bindings are one of the four parts of my free Star Citizen project. All four are in the same ZIP, and its setup installs any of them. Take one, or take them all:
+- SC Dashboard: a page beside your game that changes by itself as you travel, mine, fight or haul. Works with any stick, throttle or gamepad.
+- SC Guide: ships, weapons, armor, blueprints, missions and places in one searchable window, built on your PC from the game you have installed. Works with any gear.
+- Force feedback: 33 effects on a MOZA AB6 base, such as boost, guns, hits, touchdown, quantum jumps and mining.
+- The bindings: a complete profile for the MOZA MHG grip, AB6 base and MTQ throttle, with cards you can print.
+
+Don't want to install anything? Daylight, ores, blueprints and contracts are also web pages, for a PC or a phone: https://bshehram.github.io/starcitizen-moza-hotas/
+
+THE VIDEOS
+Each part gets a short video of its own on this channel:
+1. Setup
+2. SC Dashboard: what it shows you and how to use it (coming soon)
+3. SC Guide: finding things in it (coming soon)
+4. The bindings and the printable cards (this video)
+5. Force feedback on the MOZA AB6 (coming soon)
+
+CHAPTERS
+{chapters}
+
+GOOD TO KNOW
+- The cards, to look at or print: https://{page}/tree/main/cards
+- The settings to check in MOZA Cockpit: https://{page}/tree/main/cockpit#what-the-profile-expects
+- What I have flown with it, and what I haven't yet: https://{page}/tree/main/reference#what-is-flown-and-what-is-not
+- It is for ships. On foot I play with a game controller; the third row in the Load window adds two small things for it: a smoother tractor beam, and mining with RT, gathering with LT.
+- Save your present bindings under a name of their own before you load these.
+- The buttons are dead or wrong? Start the game again with the base and the throttle switched on.
+- Stuck? Open an issue: https://{page}/issues
+
+The voice is a computer's (not me): Kokoro-82M by hexgrad (Apache License 2.0), https://huggingface.co/hexgrad/Kokoro-82M
+This is a free fan project, not affiliated with Cloud Imperium Games or MOZA.
+Star Citizen is a trademark of Cloud Imperium Rights LLC.
