@@ -226,7 +226,7 @@ class Links(unittest.TestCase):
             with self.subTest(page=str(page)):
                 self.assertTrue(found.findall(text))
                 self.assertLessEqual(set(found.findall(text)), set(table))
-                for clip in re.findall(r"videos/clips/(\w+\.gif)", text):
+                for clip in re.findall(r"videos/clips/(\w+\.gif)", text) if (HERE / "clips").is_dir() else ():   # not in the ZIP
                     self.assertTrue((HERE / "clips" / clip).is_file(), clip)
 
 

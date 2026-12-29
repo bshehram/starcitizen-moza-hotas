@@ -54,6 +54,7 @@ ATTRIBUTE_LINES = [
     "Install.cmd                     text eol=crlf",
     "tools/scinstall/bootstrap.ps1   text eol=crlf",
     "tools/scinstall/VERSION         export-subst",
+    "videos/clips                    export-ignore",
 ]
 # Requirement R3's words, the ones section 5.1 adds, and what would be a download of our own (R5).
 FORBIDDEN = [
@@ -175,7 +176,7 @@ class TheFiles(unittest.TestCase):
         self.assertEqual(INSTALL_CMD.read_text(encoding="ascii").count("Bypass"), 1)
         self.assertNotIn("Bypass", BOOTSTRAP.read_text(encoding="ascii"))
 
-    def test_gitattributes_is_three_lines(self):
+    def test_gitattributes_is_these_lines(self):
         self.assertEqual(ATTRIBUTES.read_bytes().replace(b"\r\n", b"\n").decode("ascii"),
                          "\n".join(ATTRIBUTE_LINES) + "\n")
 
