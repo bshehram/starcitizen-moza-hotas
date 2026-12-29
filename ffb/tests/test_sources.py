@@ -439,7 +439,7 @@ class EveryPress(unittest.TestCase):
     def test_T730_the_seven_fields_keep_their_places_and_the_two_new_default_to_none(self):
         self.assertEqual(sources.RigNow._fields,
                          ("ab6_held", "ab6_pressed", "mtq_held", "mtq_pressed", "stick", "flaps",
-                          "speedbrake", "ab6_changes", "mtq_changes", "ab6_ages", "mtq_ages"))
+                          "speedbrake", "ab6_changes", "mtq_changes", "ab6_ages", "mtq_ages", "more"))
         old = sources.RigNow(frozenset({1}), (1,), frozenset({17}), (), None, 0.2, 0.0)
         self.assertEqual((old.ab6_changes, old.mtq_changes, old.ab6_ages, old.mtq_ages), (None,) * 4)
         self.assertEqual(old[:7], (frozenset({1}), (1,), frozenset({17}), (), None, 0.2, 0.0))

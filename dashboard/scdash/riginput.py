@@ -332,6 +332,7 @@ class _Device:
         self.pp = ctypes.c_void_p()
         self.length = 0                 # input report bytes, the report id byte included
         self.rid = None                 # the report id that holds every watched button
+        self.left = ()                  # the watched buttons left out at the open (a `loose` name's only)
         self.places = {}                # byte offset -> (watched bits there, [(bit, button mask), ...])
         self.ulist = None               # HidP_GetUsages's list
         self.ulen = wt.ULONG(0)
@@ -368,6 +369,10 @@ class HidBackend:
     `devices` lets a measurement look for a product id no device has. `watched` gives the watched buttons
     of each name in `devices` ({name: button numbers}; None: the module's `WATCHED`): the force feedback
     service (`ffb/scffb/sources.py`) looks for an AB9 with it (T1220). The dashboard gives neither.
+    `loose` holds the names it is not strict with, sticks of any make: there a watched button the device
+    does not have, has in another report than most of the others, or has no single place for is left out
+    and the device opens with the rest (its lowest button when none is left), and `unwatched(key)` says
+    which were left out. The dashboard gives no `loose`, so every device of its own is checked in full.
 
     - **Finding:** cfgmgr32's list of present HID interface paths; a path is a candidate only when its
       text, lower case, holds `vid_346e&pid_1101` (the MTQ) or `vid_346e&pid_1002` (the AB6), so no
@@ -413,9 +418,10 @@ class HidBackend:
 
     fenced = False
 
-    def __init__(self, devices=DEVICES, loader=None, watched=None):
+    def __init__(self, devices=DEVICES, loader=None, watched=None, loose=()):
         self.devices = tuple(devices)
         self._watched = watched         # {name: button numbers}, or None: WATCHED
+        self._loose = frozenset(loose)  # the names whose watched buttons may be left out (T1220)
         self._ids = {name: (int(vid), int(pid)) for name, (vid, pid) in self.devices}
         self._loader = loader
         self._api = None
@@ -446,6 +452,12 @@ class HidBackend:
         if dev.span is not None:
             return "all buttons", len(dev.axes), None
         return "no buttons", len(dev.axes), (dev.span_words or "no button run was found")
+
+    def unwatched(self, key):
+        """The watched buttons a held device of a `loose` name was opened without, a sorted tuple; () when
+        none was left out, for any other name and for a key not held."""
+        dev = self._held_by_key(key)
+        return () if dev is None else dev.left
 
     def changes(self, key):
         """With recording on, what the last `buttons(key)` call found: (found, moved, reports, full);
@@ -773,15 +785,26 @@ class HidBackend:
             dev.bcap_ranges = tuple((int(c.ReportID), int(c.UsageMin), int(c.UsageMax if c.IsRange else c.UsageMin))
                                     for c in bcaps)
             dev.nvalue = int(caps.NumberInputValueCaps)
-        ids = None
-        for button in want:
-            have = {int(c.ReportID) for c in bcaps
+        def reports_of(button):
+            return {int(c.ReportID) for c in bcaps
                     if (c.UsageMin <= button <= c.UsageMax if c.IsRange else c.UsageMin == button)}
-            ids = have if ids is None else ids & have
-        if not ids or len(ids) != 1:
-            raise _Refused("the watched buttons are not in one report")
-        rid = ids.pop()
-        places = {}
+        loose, asked = name in self._loose, want
+        if loose:                                     # what the device has of them, or its lowest button (T1220)
+            have = {button: reports_of(button) for button in asked}
+            if not any(have.values()):
+                have = next(({b: reports_of(b)} for b in range(1, RECORD_BUTTONS + 1) if reports_of(b)), {})
+            count = {rid: sum(rid in ids for ids in have.values()) for rid in set().union(*have.values())}
+            rid = min(count, key=lambda r: (-count[r], r)) if count else None
+            want = [button for button, ids in have.items() if rid in ids]
+        else:
+            ids = None
+            for button in want:
+                have = reports_of(button)
+                ids = have if ids is None else ids & have
+            if not ids or len(ids) != 1:
+                raise _Refused("the watched buttons are not in one report")
+            rid = ids.pop()
+        places, kept = {}, []
         for button in want:
             blank = ctypes.create_string_buffer(length)
             blank[0] = rid
@@ -791,16 +814,19 @@ class HidBackend:
             st = hid.HidP_SetUsages(_HIDP_INPUT, _BUTTON_PAGE, 0, usage, ctypes.byref(one), dev.pp, blank, length)
             after = blank.raw
             diff = [i for i in range(length) if after[i] != before[i]]
-            if st != _HIDP_STATUS_SUCCESS or len(diff) != 1 or diff[0] == 0:
-                raise _Refused("a watched button has no single place in its report")
-            off = diff[0]
+            off = diff[0] if st == _HIDP_STATUS_SUCCESS and len(diff) == 1 else 0
             bit = after[off] ^ before[off]
-            if bit & (bit - 1):
-                raise _Refused("a watched button has no single place in its report")
             watched, pairs = places.get(off, (0, []))
-            if watched & bit:
+            if off == 0 or bit & (bit - 1) or watched & bit:
+                if loose:
+                    continue
                 raise _Refused("a watched button has no single place in its report")
             places[off] = (watched | bit, pairs + [(bit, 1 << (button - 1))])
+            kept.append(button)
+        if loose:
+            if not kept:
+                raise _Refused("a watched button has no single place in its report")
+            want, dev.left = kept, tuple(sorted(set(asked) - set(kept)))
         maxu = int(hid.HidP_MaxUsageListLength(_HIDP_INPUT, _BUTTON_PAGE, dev.pp))
         if not 1 <= maxu <= MAX_USAGES:
             raise _Refused("an odd usage list length")

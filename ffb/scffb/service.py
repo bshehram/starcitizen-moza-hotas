@@ -73,9 +73,17 @@ watches on an AB9, the rig is closed and made again at the next tick; never on a
 status.json's `base` is the held base's model word or null, and `buttons` is {"from": "bindings", "built
 in" or "none", "followed": [roles], "silent": {role: why}}: words and role names only, no id, button
 number or path (R-S3); the log gets one line a change. Two of the `notes` are about it: `no bindings`
-(an AB9 with none read) and `silent buttons` (something is bound where the service does not read). The
-`buttons` command prints the same for a person, with ids and numbers, by its own read of the devices
-and the file: it loads no SDK, sends nothing, and runs beside the service.
+(an AB9 with none read) and `silent buttons` (something is bound where the service does not read, or
+under a number the device does not have). The `buttons` command prints the same for a person, with ids
+and numbers, by its own read of the devices and the file: it loads no SDK, sends nothing, and runs beside
+the service.
+Up to two other joysticks of the player's bindings are read too (stage S2; `sources.Bindings.more`), on any
+base whose map comes from the bindings. `_rig_plan` is the one place that says what the rig is made with:
+the buttons bound on an AB9, and those joysticks with theirs. When the plan is another than the rig's, the
+rig is closed as above, at most once in RETRY_S, since where the map comes from can turn as a base comes
+and goes. While a base is held, a role that the bindings follow is silent when none of its buttons is read
+(`unread`): `device not read` when a button of it is on a joystick that is not held, else `no such button`.
+The user's own profile names no other joystick, so his rig is made and read as before.
 
 **The master nobody set** (T1220 stage S3, Dec 29, 2026): while the settings name none, the master in force is
 the base's own start, 50 on an AB9 and 100 on any other (`settings.in_force`), for the base held, else the one
@@ -186,6 +194,8 @@ TRACE_MAX_BYTES = 500 * 1024 * 1024   # the trace files in all, the oldest remov
 # the game's is ever in one.
 NO_MTQ = "no mtq"
 NO_BINDINGS, SILENT_BUTTONS = "no bindings", "silent buttons"      # T1220, the held base's buttons
+# Why a role the bindings follow is silent all the same (T1220, stage S2), beside bindings.OUTCOMES.
+NOT_READ, NO_BUTTON = "device not read", "no such button"
 NOTES = {
     "stream": "No telemetry from the game yet. It comes once you are in the world, and only with Game Telemetry "
               "set to Yes in the game's options (Comms, FOIP, VR & Head Tracking).",
@@ -213,9 +223,9 @@ NOTES = {
     NO_BINDINGS: "The game's saved bindings were not found or not read, so the effects that follow a button (guns, "
                  "missile launch, radar ping, mining, salvage) wait for them. Quit the game once, so that it writes "
                  "them; the service reads them within a few seconds.",
-    SILENT_BUTTONS: "Some effects that follow a button are silent, because the game has that button on a device or a "
-                    "control this service does not read. python ffb/scffb.py buttons lists them; every other effect "
-                    "plays.",
+    SILENT_BUTTONS: "Some effects that follow a button are silent: the game has that button on a device or a control "
+                    "this service does not read, or under a number the device does not have. python ffb/scffb.py "
+                    "buttons lists them; every other effect plays.",
 }
 # What `status` says for each (state, why), with the service running (T1158). `active`, `off` / `settings`
 # and `idle` are finished in `spoken`; a test holds the pairs to the dashboard's ROWS, whose facts these are.
@@ -324,6 +334,20 @@ def button_map(saved, base):
     if saved.buttons is not None and (saved.named or base == "AB9"):
         return saved.buttons, BY_BINDINGS
     return (bindings.EMPTY, BY_NONE) if base == "AB9" else (effects.BUILTIN, BY_BUILTIN)
+
+
+def unread(buttons, held, left):
+    """{role: NOT_READ or NO_BUTTON} for the roles of a button map with a button and none that is read: a
+    pair is not read when its slot is one of sources.EXTRA and not in `held` (the slots held), or its button
+    is in `left[slot]` (what the reader left out of a device). `held` or `left` None: not known, so
+    nothing is unread by it (T1220, R-D8)."""
+    out = {}
+    for role, pairs in buttons.items():
+        away = [held is not None and slot in sources.EXTRA and slot not in held for slot, _b in pairs]
+        gone = [left is not None and button in left.get(slot, ()) for slot, button in pairs]
+        if pairs and all(a or g for a, g in zip(away, gone)):
+            out[role] = NOT_READ if any(away) else NO_BUTTON
+    return out
 
 
 def _iso(wall, ms=False):
@@ -603,12 +627,17 @@ def _buttons(value):
 
 
 def trace_rig(rig):
-    """The trace's `rig` part of a `sources.RigNow` (its stick goes in the stick line), or None."""
+    """The trace's `rig` part of a `sources.RigNow` (its stick goes in the stick line), or None. `more`, the
+    other joysticks' buttons by slot, is there only when the rig follows one (R-D9)."""
     if not isinstance(rig, sources.RigNow):
         return None
-    return {"ab6_held": _buttons(rig.ab6_held), "ab6_pressed": _buttons(rig.ab6_pressed),
-            "mtq_held": _buttons(rig.mtq_held), "mtq_pressed": _buttons(rig.mtq_pressed),
-            "flaps": _unit(rig.flaps), "speedbrake": _unit(rig.speedbrake)}
+    out = {"ab6_held": _buttons(rig.ab6_held), "ab6_pressed": _buttons(rig.ab6_pressed),
+           "mtq_held": _buttons(rig.mtq_held), "mtq_pressed": _buttons(rig.mtq_pressed),
+           "flaps": _unit(rig.flaps), "speedbrake": _unit(rig.speedbrake)}
+    if rig.more is not None:
+        out["more"] = {slot: {"held": _buttons(part[0]), "pressed": _buttons(part[1])}
+                       for slot, part in rig.more.items()}
+    return out
 
 
 def dynamic_pressure(inputs):
@@ -680,15 +709,19 @@ def rig_from_trace(obj):
     if not isinstance(part, dict):
         return None
 
-    def ints(key, kind):
-        v = part.get(key)
+    def ints(key, kind, of=part):
+        v = of.get(key)
         return kind(b for b in v if _is_int(b)) if isinstance(v, list) else None
 
     def unit(key):
         return _unit(part.get(key))
+    more = part.get("more")
+    if isinstance(more, dict):                   # the other joysticks' (R-D9)
+        more = {slot: (ints("held", frozenset, more[slot]), ints("pressed", tuple, more[slot]), None, None)
+                for slot in sources.EXTRA if isinstance(more.get(slot), dict)}
     return sources.RigNow(ints("ab6_held", frozenset), ints("ab6_pressed", tuple),
                           ints("mtq_held", frozenset), ints("mtq_pressed", tuple), None,
-                          unit("flaps"), unit("speedbrake"))
+                          unit("flaps"), unit("speedbrake"), more=more if isinstance(more, dict) else None)
 
 
 def stick_line(t, stick, torque):
@@ -726,7 +759,7 @@ class Service:
         self.clock, self.wall, self.sleep, self.cpu = clock, wall, sleep, cpu
         self.game = game if game is not None else sources.Game()
         self._make_rig = make_rig if make_rig is not None else (
-            lambda: sources.Rig(clock=clock, base_buttons=self._rig_buttons))
+            lambda: sources.Rig(clock=clock, base_buttons=self._rig_buttons, more=self._rig_more))
         self._make_stream = make_stream if make_stream is not None else (
             lambda port, running: sources.Stream(port, running, say=lambda text: self.logs.line("stream: %s" % text)))
         if make_base is None:
@@ -748,7 +781,8 @@ class Service:
         self.held_base = None           # the base's model word at the last look (T1220) ...
         self._last_base = None          # ... and the last one held in this run
         self.buttons_from, self._buttons_line = BY_BUILTIN, None
-        self._rig_buttons = ()          # an AB9's bound buttons when the rig was last made
+        self._rig_buttons, self._rig_more = (), {}     # the plan (`_rig_plan`) the rig was last made with ...
+        self._plan_closed = None        # ... and when a rig was last closed for another one
         self._next_make = None
         self.base_open = False
         self.base_info = None
@@ -769,7 +803,7 @@ class Service:
         self._last_seq = None
         self._trace_fh = None
         self._torque = None             # the newest torque reading, (x, y), with --trace
-        self._trace_presses = {"ab6": [], "mtq": []}   # presses since the last snapshot line
+        self._trace_presses = {"ab6": [], "mtq": []}   # presses since the last snapshot line (and a slot's)
         self._next_torque = None
         self._next_plist = self._next_settings = self._next_status = self._next_stop = now
         self._stop = False
@@ -955,7 +989,7 @@ class Service:
             return
         try:
             if self.rig is None:
-                self._rig_buttons = tuple(self.bindings.ab9_buttons)
+                self._rig_buttons, self._rig_more = self._rig_plan()
                 self.rig = self._make_rig()
             if self.stream is None:
                 self.stream = self._make_stream(self.settings.stream_port, self.game.is_running)
@@ -979,10 +1013,17 @@ class Service:
         front = None if pid is None else pid in self.game.pids
         return state, front
 
+    def _rig_plan(self):
+        """(the buttons bound on an AB9, the other joysticks as `sources.Bindings.more` gives them, {} unless
+        the map in force is the bindings'): what a rig is made with, and the one place that says so."""
+        more = self.bindings.more if self.buttons_from == BY_BINDINGS else {}
+        return tuple(self.bindings.ab9_buttons), dict(more)
+
     def _look_buttons(self):
         """The saved bindings looked at for the base held now, and the map they give put in force
-        (module text, T1220). On an AB9 whose watched buttons the bindings moved, the rig is closed: the
-        next tick makes it again. A log line at each change of what it comes to."""
+        (module text, T1220). When the rig's plan is another than the one it was made with (the first half of
+        it only on an AB9), the rig is closed, at most once in RETRY_S: the next tick makes it again. A log
+        line at each change of what it comes to."""
         saved, self.held_base = self.bindings, getattr(self.rig, "base", None)
         self._last_base = self.held_base or self._last_base
         self._start_master()
@@ -1000,7 +1041,12 @@ class Service:
         if line != self._buttons_line:
             self._buttons_line = line
             self.logs.line("bindings %s" % line)
-        if self.held_base == "AB9" and tuple(saved.ab9_buttons) != self._rig_buttons:
+        base_buttons, more = self._rig_plan()
+        moved = (self.held_base == "AB9" and base_buttons != self._rig_buttons) or more != self._rig_more
+        now = self.clock()
+        if self.rig is not None and moved and (self._plan_closed is None
+                                               or now - self._plan_closed >= limits.RETRY_S):
+            self._plan_closed = now
             rig, self.rig = self.rig, None
             try:
                 rig.close()
@@ -1008,10 +1054,16 @@ class Service:
                 pass
 
     def _button_words(self):
-        """(the roles whose buttons are followed, {role: why not}) of the map in force."""
-        if self.buttons_from == BY_BINDINGS:
-            return sources.in_words(self.bindings.lines)
-        return [role for role in bindings.ROLES if self.effects_state.buttons[role]], {}
+        """(the roles whose buttons are followed, {role: why not}) of the map in force; with a base held, a
+        role of the bindings' with no button read is one of the second (`unread`)."""
+        if self.buttons_from != BY_BINDINGS:
+            return [role for role in bindings.ROLES if self.effects_state.buttons[role]], {}
+        followed, silent = sources.in_words(self.bindings.lines)
+        if self.rig is None or self.held_base is None:
+            return followed, silent
+        silent.update(unread(self.effects_state.buttons, getattr(self.rig, "held", None),
+                             getattr(self.rig, "left", None)))
+        return [role for role in followed if role not in silent], {r: silent[r] for r in bindings.ROLES if r in silent}
 
     def _read_stream(self):
         if self.stream is None:
@@ -1205,10 +1257,16 @@ class Service:
         if rig is None:
             return None
         kept = self._trace_presses
-        for name, pressed in (("ab6", rig.ab6_pressed), ("mtq", rig.mtq_pressed)):
+        more = rig.more
+        for name, pressed in [("ab6", rig.ab6_pressed), ("mtq", rig.mtq_pressed)] + [
+                (slot, part[1]) for slot, part in (more or {}).items()]:
             if pressed:
-                kept[name].extend(pressed)
+                kept.setdefault(name, []).extend(pressed)
+        if more:
+            more = {slot: (part[0], tuple(kept[slot]) if kept.get(slot) else part[1]) + part[2:]
+                    for slot, part in more.items()}
         return rig._replace(
+            more=more,
             ab6_pressed=tuple(kept["ab6"]) if kept["ab6"] or rig.ab6_pressed is not None else None,
             mtq_pressed=tuple(kept["mtq"]) if kept["mtq"] or rig.mtq_pressed is not None else None)
 
@@ -1565,29 +1623,60 @@ def cmd_status(args):
     return EXIT_OK
 
 
+def look_for(backend, name):
+    """One look for a device of the reader's: (held, what came of it in words or None when it is not there,
+    the reader's fixed words of why not every button is read or None, the buttons left out)."""
+    before = dict(getattr(backend, "refusals", {}))
+    key = backend.find([name]).get(name)
+    if key is not None:
+        words, _axes, why = backend.recorded(key) or ("", 0, None)
+        ask = getattr(backend, "unwatched", None)
+        every = words == "all buttons"
+        return (True, "found, " + ("every button read" if every else "the buttons bound on it read"),
+                None if every else why, tuple(ask(key)) if callable(ask) else ())
+    now = dict(getattr(backend, "refusals", {}))
+    new = sorted(words for words, n in now.items() if n > before.get(words, 0))
+    return False, "seen and not read: " + "; ".join(new) if new else None, None, ()     # there, but not readable
+
+
+def _left_out(left):
+    """The line under a device about the buttons it does not have, in a list; [] with none."""
+    return ["  not on this device: button%s %s" % ("" if len(left) == 1 else "s", ", ".join(map(str, left)))] if left else []
+
+
 def look_for_base(backend):
-    """(the held base's row of sources.BASES or None, the printed lines about it) from a HID backend:
-    each base's id looked for as the service does, the first one found being the base."""
-    lines, refusals = [], {}
+    """(the held base's row of sources.BASES or None, the printed lines about it, the bound buttons it does
+    not have) from a HID backend: each base's id looked for as the service does, the first one found being
+    the base."""
+    lines = []
     record = getattr(backend, "record_all", None)
     if callable(record):
         record()
     for row in sources.BASES:
-        name, word, ids = row
-        what = "MOZA %s (%04X:%04X)" % ((word,) + ids)
-        key = backend.find([name]).get(name)
-        if key is not None:
-            words, _axes, why = backend.recorded(key) or ("", 0, None)
-            read = "every button read" if words == "all buttons" else (
-                "the buttons bound on it read" + (" (%s)" % why if why else ""))
-            return row, lines + ["Base: %s, found, %s" % (what, read)]
-        now = dict(getattr(backend, "refusals", {}))
-        new = sorted(words for words, n in now.items() if n > refusals.get(words, 0))
-        refusals = now
-        if new:                                  # there, and not one that can be read
-            lines.append("Base: %s, seen and not read: %s" % (what, "; ".join(new)))
+        what = "Base: MOZA %s (%04X:%04X), " % ((row[1],) + row[2])
+        held, words, why, left = look_for(backend, row[0])
+        if words is not None:
+            lines.append(what + words + (" (%s)" % why if why else ""))
+        if held:
+            return row, lines + _left_out(left), left
     return None, lines or ["Base: none found (looked for: %s)" % ", ".join(
-        "MOZA %s, %04X:%04X" % ((word,) + ids) for _name, word, ids in sources.BASES)]
+        "MOZA %s, %04X:%04X" % ((word,) + ids) for _name, word, ids in sources.BASES)], ()
+
+
+def look_for_more(saved, backend):
+    """(the slots of `saved.more` held, {slot: the bound buttons it does not have}, the printed lines): the
+    other joysticks of the bindings, each by its number in them and its id."""
+    held, left, lines = set(), {}, []
+    for slot, (ids, _buttons_on_it) in saved.more.items():
+        number = next(n for n, there in saved.profile.instances.items() if there == ids)
+        try:
+            there, words, _why, left[slot] = look_for(backend, slot)
+        except Exception:                        # its words are not ours to print
+            there, words, left[slot] = False, "could not be looked for", ()
+        if there:
+            held.add(slot)
+        lines += ["Joystick %d (%04X:%04X): %s" % ((number,) + ids + (words or "not found",))] + _left_out(left[slot])
+    return held, left, lines
 
 
 def _where(lines):
@@ -1601,9 +1690,10 @@ def _where(lines):
     return " and ".join(out)
 
 
-def role_lines(saved, source):
+def role_lines(saved, source, silent):
     """The `buttons` command's table: a line a role, and one more under it for what else the role is bound
-    to and is not followed."""
+    to and is not followed. `silent` ({role: a word}, `unread`'s) takes the outcome's place for a role whose
+    followed buttons are not read."""
     rows = []
     for role in bindings.ROLES:
         if source != BY_BINDINGS:
@@ -1621,25 +1711,31 @@ def role_lines(saved, source):
             some = [line for line in mine if line.outcome == outcome]
             if some:
                 own = any(line.source == bindings.FROM_BINDINGS for line in some)
-                rows.append((label, _where(some), "your binding" if own else "stock", outcome))
+                rows.append((label, _where(some), "your binding" if own else "stock",
+                             silent.get(role, outcome) if outcome == bindings.FOLLOWED else outcome))
                 label = "  and"
         if label != "  and":
             rows.append((label, "-", "-", bindings.NOT_ON_A_STICK))
-    return ["%-22s %-34s %-13s %s" % row for row in rows]
+    width = max(34, max(len(where) for _label, where, _source, _outcome in rows))
+    return ["%-22s %-*s %-13s %s" % (label, width, where, by, outcome) for label, where, by, outcome in rows]
 
 
 def button_report(saved, backend):
     """What `buttons` prints: ids and button numbers, and never a path, a serial or a device's name but the
     base's model. `backend` None: the game controllers could not be read."""
-    base, lines = None, ["Base: Windows' game controllers could not be read"]
+    base, lines, held, left, silent = None, ["Base: Windows' game controllers could not be read"], None, (), {}
     if backend is not None:
         try:
-            base, lines = look_for_base(backend)
+            base, lines, left = look_for_base(backend)
         except Exception:                        # its words are not ours to print
             pass
     word = None if base is None else base[1]
     saved.look(word)
-    _map, source = button_map(saved, word)
+    buttons, source = button_map(saved, word)
+    if source == BY_BINDINGS and backend is not None:
+        held, missing, more = look_for_more(saved, backend)
+        lines += more
+        silent = unread(buttons, held, {sources.AB6: left, **missing})
     lines.append("Saved bindings: %s" % {sources.READ: "found, read", sources.NO_FILE: "not found",
                                          sources.UNREADABLE: "found, not readable"}[saved.state])
     if saved.profile is not None:
@@ -1652,14 +1748,14 @@ def button_report(saved, backend):
                          "quit the game." % (", so the built-in buttons stand" if source == BY_BUILTIN else ""))
     elif source == BY_NONE:
         lines.append("Without them no button is followed on this base. Quit the game once, so that it writes them.")
-    return lines + role_lines(saved, source)
+    return lines + role_lines(saved, source, silent)
 
 
 def cmd_buttons(args):
     saved = sources.Bindings()
-    saved.look()                                 # first: an AB9 is opened with its bound buttons watched
+    saved.look()                                 # first: a device is opened with its bound buttons watched
     try:
-        backend = sources.default_backend(saved.ab9_buttons)
+        backend = sources.default_backend(saved.ab9_buttons, saved.more)
     except Exception:
         backend = None
     try:

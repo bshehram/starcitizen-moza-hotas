@@ -437,7 +437,8 @@ The repo was posted publicly that day, and two things stopped a stranger without
 ## Which button does what (T1220, Dec 29, 2026)
 
 Nine effects follow buttons. Until T1220 their numbers were the user's own, constants in `effects.py`, and only an
-AB6 was read, so they were silent on any other rig. Now the service reads the player's bindings. Tests:
+AB6 was read, so they were silent on any other rig. Now the service reads the player's bindings, and since stage S2 the
+buttons of up to two more joysticks (*The other joysticks* below). Tests:
 `test_bindings.py`, `test_effects_buttons.py`, `test_buttons.py`, and `test_riginput_watched.py` in `dashboard/tests/`.
 
 - **The source** is the game's saved profile, `<LIVE>/user/client/0/Profiles/default/actionmaps.xml`, with the
@@ -470,11 +471,52 @@ AB6 was read, so they were silent on any other rig. Now the service reads the pl
   `ctypes` here, R16), and closed before it is parsed, about 0.06 ms in the middle case **[seen, Dec 29]**. While it is open the
   game can write it, or rename or delete it and put another there. What Windows refuses whatever we share is a rename over an
   open file (`MoveFileEx`, `os.replace`) **[seen]**; how the game writes the file is not known **[verify]**.
-- **Not read:** any other stick or throttle, a hat, an axis, two inputs together, a second device of one id.
+- **Not read:** a third other joystick, a hat, an axis, two inputs together, two devices of one id.
 - **The flight reader judges by the user's profile only:** `flight.py` holds its own copy of the user's button numbers and
   takes gunfire from the trigger alone, and a jettison from a hold of 0.25 s; `replay` runs on `BUILTIN` and `BUILTIN_MODES`; the
   trace does not say which map or modes were in force. So on a trace from another rig the reader would call that player's gunfire,
   launches and laser false, and a replay would leave them out.
+
+### The other joysticks (stage S2, Dec 29, 2026)
+
+A button on another maker's throttle or on a second stick is followed too. **No stick of another maker was ever opened by
+this reader:** everything here was run over stand-ins, and what a real one does is not known **[verify]**. Tests:
+`test_bindings_extras.py`, `test_effects_more.py`, `test_rig_more.py`, `test_service_more.py`, and `test_riginput_loose.py` in
+`dashboard/tests/`; `bindings_fixture/ab9_and_three_others.xml.txt` has the shape of the first tester's profile, its ids invented.
+
+- **The slots** are `x1` and `x2` (`bindings.EXTRA`), beside `ab6` (the base's) and `mtq`. `bindings.extras` gives them to the two
+  lowest joystick numbers of the profile that are another joystick: with an id, no base's and not the MTQ's (a base that is not
+  held included, so it is asked with the whole of `sources.SLOTS`), that no other instance has, and with a button of a role on
+  it as `derive` reads one, a stock button of joystick 1 included. A third is `another device`. Two sticks of one id get none
+  and say `two devices of one id` (`bindings.doubled`): such an id never reaches the map, the plan or the reader.
+- **The plan** is `Service._rig_plan()` and nothing else says it: (the buttons bound on an AB9, `Bindings.more` = {slot: (id, its
+  bound buttons)}), the second half empty unless the map in force is the bindings'. The rig is made with it, and closed and made
+  again when it changes, at most once in `RETRY_S`: where the map comes from can turn with a base that comes and goes, and nothing
+  may open and close devices tick after tick beside the game.
+- **The user's own rig:** `MOZA.xml` and their saved profile name the AB6 and the MTQ alone, so the second half is empty, the reader
+  is made with the two tables it had, never hears a slot's name, and `RigNow.more` is None (R-U2, tests). The 12
+  traces of Dec 27 to 29 (390,242 snapshot lines) through the whole service give the same decision at every tick and the same base
+  calls as the commit before (`351ffb7`), five runs a trace **[seen, Dec 29]**.
+- **The read:** each slot is read as the MTQ is, after the base, into `RigNow.more`: `{"x1": (held, pressed, changes, ages)}`, the ages
+  always None (rule 6 then times a hold on the tick clock), all four None while the device is not readable. One read looks for
+  one slot at most, since a look lists every HID device of the PC, and one not found is looked for again after `RETRY_S`. The
+  order of a read's presses is the base's, the MTQ's, `x1`'s, `x2`'s (`effects.DEVICES`).
+- **The loose reader:** riginput refuses a device that lacks one of its watched buttons, which cost an AB9 with one odd binding all of
+  its buttons. For the names in `HidBackend(loose=)`, the AB9 and the slots, such a button is left out and the device opens with
+  the rest: a button no cap declares, one in another report than the most of them, one with no single place in its report;
+  with none left the device's lowest button is watched. `unwatched(key)` names them, and `Rig.left` keeps them. The AB6 and the MTQ are
+  never loose, and the dashboard gives no `loose`.
+- **Two words more** (`service.unread`), while a base is held, for a role the bindings follow of which no button is read:
+  `device not read` (one of its buttons is on a joystick not held) and `no such button` (the devices are read and have none of
+  them). They stand in `status.json`'s `buttons.silent` in the outcome's place, the role leaves `followed`, and the note `silent
+  buttons` is said. `buttons` prints them too, a line for each joystick of the plan, and `not on this device: buttons 40, 41` under
+  a device, the base included.
+- **The trace** has `rig.more`, `{"x1": {"held": [...], "pressed": [...]}}`, only when the rig follows another joystick, and
+  `rig_from_trace` gives it back: slots and button numbers, never an id. A line of a rig with none is the bytes it was.
+- **Left out on purpose** (plan T1220 section 5.8): telling two devices of one id apart; two devices of one id of which the profile
+  names one (the reader reads the first it finds, until the game's next write names both); a third other joystick (the reader holds
+  four devices); and another rig's trace: `scffb.py replay` and `flight.py` stay on the built-in numbers, as the last point above says.
+- **Whether the game's button number is the device's own** cannot be known here. If it is not, the wrong button plays, or none.
 
 ### How the press works (stage S3, Dec 29, 2026)
 
@@ -540,11 +582,11 @@ obeyed on every base; an invalid file is off as before. Tests: `test_master_star
 | `scffb/sdkfile.py` | The pinned manifest, the hash check through the handle that is loaded, `sdk fetch` and `sdk verify`. | no |
 | `scffb/model.py` | A stream snapshot to the `Inputs` the effects and the gate read. Since stage B2 of plan T1009 (Dec 18) 5.0's own master mode and quantum state decide `master` and `jump` when the stream sends them (`master_field`, `jump_field`; `master_from` and `jump_from` say "stream" or "rule"), the rules when it does not, as in the dashboard (`../dashboard/DECISIONS.md` TM-29). `op_mode` (T1082) is the ship's own operator mode. | yes |
 | `scffb/effects.py` | Inputs, the rig's state and the settings to the wanted commands, one function per effect; the seat's mode (`seat_mode`: the ship's word, else the knob, T1082), the rig stand-ins (gunfire, missile launch, mining and salvage beliefs, the ping), the cues' chooser. Which button of which device does each job is `State.buttons` (T1220): `BUILTIN`, the user's rig, until `set_buttons` puts another map in force; the button constants above it only build `BUILTIN`. Sends nothing, keeps no clock. | yes |
-| `scffb/bindings.py` | The game's saved profile to the button map (T1220): the roles, the actions behind them, the stock inputs, `read` and `derive`. Opens the one file it is given, no device; imports nothing of `scffb`. | no (one file) |
+| `scffb/bindings.py` | The game's saved profile to the button map (T1220): the roles, the actions behind them, the stock inputs, `read`, `derive`, and which other joysticks get a slot (`extras`, `doubled`). Opens the one file it is given, no device; imports nothing of `scffb`. | no (one file) |
 | `scffb/governor.py` | The gate, the caps, the per-axis stacking by rank, the refresh, the call budget, the fault latch; the only caller of a `Base` (bench aside). | yes |
-| `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of both devices; the MTQ may be missing; the base an AB6 or an AB9, `Rig.base`), the saved bindings (`Bindings`, T1220), the game's folder, the telemetry stream (`Stream`: one `SdkReader` over CIG's bridge, the port rule, the word for why it is missing). | no |
+| `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of each device; the MTQ may be missing; the base an AB6 or an AB9, `Rig.base`; up to two other joysticks, `RigNow.more`), the saved bindings (`Bindings`, T1220), the game's folder, the telemetry stream (`Stream`: one `SdkReader` over CIG's bridge, the port rule, the word for why it is missing). | no |
 | `scffb/settings.py` | `data/settings.json`: defaults, validation, clamping, the whole-file write; whether a master is named, and the base's own start while none is (`load_named`, `in_force`). | no |
-| `scffb/service.py` | The loop and its states, the lock, `status.json` (its `notes`: what is not there and what to do), the logs, the trace, the replay; which button map is in force; `run`, `status`, `stop`, `set`, `replay`, `buttons`. | no |
+| `scffb/service.py` | The loop and its states, the lock, `status.json` (its `notes`: what is not there and what to do), the logs, the trace, the replay; which button map is in force, and what the rig is made with (`_rig_plan`); `run`, `status`, `stop`, `set`, `replay`, `buttons`. | no |
 | `scffb/task.py` | The logon task (`install`, `uninstall`), `schtasks` by full path, the account by its SID. | no |
 | `scffb/probe.py` | Reads the SDK's devices, the base's settings and the rig once; refuses while the game runs. | no |
 | `scffb/bench.py` | The bench (`bench --step NAME`, `--from`, `--judge`): hands off, but for `grip`, the one step with the user's hand on the stick (plan §13.22, run only by name, as its hands-off partners `coef` and `offset`, §13.23). | no |

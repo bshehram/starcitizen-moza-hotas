@@ -270,7 +270,10 @@ BUILTIN_MODES = {"laser": "smart_toggle", "focused": "smart_toggle", "left": "pr
                  "disintegrate": "smart_toggle", "fracture": "smart_toggle", "jettison": "delayed_press"}
 FLIP_MODES = ("press", "tap", "double_tap", "delayed_press")
 HOLD_MODE, JETTISON_WAITS = "hold", "delayed_press"
-DEVICES = ("ab6", "mtq")       # the devices a read has, in the order its presses are taken
+# The devices a read has, in the order its presses are taken in: the base, the MTQ, and the up to two other
+# joysticks of the player's bindings (T1220, stage S2), whose parts are in RigNow's `more` in this order.
+DEVICES = ("ab6", "mtq", "x1", "x2")
+MORE_PARTS = ("held", "pressed", "changes", "ages")
 BUTTON_MAX = 128               # the highest button number a joystick can report (HID usages 1 to 128)
 
 # --- section 13.16: the cues, the tunnel and the ground rush (stage E7b) ----------------------
@@ -1123,9 +1126,13 @@ def _fire_mode(rig, knob, inputs, state):
 
 # --- mining and salvage (13.10): the beliefs and the six stand-ins, and the ping --------------
 def _device(rig, device, part):
-    """A RigNow's `<device>_<part>` (held, pressed, changes or ages), None when the rig or the device
-    is not readable, or the read has no such device."""
-    return None if rig is None else getattr(rig, device + "_" + part, None)
+    """A RigNow's `<device>_<part>` (held, pressed, changes or ages), or for "x1" and "x2" that part of
+    `more[device]`; None when the rig or the device is not readable, or the read has no such device."""
+    if rig is None or device in ("ab6", "mtq"):
+        return None if rig is None else getattr(rig, device + "_" + part, None)
+    more = getattr(rig, "more", None)
+    found = more.get(device) if isinstance(more, dict) else None
+    return None if found is None else found[MORE_PARTS.index(part)]
 
 
 def _set(state, name, on, why):

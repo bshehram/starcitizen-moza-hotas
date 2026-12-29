@@ -30,6 +30,7 @@ ARMED = dict(operator_mode="COMBAT", warn_qdrv="OFF", power_engines=True, power_
              other={"weapons": {"weapons": [{"ready_to_fire": True}]}})
 OWNER = ({1: product(OTHER), 2: product((0xCAFE, 0x0002)), 6: product(AB9)},      # as the first AB9 owner has it
          [(GUNS1, "js6_button3"), (GUNS2, "js6_button2"), (LAUNCH, "js6_button3"), (LASER, "js6_button3")])
+NO_ID = ({**OWNER[0], 1: None}, OWNER[1])          # joystick 1 with no id: its stock buttons are another device's
 
 
 class Changes(Backend):
@@ -155,7 +156,7 @@ class Saved(Folder):
                          (USERS, tuple(effects.BUILTIN), ()))
 
     def test_RS2_one_stat_every_five_seconds_and_a_read_only_at_a_change(self):
-        self.write(*OWNER)
+        self.write(*NO_ID)
         clock, stats, reads, changed = tl.Clock(0.0), [], [], []
         real_stat, real_read = os.stat, bindings.read
         b = sources.Bindings(self.path, clock)
@@ -163,7 +164,7 @@ class Saved(Folder):
                 mock.patch.object(bindings, "read", lambda *a: reads.append(clock()) or real_read(*a)):
             for i in range(400):                       # 20 s of ticks
                 if i == 250:
-                    self.write(OWNER[0], [(GUNS1, "js6_button9")])
+                    self.write(NO_ID[0], [(GUNS1, "js6_button9")])
                 if b.look("AB9"):
                     changed.append(round(clock()))
                 clock.step(limits.TICK_S)
@@ -251,7 +252,7 @@ class Saved(Folder):
             self.assertEqual(tuple(got), want, sticks)
 
     def test_a_role_is_silent_only_when_none_of_its_lines_is_followed(self):
-        self.write({1: product(OTHER), 2: product(AB9), 3: product((0xCAFE, 2)), 4: product((0xCAFE, 2))},
+        self.write({1: None, 2: product(AB9), 3: None, 4: product((0xCAFE, 2))},
                    [(GUNS1, "js2_button3"), (LAUNCH, "js2_hat1_up"), (JETTISON, "js2_ "), (PING, "js3_button1")])
         b = sources.Bindings(self.path, tl.Clock(0.0))
         b.look("AB9")
@@ -406,7 +407,7 @@ class InTheService(Folder):
         self.assertFalse(h.fake.made("periodic") and [c for c in h.fake.calls if c.args and c.args[0] == GUNS])
 
     def test_RS1_the_three_cases_and_the_ruling_on_a_profile_with_no_known_stick(self):
-        stranger = ({1: product(OTHER)}, [(GUNS1, "js1_button9")])
+        stranger = ({1: None}, [(GUNS1, "js1_button9")])
         cases = (("a profile", OWNER, "ab9", "bindings"), ("no profile", None, "ab9", "none"),
                  ("no profile", None, "ab6", "built in"), ("no profile", None, None, "built in"),
                  ("no known stick", stranger, "ab9", "bindings"), ("no known stick", stranger, "ab6", "built in"),
@@ -440,10 +441,10 @@ class InTheService(Folder):
         self.assertEqual((status(h)["buttons"]["followed"], status(h)["notes"]), (["guns1"], []))
 
     def test_a_profile_loaded_in_mid_session_is_followed_and_one_lost_changes_nothing(self):
-        self.write(*OWNER)
+        self.write(*NO_ID)
         h = self.make({"ab9": 0})
         self.fly(h, 1.0)
-        self.write(OWNER[0], [(GUNS1, "js6_button9")])
+        self.write(NO_ID[0], [(GUNS1, "js6_button9")])
         self.fly(h, sources.BINDINGS_EVERY_S)
         self.assertEqual((self.fires(h, "ab9", 9), self.fires(h, "ab9", 3)), (True, False))
         self.path.unlink()
@@ -527,7 +528,8 @@ class InTheService(Folder):
         self.assertIn(st["buttons"]["from"], ("bindings", "built in", "none"))
         self.assertEqual(st["buttons"]["followed"], ["guns1"])
         self.assertLessEqual(set(st["buttons"]["silent"]), set(bindings.ROLES))
-        self.assertLessEqual(set(st["buttons"]["silent"].values()), set(bindings.OUTCOMES))
+        self.assertLessEqual(set(st["buttons"]["silent"].values()),
+                             set(bindings.OUTCOMES) | {service.NOT_READ, service.NO_BUTTON})
         self.assertFalse([c for c in json.dumps([st["base"], st["buttons"]]) if c.isdigit() and c not in "1269"])
         files = {p.name: p.read_text(encoding="utf-8") for p in Path(h.tmp).rglob("*") if p.is_file()}
         self.assertGreaterEqual(len(files), 3)
@@ -543,14 +545,14 @@ class InTheService(Folder):
                                                         "speedbrake"})
 
     def test_idle_the_file_is_looked_at_and_no_base_is_named(self):
-        self.write(*OWNER)
+        self.write(*NO_ID)
         h = self.make({"ab9": 0})
         h.svc.game._plist = lambda: []
         for _ in range(12):
             h.svc.step()
             h.clock.step(service.IDLE_WAKE_S)
         self.assertEqual((h.svc.state, self.said(h)), ("idle", (None, "bindings", [])))
-        self.write(OWNER[0], [(GUNS1, "js6_button9")])
+        self.write(NO_ID[0], [(GUNS1, "js6_button9")])
         for _ in range(6):
             h.svc.step()
             h.clock.step(service.IDLE_WAKE_S)
@@ -588,22 +590,29 @@ class Printed(Folder):
 
     def test_RS4_the_owner_s(self):
         self.write(OWNER[0], OWNER[1] + [(PING, "js6_hat1_up"), (JETTISON, "js1_button14")])
-        lines = self.report(Hid({"ab9": 0}))
-        self.assertEqual(lines[:3], [
-            "Base: MOZA AB9 (346E:1000), found, every button read", "Saved bindings: found, read",
+        lines = self.report(Hid({"ab9": 0, "x1": 0}))
+        self.assertEqual(lines[:4], [
+            "Base: MOZA AB9 (346E:1000), found, every button read",
+            "Joystick 1 (CAFE:0001): found, every button read", "Saved bindings: found, read",
             "Joysticks in your bindings: 1: CAFE:0001   2: CAFE:0002   6: 346E:1000 (the base)"])
-        rows = [tuple(filter(None, (part.strip() for part in line.split("  ")))) for line in lines[3:]]
-        self.assertEqual(rows[:6], [
-            ("guns, group 1", "button 3 on joystick 6", "your binding", "followed"),
-            ("and", "button 1 on joystick 1", "stock", "another device"),
+        at = lines[4].index("your binding")            # the table's third column
+        rows = [(x[:22].strip(), x[22:at].strip(), x[at:at + 13].strip(), x[at + 13:].strip()) for x in lines[4:]]
+        self.assertEqual(rows, [
+            ("guns, group 1", "button 1 on joystick 1 and button 3 on joystick 6", "your binding", "followed"),
             ("guns, group 2", "button 2 on joystick 6", "your binding", "followed"),
             ("missile launch", "button 3 on joystick 6", "your binding", "followed"),
             ("missile mode", "-", "-", "not on a stick"),
-            ("mining laser", "button 3 on joystick 6", "your binding", "followed")])
-        self.assertIn(("mining laser type", "button 2 on joystick 1", "stock", "another device"), rows)
-        self.assertIn(("jettison cargo", "button 14 on joystick 1", "your binding", "another device"), rows)
-        self.assertEqual(rows[-1], ("radar ping", "on joystick 6", "your binding", "not a button"))
-        self.assertEqual([r[0] for r in rows if r[0] != "and"], [service.ROLE_WORDS[r] for r in bindings.ROLES])
+            ("mining laser", "button 3 on joystick 6", "your binding", "followed"),
+            ("mining laser type", "button 2 on joystick 1", "stock", "followed"),
+            ("mining modules", "-", "-", "not on a stick"),
+            ("jettison cargo", "button 14 on joystick 1", "your binding", "followed"),
+            ("salvage beam, focused", "button 1 on joystick 1", "stock", "followed"),
+            ("salvage beam, left", "-", "-", "not on a stick"), ("salvage beam, right", "-", "-", "not on a stick"),
+            ("salvage, disintegrate", "-", "-", "not on a stick"), ("salvage, fracture", "-", "-", "not on a stick"),
+            ("salvage field type", "-", "-", "not on a stick"), ("salvage modifier", "-", "-", "not on a stick"),
+            ("tractor beam throw", "-", "-", "not on a stick"),
+            ("radar ping", "on joystick 6", "your binding", "not a button")])
+        self.assertEqual([r[0] for r in rows], [service.ROLE_WORDS[r] for r in bindings.ROLES])
 
     def test_RS4_the_user_s_seventeen(self):
         self.write_users()
@@ -635,7 +644,7 @@ class Printed(Folder):
         self.assertEqual((lines[1], len(lines)), ("Saved bindings: found, not readable", 2 + 17))
         self.assertRegex(lines[2], r"^guns, group 1 +button 1 on the base +built in +followed$")
         self.assertRegex(lines[9], r"^jettison cargo +button 1 on the throttle +built in +followed$")
-        self.write({1: None, 2: product(OTHER)}, [(GUNS1, "js2_button9")])
+        self.write({1: None, 2: product(OTHER)}, [(GUNS1, "js1_button9")])
         for held, stand in (("ab6", True), ("ab9", False)):
             lines = self.report(Hid({held: 0}))
             self.assertEqual(lines[2], "Joysticks in your bindings: 1: no id   2: CAFE:0001")
@@ -668,7 +677,7 @@ class Printed(Folder):
         with mock.patch.object(sources, "Bindings", lambda: real(self.path, tl.Clock(0.0))), \
                 mock.patch.object(sources, "default_backend", return_value=hid) as made, contextlib.redirect_stdout(said):
             self.assertEqual(service.cmd_buttons(SimpleNamespace()), 0)
-        made.assert_called_once_with((2, 3))           # the reader is made as the service makes it
+        made.assert_called_once_with((2, 3), {"x1": (OTHER, (1, 2))})  # the reader is made as the service makes it
         self.assertEqual((hid.closed, hid.recording), (1, 1))
         self.assertIn("346E:1000 (the base)", said.getvalue())
 
