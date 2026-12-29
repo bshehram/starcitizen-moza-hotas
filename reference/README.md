@@ -104,8 +104,8 @@ together. The game accepting a profile proves less: all of it is loaded and acce
   A3, and the field's mode on the rocker's press.
 - The cargo jettison, held on A1: never tried.
 - Module slot 3 (my Golem's laser has two slots).
-- The Golem OX's tractor beam from the stick: distance, detach, throw and reset are bound on trial, and
-  I have not used them yet. Leaving its view with the knob is not confirmed either.
+- The Golem OX's tractor beam from the stick: distance (hold the lower hat up or down), detach, throw and
+  reset are bound on trial, and I have not seen one work yet. Leaving its view with the knob is not confirmed either.
 - *Lights off* works, but one press in December did nothing and I don't know why.
 - Whether the pilot of a crewed ship can move its shield faces.
 - The twelve stock bindings the profile switches off: the game took all twelve, but I have not checked

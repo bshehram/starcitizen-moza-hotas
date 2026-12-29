@@ -562,12 +562,12 @@
     <action name="v_salvage_reset_gimbal">
       <rebind input="js1_button16"/>  <!-- MHG right hat CENTER PRESS - reset the salvage gimbal to center -->
     </action>
-    <!-- TRIAL, UNVERIFIED IN-SHIP: vehicle tractor-beam distance on the MHG lower hat UP / DOWN (scan-angle +/- in Scan mode, operator-gated). For the Golem OX, whose tractor turret hangs off a salvage controller in the game files (reference/ISSUES.md item 15). A no-op on ships with no vehicle tractor. Remove if the OX tractor turns out not to run through Salvage mode. -->
+    <!-- TRIAL, UNVERIFIED IN-SHIP: vehicle tractor-beam distance on the MHG lower hat UP / DOWN (scan-angle +/- in Scan mode, operator-gated). For the Golem OX, whose tractor turret hangs off a salvage controller in the game files (reference/ISSUES.md item 15). A no-op on ships with no vehicle tractor. Remove if the OX tractor turns out not to run through Salvage mode. activationMode="all" since 2026-12-29 (the user's word): the object keeps moving while the hat is held; on the stock "press" one push of the hat was one 0.1 m step. -->
     <action name="tractor_beam_vehicle_increase_distance">
-      <rebind input="js1_button17"/>  <!-- MHG lower hat UP - vehicle tractor beam: push the held object further out -->
+      <rebind input="js1_button17" activationMode="all"/>  <!-- MHG lower hat UP, held - vehicle tractor beam: push the held object further out -->
     </action>
     <action name="tractor_beam_vehicle_decrease_distance">
-      <rebind input="js1_button19"/>  <!-- MHG lower hat DOWN - vehicle tractor beam: pull the held object closer -->
+      <rebind input="js1_button19" activationMode="all"/>  <!-- MHG lower hat DOWN, held - vehicle tractor beam: pull the held object closer -->
     </action>
   </actionmap>
 
