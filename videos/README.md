@@ -8,7 +8,7 @@ changed and one command makes the video again.
 | --- | --- | --- |
 | 1. Setup | `setup/storyboard.toml` | From the ZIP to the dashboard on the screen, filmed on a clean Windows |
 
-The finished videos are on YouTube, not in this repo: `out/` is left out of git.
+The finished videos go to YouTube (none is up yet), not into this repo: `out/` is left out of git.
 
 ## Make one
 
