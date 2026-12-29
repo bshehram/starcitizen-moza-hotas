@@ -1,7 +1,7 @@
 # `videos/`: working notes
 
 The how-to videos and the kit that makes them (task T1211, 2026-12-28, the user's decisions of that day: captions on the
-screen and a computer voice; YouTube and a silent moving picture on the front page). Five are planned: 1 setup, 2 the
+screen and a computer voice; YouTube and a silent moving picture on the front page). Five are made: 1 setup, 2 the
 dashboard, 3 SC Guide, 4 the bindings and cards, 5 force feedback. What each command does is in [`README.md`](README.md)
 and at the top of `make.py`.
 
@@ -17,6 +17,9 @@ and at the top of `make.py`.
 | `kit/page.py` | Films the dashboard's page (`film = "page"`): a set is `capture.py`'s scene (a service of its own, a stand-in game and telemetry), the browser starts through `tools/headless.py`, and the camera keeps each picture that differs. |
 | `kit/desk.py` | The drawn desk: a screen with stars for the game, and the filmed page upright, flat or as a window. |
 | `dashboard/session.py` | Video 2's invented session: the log's lines, the sets, and a `do_` function for each thing a step does. |
+| `guide/session.py` | Video 3: a clean guide built with `guide/screenshots/capture.py` (no record, no community data), the drawn Start menu and Setup window, and a `do_` function a step. |
+| `bindings/drawn.py`, `load-window.png` | Video 4's drawn pictures. The places of the buttons come from `tools/regen_cards.py` and the cards' `.svg`; what a button does stands beside its action in `MOZA.xml`. The game's own Load window is a capture of 2026-12-14. |
+| `ffb/drawn.py`, `stick.py`, `ship.py`, `session.py` | Video 5: the stick, moved by the force the service's own effects and governor would send for invented readings (`ffb/tests/fixtures.py`, a stand-in base; nothing reaches MOZA's SDK), the ship beside it, and the dashboard's settings on an invented folder (`scffb.py set` never runs). |
 | `kit/cut.py` | Take and words into the video, picture by picture with Pillow. |
 | `<video>/storyboard.toml`, `youtube.txt` | The video itself: change these first. |
 
@@ -39,6 +42,15 @@ and at the top of `make.py`.
 - **A page's film** draws about once a second, so a flight is filmed six times longer and shown six times faster (`fast = true`, `page.FASTER`).
   `--only travel,mining` films and cuts those scenes alone. A set takes under a minute to open. `film.look()` says what fills the picture, and the camera goes there in one soft move (`cut.Glide`).
   A function `before_<name>` in `session.py` runs before the step begins, off the film. A new set begins with a soft change.
+  Two takes never run at once: the second waits (`page.turn`).
+- **A drawn step** (`draw = "name"`) has no film: `picture(step, t, words, seconds)` in `<video>/drawn.py` paints it with its `draw_name`,
+  30 pictures a second, when the video is cut, so a change needs only `--again`. `FLOWS = True` there leaves out the soft change between two drawn steps.
+- **After a binding changes:** `python videos/bindings/test_bindings.py`; **after a game patch:** `python videos/guide/test_guide.py` (the numbers
+  the video speaks). When one fails, the video says something that is no longer so.
+- **A machine of its own:** a `session.py` can name a class `Film` (a `page.Film` with its own `open`), as video 3's does. Its scrolls run
+  five times slower for the camera and are shown at their speed (`"slow"`, `cut.PageTake.pieces`). `window` at the top of a storyboard names the drawn window.
+- **A phone clip of the real stick** can take the drawn one's place: `left` in `ffb/drawn.py` is the one place that draws it, 780 x 904. **A capture
+  of the game's open Control Profiles list** would replace the plain drawing of video 4's `load.3`.
 - **The page's words are checked** at the end of each step against the names and ids of this PC's own game logs (`capture.Privacy`): one hit stops the take.
 - **The Start menu's All** is set to its List view before the film starts: a script's mouse could not switch it.
 - **A step's length** is its words or its action, whichever is longer. Waits without any movement are cut to 1.2 seconds;
@@ -50,4 +62,4 @@ and at the top of `make.py`.
 - **Two PowerShell files,** though the repo's tools are Python: `film.ps1` runs in a Windows that has no Python yet, and
   `voice.ps1` reaches Windows' voices without a package. Both are for Windows PowerShell 5.1, plain ASCII.
 
-Tests: `python videos/test_videos.py` (nothing is filmed or spoken; a few seconds).
+Tests: `python videos/test_videos.py`, and `test_guide.py`, `test_bindings.py` and `test_ffb.py` in their videos' folders (nothing is filmed or spoken; a few seconds).

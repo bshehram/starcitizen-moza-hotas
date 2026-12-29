@@ -100,9 +100,10 @@ class Film:
         if self.capture.game_running():
             raise Wrong("Star Citizen is running. Nothing is filmed while you play: try again after you quit.")
 
-    def open(self, log, game=True, picks=(), actions=False, wide=WIDE_PAGE):
+    def open(self, log, game=True, picks=(), actions=False, wide=WIDE_PAGE, env=()):
         """A new dashboard that has read `log` (a list of lines, session.py's) up to now. `picks`: ores with a lowest quality.
-        `actions`: with the list of the game's own actions, which the dashboard makes from the installed game."""
+        `actions`: with the list of the game's own actions, which the dashboard makes from the installed game.
+        `env`: more for the dashboard's environment, such as an invented folder for force feedback."""
         self.guard()
         self.shut()
         given = {"telemetry": {"enabled": True}, "joysticks": {"expected": []}}        # as Setup leaves it with no MOZA gear
@@ -112,7 +113,7 @@ class Film:
                 raise Wrong("The list of the game's actions is made from the game itself. Say where it is: SCDASH_LIVE.")
             given["live"] = str(live)
         text = self.written(log)
-        env = {"SCDASH_TEST_TRADE": str(DASH / "tests" / "tradedesk_standin.py")}
+        env = {"SCDASH_TEST_TRADE": str(DASH / "tests" / "tradedesk_standin.py"), **dict(env)}
         self.scene = self.capture.scene_class()(text, settings=given, stream=True, game=game, lead=1.0, until="all", env=env)
         self.capture.declare_5_0(self.scene.stream)
         # Scene moves the log's last line to just before now; these lines already have their own times.

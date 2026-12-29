@@ -11,7 +11,7 @@
 | Run | Windows | What it does |
 | --- | --- | --- |
 | `a` | as it is: no winget, no Python | Double-click. The sentence about winget has to come, and nothing may change. |
-| `b` | winget added the way Microsoft documents | The dashboard, the Guide and the bridge, every tool from nothing. Then *Remove*, and the bridge again under a folder with a space, an `&` and a letter that is not English. |
+| `b` | winget added as packages from its release page | The dashboard, the Guide and the bridge, every tool from nothing. Then *Remove*, and the bridge again under a folder with a space, an `&` and a letter that is not English. |
 | `c` | as it is, Python installed by hand from python.org | The ZIP unblocked first, the dashboard alone, then *Check*, *Repair*, *Remove*, and a list of what is left. |
 | `d` | winget added | A No to the administrator question, Microsoft's build tools without their C++ parts, and the tools' words with no internet. |
 

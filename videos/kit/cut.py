@@ -4,6 +4,7 @@ import importlib.util
 import json
 import math
 import subprocess
+import sys
 import wave
 from pathlib import Path
 
@@ -335,14 +336,25 @@ def still(file, part=None):
     return image
 
 
-def drawn(name, step, words, seconds):
-    """The pictures of a step that <video>/drawn.py draws: a function of the time in it. `words`: how long its words are."""
+def pen(name):
+    """<video>/drawn.py, for the steps with `draw`."""
     if name not in DRAWN:
+        sys.path.append(str(VIDEOS / name))                  # what it draws with may stand in files beside it
         spec = importlib.util.spec_from_file_location("drawn_" + name, VIDEOS / name / "drawn.py")
         DRAWN[name] = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(DRAWN[name])
-    paint = getattr(DRAWN[name], "draw_" + step["draw"].replace("-", "_"))
+    return DRAWN[name]
+
+
+def drawn(name, step, words, seconds):
+    """The pictures of a drawn step: a function of the time in it. `words`: how long its words are."""
+    paint = pen(name).picture
     return lambda t: paint(step, t, words, seconds)
+
+
+def flows(name):
+    """Whether one drawn step goes on where the last one ended (FLOWS in drawn.py), instead of a soft change between them."""
+    return getattr(pen(name), "FLOWS", False)
 
 
 DRAWN = {}
@@ -432,7 +444,7 @@ def cut(story, take, files, lengths, out, quick=False):
             room = lengths[step["id"]] + step.get("pause", 0.35)
             total = max(1, math.ceil(room * FPS))
             kind = next(k for k in ("do", "picture", "card", "draw") if k in step)
-            change = kind != before or kind != "do"
+            change = kind != before or kind != "do" and not (kind == "draw" and flows(out.name))
             if kind == "do":
                 shown, jump = None, change
                 start = take.steps[step["id"]][0]

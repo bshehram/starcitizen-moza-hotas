@@ -50,8 +50,8 @@ mappings/
 │   └─ scffb.py · scffb/ · tests/ · sdk/ (MOZA_SDK.dll, MOZA-TERMS.txt) · sdk_manifest.json · BENCH.md · README.md · CLAUDE.md · data/ (git-ignored)
 ├─ scsdk/                    ← Cloud Imperium Games' Star Citizen SDK, pinned: their protos, field catalog, licence and notice (under their licence), the pin, and the bridge, the only way the dashboard and `ffb/` read the game's telemetry
 │   └─ sdk_manifest.json · proto/ · fields.toml · LICENSE-CIG.txt · NOTICE-CIG.txt · .gitattributes · README.md · CLAUDE.md · bridge/ · bin/ (built by `tools/scsdk.py build`, git-ignored)
-├─ videos/                   ← the how-to videos: a storyboard a video, and the kit that films (in Windows Sandbox), speaks (Kokoro, offline) and cuts them
-│   └─ make.py · kit/ · setup/ · test_videos.py · README.md · CLAUDE.md · out/ (git-ignored: takes, videos, the voice)
+├─ videos/                   ← the how-to videos: a storyboard a video, and the kit that films (Windows Sandbox, a hidden browser), draws, speaks (Kokoro, offline) and cuts them
+│   └─ make.py · kit/ · setup/ · dashboard/ · guide/ · bindings/ · ffb/ · clips/ · test_videos.py · README.md · CLAUDE.md · out/ (git-ignored: takes, videos, the voice)
 ├─ docs/                     ← the pages that stand alone, written by `tools/pages.py build` (a web host can serve the folder as it is; no .xml here)
 │   └─ index.html · <name>/ (index.html, manifest.webmanifest) · sw.js · icon-192.png · icon-512.png · README.md · CLAUDE.md
 ├─ diagrams/                 ← manufacturer button-number maps (source art - do not delete)

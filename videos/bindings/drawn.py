@@ -262,6 +262,11 @@ def shown(row):
     return row.badge or ", ".join(map(str, row.buttons))
 
 
+def picture(step, t, words, seconds):
+    """The picture above the caption's bar, t seconds into a step."""
+    return globals()["draw_" + step["draw"].replace("-", "_")](step, t, words, seconds)
+
+
 def draw_card(step, t, words, seconds):
     """`with`: a name in CARDS. The light and the words come row by row."""
     name, title, rows = CARDS[step["with"]]

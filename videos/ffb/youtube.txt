@@ -1,0 +1,41 @@
+TITLE
+{title}
+
+DESCRIPTION
+Get it here: https://{page}#quick-start
+
+Force feedback for Star Citizen on a MOZA AB6: you feel your ship in your stick. This video shows what you feel in a short flight (gear, boost, hard turns, guns, hits, shields, a quantum jump, the mining laser, touchdown), how to switch it on, how to make it stronger or weaker, why it is safe, and what to check when you feel nothing.
+
+What you need: a MOZA AB6 base with MOZA Cockpit, Windows 11 and Star Citizen 5.0 or newer. Other MOZA bases are not tested, and other brands don't work with it.
+
+PART OF A BIGGER PROJECT
+Force feedback is one of the four parts of my free Star Citizen project. All four are in the same ZIP, and its setup installs any of them. Take one, or take them all:
+- SC Dashboard: a page beside your game that changes by itself as you travel, mine, fight or haul. Works with any stick, throttle or gamepad.
+- SC Guide: ships, weapons, armor, blueprints, missions and places in one searchable window, built on your PC from the game you have installed. Works with any gear.
+- Force feedback: 33 effects on a MOZA AB6 base, such as boost, guns, hits, touchdown, quantum jumps and mining.
+- The bindings: a complete profile for the MOZA MHG grip, AB6 base and MTQ throttle, with cards you can print.
+
+Don't want to install anything? Daylight, ores, blueprints and contracts are also web pages, for a PC or a phone: https://bshehram.github.io/starcitizen-moza-hotas/
+
+THE VIDEOS
+Each part gets a short video of its own on this channel:
+1. Setup
+2. SC Dashboard: what it shows you and how to use it (coming soon)
+3. SC Guide: finding things in it (coming soon)
+4. The bindings and the printable cards (coming soon)
+5. Force feedback on the MOZA AB6 (this video)
+
+CHAPTERS
+{chapters}
+
+GOOD TO KNOW
+- The stick and the ship are drawings: the movement is enlarged and five times slower. The shapes come from the program's own code. The dashboard shows example data.
+- Nine of the 33 effects (guns, missile launch, radar ping, and the mining and salvage ones) follow buttons of my own bindings. The other 24 come from the game and work with any buttons.
+- It needs Game Telemetry switched on in the game's options, and the small helper the setup builds on your PC: about 6 GB, and 5 to 40 minutes, depending on your internet.
+- It works in ships, from a pilot's or a crew seat: not on foot and not in ground vehicles.
+- All 33 effects, every setting, and what to do when you feel nothing: https://{page}/tree/main/ffb
+- Stuck? Open an issue: https://{page}/issues
+
+The voice is a computer's (not me): Kokoro-82M by hexgrad (Apache License 2.0), https://huggingface.co/hexgrad/Kokoro-82M
+This is a free fan project, not affiliated with Cloud Imperium Games or MOZA.
+Star Citizen is a trademark of Cloud Imperium Rights LLC.

@@ -55,5 +55,5 @@ def load(name):
             if story.get("film") == "page":
                 step.setdefault("view", "window")
             steps.append(step)
-    story["steps"] = steps
+    story["steps"], story["name"] = steps, name
     return story

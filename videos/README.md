@@ -8,6 +8,9 @@ changed and one command makes the video again.
 | --- | --- | --- |
 | 1. Setup | `setup/storyboard.toml` | From the ZIP to the dashboard on the screen, filmed on a clean Windows |
 | 2. SC Dashboard | `dashboard/storyboard.toml` | What the dashboard shows while you play, and what you can press |
+| 3. SC Guide | `guide/storyboard.toml` | One question followed to its answer: how do I get my own Karna rifle? |
+| 4. The bindings | `bindings/storyboard.toml` | The stick and the throttle on the printable cards, and loading the profile in the game |
+| 5. Force feedback | `ffb/storyboard.toml` | What you feel in a short flight, switching it on, and how strong it is |
 
 The finished videos go to YouTube (none is up yet), not into this repo: `out/` is left out of git.
 
@@ -25,11 +28,11 @@ What comes out, in `videos/out/setup/`: the video (`setup.mp4`), a moving pictur
 (`setup.gif`), subtitles (`setup.srt`), the title, description and chapters for YouTube (`youtube.txt`), and a picture
 of each step (`sheet.jpg`).
 
-What you need: Windows 11 with **Windows Sandbox** turned on, Python 3.12 or newer with Pillow
+What you need: Windows 11 (with **Windows Sandbox** turned on for the setup video), Python 3.12 or newer with Pillow
 (`python -m pip install pillow`), and **ffmpeg** (`winget install Gyan.FFmpeg`). The voice
 is [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad (Apache License 2.0); it speaks on your PC, and nothing
 is sent anywhere. `voice = "Microsoft Zira"` in a storyboard takes one of Windows' own instead. Filming takes about ten minutes. Leave the
-Sandbox's window open and keep the mouse off it meanwhile. The game has to be closed: when it starts, the Sandbox closes.
+Sandbox's window open and keep the mouse off it meanwhile; the other videos are filmed without a window. The game has to be closed: when it starts, the Sandbox closes.
 
 ## What is real in them
 
@@ -37,6 +40,11 @@ Sandbox's window open and keep the mouse off it meanwhile. The game has to be cl
   places. The flight is filmed at its own speed and shown six times faster; what the hand presses is shown as it was. The screen with the stars
   is a drawing. It needs Microsoft Edge, which nobody sees, the game closed, and the game's folder in `SCDASH_LIVE` for the list of the game's actions.
 
+- SC Guide's video is the guide itself, built from the installed game's own tables (`python tools/guide.py kb build` once, with
+  the game closed). The Start menu, Setup's window and the game behind it are drawings.
+- The bindings' cards and the plain boxes are drawn when the video is cut; the game's *Load* window is a real picture of it.
+- The force feedback video's stick and ship are drawings: the stick moves as the program's own effects would move it, enlarged and
+  five times slower. Its dashboard settings are filmed, with example data.
 - The setup video is filmed in Windows Sandbox, a throwaway Windows with nothing of anybody's in it. The mouse and the
   keys are a script's; what they do, and what the setup answers, happens as it would for you. (There the window's title starts with *Administrator*; yours will not.)
 - The long wait is shown faster, with a clock of the real time, and the voice says how long it took in that take.
