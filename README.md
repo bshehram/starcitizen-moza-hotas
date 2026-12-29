@@ -163,9 +163,9 @@ chose, checks it, and tells you what is left for you to do. You need Windows 11 
 least once. You don't need to know Git, Python or a terminal. (64-bit Windows 10 22H2 should do too, but I have
 not tried it.)
 
-**What Windows shows.** `Install.cmd` comes from the internet and is not signed, so Windows should ask once
-whether you want to run it: press **Run**. Some PCs may show a blue "Windows protected your PC" box instead: *More
-info*, then *Run anyway*. The file is plain text, so you can open it in Notepad and read it first.
+**What Windows shows.** `Install.cmd` comes from the internet and is not signed, so Windows asks first: "The
+publisher could not be verified. Are you sure you want to run this software?" Press **Run**. (Some PCs may show a
+blue "Windows protected your PC" box instead: *More info*, then *Run anyway*.) The file is plain text, so you can open it in Notepad and read it first.
 
 **Three things only you can do.** The installer lists the ones you need again at its end.
 
@@ -192,9 +192,10 @@ in that folder, and choose *Open in Terminal*.
   speed, fuel and shields. Force feedback can't work without it. The dashboard can, but then it shows no ship
   readings. The guide and the bindings don't use it. There is no ready-made download: it is built on your PC
   from its source, with three free tools (Rust, Protobuf and Microsoft's C++ build tools). With none of them
-  there yet, that takes about 5 GB and 20 to 40 minutes, most of it Microsoft's download, and Windows asks for an
-  administrator's OK for Microsoft's part. By going on you accept each maker's license terms
-  ([Microsoft's](https://visualstudio.microsoft.com/license-terms/)). You can say no and add it later.
+  there yet, that takes about 6 GB of disk and 5 to 40 minutes, depending on your internet; most of it is
+  Microsoft's download, and Windows asks for an administrator's OK for Microsoft's part. By going on you accept
+  each maker's license terms ([Microsoft's](https://visualstudio.microsoft.com/license-terms/)). You can say no
+  and add it later.
 - **Start at sign-in?** The dashboard and the force feedback can each start by themselves when you sign in to
   Windows. They wait quietly until the game runs.
 - **Shortcuts on your Desktop?** They are in the Start menu either way.

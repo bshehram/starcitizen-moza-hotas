@@ -67,6 +67,7 @@ BRIDGE = "python tools/scsdk.py check"
 NO_FFB = "scffb: no service is running\nscffb: the logon task is not registered\n"
 NO_TASK = [1, "ERROR: The system cannot find the file specified.\r\n"]
 TASK_LINE = 'the logon task "SC Dashboard" (registered; installed Dec 28, 11:00 AM)'
+GAME_OFF, BRIDGE_OFF = "idle: the game is not running", "idle (game not running); sdk ?; frames 0; exits 0"
 STARTUP_LINE = ("the Startup shortcut %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
                 "\\SC Dashboard.lnk (no five-minute relaunch; installed Dec 28, 11:00 AM)")
 NO_START = "not installed (`install` registers the logon task)"
@@ -113,13 +114,13 @@ def ffb_says(state, why="", third=None, **more):
                            **more), indent=1) + "\n"
 
 
-def dashboard_says(autostart, running=True):
+def dashboard_says(autostart, running=True, log="idle, at byte 12", telemetry=GAME_OFF, bridge=BRIDGE_OFF):
     if not running:
         return "Not running (data C:\\x).\n  Taskbar   no shortcut\n  Autostart %s\n" % autostart
     return ("Running: pid 4321, %s, up 5 s (serve mode)\n  Game      not running\n"
-            "  Log       C:\\x\\Game.log (following, at byte 12)\n  Session   none, 0 events, last at -\n"
-            "  Telemetry waiting for the game\n  Source    sdk (CIG's bridge feeds the page)\n"
-            "  Bridge    ready, sc-5.0.4\n  Taskbar   no shortcut\n  Autostart %s\n" % (ADDRESS, autostart))
+            "  Log       C:\\Games\\StarCitizen\\LIVE\\Game.log (%s)\n  Session   None, 0 events, last at -\n"
+            "  Telemetry %s\n  Source    sdk (CIG's bridge feeds the page)\n"
+            "  Bridge    %s\n  Taskbar   no shortcut\n  Autostart %s\n" % (ADDRESS, log, telemetry, bridge, autostart))
 
 
 def tables(*states):
@@ -1132,20 +1133,46 @@ class Checks(Case):
         one = found["dashboard"]
         self.assertEqual((one["ok"], one["fields"]["says"], one["fields"]["address"]), (True, "running: " + ADDRESS, ADDRESS))
         self.assertEqual({name: found["dashboard_" + name]["fields"]["says"] for name in ("log", "signin", "telemetry", "bridge")},
-                         {"log": "C:\\x\\Game.log (following, at byte 12)", "signin": TASK_LINE,
-                          "telemetry": "waiting for the game", "bridge": "ready, sc-5.0.4"})
+                         {"log": "reads C:\\...\\LIVE\\Game.log", "signin": "by itself when you sign in to Windows",
+                          "telemetry": "waiting for the game", "bridge": "waiting for the game"})
+        self.assertEqual({name: found["dashboard_" + name]["detail"] for name in ("log", "signin", "telemetry", "bridge")},
+                         {"log": "C:\\Games\\StarCitizen\\LIVE\\Game.log (idle, at byte 12)", "signin": TASK_LINE,
+                          "telemetry": GAME_OFF, "bridge": BRIDGE_OFF})         # the line itself, for Setup's log
         found = self.rows(fresh())
         self.assertEqual((found["dashboard"]["ok"], found["dashboard"]["fields"]["says"], found["dashboard"]["fields"]["address"]),
                          (False, "not running: run Setup, Repair", None))
         self.assertNotIn("dashboard_log", found)
         self.assertFalse(self.rows(fresh(runs={key(STATUS): [2, dashboard_says(TASK_LINE)]}))["dashboard"]["ok"])
 
+    def test_the_dashboards_lines_in_words_for_one_who_never_saw_them(self):
+        """T1210: until then Check showed "(waiting, at byte 0)" and "sdk ?; frames 0; exits 0" on a new PC."""
+        waits = "waiting for the game"
+        for given, name, says in (({"log": "waiting, at byte 0"}, "log", waits), ({"log": "missing, at byte 0"}, "log", waits),
+                                  ({"log": "read, at byte 9"}, "log", "reads C:\\...\\LIVE\\Game.log"),
+                                  ({"log": "dancing"}, "log", "C:\\Games\\StarCitizen\\LIVE\\Game.log (dancing)"),
+                                  ({"telemetry": "streaming on port 2942"}, "telemetry", "streaming on port 2942"),
+                                  ({"bridge": "ready; sdk sc-5.0.4; frames 9; exits 0"}, "bridge",
+                                   "ready; sdk sc-5.0.4; frames 9; exits 0")):
+            with self.subTest(given):
+                one = self.rows(fresh(runs={key(STATUS): dashboard_says(TASK_LINE, **given)}))["dashboard_" + name]
+                self.assertEqual((one["ok"], one["fields"]["says"]), (True, says))
+
+    def test_without_a_bridge_nothing_is_said_of_what_only_it_reads(self):
+        for said, there in (("x, bridge: built\n", True), ("x, bridge: not built\n", False), ([1, "x, bridge: the file changed\n"], False)):
+            for bridge in ("declined", "not-asked", "failed"):
+                with self.subTest(said=said, bridge=bridge):
+                    pc = fresh(runs={key(BRIDGE): said, key(STATUS): dashboard_says(TASK_LINE)})
+                    found = [one["id"] for one in parts.checks(pc, {"bridge": bridge}, options(parts=only("dashboard")))]
+                    self.assertEqual([one for one in found if one.startswith("dashboard")], ["dashboard", "dashboard_log",
+                                     "dashboard_signin"] + ["dashboard_telemetry", "dashboard_bridge"] * there)
+
     def test_the_dashboards_start_at_signin(self):
+        by_itself = "by itself when you sign in to Windows"
         fault = TASK_LINE + ": data/task.json names the task, but the scheduler does not have it: `install` registers it again"
         missing, by_hand = "not set to start at sign-in: run Setup, Repair", "not at sign-in, as you chose"
-        for line, asked, ok, words in ((TASK_LINE, True, True, TASK_LINE), (STARTUP_LINE, True, True, STARTUP_LINE),
+        for line, asked, ok, words in ((TASK_LINE, True, True, by_itself), (STARTUP_LINE, True, True, by_itself),
                                        (NO_START, True, False, missing), (fault, True, False, missing),
-                                       (NO_START, False, True, by_hand), (TASK_LINE, False, True, TASK_LINE)):
+                                       (NO_START, False, True, by_hand), (TASK_LINE, False, True, by_itself)):
             one = self.rows(fresh(runs={key(STATUS): dashboard_says(line)}), autostart={"dashboard": asked})["dashboard_signin"]
             self.assertEqual((one["ok"], one["fields"]["says"]), (ok, words))
 
@@ -1392,7 +1419,8 @@ class TheRealWords(unittest.TestCase):
             ast.literal_eval(value("ffb/scffb/sources.py", name)) for name in ("NO_BRIDGE", "NO_FOLDER"))
         self.assertEqual(set(whys), {third for _, _, third in parts.FFB_ANSWERS} - {""})
 
-    def test_the_dashboards_own_words_for_its_start(self):
+    def cli(self):
+        """dashboard/scdash.py itself: the words Setup reads out of its `status`."""
         sys.path.insert(0, str(ROOT / "dashboard"))
         try:
             spec = importlib.util.spec_from_file_location("scdash_cli_for_the_installer", ROOT / "dashboard" / "scdash.py")
@@ -1400,6 +1428,23 @@ class TheRealWords(unittest.TestCase):
             spec.loader.exec_module(cli)
         finally:
             sys.path.pop(0)
+        return cli
+
+    def test_the_dashboards_own_words_with_the_game_off(self):
+        """What a new PC's `status` says of the stream and the bridge, and the four states of its log."""
+        cli = self.cli()
+        said = cli._telemetry_words({"condition": "idle", "reader": {"bridge": {"state": "idle", "reason": "game not running",
+                                     "frames": 0, "exits": 0}}}).split("\n")
+        self.assertEqual((said[0], said[-1]), (GAME_OFF, "  Bridge    " + BRIDGE_OFF))
+        self.assertTrue(all(line.startswith(parts.NO_GAME_YET) for line in (GAME_OFF, BRIDGE_OFF)))
+        states = set(re.findall(r'return "(\w+)"', self.source("dashboard/scdash/tail.py")))
+        self.assertEqual(states, {"missing", "waiting", "idle", "read"})
+        self.assertIn('print("  Log       %s (%s, at byte %s)"', self.source("dashboard/scdash.py"))
+        for state in states:
+            self.assertTrue(parts.log_words("C:\\x\\Game.log (%s, at byte 0)" % state), state)
+
+    def test_the_dashboards_own_words_for_its_start(self):
+        cli = self.cli()
         task = {"installed": True, "how": "task", "name": "SC Dashboard", "registered": True, "problems": [],
                 "installed_at": "2026-12-28T19:00:00Z", "shortcut": "C:\\x\\SC Dashboard.lnk"}
         for change, kind in (({}, "task"), ({"installed_at": None}, "task"), ({"how": "startup"}, "startup"),

@@ -332,7 +332,8 @@ class Page:
         cls.addClassCleanup(shutil.rmtree, str(tmp), True)
         stub = tmp / "trade_stub.py"
         stub.write_text("import sys\nsys.exit(3)\n", encoding="utf-8")
-        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", settings=T.CONTROLS_SHOWN, env={"SCDASH_TEST_TRADE": str(stub)})
+        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", settings=T.CONTROLS_SHOWN, env={"SCDASH_TEST_TRADE": str(stub)},
+                            note=True)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = T.Edge(T.find_edge())

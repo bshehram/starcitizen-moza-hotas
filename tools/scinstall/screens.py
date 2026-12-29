@@ -120,19 +120,19 @@ it ready-made. {tools}""",
     "Q3.two": "Building it needs two free tools:",
     "Q3.one": "Building it needs one free tool:",
     "Q3.none": "The tools it needs are on this PC already.",
-    "Q3.rust": "  Rust                         about 1 GB    no administrator rights",
+    "Q3.rust": "  Rust                         about 0.7 GB  no administrator rights",
     "Q3.protoc": "  Protobuf (protoc)            about 10 MB   no administrator rights",
     "Q3.cpp": """\
-  Microsoft's C++ build tools  about 3.5 GB  Windows will ask "Do you want to
+  Microsoft's C++ build tools  about 4.4 GB  Windows will ask "Do you want to
                                allow this app to make changes?": that is
                                Microsoft's installer. Only the two pieces Rust
                                needs are installed, not Visual Studio.""",
-    "Q3.total": "Together: about {disk} of disk and {minutes} minutes, most of it Microsoft's download. The game "
-                "may run during the downloads; it must be closed for the build itself, the last 5 minutes or so. "
-                "By going on you accept each maker's license terms (Microsoft's: "
+    "Q3.total": "Together: about {disk} of disk and {minutes} minutes, depending on your internet; most of it is "
+                "Microsoft's download. The game may run during the downloads; it must be closed for the build "
+                "itself, the last 5 minutes or so. By going on you accept each maker's license terms (Microsoft's: "
                 "https://visualstudio.microsoft.com/license-terms/).",
-    "Q3.total_small": "Together: about {disk} of disk and {minutes} minutes. The game may run during the "
-                      "downloads; it must be closed for the build itself, the last 5 minutes or so. By going on "
+    "Q3.total_small": "Together: about {disk} of disk and {minutes} minutes, depending on your internet. The game "
+                      "may run during the downloads; it must be closed for the build itself, the last 5 minutes or so. By going on "
                       "you accept each maker's license terms.",
     "Q3.total_none": "It takes 5 minutes or so, and the game must be closed for it.",
     "Q3.yes": "  Y  build it",
@@ -452,7 +452,7 @@ K keeps all of it. D deletes all of it for good. [K/d]""",
     "label.dashboard": "SC Dashboard",
     "label.dashboard_log": "Dashboard log",
     "label.dashboard_signin": "Dashboard start",
-    "label.dashboard_telemetry": "Dashboard data",
+    "label.dashboard_telemetry": "Ship readings",
     "label.dashboard_bridge": "Dashboard bridge",
     "label.guide": "SC Guide",
     "label.bindings": "The bindings",
@@ -473,6 +473,9 @@ K keeps all of it. D deletes all of it for good. [K/d]""",
     "check.dashboard.no": "not running: run Setup, Repair",
     "check.dashboard.no_signin": "not set to start at sign-in: run Setup, Repair",
     "check.dashboard.by_hand": "not at sign-in, as you chose",
+    "check.dashboard.signin": "by itself when you sign in to Windows",
+    "check.dashboard.log": "reads {file}",
+    "check.dashboard.waiting": "waiting for the game",
     "check.guide": "current",
     "check.guide.newer": "made by an older version of this program: run Setup, Repair",
     "check.guide.no": "not built, or not whole: run Setup, Repair",
@@ -559,7 +562,8 @@ NOT_IN_PLAN = frozenset((
     "check.telemetry.unread",
     "check.cockpit", "check.cockpit.mode", "check.cockpit.work_mode", "check.cockpit.ffb_on", "check.cockpit.spring",
     "check.cockpit.unread", "check.cockpit.closed", "check.cockpit.no_base", "check.dashboard", "check.dashboard.no",
-    "check.dashboard.no_signin", "check.dashboard.by_hand", "check.guide", "check.guide.newer", "check.guide.no",
+    "check.dashboard.no_signin", "check.dashboard.by_hand", "check.dashboard.signin", "check.dashboard.log",
+    "check.dashboard.waiting", "check.guide", "check.guide.newer", "check.guide.no",
     "check.profile.missing", "check.profile.changed", "ffb.none", "ffb.none.by_hand", "ffb.idle", "ffb.stream.other",
     "ffb.no_bridge", "ffb.no_game_folder", "ffb.off_in_game", "ffb.refused", "ffb.stream", "ffb.rig", "ffb.cockpit",
     "ffb.base", "ffb.base_mode", "ffb.sdk_file", "ffb.seat", "ffb.front", "ffb.no_data", "ffb.active", "ffb.off",

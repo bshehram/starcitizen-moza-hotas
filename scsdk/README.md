@@ -34,7 +34,7 @@ They are Rust 1.88 or later ([rustup.rs](https://rustup.rs)), `protoc`
 ([its releases](https://github.com/protocolbuffers/protobuf/releases)), and the C++ compiler and
 Windows SDK that Rust needs on Windows
 ([rustup's page about it](https://rust-lang.github.io/rustup/installation/windows-msvc.html)); the
-third is about 3.5 GB, Windows asks for an administrator's OK for it, and Visual Studio with *Desktop
+third is about 4.4 GB, Windows asks for an administrator's OK for it, and Visual Studio with *Desktop
 development with C++* does as well. By installing them you accept each maker's license terms
 ([Microsoft's](https://visualstudio.microsoft.com/license-terms/)). Open a **new** PowerShell afterwards, close
 the game, and from the repo's folder:

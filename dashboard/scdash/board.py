@@ -65,7 +65,7 @@ from . import views
 from . import keys as keyslib
 import math
 
-from .plan import PlanStore, clean_user, current_run, quick_timer
+from .plan import PlanStore, clean_user, current_run, page_notice, quick_timer
 from .words import iso, next_midnight
 
 SCHEMA = 1
@@ -107,10 +107,10 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
 
 
 def _plan_parts(plan):
-    """(plan dict or None, notice or None, judged): a PlanStore's, or a plan given as a dict or None
-    (no notice, and judged: nothing waits on a look)."""
+    """(plan dict or None, notice or None, judged): a PlanStore's (its notice as the page gets it,
+    `plan.page_notice`), or a plan given as a dict or None (no notice, and judged: nothing waits on a look)."""
     if isinstance(plan, PlanStore):
-        return plan.plan, plan.notice, plan.judged
+        return plan.plan, page_notice(plan.notice), plan.judged
     return plan, None, True
 
 

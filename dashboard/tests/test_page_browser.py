@@ -469,10 +469,14 @@ class Scene:
     `stream=True` (stage 6b-C) gives it the game's telemetry stream as stage 6b-B's tests play it:
     a `test_service_helpers.PlayedStream` beside the instance's log, announced in the log's start-up
     block, offered as `scene.stream` (`seat()`, `foot()`, `silent()`, ...). It sends nothing until
-    told to, and only to the instance: the fake refuses the game's port 2942 in this process."""
+    told to, and only to the instance: the fake refuses the game's port 2942 in this process.
+
+    `note=True` (T1210) writes a plan.json nobody can read, so the page draws the plan's note, one line. The
+    frames of some views were measured while every page with no plan had such a line: their `region` helper makes
+    the window just high enough for the view, so without the line it is that much lower than the design's."""
 
     def __init__(self, sample, until=None, plan=None, terminal=False, append=b"", lead=20.0, game=True, settings=None,
-                 term_settings=None, env=None, stream=False):
+                 term_settings=None, env=None, stream=False, note=False):
         self.with_game = game
         self.inst = H.Instance()
         self.inst.data.mkdir(parents=True)
@@ -485,6 +489,8 @@ class Scene:
         self.inst.write_log(log)
         if plan is not None:
             (self.inst.data / "plan.json").write_text(json.dumps(shift_plan(plan, self.delta)), encoding="utf-8")
+        elif note:
+            (self.inst.data / "plan.json").write_text("{", encoding="utf-8")
         # Stage 4b-D: a scene with the terminal on runs the stand-in for Claude Code (terminal_standin.py,
         # given to the service as the terminal's lead through terminal_host.py), never a program found on
         # the PATH: `terminal` is True (the stand-in's `raw` mode), a mode, or (mode, code), and `program`

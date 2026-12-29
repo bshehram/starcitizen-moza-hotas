@@ -6,5 +6,5 @@ This is what I will do:
   - set up SC Dashboard, start it at sign-in, and open its window
   - build SC Guide from your game (about 3 minutes, game closed)
   - copy MOZA.xml to the game's profiles (the game loads it only when you say)
-About 5.2 GB of disk and 25 to 45 minutes.
+About 6 GB of disk and 10 to 45 minutes.
 Start? [Y/n]

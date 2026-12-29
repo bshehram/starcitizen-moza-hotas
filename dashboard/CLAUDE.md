@@ -2017,6 +2017,10 @@ table and skips while it is absent). `tests/views_baseline.py` takes each card's
 stage P5's, below). The views read the price table only through `RefData`'s lookups, and a price is
 dated by its own row (DECISIONS DP-13); a view names its spot by one rule (VW-29).
 
+- **Idle, and every view's bottom row, for a person who has only just installed it** (T1210): no plan note, because most
+  people never make a plan (`plan.page_notice`; the log and `status` still say "there is no plan.json yet"), and with no
+  session known either, "Start Star Citizen. This page fills in as you play." under "Nothing running" (the idle model's
+  `do`). Tests: `tests/test_first_look.py` (7, about 12 s; one of them in Edge, both layouts, then a session played).
 - **Mining**: the picked ores as cards, or with a place known and nothing picked, the place's ores the
   rarest first, by name within a tier (Q3, DECISIONS VW-23); each card gains where else it is found,
   its sell price, what it crafts and the most-used item (`crafts`, `found`, `sell`); "Rocks here" in

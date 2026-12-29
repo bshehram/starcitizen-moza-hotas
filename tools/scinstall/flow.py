@@ -38,8 +38,10 @@ TOOL_STEPS = {"rust": "B1", "protoc": "B2", "cpp": "B3"}
 CAME_WITH = (("Python.Python.", "python"), ("Rustlang.", "rust"), ("Google.Protobuf", "protoc"), ("Microsoft.", "cpp"))
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
-# What a step adds: MB on the disk, and minutes, at least and at most (plan, sections 4.3 and 7.2).
-COST = {"H1": (60, 1, 1), "B1": (1000, 4, 10), "B2": (10, 1, 2), "B3": (3500, 10, 23), "B4": (500, 5, 5),
+# What a step adds: MB on the disk, and minutes, at least and at most. Measured on a clean Windows with a fast line on
+# Dec 28, 2026 (T1210): the program 64 MB, Rust 702 MB in 8 s, Protobuf 10 MB in 3 s, Microsoft's tools 4,422 MB in
+# 145 s, the build 485 MB in 90 s. The most is for a slow line.
+COST = {"H1": (60, 1, 1), "B1": (700, 1, 10), "B2": (10, 0, 2), "B3": (4400, 2, 23), "B4": (500, 2, 5),
         "D3": (0, 1, 1), "G1": (140, 3, 3)}
 
 ANSWERS = {"parts": list, "live": str, "bridge": str, "autostart": dict, "desktop": bool, "start": str, "resume": str,
@@ -144,11 +146,12 @@ def read_parts(answer):
 
 
 def cost(steps):
-    """(disk, minutes) as words for a list of steps."""
+    """(disk, minutes) as words for a list of steps. From 2 GB on the disk is in whole ones, rounded up."""
     disk, least, most = (sum(COST.get(step, (0, 0, 0))[n] for step in steps) for n in range(3))
-    disk = "%d MB" % round(disk, -1) if disk < 1000 else "%.1f" % (disk / 1000)
-    if not disk.endswith("MB"):
-        disk = re.sub(r"\.0$", "", disk) + " GB"
+    if disk < 1000:
+        disk = "%d MB" % round(disk, -1)
+    else:
+        disk = "%s GB" % (re.sub(r"\.0$", "", "%.1f" % (disk / 1000)) if disk < 2000 else -(-disk // 1000))
     if most <= 5:
         least = most = max(most, 2)
     else:

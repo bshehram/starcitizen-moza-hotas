@@ -53,7 +53,7 @@ This is what I will do:
   - build the bridge
   - set up SC Dashboard, start it at sign-in, and open its window
   - build SC Guide from your game (about 3 minutes, game closed)
-About 700 MB of disk and 10 minutes.
+About 700 MB of disk and 5 to 10 minutes.
 Start? [Y/n] 
 
 [1/11] Copying the program to its folder...

@@ -94,7 +94,7 @@ class Message(WiringCase):
         self.assertEqual(b["view"]["rule"], "no_game")
         self.assertEqual(b["problems"], [])
         self.assertFalse(b["plan"]["loaded"])
-        self.assertEqual(b["plan"]["notice"], "there is no plan.json yet")
+        self.assertIsNone(b["plan"]["notice"])                 # T1210: said by `status` (Status, below), not on the page
         self.assertIsInstance(b["next_change_ms"], int)
         self.assertEqual(svc.board_builds, 1)
         self.assertEqual(json.loads(svc.hub.latest)["state"]["alerts"], [], "the state's own slots stay empty")

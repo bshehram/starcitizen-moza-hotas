@@ -573,6 +573,26 @@ class Rules(unittest.TestCase):
         self.assertEqual(2, steps.calls.count("G2"))
 
 
+class WhatItCosts(unittest.TestCase):
+    """The sizes and times of Q3 and W3 against what one clean Windows took (Sandbox run b, Dec 28, 2026; T1210)."""
+    TOOK = {"H1": (64, 0.1), "B1": (593 + 109, 8 / 60), "B2": (10, 3 / 60), "B3": (2008 + 1720 + 694, 145 / 60),
+            "B4": (485, 90 / 60)}                      # MB, minutes
+
+    def test_the_figures_are_what_was_measured(self):
+        for step, (disk, minutes) in self.TOOK.items():
+            with self.subTest(step):
+                said, least, most = flow.COST[step]
+                self.assertLess(abs(said - disk), max(10, disk * 0.05))
+                self.assertLessEqual(least, max(1, round(minutes + 0.5)))
+                self.assertGreater(most, minutes)
+
+    def test_in_words(self):
+        for steps, words in ((("B1", "B2", "B3", "B4"), ("6 GB", "5 to 40")), (("B1", "B4"), ("1.2 GB", "3 to 15")),
+                             (("B3", "B4"), ("5 GB", "4 to 30")), (("B2", "B4"), ("510 MB", "2 to 10")),
+                             (("H1", "B1", "B2", "B3", "B4", "D3", "G1"), ("6 GB", "10 to 45")), (("H1", "D3"), ("60 MB", "2"))):
+            self.assertEqual(flow.cost(steps), words, steps)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--write"]:
         TRANSCRIPTS.mkdir(parents=True, exist_ok=True)

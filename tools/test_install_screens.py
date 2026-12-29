@@ -108,15 +108,15 @@ class Screens(unittest.TestCase):
         whole = "<the dashboard works without ship readings / force feedback\n     cannot work without it, so I will " \
                 "leave force feedback out>"
         moved = ("this setup again any time to add it.",)
-        self.same("Q3", screens.bridge_question(("rust", "protoc", "cpp"), "5 GB", "20 to 40", True),
+        self.same("Q3", screens.bridge_question(("rust", "protoc", "cpp"), "6 GB", "5 to 40", True),
                   (whole, "force feedback cannot work without it, so I will leave force feedback out"),
                   ("<Y when force feedback is chosen, else N>", "Y"), moved=moved)
-        self.same("Q3", screens.bridge_question(("rust", "protoc", "cpp"), "5 GB", "20 to 40", False),
+        self.same("Q3", screens.bridge_question(("rust", "protoc", "cpp"), "6 GB", "5 to 40", False),
                   (whole, "the dashboard works without ship readings"),
                   ("<Y when force feedback is chosen, else N>", "N"), moved=moved)
 
     def test_Q3_with_tools_that_are_there(self):
-        shown = screens.bridge_question(("protoc",), "10 MB", "5 to 10", True)
+        shown = screens.bridge_question(("protoc",), "510 MB", "2 to 10", True)
         self.assertIn("needs one free tool:", shown)
         self.assertNotIn("Rust  ", shown)
         self.assertNotIn("Microsoft", shown)
@@ -139,7 +139,7 @@ class Screens(unittest.TestCase):
     def test_W3(self):
         shown = [show("W3.head"), show("W3.home", home=HOME), show("W3.home_other"), show("W3.live"),
                  show("W3.tools", tools=TOOLS), show("W3.dashboard", signin=show.text("W3.signin")), show("W3.guide"),
-                 show("W3.bindings"), show("W3.sum", disk="5.2 GB", minutes="25 to 45"), show("W3.start")]
+                 show("W3.bindings"), show("W3.sum", disk="6 GB", minutes="10 to 45"), show("W3.start")]
         self.same("W3", "\n".join(shown), ("C:\\Users\\<you>", "%USERPROFILE%"))
         self.assertIn("\n    .\\Install.cmd -Home \"D:\\Folder\")", shown[2])
 

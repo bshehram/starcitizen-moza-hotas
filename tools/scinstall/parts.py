@@ -62,6 +62,8 @@ STEPS_OF = {FFB: ("F1", "F2", "F3"), DASHBOARD: ("D1", "D2", "D3", "D4"), GUIDE:
 AFTERWARDS = ("windows", "powershell", "python", "zstandard", "game", "browser", "disk", "smart_app_control")
 
 STATUS_ROW = re.compile(r"^  ([A-Z][a-z]+) +(\S.*)$", re.M)
+LOG_ROW = re.compile(r"(\S.*)\\([^\\]+) \((missing|waiting|idle|read), at byte \d+\)")
+NO_GAME_YET = ("idle: the game is not running", "idle (game not running);")      # status's Telemetry, and its Bridge
 WROTE = re.compile(r"^Wrote (.+)$", re.M)
 NOT_WRITTEN = re.compile(r"^Could not write (.+) \(", re.M)
 IDENTITY = bytes.fromhex("55284C9F799F394BA8D0E1D42DE1D5F3")     # in a .lnk: the property set of the taskbar identity
@@ -725,7 +727,7 @@ def checks(world, record, options):
                  and one["fields"]["known"]]
         rows[-1]["fields"]["waiting"] = rows[-1]["fields"]["waiting"] or next(iter(waits), None)
     if DASHBOARD in chosen:
-        rows += dashboard_rows(work)
+        rows += dashboard_rows(work, found["bridge"]["ok"])
     if GUIDE in chosen:
         rows.append(guide_row(work))
     if BINDINGS in chosen:
@@ -817,19 +819,34 @@ def ffb_row(work):
     return row("ffb", FFB, right, words(text_id, **fields), said, waiting=waiting)
 
 
-def dashboard_rows(work):
-    """Whether it runs, and the lines of its `status` a person may need."""
+def dashboard_rows(work, built):
+    """Whether it runs, and the lines of its `status` a person may need, in words for one who never saw it: the
+    line itself is the row's detail. What only the bridge reads has no row where none is `built`."""
     status = dashboard_status(work)
     address, asked, kind = status["address"], work.options["autostart"].get(DASHBOARD), signin_of(status)
     says = words("check.dashboard", address=address) if address else words("check.dashboard.no")
     rows = [row("dashboard", DASHBOARD, address, says, status["first"], address=address)]
-    signin = (status["Autostart"] if kind else words("check.dashboard.no_signin") if asked
-              else words("check.dashboard.by_hand"))
-    for name, line in (("log", status.get("Log")), ("signin", signin), ("telemetry", status.get("Telemetry")),
-                       ("bridge", status.get("Bridge"))):
+    signin = words("check.dashboard." + ("signin" if kind else "no_signin" if asked else "by_hand"))
+    for name, line, says in (("log", status.get("Log"), log_words(status.get("Log"))),
+                             ("signin", status.get("Autostart", signin), signin),
+                             ("telemetry", status.get("Telemetry") if built else None, None),
+                             ("bridge", status.get("Bridge") if built else None, None)):
         if line:
-            rows.append(row("dashboard_" + name, DASHBOARD, name != "signin" or kind or not asked, line))
+            says = says or (words("check.dashboard.waiting") if line.startswith(NO_GAME_YET) else line)
+            rows.append(row("dashboard_" + name, DASHBOARD, name != "signin" or kind or not asked, says, line))
     return rows
+
+
+def log_words(line):
+    """The game's log as the dashboard follows it: which one, or that the game has not written it yet. None for a
+    line in another form, which is then shown as it is."""
+    found = LOG_ROW.fullmatch(line or "")
+    if not found:
+        return None
+    folder, name, state = found.groups()
+    if state in ("missing", "waiting"):
+        return words("check.dashboard.waiting")
+    return words("check.dashboard.log", file=screens.short_path(folder, 20) + "\\" + name)
 
 
 def guide_row(work):

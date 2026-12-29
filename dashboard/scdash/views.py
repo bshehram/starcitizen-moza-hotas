@@ -5632,6 +5632,9 @@ def preflight_view(ctx):
     return out
 
 
+START_THE_GAME = "Start Star Citizen. This page fills in as you play."
+
+
 def idle_view(ctx):
     st = ctx.state
     s = st.session
@@ -5678,7 +5681,7 @@ def idle_view(ctx):
     obj = planlib.current_objective(ctx.plan)
     run = ctx.run
     nxt = (obj or {}).get("next_step") or ("%s: %s" % (run["name"], run["note"]) if run and run.get("note") else None)
-    return {"view": "idle",
+    idle = {"view": "idle",
             "title": "Nothing running",
             "last": last,
             # plan T539 §5.8: the closing state's block, the same object as the payload's top-level `last`
@@ -5690,6 +5693,12 @@ def idle_view(ctx):
             "next": nxt,
             "notes": list((ctx.plan or {}).get("preflight") or []),
             "lists": lists}
+    if (s["start"] is None and not st.vehicles and idle["last_known"] is None and idle["fleet"] is None
+            and not ctx.f.live):
+        # T1210: nothing of any session yet, as right after the install: what to do. The key is there only
+        # then, so a model with an earlier session keeps its keys.
+        idle["do"] = START_THE_GAME
+    return idle
 
 
 # Stage AC2b (rulings U124, U125): Idle's fleet block.

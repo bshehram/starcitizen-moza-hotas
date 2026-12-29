@@ -240,7 +240,7 @@ class Board(unittest.TestCase):
         self.assertEqual((p["notice"], p["notice_key"], p["notice_shown"], p["notice_dropped"]), (text, k, False, False))
         p = board.build(st, store(text), None, NOW)["plan"]
         self.assertEqual((p["notice_shown"], p["notice_dropped"]), (True, False))
-        p = board.build(st, store("there is no plan.json yet"), user_with(k), NOW)["plan"]
+        p = board.build(st, store("plan.json is not valid JSON (line 3)"), user_with(k), NOW)["plan"]
         self.assertEqual((p["notice_shown"], p["notice_dropped"]), (True, True), "another notice")
         p = board.build(st, store(None), user_with(k), NOW)["plan"]
         self.assertEqual((p["notice"], p["notice_key"], p["notice_shown"], p["notice_dropped"]), (None, None, False, True))

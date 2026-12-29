@@ -5876,7 +5876,8 @@
 
   function vIdle(m) {
     const out = [];
-    out.push(B("hello", "idle__hello", { t: m.title, l: m.last }, (d) => h("div", "", t("h1", "idle__state", d.t || "Nothing running"), d.l ? t("p", "idle__since", d.l) : null)));
+    // the line under the title: the last session, or with none yet what to do (`do`, T1210)
+    out.push(B("hello", "idle__hello", { t: m.title, l: m.last || m.do }, (d) => h("div", "", t("h1", "idle__state", d.t || "Nothing running"), d.l ? t("p", "idle__since", d.l) : null)));
     const facts = m.facts || [];
     if (facts.length) {
       // a label on two lines where its fifth of a portrait view is too narrow ("aUEC from sales", T221)

@@ -87,7 +87,7 @@ from . import frames as frameslib, framecap as framecaplib  # T619 stage F3: the
 from . import sysstats as sysstatslib                        # T658 stage S2: the stats panel's sampler
 from .names import KeptPlaces, LocationNames
 from .pipeline import LogReader
-from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES
+from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES, page_notice
 from .records import parse_ts
 from .server import (CHANGE, PROGRAM, READ, SURROGATES, TOKEN_HEADER, Hub, Server, error_key, json_depth_over,
                      json_text, remember, scrub)
@@ -1230,7 +1230,7 @@ def fallback_board(plans, err):
             "view": {"name": "now", "rule": "error", "why": "The payload could not be built", "context": "error",
                      "auto": "now", "mode": "flight", "picked": False, "pick_dropped": False},
             "model": {"view": "now", "unavailable": True}, "strip": None, "alerts": [], "timers": [],
-            "plan": {"loaded": plans.plan is not None, "notice": plans.notice, "updated": None, "updated_text": None,
+            "plan": {"loaded": plans.plan is not None, "notice": page_notice(plans.notice), "updated": None, "updated_text": None,
                      "run": None, "run_kind": None},
             "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
             "picks": pickslib.empty_block(), "last": None, "daylight": None, "guild": None,

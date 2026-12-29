@@ -31,16 +31,16 @@ Which parts do you want? Type their numbers, or A for all four.
 The ship's readings (and all of force feedback) come through a small program,
 the telemetry bridge, that is built on this PC from its source. Nobody ships
 it ready-made. Building it needs three free tools:
-  Rust                         about 1 GB    no administrator rights
+  Rust                         about 0.7 GB  no administrator rights
   Protobuf (protoc)            about 10 MB   no administrator rights
-  Microsoft's C++ build tools  about 3.5 GB  Windows will ask "Do you want to
+  Microsoft's C++ build tools  about 4.4 GB  Windows will ask "Do you want to
                                allow this app to make changes?": that is
                                Microsoft's installer. Only the two pieces Rust
                                needs are installed, not Visual Studio.
-Together: about 5 GB of disk and 20 to 40 minutes, most of it Microsoft's
-download. The game may run during the downloads; it must be closed for the
-build itself, the last 5 minutes or so. By going on you accept each maker's
-license terms (Microsoft's:
+Together: about 6 GB of disk and 5 to 40 minutes, depending on your internet;
+most of it is Microsoft's download. The game may run during the downloads; it
+must be closed for the build itself, the last 5 minutes or so. By going on you
+accept each maker's license terms (Microsoft's:
 https://visualstudio.microsoft.com/license-terms/).
   Y  build it
   N  not now: force feedback cannot work without it, so I will leave force
@@ -68,7 +68,7 @@ This is what I will do:
   - set up SC Dashboard, start it at sign-in, and open its window
   - build SC Guide from your game (about 3 minutes, game closed)
   - copy MOZA.xml to the game's profiles (the game loads it only when you say)
-About 5.2 GB of disk and 25 to 45 minutes.
+About 6 GB of disk and 10 to 45 minutes.
 Start? [Y/n] 
 
 [1/18] Copying the program to its folder...

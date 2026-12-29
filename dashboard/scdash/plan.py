@@ -451,9 +451,19 @@ def current_objective(plan):
         next((o for o in objs if o["status"] != "done"), None)
 
 
+NO_PLAN = "there is no %s yet" % PLAN_NAME
+
+
+def page_notice(notice):
+    """The notice as the page gets it: every one but NO_PLAN. A plan is the owner's own file and most
+    people never make one, so none is no fault (T1210); the service's log and `status` still say it."""
+    return None if notice == NO_PLAN else notice
+
+
 class PlanStore:
     """`data/plan.json`, reread when it changes. `.plan` is the last good copy (None before the
-    first), `.notice` a short text when something is wrong (None when all is well)."""
+    first), `.notice` a short text when something is wrong or there is no file (None when all is
+    well); `page_notice` says which of them the page draws."""
 
     def __init__(self, path):
         self.path = Path(path)
@@ -487,7 +497,7 @@ class PlanStore:
             return False
         if sig is None:
             self._sig = sig
-            self._problem("there is no %s yet" % PLAN_NAME if self.plan is None else "%s is gone" % PLAN_NAME)
+            self._problem(NO_PLAN if self.plan is None else "%s is gone" % PLAN_NAME)
         elif sig[0] > MAX_BYTES:
             self._sig = sig
             self._problem("%s is larger than %d KB" % (PLAN_NAME, MAX_BYTES // 1024))

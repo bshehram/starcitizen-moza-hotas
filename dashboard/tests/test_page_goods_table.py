@@ -190,7 +190,7 @@ class GoodsTableInTheBrowser(unittest.TestCase):
         assert cls.doc["goods_text"] and cls.doc["prices_from"], "the addendum's keys"
         holder = types.SimpleNamespace(addCleanup=cls.addClassCleanup)
         cls.models = TVT.models(TVT.Play(TVT.tables(holder)).st)
-        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z")
+        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", note=True)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = T.Edge(T.find_edge())

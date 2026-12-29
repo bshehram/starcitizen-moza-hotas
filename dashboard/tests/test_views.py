@@ -410,7 +410,11 @@ class PayloadTest(unittest.TestCase):
             store.refresh()
             p = board.build(State(NAMES), store, {}, 1.8e9, game_running=False)
             self.assertEqual(p["plan"]["loaded"], False)
-            self.assertIn("no plan.json yet", p["plan"]["notice"])
+            self.assertIsNone(p["plan"]["notice"])               # T1210: a plan nobody made is no notice
+            lib.write(d / "plan.json", b"{")
+            store.refresh()
+            p = board.build(State(NAMES), store, {}, 1.8e9, game_running=False)
+            self.assertIn("not valid JSON", p["plan"]["notice"])
             self.assertEqual(p["view"]["name"], "idle")
 
 
