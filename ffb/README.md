@@ -28,7 +28,7 @@ feels exactly as it did before.
 | **MOZA AB9** | Reported to work: two players on Reddit told me it plays on theirs. I have no AB9 to test on. It starts at half strength there: see [below](#on-an-ab9), for its buttons too. |
 | **Another MOZA flight base** | Not tested. The service opens the first MOZA flight base the SDK lists, so it may well play on one. A stronger base pushes harder: start with `set master 20`. |
 | **Another maker's base** | No. The effects go through MOZA's SDK. |
-| **Another grip, or your own bindings** | 24 effects come from the game's telemetry and don't care. The other nine follow buttons, because the game does not say when you fire or press a mining module. The service takes yours from the bindings the game saves, on the base's grip and on a MOZA MTQ throttle; what you have on any other stick or throttle stays silent. `python ffb/scffb.py buttons` [lists them](#which-button-plays-what). |
+| **Another grip, or your own bindings** | 24 effects come from the game's telemetry and don't care. The other nine follow buttons, because the game does not say when you fire or press a mining module. The service takes yours from the bindings the game saves: on the base's grip, on a MOZA MTQ throttle, and on up to two more sticks or throttles of any make. I have only a MOZA stick and throttle, so any other make is tried with a stand-in alone. `python ffb/scffb.py buttons` [lists them](#which-button-plays-what). |
 
 **You don't need a MOZA MTQ throttle.** Without one, the mining laser's hum keeps one pitch, and in a turret's
 view the mining and salvage effects stay silent. In [my binding profile](../README.md#the-binding-profile) the
@@ -58,15 +58,31 @@ which strength felt right, what you felt and what stayed silent, and what `pytho
 
 ### Which button plays what
 
-`python ffb/scffb.py buttons` prints the base it found, then a line for each thing the nine effects follow: your
-button, whether it is your binding or the game's own, and `followed`, or why it is not. It only reads, sends
-nothing to the base, and works while the service runs. It shows device ids and button numbers, nothing about you.
+`python ffb/scffb.py buttons` prints the base it found, a line for each other stick or throttle it follows, then a
+line for each thing the nine effects follow: your button, whether it is your binding or the game's own, and
+`followed`, or why it is not. It only reads, sends nothing to the base, and works while the service runs. It shows
+device ids and button numbers, nothing about you.
+
+**Buttons on a throttle or a second stick** are followed too: the MOZA MTQ, and up to two more devices, the two with
+the lowest joystick numbers in your bindings that have one of these buttons. Each gets a line of its own, with that
+number:
+
+| It says | What it means |
+| --- | --- |
+| `Joystick 2 (...): found, every button read` or `the buttons bound on it read` | The service reads it. |
+| `Joystick 2 (...): seen and not read`, and why | It is plugged in, and the service can't read its buttons. |
+| `Joystick 2 (...): not found` | It is not plugged in, or reports itself under another id now. The service looks for it again every 10 seconds. |
+| `not on this device: buttons 40, 41` | Your bindings name these buttons, and the device says it has none of that number. |
+
+And for each thing the effects follow:
 
 | It says | What it means |
 | --- | --- |
 | `followed` | The effect plays from this button. |
 | `not on a stick` | Nothing on a stick or throttle does this in your bindings. |
-| `another device` | It is on a stick or throttle that this service does not read. |
+| `another device` | It is on a stick or throttle that this service does not follow: a third one, or one your bindings give no id. |
+| `device not read` | It is on a stick or throttle that was not found or can't be read: its own line says which. |
+| `no such button` | The device is read, and has no button of that number. |
 | `not a button` | It is on a hat, an axis, or two inputs together. The service follows plain buttons only. |
 | `two devices of one id` | You have two of the same device, and nothing says which of them it is. |
 
