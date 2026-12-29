@@ -72,8 +72,8 @@ it on the stick through MOZA's Flight SDK.
 
 There are **33 effects**, each with its own on / off and strength, set in the dashboard or from a
 command. 24 of them need nothing but the game's telemetry, whatever your bindings are. The other
-nine, gunfire among them, follow buttons of my binding profile, because the game does not say when
-you fire.
+nine, gunfire among them, follow your buttons, looked up in the bindings the game saves, because the
+game does not say when you fire.
 
 <a href="dashboard/screenshots/ffb-effects.png"><img src="dashboard/screenshots/ffb-effects-top.png" width="560" alt="The Strength and effects window: force feedback is live, and each effect has its own on and off switch and a strength in percent"></a>
 

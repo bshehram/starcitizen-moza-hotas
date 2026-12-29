@@ -343,7 +343,7 @@ class Notes(Base):
     """Every reason to wait has a sentence that says what to do."""
 
     def test_a_sentence_for_each_word(self):
-        words = set(governor.WAITING_WHYS) | set(sources.WHY_WORDS) | {"no mtq"}
+        words = set(governor.WAITING_WHYS) | set(sources.WHY_WORDS) | {"no mtq", "no bindings", "silent buttons"}
         self.assertEqual(set(service.NOTES), words)
         self.assertEqual(sources.WHY_WORDS, ("refused", "off in game", "no bridge", "no game folder"))
         for word, note in service.NOTES.items():

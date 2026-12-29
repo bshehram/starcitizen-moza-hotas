@@ -616,7 +616,7 @@
   <!-- The controller's second custom block (Dec 24, 2026, the user's word; reference/ISSUES.md item 44), loaded the same evening. The mining tool has two beams: Fire (Mine) = attack1 and Fire (Gather) = attackSecondary [game: its control hints]. In stock both sit on RT; on the mouse they are the left and right button. RT keeps attack1 (stock, so no line here). The laser power (weapon_change_mining_throttle) stays on Left Alt + mouse wheel: the game refused a controller line for it, as it has no gamepad slot in the game's file. -->
   <actionmap name="player">
     <action name="attackSecondary">
-      <rebind input="gp1_triggerl_btn"/>  <!-- Xbox controller, on foot: LT - Tool - Secondary Fire: the mining tool's gather beam (stock RT, shared with the mining beam). LT is also aim / scan (zoom) in stock, as the right mouse button is both. The action is every hand tool's second function, so these move from RT to LT with it: repair on the salvage tool, aim at self on the medical tools, detach on the tractor beam [game]. No mode named: stock is all. Item 44 -->
+      <rebind input="gp1_triggerl_btn"/>  <!-- Xbox controller, on foot: LT - Tool - Secondary Fire: the mining tool's gather beam (stock RT, shared with the mining beam). LT is also aim / scan (zoom) in stock, as the right mouse button is both. The action is every hand tool's second function, so these move from RT to LT with it: repair on the salvage tool, aim at self on the medical tools, and the hand-held tractor beam's hold-to-use beam [game]: with it on LT, RT alone fires the tractor's other beam, which stays on (told, Dec 29; the user kept LT). No mode named: stock is all. Item 44 -->
     </action>
   </actionmap>
 

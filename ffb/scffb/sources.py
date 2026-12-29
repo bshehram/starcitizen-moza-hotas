@@ -21,7 +21,15 @@ game, and closes them when the game goes. Nothing here sends anything to a devic
   RETRY_S. Since plan section 13.6 the AB6 is always looked for too, and each read also gives
   `now`, a `RigNow` (R56): the buttons held at the newest mask of each device, the buttons that
   went down since the last read, every press and release since the last read in order (T730),
-  the AB6's stick and the MTQ's two levers through `axis_value`. The first read after a device is
+  the AB6's stick and the MTQ's two levers through `axis_value`. Since T1220 (Dec 29, 2026) the base
+  can be an AB9: while no AB6 is held the AB9's id is looked for too, and the one held fills the base's
+  fields, whose name stays `ab6` (the trace and its replays carry it). `Rig.base` is its model word
+  (BASES), None with neither. An AB6 found while an AB9 is held takes its place, and the AB9 is let go.
+  An AB9's descriptor was never seen here [verify]: the reader is told which of its buttons are bound
+  (`Rig(base_buttons=)`, riginput's `watched`), so that each press of those is seen in order even on a
+  device with no run of 128 buttons; its report period is not known, so its changes carry no ages.
+  With an AB6 held the AB6 and the MTQ are opened, checked and read as before (riginput's own watched
+  buttons), and no other device is opened. The first read after a device is
   found counts no press, and a device not readable gives None for its fields. The AB6 not readable
   never makes the rig not `ready`: only a backend that cannot be made does (and, with a muting
   detent or a rig switch, the MTQ and the switch's device).
@@ -44,6 +52,15 @@ game, and closes them when the game goes. Nothing here sends anything to a devic
   batch's first report with its `gap`) [ref: riginput]. `switch` is read from `limits.SWITCH`'s device (None since the user's
   answer to Q1, so today `switch` is None). The foreground window's process id is asked at most
   once every FG_EVERY_S.
+- `Bindings` (T1220): which button does what, from the game's own saved profile (`profile_path()`,
+  read and derived by `bindings.py`), looked at with one `os.stat` at most every BINDINGS_EVERY_S and
+  read only when its size or time moved. `buttons` is the last good map, kept while the file is gone or
+  does not read (which is tried again at the next look). The map is for the base that is held: `look`
+  is told its model word, and the id of a base that is not held is left out (`slots_for`), so that in
+  a profile with both, the buttons of one are never played on the other; with none held both stay in.
+  `named` says whether the profile names that base (with none held: any device of SLOTS), `ab9_buttons`
+  which buttons an AB9 of this profile has bound, whatever is held. Which map the effects get is the
+  service's. `in_words(lines)` gives the roles followed and, for each silent one, why.
 - `Stream`: one `SdkReader` of the dashboard's (`telemetry_sdk`: CIG's client run as the bridge
   `scsdk/bin/scbridge.exe`; the one reader since plan T1009's stage S7, Dec 19, 2026), made with the
   LIVE folder `_live_folder()` gives, `game_running` from `Game` and `fields=False`. The bridge
@@ -63,8 +80,8 @@ game, and closes them when the game goes. Nothing here sends anything to a devic
   counts as not found. `setup_missing()` says, with no game running, what the stream will lack.
 
 The fence (R19): with SCFFB_TEST set, `Game` finds no process unless a test hands in a stand-in
-list, and `Rig` and `Stream` refuse to make a real backend or reader (`Fenced`); the dashboard's
-own fence (SCDASH_TEST_NO_GAME) makes its default HID backend one that finds nothing. The dashboard
+list, `Rig` and `Stream` refuse to make a real backend or reader (`Fenced`), and `Bindings` given no
+path looks at no file (`no file`); the dashboard's own fence (SCDASH_TEST_NO_GAME) makes its default HID backend one that finds nothing. The dashboard
 modules are imported only when a source is made or the setup is looked at, and nothing of theirs that writes under
 dashboard/data/ is called (R20).
 """
@@ -73,7 +90,7 @@ import os
 import time
 from collections import namedtuple
 
-from . import limits
+from . import bindings, limits
 
 TEST_ENV = "SCFFB_TEST"
 GAME_EXE = "StarCitizen.exe"
@@ -97,6 +114,15 @@ LIVE_MARKS = ("Game.log", "logbackups", "build_manifest.id", "Data.p4k")
 DEVICE_NAMES = {"MTQ": "mtq", "AB6": "ab6"}     # limits.SWITCH's device word -> riginput's name
 MTQ = DEVICE_NAMES["MTQ"]
 AB6 = DEVICE_NAMES["AB6"]
+# The bases (T1220), the first held one being the base: the reader's name, the model word, (vendor id,
+# product id) [the AB6's seen here; the AB9's from an owner's Game.log, told]. The user's own is first.
+AB9 = "ab9"
+BASES = ((AB6, "AB6", (0x346E, 0x1002)), (AB9, "AB9", (0x346E, 0x1000)))
+# A device id -> the slot its buttons have in a button map (effects.BUILTIN's shape): a base's is AB6's name.
+SLOTS = {(0x346E, 0x1002): AB6, (0x346E, 0x1000): AB6, (0x346E, 0x1101): MTQ}
+BINDINGS_EVERY_S = 5.0          # the saved bindings' file looked at this often at most (one stat)
+PROFILE = ("user", "client", "0", "Profiles", "default", "actionmaps.xml")     # under LIVE
+READ, NO_FILE, UNREADABLE = "read", "no file", "unreadable"     # Bindings.state
 MAX_BUTTON = 128                # riginput reads buttons 1 to 128; a higher bit is not a button
 # riginput's axis names (`AXIS_NAMES`: HID usages X, Y, ..., 0x36 "SL0" Slider, 0x37 "SL1" Dial).
 STICK_AXES = ("X", "Y")         # the AB6: x roll, y pitch (root CLAUDE.md section 1)
@@ -130,6 +156,7 @@ RigState = namedtuple("RigState", "knob switch ready now", defaults=(None,))
 RigNow = namedtuple("RigNow", "ab6_held ab6_pressed mtq_held mtq_pressed stick flaps speedbrake "
                     "ab6_changes mtq_changes ab6_ages mtq_ages", defaults=(None,) * 4)
 REPORT_S = {MTQ: 0.001, AB6: 0.001036}  # a report's period, riginput.REPORT_NS (a test compares them)
+                                        # (a device not in it gives no ages: T1220)
 CHANGES, MASKS = "changes", "masks"     # Rig.read_from's words: where a read's presses came from
 
 
@@ -208,11 +235,120 @@ def _process_list():
     return winutil.process_list()
 
 
-def default_backend():
-    """The dashboard's HID backend; refused under the tests' fence (R19)."""
+def default_backend(base_buttons=()):
+    """The dashboard's HID backend, which also knows the bases riginput does not (the AB9), with
+    `base_buttons` watched on those, or button 1 when there is none (it must watch something to check
+    a device by). The AB6 and the MTQ keep riginput's own ids and watched buttons. Refused under the
+    tests' fence (R19)."""
     if fenced():
         raise Fenced("no HID backend under the tests' fence")
-    return _riginput().default_backend()
+    riginput = _riginput()
+    if riginput.fenced():
+        return riginput.default_backend()
+    more = [(name, ids) for name, _word, ids in BASES if name not in riginput.WATCHED]
+    return riginput.HidBackend(devices=tuple(riginput.DEVICES) + tuple(more),
+                               watched={**riginput.WATCHED,
+                                        **{name: tuple(base_buttons) or (1,) for name, _ids in more}})
+
+
+def _open_shared(path):
+    """The dashboard's: read only, shared for reading, writing and deleting, so that the game can write the
+    file, or rename or delete it and put another in its place, while it is open here."""
+    from scdash import winutil
+    return winutil.open_shared(path)
+
+
+def profile_path():
+    """The game's saved profile, or None when the game's folder is not known. Nothing of it is opened."""
+    live = _live_folder()
+    return None if live is None else live.joinpath(*PROFILE)
+
+
+def slots_for(base):
+    """SLOTS as it stands with `base` (a model word of BASES, or None) held: without the ids of the
+    other bases, or whole with none held."""
+    out = {ids for _name, word, ids in BASES if base is not None and word != base}
+    return {ids: slot for ids, slot in SLOTS.items() if ids not in out}
+
+
+# Of a role with no button followed, the outcome worth telling first.
+TELL_FIRST = (bindings.TWO_OF_ONE_ID, bindings.ANOTHER_DEVICE, bindings.NOT_A_BUTTON, bindings.NOT_ON_A_STICK)
+
+
+def in_words(lines):
+    """(the roles with a button followed, {each other role: why not, a word of bindings.OUTCOMES}) of
+    derive's lines, in the roles' order. A role is silent only when none of its lines is followed."""
+    found = {}
+    for line in lines:
+        found.setdefault(line.role, set()).add(line.outcome)
+    followed = [role for role, words in found.items() if bindings.FOLLOWED in words]
+    return followed, {role: next(w for w in TELL_FIRST if w in words)
+                      for role, words in found.items() if bindings.FOLLOWED not in words}
+
+
+class Bindings:
+    """The game's saved bindings, looked at on the loop's thread (module text). `path` None: the
+    game's own (`profile_path()`, asked again at each look until the game's folder is found); under the
+    tests' fence no file at all."""
+
+    def __init__(self, path=None, clock=time.monotonic):
+        self._path = path
+        self.clock = clock
+        self._next = None               # the next stat, or None: at the next look
+        self._stamp = None              # (size, time) of the file last read well, None to read again
+        self.profile = None             # the last good bindings.Profile
+        self.base = None                # the base the map is for: a word of BASES, or None
+        self.state = NO_FILE
+        self.buttons, self.lines, self.named, self.ab9_buttons = None, (), False, ()
+
+    def look(self, base=None):
+        """The file looked at when it is time, and the map made again when the profile is a new one or
+        `base` (the model word of the base held) is another than at the last look. True when `buttons`
+        changed. Never raises."""
+        now = self.clock()
+        moved = base != self.base
+        self.base = base
+        if self._next is None or now >= self._next:
+            self._next = now + BINDINGS_EVERY_S
+            moved = self._read() or moved
+        if not moved or self.profile is None:
+            return False
+        before = self.buttons
+        self.buttons, self.lines = bindings.derive(self.profile, slots_for(base))
+        there = set(self.profile.instances.values())
+        wanted = [ids for _name, word, ids in BASES if word == base] if base is not None else SLOTS
+        self.named = any(ids in there for ids in wanted)
+        ab9 = bindings.derive(self.profile, slots_for("AB9"))[0]
+        self.ab9_buttons = tuple(sorted({b for pairs in ab9.values() for slot, b in pairs if slot == AB6}))
+        return self.buttons != before
+
+    def _read(self):
+        """One stat, and the file read when it moved since the last good read. True: a new profile."""
+        if self._path is None and not fenced():
+            try:
+                self._path = profile_path()
+            except Exception:                    # not known now: asked again at the next look
+                pass
+        try:
+            if self._path is None:
+                raise FileNotFoundError
+            st = os.stat(self._path)
+        except (OSError, TypeError, ValueError) as exc:
+            gone = isinstance(exc, (FileNotFoundError, NotADirectoryError))
+            self.state, self._stamp = NO_FILE if gone else UNREADABLE, None
+            return False
+        stamp = (st.st_size, st.st_mtime_ns)
+        if stamp == self._stamp:
+            return False
+        try:
+            profile = bindings.read(self._path, _open_shared)
+        except Exception:                        # nothing the file holds may stop the loop (T1227)
+            profile = None
+        if profile is None:
+            self.state, self._stamp = UNREADABLE, None
+            return False
+        self.state, self._stamp, self.profile = READ, stamp, profile
+        return True
 
 
 def _whole(v):
@@ -245,8 +381,9 @@ def _ages(answer, period, since):
     """The age in s of each change of a `changes(key)` answer that `_found` took, in its order: a
     `pos` of 0 or more is that many reports before the newest, a `pos` below 0 the report -pos of a
     read left pending at the last call, counted on from it. `since` is the time since the last read,
-    which no age passes; None when it is not known, or any change has no whole `pos`."""
-    if since is None:
+    which no age passes; None when it is not known, or the device's `period` is not, or any change has
+    no whole `pos`."""
+    if since is None or period is None:
         return None
     out = []
     for change in answer[0]:
@@ -291,11 +428,13 @@ class Game:
 
 
 class Rig:
-    """The MTQ's and the AB6's HID state, read only. `backend_factory` makes the backend at the
-    first read (default: `default_backend`); a factory that raises is tried again after RETRY_S."""
+    """The MTQ's and the base's HID state, read only. `backend_factory` makes the backend at the
+    first read (default: `default_backend`, with `base_buttons` watched on an AB9); a factory that
+    raises is tried again after RETRY_S."""
 
-    def __init__(self, backend_factory=None, clock=time.monotonic):
-        self._factory = backend_factory if backend_factory is not None else default_backend
+    def __init__(self, backend_factory=None, clock=time.monotonic, base_buttons=None):
+        self._factory = backend_factory if backend_factory is not None else (
+            lambda: default_backend(base_buttons or ()))
         self.clock = clock
         self._backend = None
         self._next_make = None
@@ -308,6 +447,11 @@ class Rig:
         self._not_yet = None
         self.errors = 0                 # raises seen, of any backend call
         self.read_from = {}             # device name -> CHANGES or MASKS at the last read (readable)
+
+    @property
+    def base(self):
+        """The model word of the base held ("AB6", "AB9"), or None."""
+        return next((word for name, word, _ids in BASES if self._keys.get(name) is not None), None)
 
     def _switch_device(self):
         if limits.SWITCH is None:
@@ -359,6 +503,7 @@ class Rig:
     def _lost(self, name, key, now):
         self._keys.pop(name, None)
         self._last.pop(name, None)
+        self._read_t.pop(name, None)
         self.read_from.pop(name, None)
         self._next_find[name] = now + limits.RETRY_S
         try:
@@ -412,12 +557,31 @@ class Rig:
                 answer = ask(key)
                 got = _found(answer)
                 if got is not None:
-                    self._ages[name] = _ages(answer, REPORT_S[name], None if last is None else now - last)
+                    self._ages[name] = _ages(answer, REPORT_S.get(name), None if last is None else now - last)
             except Exception:
                 self.errors += 1
                 got = self._ages[name] = None
         self.read_from[name] = MASKS if got is None else CHANGES
         return got
+
+    def _base_masks(self, now):
+        """(the reader's name of the base, its masks as `_masks` gives them): the first of BASES that is
+        held, so an AB9 is looked for only while no AB6 is; (AB6, None) with none. Any other base held
+        until now is let go: never two are open. A look that finds nothing is this read's only one
+        for a base (each lists every HID device of the PC): the next of BASES waits for the next read."""
+        looked = False
+        for name, _word, _ids in BASES:
+            if looked and self._keys.get(name) is None:
+                break
+            due = self._next_find.get(name)
+            masks = self._masks(name, now)
+            looked = looked or self._next_find.get(name) != due
+            if self._keys.get(name) is not None:
+                for other, _word, _ids in BASES:
+                    if other != name and other in self._keys:
+                        self._lost(other, self._keys[other], now)
+                return name, masks
+        return AB6, None
 
     def _presses(self, name, masks, changes=None):
         """(held, pressed, changes) of one device (RigNow's fields); (None, None, None) when it is
@@ -480,10 +644,10 @@ class Rig:
             return RigState(None, None, False, None)
         mtq = self._masks(MTQ, now)
         mtq_changes = self._changes(MTQ, mtq, now)
-        ab6 = self._masks(AB6, now)
-        ab6_changes = self._changes(AB6, ab6, now)
+        name, ab6 = self._base_masks(now)              # the base's: an AB6's, or an AB9's (T1220)
+        ab6_changes = self._changes(name, ab6, now)
         mtq_held, mtq_pressed, mtq_changes = self._presses(MTQ, mtq, mtq_changes)
-        ab6_held, ab6_pressed, ab6_changes = self._presses(AB6, ab6, ab6_changes)
+        ab6_held, ab6_pressed, ab6_changes = self._presses(name, ab6, ab6_changes)
         newest = {MTQ: None if mtq is None else mtq[-1], AB6: None if ab6 is None else ab6[-1]}
         knob = None if mtq is None else frozenset(
             b for b in limits.KNOB_DETENTS if (newest[MTQ] >> (b - 1)) & 1)
@@ -493,12 +657,12 @@ class Rig:
             switch = None if m is None else bool((m >> (button - 1)) & 1)
         needs_knob = bool(limits.MUTED_DETENTS) or limits.SWITCH is not None    # T1155: today neither
         ready = ((knob is not None or not needs_knob)
-                 and (switch_dev is None or self._keys.get(switch_dev) is not None))
-        stick = None if ab6 is None else tuple(self._axis(AB6, a) for a in STICK_AXES)
+                 and (switch_dev is None or self._keys.get(name if switch_dev == AB6 else switch_dev) is not None))
+        stick = None if ab6 is None else tuple(self._axis(name, a) for a in STICK_AXES)
         now_ = RigNow(ab6_held, ab6_pressed, mtq_held, mtq_pressed, stick,
                       None if mtq is None else self._axis(MTQ, FLAPS_AXIS),
                       None if mtq is None else self._axis(MTQ, SPEEDBRAKE_AXIS),
-                      ab6_changes, mtq_changes, self._aged(AB6, ab6_changes), self._aged(MTQ, mtq_changes))
+                      ab6_changes, mtq_changes, self._aged(name, ab6_changes), self._aged(MTQ, mtq_changes))
         return RigState(knob, switch, ready, now_)
 
     def foreground(self):

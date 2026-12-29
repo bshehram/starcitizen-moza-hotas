@@ -365,7 +365,9 @@ class HidBackend:
     """The MTQ and the AB6 read as USB HID devices, read only. Made by
     `default_backend()` only off the tests' fence; making one loads nothing: the DLLs are loaded at the
     first `find()`, on the reader's thread, through `loader` (None: `ctypes.WinDLL`, looked up then).
-    `devices` lets a measurement look for a product id no device has.
+    `devices` lets a measurement look for a product id no device has. `watched` gives the watched buttons
+    of each name in `devices` ({name: button numbers}; None: the module's `WATCHED`): the force feedback
+    service (`ffb/scffb/sources.py`) looks for an AB9 with it (T1220). The dashboard gives neither.
 
     - **Finding:** cfgmgr32's list of present HID interface paths; a path is a candidate only when its
       text, lower case, holds `vid_346e&pid_1101` (the MTQ) or `vid_346e&pid_1002` (the AB6), so no
@@ -411,8 +413,9 @@ class HidBackend:
 
     fenced = False
 
-    def __init__(self, devices=DEVICES, loader=None):
+    def __init__(self, devices=DEVICES, loader=None, watched=None):
         self.devices = tuple(devices)
+        self._watched = watched         # {name: button numbers}, or None: WATCHED
         self._ids = {name: (int(vid), int(pid)) for name, (vid, pid) in self.devices}
         self._loader = loader
         self._api = None
@@ -739,6 +742,7 @@ class HidBackend:
         `dev.pp`, freed by the caller), a joystick collection, the watched buttons' one report id and
         each one's single bit in that report."""
         hid = api.hid
+        want = (WATCHED if self._watched is None else self._watched)[name]
         attrs = _HIDD_ATTRIBUTES()
         attrs.Size = ctypes.sizeof(attrs)
         if not hid.HidD_GetAttributes(dev.h, ctypes.byref(attrs)):
@@ -770,7 +774,7 @@ class HidBackend:
                                     for c in bcaps)
             dev.nvalue = int(caps.NumberInputValueCaps)
         ids = None
-        for button in WATCHED[name]:
+        for button in want:
             have = {int(c.ReportID) for c in bcaps
                     if (c.UsageMin <= button <= c.UsageMax if c.IsRange else c.UsageMin == button)}
             ids = have if ids is None else ids & have
@@ -778,7 +782,7 @@ class HidBackend:
             raise _Refused("the watched buttons are not in one report")
         rid = ids.pop()
         places = {}
-        for button in WATCHED[name]:
+        for button in want:
             blank = ctypes.create_string_buffer(length)
             blank[0] = rid
             before = blank.raw
@@ -803,7 +807,7 @@ class HidBackend:
         dev.length, dev.rid, dev.places = length, rid, places
         dev.tables = {off: [sum(button for bit, button in pairs if v & bit) for v in range(256)]
                       for off, (watched, pairs) in places.items()}
-        dev.wall = _mask(WATCHED[name])
+        dev.wall = _mask(want)
         dev.ulist = (wt.USHORT * maxu)()
 
     def _refused(self, words):

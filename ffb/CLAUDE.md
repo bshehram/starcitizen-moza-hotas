@@ -407,15 +407,14 @@ The repo was posted publicly that day, and two things stopped a stranger without
   `limits.MUTED_DETENTS` or `limits.SWITCH` is set (neither is), so if a rig mute comes back a knob that
   cannot be read is again not ready (fail closed). `waiting: rig` is left for a PC whose HID reader cannot
   be made. The seat's mode comes from the ship's own word (T1082), so what follows the AB6's buttons
-  plays. What needs the MTQ does not: the jettison thump (A1) and the `beam` hum of the left and right
-  salvage heads (A2, A3); the laser's hum keeps `LASER_PERIOD_UNKNOWN_MS` with no lever to read; and with
+  plays. What needs the MTQ does not: what the bindings have on it (on the user's rig the jettison thump,
+  A1, and the `beam` hum of the left and right salvage heads, A2 and A3); the laser's hum keeps `LASER_PERIOD_UNKNOWN_MS` with no lever to read; and with
   no word from the ship and no knob (a turret's view) no tool is live. Unplugged in flight, a belief that
   came from an MTQ button ends (`beliefs` rule 3) and the rest plays on; plugged in, it is read within
   `RETRY_S`. Which buttons an AB6 without the MHG grip, or with another grip, gives is not known.
 - **On an AB9** (two Reddit users told the user, by Dec 29, 2026, that it works on theirs, with the strength turned down further
   than on an AB6) **[told, second-hand]**: `moza.py` opens the first flight base the SDK lists, whatever its model, so the force
-  plays. The buttons do not: `riginput.DEVICES` knows the AB6 by its id alone, so `ab6_held` stays None and the nine Button effects
-  have nothing to follow but an MTQ **[read in the code; no AB9 owner has said]**. The AB9's id and its button numbers are not known here.
+  plays. Its buttons are read since T1220 (next section); no AB9 owner has flown that yet.
 - **With both devices there nothing changed.** The six traces of Dec 24 and 25 (396,670 snapshots) through
   the whole service, before and after: every tick's state, every command and every stop the same **[seen,
   Dec 25]**; and with the MTQ taken out of them the same 25,004 sends, where the old code waited throughout.
@@ -434,6 +433,48 @@ The repo was posted publicly that day, and two things stopped a stranger without
   then**: nothing in the repo parsed it but three tests, and anything that will takes `--json`. The dashboard
   reads the file itself. Words only: no strength, gate, effect or timing changed.
 
+## Which button does what (T1220, Dec 29, 2026)
+
+Nine effects follow buttons. Until T1220 their numbers were the user's own, constants in `effects.py`, and only an
+AB6 was read, so they were silent on any other rig. Now the service reads the player's bindings. Tests:
+`test_bindings.py`, `test_effects_buttons.py`, `test_buttons.py`, and `test_riginput_watched.py` in `dashboard/tests/`.
+
+- **The source** is the game's saved profile, `<LIVE>/user/client/0/Profiles/default/actionmaps.xml`, with the
+  game's stock joystick inputs where it is silent (`bindings.STOCK`, held to the tracked catalog by a test: a
+  patch that moves one fails it) **[game]**. The game writes the file at a profile load and at its quit
+  **[seen]**; whether also after a rebind in the Options menu is not known **[verify]**. `sources.Bindings` looks at it
+  with one `os.stat` at most every `BINDINGS_EVERY_S` (5 s) and reads it only when its size or time moved.
+- **The user's own rig is unchanged:** `MOZA.xml` and their saved profile both give exactly `effects.BUILTIN`, the
+  old constants (a test holds the first to it) **[seen, Dec 29]**; and the 11 traces of Dec 27 and 28 (384,347
+  snapshot lines) through the whole service give the same decision at every tick and the same base calls as the
+  commit before (`5c4fe8e`), with that profile, with none, and with the MTQ taken out **[seen, Dec 29]**. One rule is
+  wider on purpose: guns group 2's button held alone plays `gunfire 2`; on the MHG it is the trigger's second stage,
+  held without the first in none of those lines.
+- **Which map is in force** (`service.button_map`, asked every tick right after the rig's read): the profile's;
+  with none ever read, `BUILTIN` on an AB6 or with no base held, and the empty map on an AB9. A profile that reads
+  but does not name the AB6 that is held, one that names no known device included, leaves `BUILTIN` on it (the
+  lead's ruling; on an AB9 such a map is empty by itself). A file that goes or stops reading leaves the last good map.
+- **Two bases in one profile:** both have the slot `ab6`, so the map is derived for the one that is held
+  (`Rig.base`) with the other's id left out (`sources.slots_for`), and again when that changes; with none held both
+  stay in. An AB6 is always the base when one is there.
+- **The AB9** is 346E:1000 **[told, an owner's `Game.log` line]**. Its HID descriptor was never seen here **[verify]**: the
+  reader watches the buttons the bindings have on it (`Bindings.ab9_buttons`, riginput's `watched`), so each press of those is
+  seen in order even without a run of 128 buttons, and it gives no ages, its report period not being known. When that set
+  changes the rig is closed and made again at the next tick. An AB6 and an MTQ are opened and read exactly as before.
+- **Said where:** `status.json`'s `base` and `buttons` (words and role names, never an id, a number or a path: a test), the
+  notes `no bindings` and `silent buttons`, one log line a change (`bindings read: 17 followed, 0 silent`), and `python
+  ffb/scffb.py buttons`, which prints ids and numbers but no path, serial or device name. A role is silent only when none of
+  its actions is followed. Under the fence `Bindings` looks at no file.
+- **The game's write comes first:** the file is opened sharing read, write and delete (`scdash.winutil.open_shared`; no
+  `ctypes` here, R16), and closed before it is parsed, about 0.06 ms in the middle case **[seen, Dec 29]**. While it is open the
+  game can write it, or rename or delete it and put another there. What Windows refuses whatever we share is a rename over an
+  open file (`MoveFileEx`, `os.replace`) **[seen]**; how the game writes the file is not known **[verify]**.
+- **Not read:** any other stick or throttle, a hat, an axis, two inputs together, a second device of one id; and the binding's
+  activation mode, which `Line.mode` carries and no effect asks for yet (the rest of the plan).
+- **The flight reader judges by the user's profile only:** `flight.py` holds its own copy of the user's button numbers and
+  takes gunfire from the trigger alone, and `replay` runs on `BUILTIN`; the trace does not say which map was in force. So on a
+  trace from another rig the reader would call that player's gunfire, launches and laser false, and a replay would leave them out.
+
 ## Module map
 
 | File | What it does | Pure? |
@@ -445,11 +486,12 @@ The repo was posted publicly that day, and two things stopped a stranger without
 | `scffb/hold.py` | The machine's one hold for a sending base (`%LOCALAPPDATA%\scffb\hold.lock`, or `SCFFB_HOLD`). | no |
 | `scffb/sdkfile.py` | The pinned manifest, the hash check through the handle that is loaded, `sdk fetch` and `sdk verify`. | no |
 | `scffb/model.py` | A stream snapshot to the `Inputs` the effects and the gate read. Since stage B2 of plan T1009 (Dec 18) 5.0's own master mode and quantum state decide `master` and `jump` when the stream sends them (`master_field`, `jump_field`; `master_from` and `jump_from` say "stream" or "rule"), the rules when it does not, as in the dashboard (`../dashboard/DECISIONS.md` TM-29). `op_mode` (T1082) is the ship's own operator mode. | yes |
-| `scffb/effects.py` | Inputs, the rig's state and the settings to the wanted commands, one function per effect; the seat's mode (`seat_mode`: the ship's word, else the knob, T1082), the rig stand-ins (gunfire, missile launch, mining and salvage beliefs, the ping), the cues' chooser. Sends nothing, keeps no clock. | yes |
+| `scffb/effects.py` | Inputs, the rig's state and the settings to the wanted commands, one function per effect; the seat's mode (`seat_mode`: the ship's word, else the knob, T1082), the rig stand-ins (gunfire, missile launch, mining and salvage beliefs, the ping), the cues' chooser. Which button of which device does each job is `State.buttons` (T1220): `BUILTIN`, the user's rig, until `set_buttons` puts another map in force; the button constants above it only build `BUILTIN`. Sends nothing, keeps no clock. | yes |
+| `scffb/bindings.py` | The game's saved profile to the button map (T1220): the roles, the actions behind them, the stock inputs, `read` and `derive`. Opens the one file it is given, no device; imports nothing of `scffb`. | no (one file) |
 | `scffb/governor.py` | The gate, the caps, the per-axis stacking by rank, the refresh, the call budget, the fault latch; the only caller of a `Base` (bench aside). | yes |
-| `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of both devices; the MTQ may be missing), the game's folder, the telemetry stream (`Stream`: one `SdkReader` over CIG's bridge, the port rule, the word for why it is missing). | no |
+| `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of both devices; the MTQ may be missing; the base an AB6 or an AB9, `Rig.base`), the saved bindings (`Bindings`, T1220), the game's folder, the telemetry stream (`Stream`: one `SdkReader` over CIG's bridge, the port rule, the word for why it is missing). | no |
 | `scffb/settings.py` | `data/settings.json`: defaults, validation, clamping, the whole-file write. | no |
-| `scffb/service.py` | The loop and its states, the lock, `status.json` (its `notes`: what is not there and what to do), the logs, the trace, the replay; `run`, `status`, `stop`, `set`, `replay`. | no |
+| `scffb/service.py` | The loop and its states, the lock, `status.json` (its `notes`: what is not there and what to do), the logs, the trace, the replay; which button map is in force; `run`, `status`, `stop`, `set`, `replay`, `buttons`. | no |
 | `scffb/task.py` | The logon task (`install`, `uninstall`), `schtasks` by full path, the account by its SID. | no |
 | `scffb/probe.py` | Reads the SDK's devices, the base's settings and the rig once; refuses while the game runs. | no |
 | `scffb/bench.py` | The bench (`bench --step NAME`, `--from`, `--judge`): hands off, but for `grip`, the one step with the user's hand on the stick (plan §13.22, run only by name, as its hands-off partners `coef` and `offset`, §13.23). | no |
