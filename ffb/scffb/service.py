@@ -66,7 +66,9 @@ the governor's tick, whenever it changed. `button_map` picks it: (1) a profile w
 base that is held (`Rig.base`: the buttons of a base that is not held are left out); (2) no profile was
 ever read and the base is an AB9: the empty map, so nothing that follows a button plays; (3) else, and on
 an AB6 the profile does not name: `effects.BUILTIN`, the numbers of the author's own rig. A file that is
-gone or stops reading leaves the last good map in force. Where the bindings move a button the reader
+gone or stops reading leaves the last good map in force. With a map from the bindings go the activation
+modes they have (`bindings.modes`, `effects.set_modes`: how a press works on the six toggles and the
+jettison), with any other `effects.BUILTIN_MODES`. Where the bindings move a button the reader
 watches on an AB9, the rig is closed and made again at the next tick; never on an AB6 or an MTQ.
 status.json's `base` is the held base's model word or null, and `buttons` is {"from": "bindings", "built
 in" or "none", "followed": [roles], "silent": {role: why}}: words and role names only, no id, button
@@ -74,6 +76,12 @@ number or path (R-S3); the log gets one line a change. Two of the `notes` are ab
 (an AB9 with none read) and `silent buttons` (something is bound where the service does not read). The
 `buttons` command prints the same for a person, with ids and numbers, by its own read of the devices
 and the file: it loads no SDK, sends nothing, and runs beside the service.
+
+**The master nobody set** (T1220 stage S3, Dec 29, 2026): while the settings name none, the master in force is
+the base's own start, 50 on an AB9 and 100 on any other (`settings.in_force`), for the base held, else the one
+last held in this run, else an AB9 that Windows has ever listed (`settings.start_base`, `sources.usb_seen`).
+`Service.settings` and status.json's `master` are always the ones in force. Nothing is written for it, and
+`set` of another key keeps a master that is not named (`null` in the file).
 
 **What `run` and `status` print** (T1158, Dec 25, 2026): `run` prints two lines (RUN_LINES) before the
 console goes quiet: that it runs, what ends it, and that `status` says what it does; with `--background`
@@ -711,7 +719,7 @@ class Service:
 
     def __init__(self, data_dir, dry=False, trace=False, clock=time.monotonic, wall=time.time,
                  sleep=time.sleep, cpu=time.process_time, game=None, make_rig=None,
-                 make_stream=None, make_base=None, make_bindings=None):
+                 make_stream=None, make_base=None, make_bindings=None, usb_seen=None):
         now = clock()
         self.data = Path(data_dir)
         self.dry, self.trace = bool(dry), bool(trace)
@@ -725,7 +733,11 @@ class Service:
             make_base = (lambda: FakeBase(clock, info=DRY_INFO)) if self.dry else live_base
         self.paths = {name: self.data / name for name in (LOCK, STOP, STATUS, SETTINGS)}
         self.logs = Logs(self.data / "log", wall)
-        self.settings, self.settings_word = settings_mod.DEFAULTS, "default"
+        self.settings, self.settings_word = settings_mod.DEFAULTS, "default"   # the settings in force
+        self.master_named = False       # whether the file names a master (T1220, stage S3)
+        self._usb_seen = usb_seen if usb_seen is not None else (lambda: sources.usb_seen(sources.BASE_IDS["AB9"]))
+        self._ab9_seen = False          # Windows has listed an AB9: kept once seen
+        self._started_as = None         # the base whose own start is the master in force, or None
         self._stamp = None
         self.model = model.Model()
         self.effects_state = effects.State()
@@ -733,7 +745,8 @@ class Service:
         self.governor = governor.Governor(self.device, clock, state=self.effects_state)
         self.rig = self.stream = None
         self.bindings = make_bindings() if make_bindings is not None else sources.Bindings(clock=clock)
-        self.held_base = None           # the base's model word at the last look (T1220)
+        self.held_base = None           # the base's model word at the last look (T1220) ...
+        self._last_base = None          # ... and the last one held in this run
         self.buttons_from, self._buttons_line = BY_BUILTIN, None
         self._rig_buttons = ()          # an AB9's bound buttons when the rig was last made
         self._next_make = None
@@ -875,12 +888,35 @@ class Service:
 
     # --- settings (R31) -----------------------------------------------------------------------
     def _look_settings(self):
+        """The file read when it moved, then the start of a master it does not name: Windows is asked for an
+        AB9 only while that can matter, so at most once per SETTINGS_S."""
+        self._read_settings()
+        if not self.master_named and not self._ab9_seen:
+            self._ab9_seen = self._usb_seen() is True
+        self._start_master()
+
+    def _start_master(self):
+        """The settings in force made of the ones read, for the base held now (module text): called after every
+        look at the file and every look at the rig, so before the governor's tick. A log line when an
+        AB9's own start becomes the master, and one when it no longer is."""
+        base = settings_mod.start_base(self.held_base, self._last_base, self._ab9_seen)
+        self.settings = settings_mod.in_force(self.settings, self.master_named, base)
+        if self.settings_word == "invalid":       # off: nothing starts and nothing ends
+            return
+        own = base if not self.master_named and base in settings_mod.BASE_START else None
+        if own != self._started_as:
+            was, self._started_as = self._started_as, own
+            self.logs.line("master %s: %s" % (_plain(self.settings.master),
+                                              "the %s's start (none is set)" % own if own is not None
+                                              else "the %s's start ends" % was))
+
+    def _read_settings(self):
         path = self.paths[SETTINGS]
         stamp = settings_mod.stamp(path)
         if stamp == self._stamp and self.settings_word != "invalid":
             return
         self._stamp = stamp
-        new, word = settings_mod.load(path, self.settings)
+        new, word, self.master_named = settings_mod.load_named(path, self.settings)
         if word == "invalid":                     # off, as settings.load says since B1F (G7)
             new = new._replace(enabled=False)
         if word != self.settings_word:
@@ -948,10 +984,15 @@ class Service:
         (module text, T1220). On an AB9 whose watched buttons the bindings moved, the rig is closed: the
         next tick makes it again. A log line at each change of what it comes to."""
         saved, self.held_base = self.bindings, getattr(self.rig, "base", None)
+        self._last_base = self.held_base or self._last_base
+        self._start_master()
         saved.look(self.held_base)
         buttons, source = button_map(saved, self.held_base)
         if buttons == self.effects_state.buttons or effects.set_buttons(self.effects_state, buttons):
             self.buttons_from = source
+        modes = bindings.modes(saved.lines) if self.buttons_from == BY_BINDINGS else effects.BUILTIN_MODES
+        if modes != self.effects_state.modes:
+            effects.set_modes(self.effects_state, modes)
         followed, silent = self._button_words()
         line = ("read: %d followed, %d silent" % (len(followed), len(silent)) if self.buttons_from == BY_BINDINGS
                 else "%s: %s" % ("read, this base is not in them" if saved.state == sources.READ else saved.state,
@@ -1677,18 +1718,18 @@ def cmd_set(args):
               "<effect>.strength 0-100")
         return EXIT_USAGE
     path = data / SETTINGS
-    current, word = settings_mod.load(path)
+    current, word, named = settings_mod.load_named(path)
     if word == "invalid":
         print(INVALID_LINE)
         return EXIT_FAILED
-    obj = settings_mod.to_obj(current)
+    obj = settings_mod.to_obj(current, named)     # a master not named stays so, unless it is the key
     keys, value = parsed
     if len(keys) == 2:
         obj["effects"][keys[0]][keys[1]] = value
     else:
         obj[keys[0]] = value
     data.mkdir(parents=True, exist_ok=True)
-    settings_mod.save(path, settings_mod.from_obj(obj))
+    settings_mod.save(path, settings_mod.from_obj(obj), settings_mod.names_master(obj))
     print("scffb: %s set to %s" % (args.key, json.dumps(value)))
     return EXIT_OK
 

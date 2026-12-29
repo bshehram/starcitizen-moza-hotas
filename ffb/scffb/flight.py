@@ -1700,11 +1700,15 @@ FLOOR_KINDS = ("thrust", "buffet", "tunnel bed")
 
 def _settings_now(data_dir):
     """(off, scales) from DIR/settings.json now, read as the service reads it (13.21.3 SE1):
-    `settings.load`, so a number is clamped to 0 to 100, one that is not a number (or too large)
-    is its default, and a file the service refuses gives the defaults. `off`: every effect not on
+    as `settings.load(path)` does (`load_named`, which also says whether a master is named), so a number
+    is clamped to 0 to 100, one that is not a number (or too large) is its default, and a file the
+    service refuses gives the defaults; a master not named is the start of the base this PC has, as the
+    service takes it with no base held (T1220 stage S3). `off`: every effect not on
     or at strength 0 (`tractor` by default, N5); `scales`: {"master", and each effect: percent}
     (R95; every effect's since T830, for `flight_size`). Nothing here can raise."""
-    s, _status = settings.load(Path(data_dir) / "settings.json")
+    from . import sources                 # here only: `centering` reads through this module and loads no reader (C1)
+    s, _status, named = settings.load_named(Path(data_dir) / "settings.json")
+    s = settings.in_force(s, named, settings.start_base(None, None, sources.usb_seen(sources.BASE_IDS["AB9"])))
     off = {name for name, e in s.effects if not e.on or e.strength <= 0}
     scales = {"master": s.master}
     for name in FLOOR_EFFECTS + tuple(n for n, _e in s.effects if n not in FLOOR_EFFECTS):

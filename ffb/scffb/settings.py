@@ -9,7 +9,12 @@
   soon as the service runs with the game. With no rig switch (`limits.SWITCH` None) this file is
   the switch.
 - `master` and every `strength` are 0 to 100: a number outside is clamped; a value of another type
-  (a bool, a string, NaN or an infinity included) is the default. `enabled` and each effect's `on`
+  (a bool, a string, NaN or an infinity included) is the default. A file with no `master`, or with one
+  that is not a number (`null`, as `set` writes it), names none (`names_master`), and so does no file:
+  then the master in force is the base's own start (`BASE_START`: 50 on an AB9, whose peak torque is
+  twice the AB6's by MOZA's figures [ref]; else the default, 100; plan T1220 section 5.9, the user's answer D1 of Dec 29,
+  2026). The start is in memory only (`in_force`, asked by the service and the flight reader): no file is
+  written for it. A master a file names, 100 too, is obeyed on every base. `enabled` and each effect's `on`
   are JSON booleans: one that is there and is anything else (1, "true", null) is false, never the
   default. `stream_port` is null or a port number from 1 to 65535, else the default (null).
   `stream_source` chose between the dashboard's own stream reader and CIG's until stage S7 of plan
@@ -80,6 +85,8 @@ class Settings(namedtuple("Settings", "enabled master stream_port effects unknow
 
 DEFAULTS = Settings(True, 100.0, None,
                     tuple((n, EffectSetting(n not in DEFAULT_OFF, 100.0)) for n in NAMES), 0)
+# A base's start: the master while none is named (module text). A base not here starts at DEFAULTS.master.
+BASE_START = {"AB9": 50.0}
 
 
 def _pct(value, default):
@@ -118,13 +125,34 @@ def from_obj(obj):
     return Settings(enabled, master, port, tuple(effects), unknown)
 
 
+def names_master(obj):
+    """True when a settings file's object names a master strength: a number `_pct` takes."""
+    return isinstance(obj, dict) and _pct(obj.get("master"), None) is not None
+
+
+def start_base(held, last_held, ab9_seen):
+    """The base whose start counts, a key of BASE_START or another model word, or None: the one held, else
+    the one last held in this run (a reader that loses a base for a moment must not double its strength),
+    else an AB9 when Windows has ever listed one (`ab9_seen`): the SDK plays on a base our reader never
+    opened."""
+    return held or last_held or ("AB9" if ab9_seen else None)
+
+
+def in_force(settings, named, base):
+    """The settings in force with `base`: `settings` itself when a master is `named`, else with the base's
+    own start as the master."""
+    start = settings.master if named else BASE_START.get(base, DEFAULTS.master)
+    return settings if settings.master == start else settings._replace(master=start)
+
+
 def _plain(number):
     return int(number) if float(number).is_integer() else number
 
 
-def to_obj(settings):
-    """The JSON object of `settings`, in the file's shape."""
-    return {"schema": SCHEMA, "enabled": settings.enabled, "master": _plain(settings.master),
+def to_obj(settings, master_named=True):
+    """The JSON object of `settings`, in the file's shape; its `master` null when none is named."""
+    return {"schema": SCHEMA, "enabled": settings.enabled,
+            "master": _plain(settings.master) if master_named else None,
             "stream_port": settings.stream_port,
             "effects": {n: {"on": e.on, "strength": _plain(e.strength)}
                         for n, e in settings.effects}}
@@ -143,38 +171,44 @@ def stamp(path):
 def load(path, previous=None):
     """(settings, "ok" | "invalid" | "default"). An invalid file gives `previous` (or the
     defaults) with `enabled` false (G7)."""
+    return load_named(path, previous)[:2]
+
+
+def load_named(path, previous=None):
+    """`load`'s two values, and whether the file names a master: False for no file, and True for an invalid
+    one, which is off as it is, so nothing starts for it."""
     fallback = (previous if isinstance(previous, Settings) else DEFAULTS)._replace(enabled=False)
     p = Path(path)
     try:
         if p.is_symlink():
-            return fallback, "invalid"
+            return fallback, "invalid", True
         st = p.stat()
     except FileNotFoundError:
-        return DEFAULTS, "default"
+        return DEFAULTS, "default", False
     except OSError:
-        return fallback, "invalid"
+        return fallback, "invalid", True
     if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_BYTES:
-        return fallback, "invalid"
+        return fallback, "invalid", True
     try:
         with open(p, "rb") as fh:
             data = fh.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
-            return fallback, "invalid"
+            return fallback, "invalid", True
         obj = json.loads(data.decode("utf-8"))
     except (OSError, ValueError, RecursionError):
-        return fallback, "invalid"
+        return fallback, "invalid", True
     if not isinstance(obj, dict):
-        return fallback, "invalid"
+        return fallback, "invalid", True
     schema = obj.get("schema", SCHEMA)
     if isinstance(schema, bool) or schema != SCHEMA:
-        return fallback, "invalid"
-    return from_obj(obj), "ok"
+        return fallback, "invalid", True
+    return from_obj(obj), "ok", names_master(obj)
 
 
-def save(path, settings):
+def save(path, settings, master_named=True):
     """Write the whole file through a temporary file in its folder, then replace it."""
     p = Path(path)
-    text = json.dumps(to_obj(settings), indent=1) + "\n"
+    text = json.dumps(to_obj(settings, master_named), indent=1) + "\n"
     fd, tmp = tempfile.mkstemp(prefix=".settings-", suffix=".tmp", dir=str(p.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:

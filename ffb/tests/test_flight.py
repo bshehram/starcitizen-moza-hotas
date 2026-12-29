@@ -603,7 +603,7 @@ class FlightTests(unittest.TestCase):
         import inspect
         src = inspect.getsource(flight._settings_now)
         self.assertNotIn("json.loads", src)
-        self.assertIn("settings.load(", src)
+        self.assertIn("settings.load_named(", src)
         self.assertFalse(hasattr(flight, "_settings_off") or hasattr(flight, "_settings_scales"))
 
     # --- T830: the 50 % flight's false and missing plays (Dec 14, 5:20 PM) --------------------

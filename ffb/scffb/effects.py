@@ -16,7 +16,9 @@ the rig's presses (gunfire, the missile launch) and the fire mode they need (P4)
 13.10's mining and salvage stand-ins with the six firing beliefs they keep (R65 to R67) and the
 radar ping; the governor hands it its tick clock and whether it is live. Which button of which
 device does each of these jobs is `State.buttons` (plan T1220 section 5.2): `BUILTIN`, the user's own
-rig, until `set_buttons` puts another map in force. Magnitudes here
+rig, until `set_buttons` puts another map in force; how a press works on the six toggles and the
+jettison is `State.modes` (section 5.5, stage S3): `BUILTIN_MODES`, the user's too, until `set_modes`
+puts others in force. Magnitudes here
 are each effect's own maximum: the governor scales them by strength and master, stacks them by
 rank (section 13.5), caps them and sends them; this module sends nothing, keeps no clock and reads
 no file.
@@ -203,7 +205,7 @@ BREAK_FALL = 0.003             # rule 8: the shields fall by this or more as a r
                                # to 0.072, the recordings of Dec 19 and 21, 2026)
 TOOL_SPEED_MAX = 30.0          # m/s: over this for TOOL_SPEED_S without a break ends a belief
 TOOL_SPEED_S = 2.0             # (rule 7, M8)
-JETTISON_HOLD_S = 0.25         # the binding's delayed_press: the thump on the tick a hold reaches it
+JETTISON_HOLD_S = 0.25         # with the mode delayed_press: the thump on the tick a hold reaches it
 HOLD_EPS_S = 1e-6              # times are compared with this margin: six ticks of 0.05 s are 0.30 s
 LASER_PERIOD_MS = (60, 25)     # the hum's period at the lever's rest and at FULL (N3) ...
 LASER_PERIOD_STEP_MS = 5       # ... in steps of this
@@ -257,6 +259,17 @@ BUILTIN = {"guns1": (("ab6", TRIGGER),), "guns2": (("ab6", TRIGGER_2),),
 # The roles whose rule follows the hold of one button, so at most one pair each: the game gives each of
 # them one action, and an action holds one joystick input.
 ONE_BUTTON = BELIEFS + ("jettison", "ping")
+# The activation mode the game's bindings give a role of one action each (plan T1220 section 5.5, stage
+# S3): beside the map, in `State.modes`, changed only by `set_modes`. BUILTIN_MODES is the user's own rig,
+# as BUILTIN is: what `bindings.modes` gives of MOZA.xml (a test holds the two together). On a toggle one
+# of FLIP_MODES flips at each press and no release ends it (`tap`'s and `delayed_press`'s 0.25 s, and
+# `double_tap`'s second press, are not modeled: each flips at its press); HOLD_MODE is on while held; any
+# other word, or none, is rule 6's. The jettison waits its quarter second with JETTISON_WAITS alone.
+MODE_ROLES = BELIEFS + ("jettison",)
+BUILTIN_MODES = {"laser": "smart_toggle", "focused": "smart_toggle", "left": "press", "right": "press",
+                 "disintegrate": "smart_toggle", "fracture": "smart_toggle", "jettison": "delayed_press"}
+FLIP_MODES = ("press", "tap", "double_tap", "delayed_press")
+HOLD_MODE, JETTISON_WAITS = "hold", "delayed_press"
 DEVICES = ("ab6", "mtq")       # the devices a read has, in the order its presses are taken
 BUTTON_MAX = 128               # the highest button number a joystick can report (HID usages 1 to 128)
 
@@ -355,10 +368,11 @@ class State:
     bool}, "why": {each: the word of its last change of value, None until it has one}, "power":
     the lever's place with FULL as 1 (0 to 1) or None, "newest": the belief whose value changed
     last, None until one has}. `buttons` is the button map in force (BUILTIN's shape), changed only
-    through `set_buttons`."""
+    through `set_buttons`, and `modes` the modes in force (BUILTIN_MODES's shape), only through `set_modes`."""
 
     def __init__(self):
         self.buttons = BUILTIN
+        self.modes = BUILTIN_MODES
         self.seq = None
         self.continuous = []
         self.settle_until = None
@@ -1040,6 +1054,25 @@ def set_buttons(state, mapping):
     return True
 
 
+def set_modes(state, modes):
+    """Put the activation modes in force on `state`: True when taken. Anything but a dict with exactly the
+    roles of MODE_ROLES, each a word or None, is refused, False, and the modes in force stay. A role whose
+    word changed forgets what was under way, as in `set_buttons`: its belief ends (why `lost`), the
+    jettison's hold is forgotten. The same modes again change nothing."""
+    if not isinstance(modes, dict) or set(modes) != set(MODE_ROLES) \
+            or not all(word is None or isinstance(word, str) for word in modes.values()):
+        return False
+    before, state.modes = state.modes, dict(modes)
+    for role, word in state.modes.items():
+        if word == before[role]:
+            continue
+        if role == "jettison":
+            state.jettison_since, state.jettison_done = None, False
+        else:
+            _set(state, role, False, "lost")
+    return True
+
+
 def _one(state, role):
     """The one (slot, button) of a role of ONE_BUTTON, or None when it has none."""
     pairs = state.buttons[role]
@@ -1178,7 +1211,11 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
     follows its one pair in `state.buttons` (T1220); with no pair it never turns on, and rule 3 asks
     about no device for it. Rule 6 reads a release from the device's ordered changes where the rig
     hands them on (T730), so a release and a new press inside one read after a hold count in their
-    order; else from the newest mask (where that one case reads as the press alone, 13.10.5). While not
+    order; else from the newest mask (where that one case reads as the press alone, 13.10.5). Rule 6 is
+    the rule of a toggle the game has on `smart_toggle`. The belief's mode in `state.modes` (T1220, stage
+    S3) may be another: under one of FLIP_MODES each press flips it and no release ends it; under
+    HOLD_MODE its press turns it on, and its button's release, read the same two ways, turns it off, why
+    `release`, however short the hold, one that came while not `live` at the next live tick. While not
     `live` the beliefs are kept as they are (rules 1 to 3 still end them), and a running hold and a
     running speed spell are forgotten. Rule 1 also ends a belief, why `mode`, on a press in this
     read of another mode's knob detent (13.19.11 V1: a round trip of the knob inside one read leaves
@@ -1228,7 +1265,9 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
         at = now if age is None else now - age
         if not down:                                       # rule 6, at the release in its order
             for name, pair in own.items():
-                if pair == (device, button) and name in state.tool_hold:
+                if pair == (device, button) and state.modes[name] == HOLD_MODE:
+                    _set(state, name, False, "release")
+                elif pair == (device, button) and name in state.tool_hold:
                     _release(state, name, at, age is not None)
             continue
         if (device, button) in state.buttons["laser_type"] and mode == TOOL_KNOB["mining"]:  # rule 5
@@ -1236,10 +1275,14 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
         for name, pair in own.items():
             if pair != (device, button) or mode != _belief_mode(name):
                 continue
-            _set(state, name, not on[name], "press")
-            if on[name] and now is not None:
+            word = state.modes[name]
+            _set(state, name, word == HOLD_MODE or not on[name], "press")
+            if on[name] and now is not None and word != HOLD_MODE and word not in FLIP_MODES:
                 state.tool_hold[name] = (at, age is not None)
-    for name in list(state.tool_hold):                     # rule 6, by the newest mask
+    for name in BELIEFS:                                   # by the newest mask: a held toggle's release ...
+        if on[name] and state.modes[name] == HOLD_MODE and not _held(rig, own[name]):
+            _set(state, name, False, "release")
+    for name in list(state.tool_hold):                     # ... and rule 6's
         if not _held(rig, own[name]):
             _release(state, name, now)
     clock = now if now is not None else inputs.t
@@ -1273,10 +1316,13 @@ def _ping(rig, state, presses):
 
 
 def _jettison(rig, mode, state, presses, now):
-    """True once per hold of the jettison's button (the user's MTQ 1) in Mining (the seat's `mode`), on
-    the tick the hold, counted from its press, reaches JETTISON_HOLD_S. Needs `now`. Never with no
-    button for it."""
+    """True on the tick the jettison goes off, in Mining (the seat's `mode`). With its binding on
+    JETTISON_WAITS (the user's MTQ 1): once per hold of its button, on the tick the hold, counted from its
+    press, reaches JETTISON_HOLD_S; it needs `now`. With any other mode: on the tick of its press, and
+    nothing more while it is held. Never with no button for it."""
     pair = _one(state, "jettison")
+    if state.modes["jettison"] != JETTISON_WAITS:
+        return mode == TOOL_KNOB["mining"] and pair in presses
     if now is None or mode != TOOL_KNOB["mining"] or not _held(rig, pair):
         state.jettison_since, state.jettison_done = None, False
         return False
