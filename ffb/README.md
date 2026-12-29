@@ -45,7 +45,9 @@ The service is made for the AB6, and its sizes are what feels right to me on tha
   it, so the same setting pushes harder. Both players had to go lower than on an AB6. So on an AB9 the overall strength
   is 50, not 100, until you set one yourself: `python ffb/scffb.py set master N` (0 to 100), or *Overall strength* in
   [the dashboard](#on-off-and-strength). Once you set it, your number counts, 100 too. Deleting `ffb/data/settings.json`
-  brings the 50 back, and every other setting to its default.
+  brings the 50 back, and every other setting to its default. A PC that has ever had an AB9 starts at 50 on an AB6 too.
+  **Did you change any force feedback setting before December 29, 2026?** Then set the strength once: the settings file
+  of that time may hold 100 without your asking.
 - **24 of the 33 effects** come from the game's telemetry and need no button.
 - **The other nine follow buttons:** guns, missile launch, radar ping, and the mining and salvage ones. Since
   December 29, 2026 the service reads an AB9's buttons too, and looks up in your own bindings which one fires, launches or
@@ -91,6 +93,39 @@ The mining laser, the salvage beams and the jettison also follow how you bound t
 
 When you load another profile in the game, the service follows it within seconds. With no saved bindings to
 read, an AB6 gets the buttons of [my binding profile](../README.md#the-binding-profile).
+
+### Naming a button yourself
+
+You can tell the service which button an effect follows, one thing at a time. Do it when the printout above says
+`followed` and you feel nothing, when you want an effect on another button, or when you want it on none:
+
+```powershell
+python ffb/scffb.py set buttons.guns1 base:3            # guns, group 1: button 3 of the base's grip
+python ffb/scffb.py set buttons.module js2:14,js2:15    # mining modules: buttons 14 and 15 of joystick 2
+python ffb/scffb.py set buttons.ping none               # radar ping: no button
+python ffb/scffb.py set buttons.guns1 auto              # back to the game's bindings
+```
+
+- **`base`** is the base that is found, **`mtq`** a MOZA MTQ throttle, and **`js2`** joystick 2: the number the game shows,
+  and the printout too.
+- `base` and `mtq` work with no saved bindings. `js2` needs them, because they say which device joystick 2 is.
+- A device you name counts as one of the two more that are followed, and the lowest joystick numbers still come first.
+- It changes only what the force feedback follows, never what the button does in the game.
+
+| Name | What it is |
+| --- | --- |
+| `guns1`, `guns2` | Guns, group 1 and group 2 |
+| `missile`, `mode_toggle` | Missile launch, missile mode |
+| `laser`, `laser_type` | Mining laser, its type |
+| `module`, `jettison` | Mining modules, jettison cargo |
+| `focused`, `left`, `right` | The salvage beams |
+| `disintegrate`, `fracture`, `structural`, `salvage_modifier` | Salvage: disintegrate, fracture, field type, modifier |
+| `tractor` | Tractor beam throw |
+| `ping` | Radar ping |
+
+The mining laser, the salvage beams, disintegrate, fracture, the jettison and the ping take one button each; the others up
+to eight, joined by commas. The printout then shows `your setting` for that line, and `off by your setting` for `none`. `setting not followed` means that
+your setting comes to nothing: there is no joystick of that number in your saved bindings, or the service cannot follow it.
 
 ## Set it up
 

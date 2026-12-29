@@ -2,7 +2,8 @@
 5.6, R31).
 
     {"schema": 1, "enabled": true, "master": 100, "stream_port": null,
-     "effects": {"boost": {"on": true, "strength": 100}, ...}}
+     "effects": {"boost": {"on": true, "strength": 100}, ...},
+     "buttons": {"guns1": "base:3", ...}}                        (only when a role is named)
 
 - A missing file is the defaults (status "default"), and a missing key its default. `enabled`
   defaults to true: the user's answer of Dec 13, about 2:08 PM (plan 4.3, G7), so effects start as
@@ -21,6 +22,10 @@
   T1009 (Dec 19, 2026): a file that still has it, with any value, loads as if it were not there (it
   is not counted as unknown), and it is not written back. An unknown key, at the top, in `effects` or inside an effect, is ignored and
   counted (`Settings.unknown`), and is not written back.
+- `buttons` names a role's button in place of the game's bindings (plan T1220 section 5.11): each key one of
+  BUTTON_ROLES, each value what `parse_buttons` takes, one pair at most for a role of ONE_PAIR_ROLES. An entry
+  that is anything else, and a `buttons` that is no object, is ignored and counted like an unknown key: the file
+  stays valid. It is written only when a role is named, so a file with none keeps its bytes.
 - A file that is not JSON, not an object, not a regular file (a folder, a link), larger than
   MAX_BYTES, of another `schema` than 1, or not readable is "invalid": `load` then gives back the
   `previous` settings it was handed (the last good ones, or the defaults at the start) with
@@ -44,6 +49,7 @@
 import json
 import math
 import os
+import re
 import stat
 import tempfile
 from collections import namedtuple
@@ -63,17 +69,25 @@ NAMES = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch"
 # Effects off by default: `tractor` (section 13.10.3, N5: off until the user reports that the
 # throw on js1 2 works in the Golem OX). `buffet` was too until section 13.6 (M3 gave its numbers).
 DEFAULT_OFF = ("tractor",)
-TOP_KEYS = ("schema", "enabled", "master", "stream_port", "effects",
+TOP_KEYS = ("schema", "enabled", "master", "stream_port", "effects", "buttons",
             "stream_source")                 # an old file's, not read (module text)
 EFFECT_KEYS = ("on", "strength")
+# The roles a button can be named for (`bindings.ROLES`, in its order), and those that take one button
+# (`effects.ONE_BUTTON`). This module imports neither: a test holds these equal to them.
+BUTTON_ROLES = ("guns1", "guns2", "missile", "mode_toggle", "laser", "laser_type", "module", "jettison", "focused",
+                "left", "right", "disintegrate", "fracture", "structural", "salvage_modifier", "tractor", "ping")
+ONE_PAIR_ROLES = ("laser", "focused", "left", "right", "disintegrate", "fracture", "jettison", "ping")
+MAX_PAIRS, MAX_BUTTON, MAX_JOYSTICK = 8, 128, 64
+_PAIR = re.compile(r"(base|mtq|js([1-9][0-9]?)):([1-9][0-9]{0,2})")
 
 EffectSetting = namedtuple("EffectSetting", "on strength")
 OFF = EffectSetting(False, 0.0)
 
 
-class Settings(namedtuple("Settings", "enabled master stream_port effects unknown")):
+class Settings(namedtuple("Settings", "enabled master stream_port effects unknown buttons", defaults=((),))):
     """`effects` is a tuple of (name, EffectSetting) in NAMES order; `unknown` the count of
-    unknown keys the file had."""
+    unknown keys the file had; `buttons` a tuple of (role, `parse_buttons`'s pairs), the roles the
+    file names alone, in BUTTON_ROLES order."""
     __slots__ = ()
 
     def effect(self, name):
@@ -99,6 +113,46 @@ def _pct(value, default):
     return default
 
 
+def parse_buttons(text):
+    """The buttons a value names: a tuple of (device word, button), `()` for "none"; None for anything else.
+    One to MAX_PAIRS pairs joined by commas, a pair `base:N`, `mtq:N` or `js<K>:N` (K the game's joystick).
+    Case and spaces do not count, and nor does a pair named again; a space inside a number is refused, so
+    that "base:1 2" is not button 12."""
+    if not isinstance(text, str) or re.search(r"[0-9]\s+[0-9]", text):
+        return None
+    text = "".join(text.split()).lower()
+    if text == "none":
+        return ()
+    pairs = []
+    for part in text.split(","):
+        found = _PAIR.fullmatch(part)
+        if not found or int(found[2] or 1) > MAX_JOYSTICK or int(found[3]) > MAX_BUTTON:
+            return None
+        pair = (found[1], int(found[3]))
+        if pair not in pairs:
+            pairs.append(pair)
+        if len(pairs) > MAX_PAIRS:
+            return None
+    return tuple(pairs)
+
+
+def button_text(pairs):
+    """The text `parse_buttons` reads as `pairs`: what the file holds."""
+    return ",".join("%s:%d" % pair for pair in pairs) or "none"
+
+
+def _buttons(given):
+    """(`Settings.buttons` of a file's `buttons`, how many of its entries were left out)."""
+    if not isinstance(given, dict):
+        return (), 1
+    taken = []
+    for role in BUTTON_ROLES:
+        pairs = parse_buttons(given.get(role))
+        if pairs is not None and (len(pairs) <= 1 or role not in ONE_PAIR_ROLES):
+            taken.append((role, pairs))
+    return tuple(taken), len(given) - len(taken)
+
+
 def from_obj(obj):
     """Settings from a parsed JSON object (a dict); every field checked as the module says."""
     if not isinstance(obj, dict):
@@ -122,7 +176,8 @@ def from_obj(obj):
         effects.append((name, EffectSetting(on if isinstance(on, bool) else False,
                                             _pct(entry.get("strength", default.strength),
                                                  default.strength))))
-    return Settings(enabled, master, port, tuple(effects), unknown)
+    buttons, left_out = _buttons(obj.get("buttons", {}))
+    return Settings(enabled, master, port, tuple(effects), unknown + left_out, buttons)
 
 
 def names_master(obj):
@@ -131,11 +186,13 @@ def names_master(obj):
 
 
 def start_base(held, last_held, ab9_seen):
-    """The base whose start counts, a key of BASE_START or another model word, or None: the one held, else
-    the one last held in this run (a reader that loses a base for a moment must not double its strength),
-    else an AB9 when Windows has ever listed one (`ab9_seen`): the SDK plays on a base our reader never
-    opened."""
-    return held or last_held or ("AB9" if ab9_seen else None)
+    """The base whose start counts, a key of BASE_START or another model word, or None. An AB9 wherever one
+    can be the base the SDK plays on: held, last held in this run, or ever listed by Windows (`ab9_seen`),
+    beside an AB6 too, because our reader may refuse it, lose it, or call the AB6 the base while the SDK
+    opened the AB9 (T1236). Else the one held, else the one last held."""
+    if ab9_seen or "AB9" in (held, last_held):
+        return "AB9"
+    return held or last_held
 
 
 def in_force(settings, named, base):
@@ -150,12 +207,16 @@ def _plain(number):
 
 
 def to_obj(settings, master_named=True):
-    """The JSON object of `settings`, in the file's shape; its `master` null when none is named."""
-    return {"schema": SCHEMA, "enabled": settings.enabled,
-            "master": _plain(settings.master) if master_named else None,
-            "stream_port": settings.stream_port,
-            "effects": {n: {"on": e.on, "strength": _plain(e.strength)}
-                        for n, e in settings.effects}}
+    """The JSON object of `settings`, in the file's shape; its `master` null when none is named, and its
+    `buttons` there only when a role is."""
+    obj = {"schema": SCHEMA, "enabled": settings.enabled,
+           "master": _plain(settings.master) if master_named else None,
+           "stream_port": settings.stream_port,
+           "effects": {n: {"on": e.on, "strength": _plain(e.strength)}
+                       for n, e in settings.effects}}
+    if settings.buttons:
+        obj["buttons"] = {role: button_text(pairs) for role, pairs in settings.buttons}
+    return obj
 
 
 def stamp(path):

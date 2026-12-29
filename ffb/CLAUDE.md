@@ -489,8 +489,8 @@ this reader:** everything here was run over stand-ins, and what a real one does 
   held included, so it is asked with the whole of `sources.SLOTS`), that no other instance has, and with a button of a role on
   it as `derive` reads one, a stock button of joystick 1 included. A third is `another device`. Two sticks of one id get none
   and say `two devices of one id` (`bindings.doubled`): such an id never reaches the map, the plan or the reader.
-- **The plan** is `Service._rig_plan()` and nothing else says it: (the buttons bound on an AB9, `Bindings.more` = {slot: (id, its
-  bound buttons)}), the second half empty unless the map in force is the bindings'. The rig is made with it, and closed and made
+- **The plan** is `Service._rig_plan()` and nothing else says it: (the buttons bound on an AB9, {slot: (id, its buttons in the map in
+  force)}), the second half empty with the built-in map. The rig is made with it, and closed and made
   again when it changes, at most once in `RETRY_S`: where the map comes from can turn with a base that comes and goes, and nothing
   may open and close devices tick after tick beside the game.
 - **The user's own rig:** `MOZA.xml` and their saved profile name the AB6 and the MTQ alone, so the second half is empty, the reader
@@ -516,7 +516,36 @@ this reader:** everything here was run over stand-ins, and what a real one does 
 - **Left out on purpose** (plan T1220 section 5.8): telling two devices of one id apart; two devices of one id of which the profile
   names one (the reader reads the first it finds, until the game's next write names both); a third other joystick (the reader holds
   four devices); and another rig's trace: `scffb.py replay` and `flight.py` stay on the built-in numbers, as the last point above says.
-- **Whether the game's button number is the device's own** cannot be known here. If it is not, the wrong button plays, or none.
+- **Whether the game's button number is the device's own** cannot be known here. If it is not, the wrong button plays, or none, and
+  the player can name the right one (next section).
+
+### A button the player names (stage S5, Dec 29, 2026)
+
+For what the bindings cannot say: `set buttons.<role> <value>`. Tests: `test_settings_buttons.py` (the file) and
+`test_service_own_buttons.py` (the service). The user's file names none, so his rig, his `settings.json` and what
+`status` and `buttons` print are what they were.
+
+- **In the file:** `"buttons": {"guns1": "base:3", "module": "js2:14,js2:15", "ping": "none"}`, a role of `settings.BUTTON_ROLES`
+  each, written only when a role is named. A value is `none`, or one to eight pairs joined by commas, `base:N`, `mtq:N` or
+  `js<K>:N` (N 1 to 128, K 1 to 64); one pair for a role of `ONE_PAIR_ROLES`. An entry of another shape is left out and
+  counted as unknown, and the file stays valid. `set` refuses such a value and writes nothing; `auto` takes the entry out.
+- **Over every map** (`service.with_own`, each tick right after `button_map`): a role named there gets exactly what its pairs come
+  to, with a map from the bindings, the built-in one and the empty one; every other role keeps its own. The mode of a press stays
+  the action's.
+- **What a pair comes to** (`service._slot`): `base` is the slot `ab6`, whatever base is held and with none held; `mtq` the MTQ;
+  `js<K>` is what the saved bindings say joystick K is (`Bindings.slot_of`): the base while it is the one held, the MTQ, or `x1` or
+  `x2`. A joystick named there needs no action on it to get a slot (`Bindings.look`'s `also`), but there are still two, for the
+  lowest numbers: naming a low one can push another out. Dropped: a `js<K>` with no bindings read, of no such joystick, with no id,
+  of an id that two have, of a base that is not held, or past the two slots.
+- **The reader's plan** (`service.rig_plan`): the first half has the buttons named on an AB9 too, as `base:N` or by its joystick
+  number; the second half is the other joysticks that have a button in the map in force, whatever that map comes from, so a
+  joystick is read for a setting alone and no longer read when a setting took its last button away.
+- **The words:** such a role leaves what the bindings said of it. It is followed, or `device not read` / `no such button` as any
+  role, or silent with `off by your setting` (given `none`; no note is about it) or `setting not followed` (nothing left of what
+  was named; the note `silent buttons`). `buttons` prints one line for it, its source `your setting`, and takes `--data` to
+  read another folder's settings; the log line ends in `, 2 by your settings`.
+- **Within `RETRY_S` of another change of the plan** the map is the new one and the rig still the old: if the slots moved between two
+  joysticks, a button of the wrong one can play for up to 10 s (the guard of stage S2, kept).
 
 ### How the press works (stage S3, Dec 29, 2026)
 
@@ -559,7 +588,8 @@ obeyed on every base; an invalid file is off as before. Tests: `test_master_star
   again after each look at the file and, before the governor's tick, after each look at the rig, so no tick goes out at 100 with an
   AB9 held. `status.json`'s `master` is the one in force. The log says `master 50: the AB9's start (none is set)`, and
   `master N: the AB9's start ends` when it no longer counts; nothing on a PC that never had an AB9.
-- **Which base** (`settings.start_base`): the one held, else the one last held in this run, else an AB9 when Windows has ever listed one.
+- **Which base** (`settings.start_base`): an AB9 when it is held, was last held in this run, or was ever listed by Windows, beside an AB6
+  too (review T1236: the reader may call the AB6 the base while the SDK opened the AB9); else the one held, else the one last held.
   `Rig.base` is the HID reader's word and the SDK plays without it, so a reader that refuses the AB9, or loses it for a moment, must
   not put it at 100. `sources.usb_seen` asks the registry for one key (`HKLM\SYSTEM\CurrentControlSet\Enum\USB\VID_346E&PID_1000`, read
   only, the installer's own test), at most every `SETTINGS_S` and only while no master is named; a yes is kept for the run, so a look
@@ -585,8 +615,8 @@ obeyed on every base; an invalid file is off as before. Tests: `test_master_star
 | `scffb/bindings.py` | The game's saved profile to the button map (T1220): the roles, the actions behind them, the stock inputs, `read`, `derive`, and which other joysticks get a slot (`extras`, `doubled`). Opens the one file it is given, no device; imports nothing of `scffb`. | no (one file) |
 | `scffb/governor.py` | The gate, the caps, the per-axis stacking by rank, the refresh, the call budget, the fault latch; the only caller of a `Base` (bench aside). | yes |
 | `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of each device; the MTQ may be missing; the base an AB6 or an AB9, `Rig.base`; up to two other joysticks, `RigNow.more`), the saved bindings (`Bindings`, T1220), the game's folder, the telemetry stream (`Stream`: one `SdkReader` over CIG's bridge, the port rule, the word for why it is missing). | no |
-| `scffb/settings.py` | `data/settings.json`: defaults, validation, clamping, the whole-file write; whether a master is named, and the base's own start while none is (`load_named`, `in_force`). | no |
-| `scffb/service.py` | The loop and its states, the lock, `status.json` (its `notes`: what is not there and what to do), the logs, the trace, the replay; which button map is in force, and what the rig is made with (`_rig_plan`); `run`, `status`, `stop`, `set`, `replay`, `buttons`. | no |
+| `scffb/settings.py` | `data/settings.json`: defaults, validation, clamping, the whole-file write; whether a master is named, and the base's own start while none is (`load_named`, `in_force`); the buttons a player names (`parse_buttons`). | no |
+| `scffb/service.py` | The loop and its states, the lock, `status.json` (its `notes`: what is not there and what to do), the logs, the trace, the replay; which button map is in force (`button_map`, `with_own`), and what the rig is made with (`rig_plan`); `run`, `status`, `stop`, `set`, `replay`, `buttons`. | no |
 | `scffb/task.py` | The logon task (`install`, `uninstall`), `schtasks` by full path, the account by its SID. | no |
 | `scffb/probe.py` | Reads the SDK's devices, the base's settings and the rig once; refuses while the game runs. | no |
 | `scffb/bench.py` | The bench (`bench --step NAME`, `--from`, `--judge`): hands off, but for `grip`, the one step with the user's hand on the stick (plan §13.22, run only by name, as its hands-off partners `coef` and `offset`, §13.23). | no |

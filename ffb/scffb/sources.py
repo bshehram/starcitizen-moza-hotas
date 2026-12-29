@@ -30,8 +30,8 @@ game, and closes them when the game goes. Nothing here sends anything to a devic
   device with no run of 128 buttons; its report period is not known, so its changes carry no ages.
   With an AB6 held the AB6 and the MTQ are opened, checked and read as before (riginput's own watched
   buttons), and no other device is opened, but for the up to two other joysticks of the player's bindings
-  (T1220, stage S2: `Rig(more=)`, {slot: (id, its bound buttons)}, planned by `Bindings.more` and the
-  service). Each read takes those as it takes the MTQ's and gives them in `RigNow.more`; at most one of
+  (T1220, stage S2: `Rig(more=)`, {slot: (id, its bound buttons)}, planned by the service with
+  `others`). Each read takes those as it takes the MTQ's and gives them in `RigNow.more`; at most one of
   them is looked for in a read, since a look lists every HID device of the PC. The reader is not strict
   with them nor with an AB9 (riginput's `loose`): a bound button the device does not have is left out and
   the device opens with the rest. `held` says which of them are held, `left` which buttons were left out.
@@ -69,8 +69,9 @@ game, and closes them when the game goes. Nothing here sends anything to a devic
   which buttons an AB9 of this profile has bound, whatever is held. The profile's other joysticks (stage
   S2, `bindings.extras`) have the slots of EXTRA in the map: `extra_ids` gives their ids and `more` the ids
   with the buttons bound on each. No base is one of them, the base that is not held included, and two
-  joysticks of one id are followed by neither (`bindings.doubled`), so nothing opens them. Which map the
-  effects get is the service's. `in_words(lines)` gives the roles followed and, for each silent one, why.
+  joysticks of one id are followed by neither (`bindings.doubled`), so nothing opens them. `look`'s `also`
+  brings in the joysticks the player's own settings name (stage S5), action or none, within the same two
+  slots; `slot_of(K)` is the slot of the game's joystick K. Which map the effects get is the service's. `in_words(lines)` gives the roles followed and, for each silent one, why.
 - `Stream`: one `SdkReader` of the dashboard's (`telemetry_sdk`: CIG's client run as the bridge
   `scsdk/bin/scbridge.exe`; the one reader since plan T1009's stage S7, Dec 19, 2026), made with the
   LIVE folder `_live_folder()` gives, `game_running` from `Game` and `fields=False`. The bridge
@@ -255,7 +256,7 @@ def _process_list():
 def default_backend(base_buttons=(), more=None):
     """The dashboard's HID backend, which also knows the bases riginput does not (the AB9), with
     `base_buttons` watched on those, or button 1 when there is none (it must watch something to check
-    a device by), and the other joysticks of `more` ({slot: (id, buttons)}, as `Bindings.more`), each with
+    a device by), and the other joysticks of `more` ({slot: (id, buttons)}, as `others` gives them), each with
     its buttons watched. It is loose with all of those: a watched button one does not have is left out. The
     AB6 and the MTQ keep riginput's own ids and watched buttons and are checked in full. Refused under
     the tests' fence (R19)."""
@@ -311,6 +312,12 @@ def slots_for(base):
 TELL_FIRST = (bindings.TWO_OF_ONE_ID, bindings.ANOTHER_DEVICE, bindings.NOT_A_BUTTON, bindings.NOT_ON_A_STICK)
 
 
+def others(buttons, ids):
+    """{slot: (id, its buttons in the map `buttons`, sorted)} for each slot of `ids` ({slot: id}) with one."""
+    on = {slot: tuple(sorted({b for pairs in buttons.values() for s, b in pairs if s == slot})) for slot in ids}
+    return {slot: (ids[slot], found) for slot, found in on.items() if found}
+
+
 def in_words(lines):
     """(the roles with a button followed, {each other role: why not, a word of bindings.OUTCOMES}) of
     derive's lines, in the roles' order. A role is silent only when none of its lines is followed."""
@@ -334,17 +341,19 @@ class Bindings:
         self._stamp = None              # (size, time) of the file last read well, None to read again
         self.profile = None             # the last good bindings.Profile
         self.base = None                # the base the map is for: a word of BASES, or None
+        self.also = ()                  # joystick numbers that need no action on them (the settings')
         self.state = NO_FILE
         self.buttons, self.lines, self.named, self.ab9_buttons = None, (), False, ()
         self.extra_ids, self.more = {}, {}      # {slot: id}, {slot: (id, its buttons in the map)}
 
-    def look(self, base=None):
-        """The file looked at when it is time, and the map made again when the profile is a new one or
-        `base` (the model word of the base held) is another than at the last look. True when `buttons`
-        changed. Never raises."""
+    def look(self, base=None, also=()):
+        """The file looked at when it is time, and the map made again when the profile is a new one, or
+        `base` (the model word of the base held) or `also` (joystick numbers that count as other joysticks
+        with no action on them too) is another than at the last look. True when `buttons` changed. Never
+        raises."""
         now = self.clock()
-        moved = base != self.base
-        self.base = base
+        moved = (base, also) != (self.base, self.also)
+        self.base, self.also = base, also
         if self._next is None or now >= self._next:
             self._next = now + BINDINGS_EVERY_S
             moved = self._read() or moved
@@ -352,18 +361,30 @@ class Bindings:
             return False
         before = self.buttons
         # The other joysticks by the whole of SLOTS: a base that is not held is not one of them.
-        extra = bindings.extras(self.profile, SLOTS)
+        extra = bindings.extras(self.profile, SLOTS, also)
         self.buttons, self.lines = bindings.derive(
             self.profile, {**slots_for(base), **extra, **bindings.doubled(self.profile, SLOTS)})
         self.extra_ids = {slot: ids for ids, slot in extra.items()}
-        self.more = {slot: (ids, tuple(sorted({b for pairs in self.buttons.values() for s, b in pairs if s == slot})))
-                     for slot, ids in self.extra_ids.items()}
+        self.more = others(self.buttons, self.extra_ids)
         there = set(self.profile.instances.values())
         wanted = [ids for _name, word, ids in BASES if word == base] if base is not None else SLOTS
         self.named = any(ids in there for ids in wanted)
         ab9 = bindings.derive(self.profile, slots_for("AB9"))[0]
         self.ab9_buttons = tuple(sorted({b for pairs in ab9.values() for slot, b in pairs if slot == AB6}))
         return self.buttons != before
+
+    def id_of(self, number):
+        """The id of the game's joystick `number`; None with no bindings read, no such joystick, one with no
+        id, or an id that two of them have."""
+        there = {} if self.profile is None else self.profile.instances
+        ids = there.get(number)
+        return ids if list(there.values()).count(ids) == 1 else None
+
+    def slot_of(self, number):
+        """The slot of the game's joystick `number` with the base of the last look, or None: no `id_of`, a
+        base that is not the one held, or another joystick past the two that are read."""
+        slots = {**slots_for(self.base), **{ids: slot for slot, ids in self.extra_ids.items()}}
+        return slots.get(self.id_of(number))
 
     def _read(self):
         """One stat, and the file read when it moved since the last good read. True: a new profile."""

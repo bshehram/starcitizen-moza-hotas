@@ -122,9 +122,9 @@ class InTheService(Folder):
                 self.assertNotIn("master ", log_text(h.tmp))
                 self.path.unlink(missing_ok=True)
 
-    def test_R_M2_an_ab6_held_on_a_pc_that_once_had_an_ab9(self):
+    def test_an_ab6_held_on_a_pc_that_ever_had_an_ab9_starts_at_50_too(self):
         h = self.make("AB6", seen=True)
-        self.assertEqual(self.masters(h), [100.0])
+        self.assertEqual(self.masters(h), [50.0])
 
     def test_R_M3_a_named_master_is_obeyed_on_every_base(self):
         for word in ("AB9", "AB6", None):
@@ -158,8 +158,16 @@ class InTheService(Folder):
         self.assertEqual(self.masters(h), [50.0])
         h.rig.base = "AB6"
         self.assertEqual(self.masters(h), [100.0])
-        h.seen, h.rig.base = True, None                          # an AB6 lost is still the base
+        h.rig.base = None                                        # an AB6 lost is still the base
         self.assertEqual(self.masters(h), [100.0])
+
+    def test_an_ab9_that_windows_lists_starts_at_50_beside_an_ab6_too(self):
+        for base in ("AB6", None):                               # held, or last held (T1236, finding 1)
+            with self.subTest(base):
+                h = self.make("AB6")
+                self.assertEqual(self.masters(h), [100.0])
+                h.seen, h.rig.base = True, base
+                self.assertEqual(self.fly(h, service.SETTINGS_S + 0.2)[-1], 50.0)
 
     def test_R_M4_an_ab9_plugged_in_for_the_first_time_is_seen_at_the_next_look(self):
         h = self.make(None)
@@ -297,8 +305,9 @@ class TheSettings(Folder):
         self.assertEqual(settings.load_named(self.path), (settings.DEFAULTS, "ok", False))
 
     def test_start_base_and_in_force(self):
-        for held, last, seen, want in (("AB6", "AB9", True, "AB6"), ("AB9", "AB6", False, "AB9"),
-                                       (None, "AB6", True, "AB6"), (None, "AB9", False, "AB9"),
+        for held, last, seen, want in (("AB6", "AB6", True, "AB9"), ("AB9", "AB6", False, "AB9"),
+                                       (None, "AB6", True, "AB9"), (None, "AB9", False, "AB9"),
+                                       ("AB6", "AB6", False, "AB6"), (None, "AB6", False, "AB6"),
                                        (None, None, True, "AB9"), (None, None, False, None)):
             self.assertEqual(settings.start_base(held, last, seen), want)
         d, mine = settings.DEFAULTS, settings.DEFAULTS._replace(master=70.0, enabled=False)
