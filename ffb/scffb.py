@@ -10,7 +10,7 @@ imported, so `run --dry` never imports `moza.py`. A command whose module does no
     python ffb/scffb.py sdk fetch|verify     MOZA's SDK in ffb/sdk/ (sdkfile.py)
     python ffb/scffb.py probe                read what the base and the rig say, once (probe.py)
     python ffb/scffb.py bench ...            the hands-off bench (bench.py)
-    python ffb/scffb.py run|status|stop|set|replay ...   the service (service.py)
+    python ffb/scffb.py run|status|stop|set|replay|buttons ...   the service (service.py)
     python ffb/scffb.py install|uninstall    the logon task (task.py)
     python ffb/scffb.py flight [TRACE]       read a flight's trace and effect log (flight.py)
     python ffb/scffb.py centering [FILE ...] the AB6's return to center, read only (centering.py)
@@ -41,6 +41,7 @@ COMMANDS = {
     "stop": ("scffb.service", "ask the running service to stop"),
     "set": ("scffb.service", "change a setting"),
     "replay": ("scffb.service", "replay a recorded stream through the effects"),
+    "buttons": ("scffb.service", "say which base is found and which button plays which effect"),
     "flight": ("scffb.flight", "read a flight's trace and effect log: false and missing plays"),
     "centering": ("scffb.centering", "how the AB6 returns to center: bench records and traces, "
                                      "before and after (no device)"),

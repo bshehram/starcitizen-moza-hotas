@@ -438,7 +438,8 @@ class Errors(Base):
 class StatusFile(Base):
     KEYS = {"schema", "version", "written", "state", "why", "dry", "switch", "knob", "muted",
             "sources", "gate", "cap", "master", "settings", "effects", "counts", "game_ffb_frames",
-            "notes"}                                                          # T1155's
+            "notes",                                                          # T1155's
+            "base", "buttons"}                                                # T1220's
 
     def test_R29_shape_and_nothing_personal_in_status_logs_and_trace(self):
         # The snapshot carries plan 13.6's readings and a weapons list with invented words of its

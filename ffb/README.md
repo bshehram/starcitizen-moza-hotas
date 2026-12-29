@@ -25,14 +25,15 @@ feels exactly as it did before.
 | Your gear | What to expect |
 | --- | --- |
 | **MOZA AB6** | Tested. One base, mine (firmware 1.1.6.2), flown on it since December 2026. |
-| **MOZA AB9** | Reported to work: two players on Reddit told me it plays on theirs. I have no AB9 to test on. Turn the strength down first, see [below](#on-an-ab9). |
+| **MOZA AB9** | Reported to work: two players on Reddit told me it plays on theirs. I have no AB9 to test on. Turn the strength down first, and see [below](#on-an-ab9) for its buttons. |
 | **Another MOZA flight base** | Not tested. The service opens the first MOZA flight base the SDK lists, so it may well play on one. A stronger base pushes harder: start with `set master 20`. |
 | **Another maker's base** | No. The effects go through MOZA's SDK. |
-| **Another grip, or your own bindings** | 24 effects come from the game's telemetry and don't care. The other nine follow buttons of [my binding profile](../README.md#the-binding-profile), because the game does not say when you fire or press a mining module. They are marked in the [list](#all-33-effects); switch off the ones that don't fit. |
+| **Another grip, or your own bindings** | 24 effects come from the game's telemetry and don't care. The other nine follow buttons, because the game does not say when you fire or press a mining module. The service takes yours from the bindings the game saves, on the base's grip and on a MOZA MTQ throttle; what you have on any other stick or throttle stays silent. `python ffb/scffb.py buttons` [lists them](#which-button-plays-what). |
 
-**You don't need a MOZA MTQ throttle.** Without one, the jettison thump and the hum of the left and right
-salvage beams never play, the mining laser's hum keeps one pitch, and in a turret's view the mining and
-salvage effects stay silent. Everything else plays, and you can plug the throttle in or out at any time.
+**You don't need a MOZA MTQ throttle.** Without one, the mining laser's hum keeps one pitch, and in a turret's
+view the mining and salvage effects stay silent. In [my binding profile](../README.md#the-binding-profile) the
+jettison thump and the hum of the left and right salvage beams follow its buttons, so they never play then.
+Everything else plays, and you can plug the throttle in or out at any time.
 
 It works in ships, from a pilot's or a crew seat: not on foot and not in ground vehicles.
 
@@ -43,13 +44,32 @@ The service is made for the AB6, and its sizes are what feels right to me on tha
 - **Turn it down before you fly.** Every strength is a percentage of the base's own torque, and the AB9 has more of
   it, so the same setting pushes harder. Both players had to go lower than on an AB6. Start at half and go up or down
   from there: `python ffb/scffb.py set master 50`, or *Overall strength* in [the dashboard](#on-off-and-strength).
-- **Expect 24 of the 33 effects.** The other nine (guns, missile launch, radar ping, and the mining and salvage ones)
-  follow button presses, and the service reads the stick's buttons from an AB6 only. That is how the code is written;
-  nobody with an AB9 has told me about those nine yet. With an MTQ throttle, the effects that follow its buttons
-  should still play.
+- **24 of the 33 effects** come from the game's telemetry and need no button.
+- **The other nine follow buttons:** guns, missile launch, radar ping, and the mining and salvage ones. Since
+  December 29, 2026 the service reads an AB9's buttons too, and looks up in your own bindings which one fires, launches or
+  mines. I could only try that with a stand-in for the base: nobody with an AB9 has reported on it yet.
+- **Quit the game once** after you change a binding. That is when the game has saved it for certain, and until it
+  has saved your bindings once, those nine stay silent on an AB9.
 
 **You fly it on an AB9, or on another base?** [Tell me about it](https://github.com/bshehram/starcitizen-moza-hotas/issues/new?template=hardware.yml):
-which strength felt right, and what stays silent. With your button numbers and your base's id I can try to add the other nine.
+which strength felt right, what you felt and what stayed silent, and what `python ffb/scffb.py buttons` prints.
+
+### Which button plays what
+
+`python ffb/scffb.py buttons` prints the base it found, then a line for each thing the nine effects follow: your
+button, whether it is your binding or the game's own, and `followed`, or why it is not. It only reads, sends
+nothing to the base, and works while the service runs. It shows device ids and button numbers, nothing about you.
+
+| It says | What it means |
+| --- | --- |
+| `followed` | The effect plays from this button. |
+| `not on a stick` | Nothing on a stick or throttle does this in your bindings. |
+| `another device` | It is on a stick or throttle that this service does not read. |
+| `not a button` | It is on a hat, an axis, or two inputs together. The service follows plain buttons only. |
+| `two devices of one id` | You have two of the same device, and nothing says which of them it is. |
+
+When you load another profile in the game, the service follows it within seconds. With no saved bindings to
+read, an AB6 gets the buttons of [my binding profile](../README.md#the-binding-profile).
 
 ## Set it up
 
@@ -154,7 +174,8 @@ what to do. The words in brackets at the end of that sentence are the ones in th
 | `off` | the sentence says that the settings file could not be read | Its settings file cannot be read, so it stays off. | Delete `ffb/data/settings.json`: the default settings come back, switched on. |
 | `fault` | `base faults`, `sdk file changed` | It stopped itself. | `set enabled false`, wait a few seconds, `set enabled true`. For the file, first `sdk verify` and `sdk fetch`. |
 
-`status --json` prints every reading.
+`status --json` prints every reading. When only the guns, the missile launch, the ping or the mining and salvage
+effects are missing, `python ffb/scffb.py buttons` says [why](#which-button-plays-what).
 
 With SC Dashboard running, the same answer stands in its ship band, on the `FFB` row. The service's
 log is in `ffb/data/log/`.
@@ -200,7 +221,7 @@ I settled on those sizes by flying: at 70 % of the base's torque an effect shook
 
 ## All 33 effects
 
-All are on but `tractor`. **Button** marks the nine that follow a button of my binding profile
+All are on but `tractor`. **Button** marks the nine that follow [your buttons](#which-button-plays-what)
 instead of the game's telemetry.
 
 **Flight and combat**

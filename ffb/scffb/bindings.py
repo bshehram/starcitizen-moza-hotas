@@ -11,9 +11,13 @@ reads the same.
 - A ROLE is one thing the effects ask of the rig ("guns1", "laser"): `ROLES`. `ACTIONS` names the
   game's actions behind each, `STOCK` each action's stock joystick input and activation mode [game,
   the catalog in reference/, which a test holds this table to].
-- `read(path)` gives a `Profile` or None, and never raises: None for a file that is missing, held, over
+- `read(path, opener)` gives a `Profile` or None, and never raises: None for a file that is missing, held, over
   MAX_BYTES, half written, not XML, of another root than `<ActionMaps>`, or with a DOCTYPE or an entity
-  in it (the game writes none, and an entity can grow without end).
+  in it (the game writes none, and an entity can grow without end). `opener` opens the file for reading
+  as bytes: for the game's own file it is one that shares deletion too (`sources.Bindings` passes the
+  dashboard's `winutil.open_shared`), because Python's open() on Windows does not, and while it holds the
+  file nobody can rename or delete it. The file is closed before it is parsed: Windows refuses a rename
+  over an open file (MoveFileEx) whatever the handle shares [seen], so it is open as short as can be.
 - `derive(profile, slots)` gives the button map and a `Line` for every action, with how it came out:
 
       followed                 its button is in the map, as (slot, button)
@@ -81,6 +85,7 @@ FROM_BINDINGS, FROM_STOCK = "bindings", "stock"        # Line.source
 
 EMPTY = {role: () for role in ROLES}
 MAX_BYTES = 2 * 1024 * 1024
+_PIECE = 64 * 1024                                     # read at once: more than the whole of a usual file
 MAX_BUTTON = 128
 
 # instances: {number: (vendor id, product id) or None}; binds: {(actionmap, action): (input, mode or None)},
@@ -94,11 +99,20 @@ _JOYSTICK = re.compile(r"js([0-9]+)_")                 # lower case: the game wr
 _BUTTON = re.compile(r"js[0-9]+_button([0-9]{1,6})")
 
 
-def read(path):
+def _open(path):
+    return open(path, "rb")
+
+
+def read(path, opener=_open):
     """The saved profile at `path` as a `Profile`, or None when there is none to read. Never raises."""
+    data = b""
     try:
-        with open(path, "rb") as fh:
-            data = fh.read(MAX_BYTES + 1)
+        with opener(path) as fh:
+            while len(data) <= MAX_BYTES:        # an unbuffered file may give less than it is asked for
+                piece = fh.read(min(_PIECE, MAX_BYTES + 1 - len(data)))
+                if not piece:
+                    break
+                data += piece
     except (OSError, TypeError, ValueError):     # missing, held or a folder; no path; a NUL in the path
         return None
     if len(data) > MAX_BYTES:
