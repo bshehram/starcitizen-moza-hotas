@@ -154,6 +154,8 @@ notes for changing it: **[the profile's page](reference/README.md)**.
 
 ### The quick way
 
+![The setup in 26 seconds: download the ZIP, extract it, double-click Install, answer a few questions, and the dashboard opens](videos/clips/setup.gif)
+
 1. **Download** [the ZIP](https://github.com/bshehram/starcitizen-moza-hotas/archive/refs/heads/main.zip). It is about 14 MB, and all four parts are in it.
 2. **Unpack it:** right-click the ZIP in your Downloads folder and choose *Extract All*.
 3. **Double-click `Install.cmd`** (not *Run as administrator*). It is in the folder that opens, one folder further in. Windows may show it as just `Install`.
