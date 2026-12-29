@@ -2,23 +2,38 @@ TITLE
 {title}
 
 DESCRIPTION
-A free fan project, not affiliated with Cloud Imperium Games or MOZA.
-
 Get it here: https://{page}#quick-start
 
 SC Dashboard is a second-screen page that follows what you do in Star Citizen. This video shows the whole setup on a clean Windows 11 PC, from the download to the dashboard on your screen: download one ZIP, unpack it, double-click one file and answer a few questions. You don't need to know Git, Python or a terminal.
 
 What you need: Windows 11 and Star Citizen. Any stick, throttle or gamepad will do.
 
+PART OF A BIGGER PROJECT
+SC Dashboard is one of the four parts of my free Star Citizen project. All four are in the same ZIP, and the setup in this video installs any of them. Take one, or take them all:
+- SC Dashboard: a page beside your game that changes by itself as you travel, mine, fight or haul. Works with any stick, throttle or gamepad.
+- SC Guide: ships, weapons, armor, blueprints, missions and places in one searchable window, built on your PC from the game you have installed. Works with any gear.
+- Force feedback: 33 effects on a MOZA AB6 base, such as boost, guns, hits, touchdown, quantum jumps and mining.
+- The bindings: a complete profile for the MOZA MHG grip, AB6 base and MTQ throttle, with cards you can print.
+
+Don't want to install anything? Daylight, ores, blueprints and contracts are also web pages, for a PC or a phone: https://bshehram.github.io/starcitizen-moza-hotas/
+
+THE VIDEOS
+Each part gets a short video of its own on this channel:
+1. Setup (this video)
+2. SC Dashboard: what it shows you and how to use it (coming soon)
+3. SC Guide: finding things in it (coming soon)
+4. The bindings and the printable cards (coming soon)
+5. Force feedback on the MOZA AB6 (coming soon)
+
 CHAPTERS
 {chapters}
 
-Good to know
+GOOD TO KNOW
 - The ship's readings (speed, fuel, shields) need a small helper that is built on your PC: about 6 GB, and 5 to 40 minutes, depending on your internet. You can say no and add it later.
 - Setup can check, change, repair and remove everything again: Start menu, SC MOZA, Setup.
 - It never changes your bindings or the game's own files, and it sends nothing anywhere.
 - Stuck? Open an issue: https://{page}/issues
 
-The voice is a computer's: Kokoro-82M by hexgrad (Apache License 2.0), https://huggingface.co/hexgrad/Kokoro-82M
-
+The voice is a computer's (not me): Kokoro-82M by hexgrad (Apache License 2.0), https://huggingface.co/hexgrad/Kokoro-82M
+This is a free fan project, not affiliated with Cloud Imperium Games or MOZA.
 Star Citizen is a trademark of Cloud Imperium Rights LLC.
