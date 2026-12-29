@@ -31,7 +31,8 @@ NEEDED_BY = {                            # in the order of the plan's table
     "windows": PARTS, "powershell": PARTS, "winget": PARTS, "python": PARTS,
     "zstandard": (DASHBOARD, GUIDE), "pillow": (), "game": PARTS, "browser": (DASHBOARD, GUIDE), "disk": PARTS,
     "rust": (FFB, DASHBOARD), "protoc": (FFB, DASHBOARD), "cpp": (FFB, DASHBOARD), "bridge": (FFB, DASHBOARD),
-    "ab6": (FFB, BINDINGS), "mtq": (BINDINGS,), "cockpit": (FFB,), "smart_app_control": (FFB, DASHBOARD),
+    "ab6": (FFB, BINDINGS), "ab9": (FFB,), "mtq": (BINDINGS,),        # force feedback: one of the two bases
+    "cockpit": (FFB,), "smart_app_control": (FFB, DASHBOARD),
     "game_closed": (FFB, DASHBOARD, GUIDE),
 }
 
@@ -44,7 +45,7 @@ OLDEST_RUST = (1, 88)
 GB = 2 ** 30
 HOME_GB, BRIDGE_GB = 1, 8
 USB = "HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USB\\"
-AB6, MTQ = "VID_346E&PID_1002", "VID_346E&PID_1101"
+AB6, AB9, MTQ = "VID_346E&PID_1002", "VID_346E&PID_1000", "VID_346E&PID_1101"
 APP_CONTROL = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy"
 CPP_TOOLS = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
 GAME, COCKPIT = "StarCitizen.exe", "MOZADeviceService.exe"
@@ -285,6 +286,17 @@ def ab6(world):
     return seen_on_usb(world, "ab6", AB6)
 
 
+def ab9(world):
+    return seen_on_usb(world, "ab9", AB9)
+
+
+def base_word(found):
+    """The base force feedback plays on, by `look`'s results: "AB6" when the AB6 was seen (the base when both are
+    there, as in the service), else "AB9" when the AB9 was, else None. The bindings and the dashboard's joystick
+    check go by `ab6` itself: they name that device."""
+    return "AB6" if found["ab6"]["ok"] else "AB9" if found["ab9"]["ok"] else None
+
+
 def mtq(world):
     return seen_on_usb(world, "mtq", MTQ)
 
@@ -426,12 +438,12 @@ def look(world, source, home=None, live=None, for_bridge=False):
     found = [windows(world), powershell(world), winget(world), the_python, zstandard(world, the_python),
              pillow(world, the_python), game(world, live, source), browser(world), disk(world, place, for_bridge),
              rust(world), protoc(world), cpp(world), bridge(world, program_folder(world, source, home), the_python),
-             ab6(world), mtq(world), cockpit(world), smart_app_control(world), game_closed(world)]
+             ab6(world), ab9(world), mtq(world), cockpit(world), smart_app_control(world), game_closed(world)]
     return {one["id"]: one for one in found}
 
 
 def row(world, one):
-    """The line of W2's table for a result; None for the MTQ, which shares the AB6's (`rows` makes that one)."""
+    """The line of W2's table for a result; not for the MOZA devices, which share one (`rows` makes it)."""
     need, ok, fields = one["id"], one["ok"], dict(one["fields"])
     text_id = "W2." + need + ("" if ok else ".no")
     if need == "zstandard" and one["found"] == "built in":
@@ -451,12 +463,14 @@ def row(world, one):
 
 
 def rows(world, found):
-    """W2's table for the results of `look`, one line a need, the two MOZA devices on one."""
+    """W2's table for the results of `look`, one line a need, the MOZA devices on one: the base and the MTQ. The base
+    is the AB9 only when that is the one this PC has."""
     lines = []
     for need, one in found.items():
         if need == "ab6":
-            seen = [screens.TEXTS["W2.moza.yes" if found[n]["ok"] else "W2.moza.no"] for n in ("ab6", "mtq")]
-            lines.append("  " + screens.render("W2.moza", ab6=seen[0], mtq=seen[1]))
-        elif need != "mtq":
+            base = "ab9" if base_word(found) == "AB9" else "ab6"
+            seen = {n: screens.TEXTS["W2.moza.yes" if found[n]["ok"] else "W2.moza.no"] for n in (base, "mtq")}
+            lines.append("  " + screens.render("W2.moza.ab9" if base == "ab9" else "W2.moza", **seen))
+        elif need not in ("ab9", "mtq"):
             lines.append(row(world, one))
     return lines

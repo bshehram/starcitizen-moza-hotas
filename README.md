@@ -17,7 +17,7 @@ throttle. It is free, my part of it is MIT-licensed, and you can take one piece 
 
 | Part | What it is | What you need |
 | --- | --- | --- |
-| 🎮 **[Force feedback](#force-feedback)** | The ship on your stick: boost, guns, hits, gear, touchdown, quantum, jump tunnels, G, the mining laser | A **MOZA AB6** base, which it is made for. Two players report it works on their **AB9** too, [with the strength turned down](ffb/README.md#does-it-work-with-my-base). Other bases are not tested. The MTQ throttle is optional |
+| 🎮 **[Force feedback](#force-feedback)** | The ship on your stick: boost, guns, hits, gear, touchdown, quantum, jump tunnels, G, the mining laser | A **MOZA AB6** base, which it is made for, or an **AB9**: two players report it works on theirs, and it [starts at half strength there](ffb/README.md#does-it-work-with-my-base). Other bases are not tested. The MTQ throttle is optional |
 | 🖥️ **[SC Dashboard](#sc-dashboard)** | A second-screen page that changes by itself as you travel, mine, fight, haul or refine | **Any stick, throttle or gamepad.** No MOZA hardware needed, and no second monitor either |
 | 📖 **[SC Guide](#sc-guide)** | Ships, weapons, armor, blueprints, missions and places, read from the game you have installed | **Any gear** |
 | 🌐 **[The web pages](https://bshehram.github.io/starcitizen-moza-hotas/)** | Daylight, ores, blueprints and contracts, a page each | **A browser,** on a PC or a phone. Nothing to install |
@@ -85,8 +85,8 @@ the stick pushing. The base's own spring and your MOZA Cockpit settings are neve
 
 **What it is tested on:** one AB6, mine, flown since December 2026. It is made for that base.
 
-**On an AB9:** two players on Reddit told me it works on theirs. The AB9 is the stronger base, so both had to
-turn the strength down. [What to set, and what to expect](ffb/README.md#does-it-work-with-my-base).
+**On an AB9:** two players on Reddit told me it works on theirs. The AB9 is the stronger base and both had to turn
+the strength down, so there it starts at half. [What to set, and what to expect](ffb/README.md#does-it-work-with-my-base).
 
 You don't need my throttle: without an MTQ only the few effects that follow its controls stay silent.
 Set-up, every effect, and what to do when you feel nothing: **[the force feedback guide](ffb/README.md)**.
@@ -215,7 +215,7 @@ blue "Windows protected your PC" box instead: *More info*, then *Run anyway*.) T
 
 1. **Switch on the game's telemetry,** for force feedback and the ship's readings. In the game: *Options → Comms,
    FOIP, VR & Head Tracking → Game Telemetry* → **Yes**. Leave *Game Telemetry Actions* off. Then quit the game.
-2. **Set MOZA Cockpit,** for force feedback. On the AB6: force feedback mode **Integrated**, force feedback on, and
+2. **Set MOZA Cockpit,** for force feedback. On the AB6 or AB9: force feedback mode **Integrated**, force feedback on, and
    **Spring** above zero. Leave Cockpit running when you fly.
 3. **Load the profile,** for the bindings: steps 2 to 4 of [The bindings](#the-bindings).
 
@@ -352,7 +352,7 @@ Run every command below from the repo's folder.
 
 #### Force feedback
 
-1. In **MOZA Cockpit**, set the AB6's force feedback mode to **Integrated**, with its **Spring** above zero, and leave Cockpit running.
+1. In **MOZA Cockpit**, set the base's (AB6 or AB9) force feedback mode to **Integrated**, with its **Spring** above zero, and leave Cockpit running.
 2. In the game: *Options → Comms, FOIP, VR & Head Tracking → Game Telemetry* → **Yes**. Then close the game.
 3. Build the telemetry bridge, the small program that reads that telemetry. It is built on Cloud Imperium Games' own SDK and needs
    Rust, Microsoft's C++ build tools and `protoc` ([how to get them](scsdk/README.md#build-the-bridge)):

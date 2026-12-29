@@ -11,6 +11,9 @@ S10: The bridge could not be built in <path>. Run .\Install.cmd -Home "C:\SCMOZA
 S11: I cannot write to <folder>. <For the home: choose another with -Home.> <For the game: copy MOZA.xml there yourself: Explorer will ask for permission.>
 S12: <step> did not work: <the command's last line>. The whole output is in the log.
 Q1.anyway1: No AB6 was seen. Two players report that it works on an AB9, with the strength turned down. Other MOZA flight bases are not tested, and it does nothing on other makers' bases.
+Q1.ab9: An AB9 was seen. Two players report that force feedback works on one; I have none to test on. It starts at half strength there. Before you fly, read "On an AB9" in its guide, ffb\README.md.
+W2.moza.ab9: MOZA AB9: <seen>    MOZA MTQ: <not seen>
+W5.cockpit.ab9: [<mark>] In MOZA Cockpit: on the AB9, force feedback mode Integrated, force feedback on, Spring above zero. Leave Cockpit running when you fly.
 Q1.anyway4: On other hardware the game will not load this profile cleanly: it names these devices by their ids. I will still copy it for you to read or change.
 Q2.none: I could not find Star Citizen. Type the path of its LIVE folder (it holds Data.p4k and Game.log), or press Enter to stop: every part needs the game.
 Q2.wrong: That folder has no Data.p4k or Game.log. Start the game once from the RSI Launcher, or try another folder.

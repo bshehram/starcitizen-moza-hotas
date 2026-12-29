@@ -12,9 +12,11 @@ import sys
 import unittest
 
 import install
-from install_test_support import (FIXTURE, GB, LAUNCHER_LOG, LIVE, LOCAL, PY, SOURCE, FakeWorld, launched, stock_pc)
+from install_test_support import (FIXTURE, GB, LAUNCHER_LOG, LIVE, LOCAL, PY, SOURCE, USB, FakeWorld, launched,
+                                  stock_pc)
 from scinstall import flow, home, screens, state
 from scinstall.checks import result
+from scinstall.parts import STEPS
 from scinstall.world import DryWorld, Ran
 
 TRANSCRIPTS = FIXTURE / "transcripts"
@@ -28,6 +30,8 @@ NO_TOOLS = {"files": {LOCAL + "\\Microsoft\\WinGet\\Links\\protoc.exe": None,
             "runs": NOT_BUILT}
 NO_MOZA = {"reg": {"HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_346E&PID_1002\\1": None,
                    "HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_346E&PID_1101\\1": None}}
+AB6, AB9, MTQ = (USB + "VID_346E&PID_%s\\1" % one for one in ("1002", "1000", "1101"))
+AB9_NO_AB6 = {"reg": {AB6: None, AB9: {}}}
 PTU = "D:\\RSI\\StarCitizen\\PTU"
 TWO_GAMES = {LAUNCHER_LOG: launched("LIVE", LIVE) + launched("PTU", PTU, 2), PTU + "\\Data.p4k": ""}
 NO_GAME = {LAUNCHER_LOG: None, LIVE + "\\Data.p4k": None, LIVE + "\\Game.log": None}
@@ -189,6 +193,7 @@ def cut_off_removal(**known):
 CASES = {
     "stock-all-four": lambda: played(a_pc(["", "", "", "", "", "", "", ""], **NO_TOOLS), Steps()),
     "no-moza-gear": lambda: played(a_pc(["", "", "", "", "", ""], **NO_MOZA, runs=NOT_BUILT), Steps()),
+    "ab9-no-ab6": lambda: played(a_pc([""] * 8, **AB9_NO_AB6, runs=NOT_BUILT), Steps()),
     "no-winget": lambda: played(a_pc(["", "", "", "", "", "", "s", ""], files={
         **NO_TOOLS["files"], LOCAL + "\\Microsoft\\WindowsApps\\winget.exe": None}, runs=NOT_BUILT),
         Steps({"B1": W0_RUST})),
@@ -309,6 +314,38 @@ class Rules(unittest.TestCase):
             go(world, Steps())
             self.assertIn(default + " q", world.printed)
 
+    def test_force_feedback_is_offered_with_either_base(self):
+        """Part 1's default and its note go by the AB6 or the AB9, the bindings' by the AB6 and the MTQ alone; what is
+        said when all four are taken (plan T1220, R-I3 and R-I4)."""
+        no_ab6, no_mtq, no_ab6_4 = (screens.TEXTS["Q1." + one] for one in ("no_ab6", "no_mtq", "no_ab6_4"))
+        ab9, anyway1, anyway4 = (screens.render("Q1." + one) for one in ("ab9", "anyway1", "anyway4"))
+        for there, default, note1, note4, said in (
+                ((AB9, MTQ), "1 2 3", "", no_ab6_4, (ab9, anyway4)), ((AB9,), "1 2 3", "", no_mtq, (ab9, anyway4)),
+                ((AB6, AB9, MTQ), "1 2 3 4", "", "", ()), ((AB6, AB9), "1 2 3", "", no_mtq, (anyway4,)),
+                ((AB6, MTQ), "1 2 3 4", "", "", ()), ((AB6,), "1 2 3", "", no_mtq, (anyway4,)),
+                ((MTQ,), "2 3", no_ab6, no_ab6_4, (anyway1, anyway4)), ((), "2 3", no_ab6, no_mtq, (anyway1, anyway4))):
+            with self.subTest(there):
+                world = a_pc(["A", "q"], reg={one: {} if one in there else None for one in (AB6, AB9, MTQ)})
+                go(world, Steps())
+                text = "\n".join(world.printed)
+                self.assertIn(screens.render("Q1", note1=note1, note4=note4, default=default) + " A\n", text)
+                self.assertEqual(said, tuple(one for one in (ab9, anyway1, anyway4) if one in text))
+                self.assertLessEqual(text.count("AB9 was seen"), 1)
+
+    def test_a_part_that_is_there_gets_no_word_about_its_base(self):
+        world = a_pc(["2", "1 2", "q"], files=installed(("ffb", "dashboard"), bridge="built"), **AB9_NO_AB6)
+        go(world, Steps(), HOME)
+        self.assertIn("[1 2] 1 2", world.printed)
+        self.assertNotIn("was seen.", "\n".join(world.printed))
+
+    def test_the_real_joystick_step_goes_by_the_ab6(self):
+        """D1 looks for itself. The dashboard's check expects the AB6: an AB9 beside the MTQ does not keep it on (R-I4)."""
+        for base, off in ((AB9, True), (AB6, False)):
+            world = a_pc(reg={AB6: None, AB9: None, MTQ: {}, base: {}})
+            done = STEPS["D1"](world, {}, {"repo": HOME, "python": PY})
+            self.assertEqual((True, off), (done["ok"], done["fields"]["off"]))
+            self.assertEqual(off, world.is_file(HOME + "\\dashboard\\data\\config.json"))
+
     def test_a_home_that_was_deleted_is_made_again(self):
         record = {"finished": False, "steps": ["H1", "Z1", "G1", "Z2"], "steps_done": ["H1", "Z1"]}
         files = installed(("guide",), **record)
@@ -335,6 +372,19 @@ class Rules(unittest.TestCase):
                 self.assertEqual(shown, tuple(one for one in (telemetry, cockpit, load) if one in text))
                 self.assertEqual(bool(shown), "only you can do" in text)
                 self.assertNotIn("Good to know", text)
+
+    def test_the_step_in_cockpit_names_the_base_that_is_there(self):
+        """After *Check*, which asks no question, and after a run; the AB6 when both are there (plan T1220, R-I5)."""
+        no = {"cockpit": (False, "Spring is at zero")}
+        for there, base in (((AB9,), "AB9"), ((AB6, AB9), "AB6"), ((AB6,), "AB6"), ((), "AB6")):
+            for keys, checking in (([""], True), (["3", "", "", ""], False)):
+                with self.subTest(there=there, checking=checking):
+                    world = a_pc(keys, files=installed(("ffb",), bridge="built"),
+                                 reg={one: {} if one in there else None for one in (AB6, AB9, MTQ)})
+                    self.assertEqual(0, go(world, Steps(rows=no), HOME))
+                    text = "\n".join(world.printed)
+                    self.assertIn("In MOZA Cockpit: on the %s, force feedback mode" % base, text)
+                    self.assertEqual(1, text.count("In MOZA Cockpit: on the"))
 
     def test_load_moza_is_not_said_beside_another_one(self):
         """Not after a run, nor in a dry run, which has no final check."""

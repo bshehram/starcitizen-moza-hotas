@@ -1,0 +1,119 @@
+Four parts, take any of them:
+  1. Force feedback   the ship on a MOZA AB6 stick
+  2. SC Dashboard     a second-screen page that follows what you do (any gear)
+  3. SC Guide         the game's ships, items, blueprints and jobs (any gear)
+  4. The bindings     my profile for the MOZA MHG + AB6 + MTQ, and its cards
+
+It never changes your bindings, the game's files or MOZA Cockpit, never asks
+for a password, and sends nothing anywhere. Downloads come only from
+python.org (on an older Python also pypi.org), Microsoft, the Rust project
+(rust-lang.org, crates.io) and GitHub (Google's Protobuf, Cloud Imperium
+Games' own SDK).
+
+Enter takes the answer in [brackets]. Q stops, and nothing more is changed.
+Where it says [Y/n], Enter means yes. Where it says [y/N], it means no.
+Looking at this PC...
+
+  Windows 11, 64-bit                      ok
+  Python 3.15.3                           ok
+  Star Citizen: LIVE in C:\...\LIVE       ok
+  MOZA AB9: seen    MOZA MTQ: seen
+  Microsoft Edge                          ok
+  Free space on C: 140 GB                 ok
+
+Which parts do you want? Type their numbers, or A for all four.
+  1. Force feedback
+  2. SC Dashboard
+  3. SC Guide
+  4. The bindings     for the MHG + AB6 + MTQ: no AB6 was seen on this PC
+[1 2 3] 
+An AB9 was seen. Two players report that force feedback works on one; I have
+none to test on. It starts at half strength there. Before you fly, read "On an
+AB9" in its guide, ffb\README.md.
+
+The ship's readings (and all of force feedback) come through a small program,
+the telemetry bridge, that is built on this PC from its source. Nobody ships
+it ready-made. The tools it needs are on this PC already.
+It takes 5 minutes or so, and the game must be closed for it.
+  Y  build it
+  N  not now: force feedback cannot work without it, so I will leave force
+     feedback out. You can run this setup again any time to add it.
+[Y] 
+
+Start force feedback by itself each time you sign in to Windows? It waits
+quietly until the game runs, with your ordinary rights. [Y/n] 
+
+Start the dashboard's service by itself each time you sign in to Windows? It
+waits quietly until the game runs, with your ordinary rights. [Y/n] 
+
+Put shortcuts for SC Dashboard and SC Guide on your Desktop? They are in the
+Start menu under SC MOZA either way. [Y/n] 
+
+This is what I will do:
+  - put the program in
+    %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas
+    (another folder: close this window and run
+    .\Install.cmd -Home "D:\Folder")
+  - tell the parts where the game is (a setting of your user: SCDASH_LIVE)
+  - build the bridge
+  - set up force feedback, start it at sign-in
+  - set up SC Dashboard, start it at sign-in, and open its window
+  - build SC Guide from your game (about 3 minutes, game closed)
+About 700 MB of disk and 5 to 10 minutes.
+Start? [Y/n] 
+
+[1/14] Copying the program to its folder...
+ok
+[2/14] Making the Start menu folder, SC MOZA...
+ok
+[3/14] Telling the parts where the game is...
+ok
+[4/14] Building the telemetry bridge...
+ok
+[5/14] Checking MOZA's own SDK file...
+ok
+[6/14] Setting force feedback to start at sign-in...
+ok
+[7/14] Turning off the dashboard's joystick check...
+ok
+[8/14] Setting SC Dashboard to start at sign-in...
+ok
+[9/14] Starting SC Dashboard...
+ok
+[10/14] Opening SC Dashboard's window and making its shortcuts...
+ok
+[11/14] Reading your game for SC Guide (about 3 minutes)...
+ok
+[12/14] Building SC Guide...
+ok
+[13/14] Opening SC Guide's window and making its shortcuts...
+ok
+[14/14] Checking everything...
+ok
+
+One thing only you can do. Do it, then run Setup again (Start menu, SC MOZA)
+and it will tell you whether it is done.
+
+ [ ] In the game: Options, then "Comms, FOIP, VR & Head Tracking", set
+     Game Telemetry to Yes. Leave Game Telemetry Actions off. Then quit.
+ [x] In MOZA Cockpit: on the AB9, force feedback mode Integrated, force
+     feedback on, Spring above zero. Leave Cockpit running when you fly.
+
+Good to know: SC Dashboard can check, each time the game starts, that your
+sticks are there. It expects my two MOZA devices, so I turned that off for
+you. To have it check your own stick, see "The joystick check" in the
+dashboard's guide, dashboard\README.md.
+
+Done.
+  Force feedback   set up; waiting for: Game Telemetry in the game
+  SC Dashboard     running: http://127.0.0.1:47826/  (starts at sign-in)
+  SC Guide         built: open it from the Start menu, SC MOZA
+You can delete the folder you downloaded.
+To check, change, repair or remove: Start menu, SC MOZA, Setup.
+To update: download the ZIP again and double-click the new Install.cmd.
+Guides: %USERPROFILE%\AppData\Local\Programs\starcitizen-moza-hotas\README.md
+Log:
+%USERPROFILE%\AppData\Local\starcitizen-moza-hotas\setup\logs\setup-20261228-110000.log
+Press Enter to close. 
+
+(exit code 0; steps: H1 Z1 H2 B4 F1 F2 D1 D2 D3 D4 G1 G2 G3 Z2)

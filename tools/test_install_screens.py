@@ -5,7 +5,8 @@
 `install_fixture/screens/` holds the plan's own texts (sections 7, 8 and 9), copied from it with their
 `<...>` places: a file a screen, and `sentences.txt`, one line a sentence. A test fills the places in, renders the
 same screen and compares the words, and every line that had no place and fits the width. A text the plan does not
-give is in `NOT_IN_PLAN`, and nothing else may be missing here.
+give is in `NOT_IN_PLAN`, and nothing else may be missing here. `sentences.txt` also holds the three texts for a PC
+with an AB9 and no AB6, whose words are plan T1220's (stage S4).
 """
 import re
 import unittest
@@ -150,6 +151,7 @@ class Screens(unittest.TestCase):
         shown += ["", show("W5.joystick")]
         self.assertEqual(plan("W5"), "\n".join(shown))
         self.assertTrue(render("W5.cockpit", mark="x").startswith(" [x] In MOZA Cockpit"))
+        self.assertEqual(TEXTS["W5.cockpit"].replace("AB6", "AB9"), TEXTS["W5.cockpit.ab9"])
 
     def test_W6(self):
         shown = [show("W6.head"), show("W6.ffb", what=show.text("W6.ffb.telemetry")),
@@ -175,6 +177,8 @@ class Screens(unittest.TestCase):
             "S7": (("<file>", "file", "C:\\Games Folder\\scbridge.exe"),), "S8": (),
             "S10": (("<path>", "path", "C:\\Users\\example\\Some Folder"),),
             "S12": (("<step>", "step", "Building SC Guide"), ("<the command's last line>", "line", "no room")),
+            "W2.moza.ab9": (("<seen>", "ab9", show.text("W2.moza.yes")), ("<not seen>", "mtq", show.text("W2.moza.no"))),
+            "W5.cockpit.ab9": (("<mark>", "mark", "x"),),
             "S13": (), "Q5": (("<SC Dashboard and SC Guide>", "what", show.text("Q5.both")),),
             "W4.step": (("3/9", None, "3/9"), ("Building", None, "Building")), "W4.skipped": (("<why>", "why", "no"),),
             "again.unfinished": (("<date>", "date", "Dec 28"),),
