@@ -319,8 +319,9 @@ def do_settings(film, seconds, more):
     film.look()
     film.over(1.8)
     film.click('input[name="appearance"][value="dark"] + span', 0.6)
-    film.over(seconds - film.since())
     film.post("/api/settings", {"key": "theme.base", "value": "0,0,255"})
+    film.click("#set-x", 0.5, "!document.getElementById('settings').open")
+    film.over(seconds - film.since())
 
 
 def do_quiet(film, seconds, more):

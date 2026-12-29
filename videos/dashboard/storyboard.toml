@@ -7,6 +7,7 @@
 #   do              a function do_<name> of session.py, with `with` for it
 #   view            "window": what the step looks at (the function says it); "desk-tall", "desk-wide", "desk-window": the
 #                   page on a drawn desk, upright, lying flat, or as a window
+#   pause           seconds after the words before the next step (0.35 when left out)
 #   fast            true: filmed six times longer and shown six times faster
 
 title = "Star Citizen: What SC Dashboard shows you while you play (Part 2)"
@@ -52,6 +53,7 @@ say = "Before you play, it rests, and tells you how your last session went."
 [[scene.step]]
 do = "start-the-game"
 fast = true
+pause = 1.9
 say = "Start the game, and it wakes up. You don't press anything."
 
 [[scene]]

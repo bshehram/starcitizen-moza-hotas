@@ -310,6 +310,9 @@ class Film:
 
     def away(self):
         """No pointer in the picture."""
+        if self.at[0] < 0:                           # nothing to take away; a page behind another answers only after seconds
+            self.mark("mouse", x=OUTSIDE, y=OUTSIDE)
+            return
         self.at = (OUTSIDE, OUTSIDE)
         self.mark("mouse", x=OUTSIDE, y=OUTSIDE)
         self.page.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 2, "y": 2, "button": "none", "buttons": 0})
