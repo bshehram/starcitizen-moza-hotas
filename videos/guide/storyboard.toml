@@ -1,0 +1,159 @@
+# Video 3: SC Guide. `python videos/make.py guide` makes the whole video again from this file and session.py.
+#
+# The keys are the ones of ../dashboard/storyboard.toml, with one of its own:
+#   window          (at the top) the name on the drawn desk's window
+# The film is the guide itself, built from the installed game's own tables (session.py says how). Before it is made again after
+# a patch: the numbers that are spoken (the recipe, six blueprints, nine jobs, two that start at zero) are Alpha 5.0's.
+
+title = "Star Citizen: How to find anything with SC Guide (Part 3)"
+film = "page"
+window = "SC Guide"
+note = "The game's own data, Alpha 5.0"
+voice = "af_heart"
+rate = "-3%"
+page = "github.com/bshehram/starcitizen-moza-hotas"
+
+clip = [["hello.1", 3], ["ask.1", 3.5], ["recipe.1", 5], ["jobs.2", 4], ["ores.1", 4], ["around.1", 4.5]]
+
+[sounds]
+SC = "S.C."
+MOZA = "Mohza"
+Beradom = "[Beradom](/bˈɛɹədˌɑm/)"
+
+[[scene]]
+id = "hello"
+chapter = "What it is, and how to open it"
+caption = "SC Guide: the whole game in one window"
+set = "desk"
+[[scene.step]]
+do = "leaf"
+view = "desk-window"
+note = "The game's own data, Alpha 5.0. The game behind it is drawn"
+say = "This is SC Guide: the whole game in one window. Ships, guns, armor, missions, ores and places. You search, and you click."
+
+[[scene]]
+id = "yours-only"
+caption = "Made on your PC, from your own game"
+set = "now"
+[[scene.step]]
+do = "your-patch"
+say = "It's made on your own PC, from the game you have installed. So it knows your patch. And you don't need a stick, or anything else."
+
+[[scene]]
+id = "open"
+caption = "Start menu, SC MOZA, SC Guide"
+set = "drawn"
+[[scene.step]]
+do = "open-it"
+note = "Drawing. Not set up yet? Video 1 shows how"
+say = "To open it, go to the Start menu, find the folder SC MOZA, and click SC Guide."
+
+[[scene]]
+id = "ask"
+chapter = "Find something"
+caption = "How do I get my own Karna rifle?"
+set = "fresh"
+[[scene.step]]
+do = "ask"
+say = "Let's ask it something real. You want to make your own Karna rifle. Click the search, or press Control and K, and type a few letters."
+[[scene.step]]
+do = "pick"
+say = "You get everything with that name, and the blueprints come first. We want the rifle itself, so click it."
+
+[[scene]]
+id = "recipe"
+chapter = "What it takes to make it"
+caption = "The recipe: what it takes to make one"
+[[scene.step]]
+do = "recipe"
+say = "Here's the recipe. A little Riccite, a little Beryl, and three pieces of Beradom. And it's ready in three minutes."
+[[scene.step]]
+do = "quality"
+say = "Next to it, you see what better material does. Good Riccite means less recoil. Good Beryl means it fires faster."
+
+[[scene]]
+id = "jobs"
+chapter = "Which jobs pay it out"
+caption = "The blueprint: which jobs pay it out"
+[[scene.step]]
+do = "pool"
+say = "But first, you need the blueprint. That comes from jobs. Click this long name, and you see what those jobs can pay out: six blueprints, and your rifle is one of them."
+[[scene.step]]
+do = "jobs"
+say = "Under it are the jobs. There are nine, all from Citizens for Prosperity, and all in Pyro."
+[[scene.step]]
+do = "standing"
+say = "And this is the reputation they ask for. Two of them start at zero, so you can begin with those."
+
+[[scene]]
+id = "ores"
+chapter = "Where the ores are"
+caption = "The ores: where to find them"
+[[scene.step]]
+do = "ore"
+say = "Now the ores. Go back to the blueprint. Everything in blue is a link, so click Riccite, and here is where you find it."
+[[scene.step]]
+do = "place"
+say = "Further down are more links. Take Bloom, a planet in Pyro. It has Riccite, and look: it has Beradom too. That's two of your three, in one place."
+
+[[scene]]
+id = "around"
+chapter = "Ships and missions"
+caption = "It works the same for everything"
+[[scene.step]]
+do = "ship"
+say = "And it works the same for everything. Take a ship: how much it carries, how fast it flies, and which guns it comes with."
+[[scene.step]]
+do = "mission"
+say = "Or a mission: who gives it, where it is, and which blueprints it can pay out."
+
+[[scene]]
+id = "patch"
+chapter = "After a game patch"
+caption = "New patch? Your guide tells you"
+set = "before"
+[[scene.step]]
+do = "newer"
+say = "When the game gets a new patch, your guide tells you: the game is newer."
+
+[[scene]]
+id = "repair"
+caption = "New patch? Start menu, Setup, Repair"
+set = "drawn"
+[[scene.step]]
+do = "repair"
+note = "Drawing, with Setup's own words"
+say = "So close the game, open Setup, in the same folder, and choose three: Repair. It reads your game again, and builds a new guide."
+
+[[scene]]
+id = "news"
+caption = "Changes: what the patch did"
+set = "changes"
+[[scene.step]]
+do = "changes"
+note = "The game's own data: Alpha 4.10 against 5.0"
+say = "Then the page Changes shows what the patch did. This is what came with five point oh. Click a number, and you see what's new, like this rifle."
+
+[[scene]]
+id = "limits"
+chapter = "What it doesn't know"
+caption = "No prices: the game's files don't have them"
+set = "gun"
+[[scene.step]]
+do = "limits"
+say = "There are things it doesn't know. Shop prices, and what most jobs pay, are not in the game's files. Then it says so. It never guesses."
+
+[[scene]]
+id = "yours"
+caption = "You: for your own notes, if you keep any"
+[[scene.step]]
+do = "yours"
+say = "And the pages on top are for your own notes. There's no editor for them yet, so you can leave them empty."
+
+[[scene]]
+id = "end"
+caption = "That's it. See you out there!"
+[[scene.step]]
+card = "end"
+note = ""
+say = "That's SC Guide. The link is below, and so is the video about the setup. Fly safe!"

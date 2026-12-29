@@ -157,7 +157,14 @@ class PageTake(Take):
 
     def pieces(self, step, room):
         start, end = self.steps[step["id"]]
-        return [[start, end, max(1.0, (end - start) / room) if step.get("fast") else 1.0]]
+        if step.get("fast"):
+            return [[start, end, max(1.0, (end - start) / room)]]
+        found = []
+        for slow in self.marks.get("slow", []):          # what was filmed slowly to look smooth, such as a scroll
+            if start <= slow["t"] and slow["to"] <= end:
+                found += [[start, slow["t"], 1.0], [slow["t"], slow["to"], slow["speed"]]]
+                start = slow["to"]
+        return found + [[start, end, 1.0]]
 
     def frames(self, a, b, speed):
         for n in range(max(1, round((b - a) / speed * FPS))):
@@ -341,7 +348,7 @@ class Painter:
         self.story, self.take, self.pipe = story, take, pipe
         self.eye, self.bars, self.last, self.kept = (take.eye() if take else Eye()), {}, None, (None, None)
         self.fade, self.old, self.count = 0, None, 0
-        self.desk = Desk((WIDE, PICTURE), font, SOFT)
+        self.desk = Desk((WIDE, PICTURE), font, SOFT, story.get("window", "SC Dashboard"))
 
     def keys_at(self, t):
         keys = []
