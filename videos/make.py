@@ -87,7 +87,7 @@ def make(name, args):
     if args.only:
         return
     if story.get("clip"):
-        cut.clip(video, times, story["clip"], out / (name + ".gif"))
+        cut.clip(video, times, story["clip"], out / (name + ".gif"), story.get("clip_colors", 128))
     (out / "youtube.txt").write_text(youtube(name, story, times), encoding="utf-8")
     print("Done: %s, %d:%02d long. The rest is beside it." % (video, *divmod(round(max(b for _, b in times.values())), 60)))
 

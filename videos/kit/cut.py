@@ -14,6 +14,7 @@ from story import REPO, Wrong
 FPS = 30
 WIDE, HIGH, PICTURE = 1920, 1080, 904          # the picture on top, the caption's bar below it
 MOST_ZOOM = 2.1
+PAGE_ZOOM, SLOW = 3.5, 1.3                     # a page's own film: the closest look, and the seconds the camera takes to get there
 LETTER = 32                                    # how high a line of the installer's window is: film.CONSOLE's font
 BACK, BAR, LINE = (8, 12, 18), (13, 19, 28), (86, 196, 222)
 WHITE, SOFT = (244, 248, 252), (168, 190, 208)
@@ -38,6 +39,11 @@ def tool(*args, **more):
 
 class Take:
     """take.mkv and marks.jsonl. Times are the filmed Windows' clock."""
+
+    most_zoom, soft = MOST_ZOOM, ()              # soft: the steps whose first picture does not go on from the last one
+
+    def eye(self):
+        return Eye()
 
     def __init__(self, folder):
         self.file = folder / "take.mkv"
@@ -120,6 +126,14 @@ class Take:
 class PageTake(Take):
     """The folder kit/page.py made: a picture of the page for each change, and marks.jsonl on one clock."""
 
+    most_zoom = PAGE_ZOOM
+
+    def eye(self):
+        return Glide(self.size)
+
+    def last(self, kind, t):
+        return super().last(kind, t + 0.1 if kind == "front" else t)      # where a step looks first is said just after it began
+
     def __init__(self, folder):
         self.folder, self.eyes, self.kept = folder, "wide", (None, None)
         marks = [json.loads(line) for line in (folder / "marks.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -130,6 +144,7 @@ class PageTake(Take):
         self.size = (self.marks["screen"][0]["w"], self.marks["screen"][0]["h"])
         # A step ends where its own work did: between two of them a new set may have been opened.
         self.steps = {a["id"]: (a["t"], b["t"]) for a, b in zip(self.marks.get("step", []), self.marks.get("off", []))}
+        self.soft = {a["id"] for a in self.marks.get("step", []) if a.get("soft")}
         self.moves, self.white = [], []
         self.when = {kind: [m["t"] for m in found] for kind, found in self.marks.items()}
 
@@ -178,7 +193,7 @@ def view_box(take, step, t):
         x, y, w, h = front["rect"]
         x, y, w, h = x - 14, y - 10, w + 28, h + 20
     shape = WIDE / PICTURE
-    w = max(w, h * shape, wide / MOST_ZOOM)
+    w = max(w, h * shape, wide / take.most_zoom)
     w = min(w, wide, high * shape)
     h = w / shape
     middle = (x + front["rect"][2] / 2 if front and view in ("window", "console") else x + w / 2)
@@ -200,6 +215,33 @@ class Eye:
             self.now[n] += (box[n] - self.now[n]) * 0.13
             if abs(self.now[n] - box[n]) < 0.3:
                 self.now[n] = box[n]
+        return self.now
+
+
+class Glide(Eye):
+    """Stands still, and goes to a new box in one move that begins and ends gently; a long way goes over a wider look."""
+
+    def __init__(self, size):
+        super().__init__()
+        self.size, self.goal, self.n = size, None, 0
+
+    def look(self, box, jump=False):
+        if self.goal is None or jump:
+            self.now, self.goal, self.n = list(box), list(box), SLOW * FPS
+        elif max(abs(a - b) for a, b in zip(box, self.goal)) > 1:
+            self.start, self.goal, self.n = self.now, list(box), 0
+        if self.n < SLOW * FPS:
+            self.n += 1
+            part = min(1.0, self.n / (SLOW * FPS))
+            part = part * part * (3 - 2 * part)
+            (ax, ay, aw, ah), (bx, by, bw, bh) = self.start, self.goal
+            w = aw * (bw / aw) ** part                                   # every moment comes closer by the same part
+            way = (w - aw) / (bw - aw) if abs(bw - aw) > 1 else part
+            far = max(0.0, min(1.0, abs(ax + aw / 2 - bx - bw / 2) / max(aw, bw) - 0.4))
+            w = min(self.size[0], w * (1 + 0.8 * far * math.sin(math.pi * part)))
+            h = w * ah / aw
+            x, y = ax + aw / 2 + (bx + bw / 2 - ax - aw / 2) * way - w / 2, ay + ah / 2 + (by + bh / 2 - ay - ah / 2) * way - h / 2
+            self.now = [min(max(0, x), self.size[0] - w), min(max(0, y), self.size[1] - h), w, h] if part < 1 else list(self.goal)
         return self.now
 
 
@@ -297,7 +339,7 @@ class Painter:
 
     def __init__(self, story, take, pipe):
         self.story, self.take, self.pipe = story, take, pipe
-        self.eye, self.bars, self.last, self.kept = Eye(), {}, None, (None, None)
+        self.eye, self.bars, self.last, self.kept = (take.eye() if take else Eye()), {}, None, (None, None)
         self.fade, self.old, self.count = 0, None, 0
         self.desk = Desk((WIDE, PICTURE), font, SOFT)
 
@@ -361,7 +403,7 @@ def cut(story, take, files, lengths, out, quick=False):
     encode = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (WIDE, HIGH), "-r", str(FPS), "-i", "-",
               "-c:v", "libx264", "-preset", "veryfast" if quick else "slow", "-crf", "18", "-pix_fmt", "yuv420p",
               "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-vf", "scale=out_color_matrix=bt709:out_range=tv", str(silent)]
-    times, before, on_desk = {}, "", False
+    times, before, on_desk, on_set = {}, "", False, None
     with subprocess.Popen(encode, stdin=subprocess.PIPE) as run:
         painter = Painter(story, take, run.stdin)
         for step in story["steps"]:
@@ -374,8 +416,8 @@ def cut(story, take, files, lengths, out, quick=False):
                 shown, jump = None, change
                 start = take.steps[step["id"]][0]
                 take.watch(step)
-                change = change or str(step.get("view")).startswith("desk") != on_desk
-                jump = change
+                change = change or str(step.get("view")).startswith("desk") != on_desk or step.get("set") != on_set or step["id"] in take.soft
+                jump, on_set = change, step.get("set")
                 on_desk = str(step.get("view")).startswith("desk")
                 for a, b, speed in take.pieces(step, room):
                     for t, image in take.frames(a, b, speed):
@@ -463,7 +505,7 @@ def sheet(folder, target, wide=640):
     whole.save(target, quality=88)
 
 
-def clip(video, times, parts, target):
+def clip(video, times, parts, target, colors=128):
     """The front page's moving picture: some seconds of some steps, without sound."""
     cuts, names = [], ""
     for n, (step, seconds, *more) in enumerate(parts):
@@ -471,6 +513,6 @@ def clip(video, times, parts, target):
         a = a if more and more[0] == "start" else max(a, b - seconds)
         cuts.append("[0:v]trim=%.3f:%.3f,setpts=PTS-STARTPTS[v%d]" % (a, min(b, a + seconds), n))
         names += "[v%d]" % n
-    graph = ";".join(cuts) + ";%sconcat=n=%d:v=1,fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];" \
-        "[b][p]paletteuse=dither=none:diff_mode=rectangle" % (names, len(parts))
+    graph = ";".join(cuts) + ";%sconcat=n=%d:v=1,fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=%d:stats_mode=diff[p];" \
+        "[b][p]paletteuse=dither=none:diff_mode=rectangle" % (names, len(parts), colors)
     tool("ffmpeg", "-v", "error", "-y", "-i", video, "-filter_complex", graph, "-map_metadata", "-1", target)

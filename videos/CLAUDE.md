@@ -37,7 +37,8 @@ and at the top of `make.py`.
 - **The installer's window** is shown as wide as it is, down to the line it writes in (`view = "console"`), or from its top.
 - **winget** comes as packages, by `drive.ps1`'s `Add-Winget`: GitHub's API refused after about ten takes in an hour.
 - **A page's film** draws about once a second, so a flight is filmed six times longer and shown six times faster (`fast = true`, `page.FASTER`).
-  `--only travel,mining` films and cuts those scenes alone. A set takes under a minute to open. `film.look()` says what fills the picture.
+  `--only travel,mining` films and cuts those scenes alone. A set takes under a minute to open. `film.look()` says what fills the picture, and the camera goes there in one soft move (`cut.Glide`).
+  A function `before_<name>` in `session.py` runs before the step begins, off the film. A new set begins with a soft change.
 - **The page's words are checked** at the end of each step against the names and ids of this PC's own game logs (`capture.Privacy`): one hit stops the take.
 - **The Start menu's All** is set to its List view before the film starts: a script's mouse could not switch it.
 - **A step's length** is its words or its action, whichever is longer. Waits without any movement are cut to 1.2 seconds;

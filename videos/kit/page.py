@@ -23,7 +23,7 @@ from story import OUT, REPO, VIDEOS, Wrong
 DASH = REPO / "dashboard"
 WIDE_PAGE = (1920, 904)          # the page as wide as the video's picture; its letters are then easy to read
 TALL_PAGE = (1080, 1920)         # the page on a screen that stands upright
-SHARP = 2                        # pictures twice as large, for the close looks
+SHARP = 2.5                      # pictures larger than the page, for the close looks
 FASTER = 6                       # a step with `fast` is filmed this many times longer, and shown at that speed
 OUTSIDE = -1000                  # where the pointer is when it is not shown
 
@@ -82,7 +82,7 @@ class Film:
             self.privacy = capture.Privacy()
         except SystemExit:                           # no game log on this PC, so nothing of anybody's to look for
             self.privacy = None
-        self.mark("screen", w=WIDE_PAGE[0] * SHARP, h=WIDE_PAGE[1] * SHARP)
+        self.mark("screen", w=round(WIDE_PAGE[0] * SHARP), h=round(WIDE_PAGE[1] * SHARP))
 
     # -- the clock and the marks
 
@@ -382,7 +382,11 @@ def taken(name, story, spoken):
             seconds = spoken[step["id"]] + step.get("pause", 0.35)
             machine.fast = FASTER if step.get("fast") else 1
             machine.watch("tall" if step["view"] == "desk-tall" else "wide")
-            machine.mark("step", id=step["id"])
+            ready = getattr(acts, "before_" + step["do"].replace("-", "_"), None)
+            if ready:                                # what the step needs and the video does not show: it then begins softly
+                ready(machine)
+                time.sleep(1.0)
+            machine.mark("step", id=step["id"], soft=bool(ready))
             machine.step_began = time.monotonic()
             getattr(acts, "do_" + step["do"].replace("-", "_"))(machine, seconds, step.get("with"))
             machine.mark("off")

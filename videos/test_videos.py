@@ -174,6 +174,22 @@ class Cutting(unittest.TestCase):
         self.assertEqual(20, cut.view_box(take, {"view": "console-top"}, 1)[1])
         self.assertEqual(film.CONSOLE["font"], cut.LETTER)
 
+    def test_the_camera_over_a_page_moves_softly_and_never_leaves_it(self):
+        size = (4800, 2260)
+        for a, b in (([0, 0, 4800, 2260], [100, 400, 2000, 941]), ([0, 200, 1500, 706], [3300, 1500, 1500, 706])):
+            eye = cut.Glide(size)
+            eye.look(a)
+            way = [list(eye.look(b)) for _ in range(int(cut.SLOW * cut.FPS) + 1)]
+            self.assertEqual(b, way[-1])
+            self.assertEqual(b, eye.look(b))
+            for x, y, w, h in way:
+                self.assertTrue(x >= 0 and y >= 0 and x + w <= size[0] + 1 and y + h <= size[1] + 1, (x, y, w, h))
+                self.assertAlmostEqual(size[0] / size[1], w / h, 1)
+            steps = [max(abs(p - q) for p, q in zip(one, two)) for one, two in zip([a] + way, way)]
+            self.assertLess(max(steps[0], steps[-2]), max(steps) / 4)
+        self.assertEqual(a, cut.Glide(size).look(a))
+        self.assertEqual(a, eye.look(a, jump=True))
+
     def test_a_fast_step_ends_before_the_white_window(self):
         take = a_take({"a.1": (0, 300)}, mouse=[])
         take.white = [290]

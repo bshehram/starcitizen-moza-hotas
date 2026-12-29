@@ -4,7 +4,10 @@
 #   film = "page"   the page itself, filmed by kit/page.py in a hidden browser, with the invented session of session.py
 #   note            (at the top) the small line under every caption that names no other
 #   set             the dashboard a scene is filmed on: a name in session.py's SETS. A scene without one goes on in the last.
-#   do              a function do_<name> of session.py, with `with` for it
+#   do              a function do_<name> of session.py. A function before_<name>, if there is one, runs first, off the film
+#   with            what the do_ function takes. For most: where the camera goes, as [[part of the step from 0 to 1, a
+#                   selector, how wide in the page's measure, "top" for words at the picture's top], ...]; it starts with the
+#                   whole page. Letters of 18 on the page are two thirds of the caption's in a look 790 wide, its usual width
 #   view            "window": what the step looks at (the function says it); "desk-tall", "desk-wide", "desk-window": the
 #                   page on a drawn desk, upright, lying flat, or as a window
 #   pause           seconds after the words before the next step (0.35 when left out)
@@ -17,7 +20,8 @@ voice = "af_heart"
 rate = "-3%"
 page = "github.com/bshehram/starcitizen-moza-hotas"
 
-clip = [["hello.1", 4.5], ["travel.2", 3], ["mining.2", 3.5, "start"], ["job.1", 3], ["fight.1", 4], ["cargo.2", 3.5], ["pick.1", 3.5]]
+clip = [["hello.1", 3.8], ["travel.1", 3.4], ["mining.3", 3.6], ["job.1", 3.2], ["fight.1", 3.8], ["fight.2", 3.2], ["cargo.2", 3.4]]
+clip_colors = 56                                 # fewer than the usual 128, because the camera moves: the file stays under 6 MB
 
 [sounds]
 MOZA = "Mohza"
@@ -48,12 +52,14 @@ caption = "You start the game, and it wakes up"
 set = "nothing"
 [[scene.step]]
 do = "look"
-with = "#view-host"
+with = [[0.4, ".idle__state, .idle__since, .facts .fig:nth-child(-n+2)"]]
+pause = 0.8
 say = "Before you play, it rests, and tells you how your last session went."
 [[scene.step]]
 do = "start-the-game"
 fast = true
-pause = 1.9
+pause = 1.6
+with = [[0.68, ".place__name, .place__sub, .now__site dl"]]
 say = "Start the game, and it wakes up. You don't press anything."
 
 [[scene]]
@@ -64,13 +70,13 @@ set = "travel"
 [[scene.step]]
 do = "jump"
 fast = true
-with = "#view-host"
-say = "Now let's play, six times faster. You pick a place and jump. It shows where you're going, and how long you've been on the way."
+with = [[0.55, ".dest__main, .arrive--place li"]]
+say = "Now let's play, six times faster. You pick a place and jump. And it shows you where you're going."
 [[scene.step]]
 do = "in-the-jump"
 fast = true
-with = "#view-host"
-say = "And it tells you what waits there, like the ores I picked. So you know what to do before you arrive."
+with = [[0.02, ".arrive--place .cap, .arrive--place li", 500, "top"]]
+say = "It also tells you what waits there, like the ores I picked. So you know what to do before you arrive."
 
 [[scene]]
 id = "mining"
@@ -79,16 +85,17 @@ caption = "You mine: is this rock worth it?"
 [[scene.step]]
 do = "arrive-to-mine"
 fast = true
+with = [[0.58, ".act__kind, .act__where, .ores__cards .ore:first-child", 860]]
 say = "You arrive in a mining ship, so it turns to mining."
 [[scene.step]]
 do = "scan"
 fast = true
-with = "#view-host"
+with = [[0.42, ".ores__cards .ore:first-child .ore__name, .ores__cards .ore:first-child .read:first-child", 640]]
 say = "Your ship's scanner gives every rock a number. Find that number here, and you know what's in it, before you fire the laser."
 [[scene.step]]
 do = "scan"
 fast = true
-with = "#view-host"
+with = [[0.02, ".ores__cards .ore:first-child", 860], [0.5, ".ores__cards .ore:first-child .q, .ores__cards .ore:first-child .read:nth-child(n+2)", 570]]
 say = "You choose the ores you want, and how good they have to be. Then it's simple: take it, or skip it."
 
 [[scene]]
@@ -99,8 +106,8 @@ set = "fight"
 [[scene.step]]
 do = "take-the-job"
 fast = true
-with = "#view-host"
-say = "Take a job, and it shows what to do next, who is waiting for you, and how many."
+with = [[0.3, ".act__kind, .contract__title, .obj__n, .obj__t, .contract__done"], [0.64, ".cbr", 690]]
+say = "Take a job, and it shows what to do next. And next to that: who is waiting for you, and how many."
 
 [[scene]]
 id = "fight"
@@ -108,12 +115,12 @@ caption = "You fight: it counts, and it warns you"
 [[scene.step]]
 do = "fight"
 fast = true
-with = "#view-host"
-say = "In the fight, it counts the ships you destroy, and shows your shields and your decoys."
+with = [[0.2, ".rd--mode, .rd--fight, .rd--h2, .rd--speed", 874], [0.6, ".tally .fig:nth-child(2), .trec"]]
+say = "In the fight, you see your shields and your fuel go down. And it counts the ships you destroy."
 [[scene.step]]
 do = "missile"
 fast = true
-with = "#view-host"
+with = [[0.42, "#alerts .alert"]]
 say = "And when something can't wait, it comes on top, in red. Like this missile."
 
 [[scene]]
@@ -124,11 +131,12 @@ set = "haul"
 [[scene.step]]
 do = "hauling"
 fast = true
-with = "#view-host"
-say = "Hauling? Every stop is in one list: what goes where, and how much is still on board."
+with = [[0.24, ".cg-hero .fig:first-child"], [0.56, ".cman", 700]]
+say = "Hauling? It shows what to drop off here. And then every stop in one list, with how much is still on board."
 [[scene.step]]
 do = "deliver"
 fast = true
+with = [[0.6, ".cg-hero .fig:first-child"]]
 say = "Drop something off, and it ticks it off, and shows you the next stop."
 
 [[scene]]
@@ -149,7 +157,6 @@ id = "note"
 caption = "The small x: you have read it"
 [[scene.step]]
 do = "dismiss"
-with = "#alerts"
 say = "Have you read a message? Press the small X, and it's gone. New ones still come."
 
 [[scene]]
@@ -158,16 +165,22 @@ chapter = "Find a key"
 caption = "Which key was it? Rig reference, Find, Actions"
 [[scene.step]]
 do = "find"
-with = "landing"
-say = "Forgot a key? Open Rig reference, then Find, then Actions, and type a word. You see the game's own actions, with the keys they have from the start."
+with = "eject"
+pause = 1.5
+say = "Forgot a key? Say, the one to eject. Open Rig reference, then Find, then Actions, and type it. There it is, with the key the game gives it."
 
 [[scene]]
 id = "gear"
 chapter = "Settings"
 caption = "The gear: colors, layout, and what shows"
 [[scene.step]]
-do = "settings"
-say = "And the gear has the settings: your own color, dark or light, upright or wide, and the extras you want to see."
+do = "color"
+with = "0,255,120"
+pause = 1.7
+say = "The gear has the settings. You want your own color? Type it, press Apply, and the whole page changes."
+[[scene.step]]
+do = "light"
+say = "Or light instead of dark. Upright or wide is here too, and the extras you want to see, like your frame rate."
 
 [[scene]]
 id = "needs"
@@ -175,10 +188,11 @@ chapter = "What it needs"
 caption = "It only reads. It never touches your game"
 [[scene.step]]
 do = "quiet"
+view = "desk-wide"
 say = "Most of this needs nothing but the game. It reads the log that the game writes anyway."
 [[scene.step]]
 do = "readings"
-with = ".app"
+with = [[0.16, ".rd--mode, .rd--fight, .rd--h2, .rd--speed", 874]]
 note = "Options > Comms, FOIP, VR & Head Tracking > Game Telemetry: Yes"
 say = "Only this strip needs more: your ship's speed, fuel and shields. For that, turn on Game Telemetry in the game, and say yes to the helper in the setup."
 [[scene.step]]
