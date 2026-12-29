@@ -849,7 +849,7 @@ class States(unittest.TestCase):
         self.open(t)
         b = self.band()
         self.assertEqual(b[0], "newer")
-        for w in ("9.9.9.9", "0.0.1.1", "python tools/guide.py patch"):
+        for w in ("9.9.9.9", "0.0.1.1", "Setup, Repair (Start menu, SC MOZA", "python tools/guide.py patch"):
             self.assertIn(w, b[1])
         self.measures("newer")
         G.write_status(t, version="0.0.0.1")                            # an older game is no band
