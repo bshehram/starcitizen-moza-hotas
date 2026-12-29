@@ -12,9 +12,11 @@ ping, found on the rig in `rig_wanted`, is the one cue chosen on the tick clock.
 One function per effect. `wanted` runs them all once per new snapshot (a new `Inputs.seq`); read
 again for the same snapshot it hands back the continuous commands only, so a one-shot is asked for
 once. `rig_wanted` runs on every tick that has Inputs, after `wanted`: the two stand-ins driven by
-the AB6's presses (gunfire, the missile launch) and the fire mode they need (P4), then section
+the rig's presses (gunfire, the missile launch) and the fire mode they need (P4), then section
 13.10's mining and salvage stand-ins with the six firing beliefs they keep (R65 to R67) and the
-radar ping; the governor hands it its tick clock and whether it is live. Magnitudes here
+radar ping; the governor hands it its tick clock and whether it is live. Which button of which
+device does each of these jobs is `State.buttons` (plan T1220 section 5.2): `BUILTIN`, the user's own
+rig, until `set_buttons` puts another map in force. Magnitudes here
 are each effect's own maximum: the governor scales them by strength and master, stacks them by
 rank (section 13.5), caps them and sends them; this module sends nothing, keeps no clock and reads
 no file.
@@ -110,8 +112,8 @@ BOOST_PCT, BOOST_PERIOD_MS = SIZE_PCT, 50     # 20 Hz
 BOOST_CRIT_PERIOD_MS = 100     # the bed's wave while boost_critical: square, 10 Hz
 KICK_PCT, KICK_PERIOD_MS, KICK_MS, KICK_GAP_MS = SIZE_PCT, 100, 100, 500
 
-# --- gunfire and the missile launch (13.4 #3, #6): stand-ins from the AB6's presses (P3) -----
-TRIGGER, TRIGGER_2, MISSILE_BUTTON, MODE_BUTTON = 1, 6, 2, 4      # js1 buttons
+# --- gunfire and the missile launch (13.4 #3, #6): stand-ins from the rig's presses (P3) -----
+TRIGGER, TRIGGER_2, MISSILE_BUTTON, MODE_BUTTON = 1, 6, 2, 4      # js1 buttons, in BUILTIN (below)
 GUN_PCT, GUN_PERIOD_MS, GUN_2_PERIOD_MS = SIZE_PCT, 100, 60
 LAUNCH_PCT, LAUNCH_PERIOD_MS, LAUNCH_MS, LAUNCH_GAP_MS = SIZE_PCT, 60, 120, 400
 KNOB_MODE = {1: "guns", 2: "missiles"}            # the resolved knob (1 to 5) -> the fire mode
@@ -226,7 +228,7 @@ TRACTOR_PCT, TRACTOR_PERIOD_MS, TRACTOR_MS, TRACTOR_GAP_MS = SIZE_PCT, 80, 160, 
 PING_PCT, PING_PERIOD_MS, PING_MS, PING_GAP_MS = SIZE_PCT, 100, 100, 1000
 # Since section 13.16 (stage E7b) the ping is a cue on the cue slot (below), its gap kept by its rule
 # (PING_GAP_MS), with the power plant and the sensors powered; its shape is round 1's (above).
-# The buttons, js1 unless named: the laser's type switch (the rocker center), the three module
+# The user's buttons, js1 unless named: the laser's type switch (the rocker center), the three module
 # slots, the salvage heads' modifier, the MTQ's A1 (jettison), the tractor's throw, the ping.
 LASER_TYPE, MODULES, SALVAGE_MODIFIER, JETTISON, TRACTOR_THROW, PING = 24, (12, 13, 14), 11, 1, 2, 20
 # Each belief's own fire toggle as (device, button); `laser` is Mining's, the five Salvage's.
@@ -235,6 +237,28 @@ SALVAGE_TOGGLES = {"focused": ("ab6", 1), "left": ("mtq", 2), "right": ("mtq", 3
 BELIEF_BUTTONS = dict(laser=("ab6", TRIGGER), **SALVAGE_TOGGLES)
 BELIEFS = tuple(BELIEF_BUTTONS)
 FIELD_BELIEFS = ("disintegrate", "fracture")      # the structural tools: `beam` at its field rate
+
+# --- the button map (plan T1220 section 5.2): which button of which device does each job ------
+# {role: ((slot, button), ...)}: every role a key, its pairs sorted, none for a role with no button.
+# A slot is a device's name in the rig's read: "ab6" the base (historic: an AB9 is read under it
+# too), "mtq" the MTQ. BUILTIN is the user's own rig, made of the constants above: what a State starts
+# with, and what an AB6 keeps when the game's saved bindings cannot be read. No rule below reads those
+# constants: each asks `State.buttons` at the moment of use, and `set_buttons` is the one way to
+# change it. The knob's detents are no roles (limits.KNOB_DETENTS, the MTQ's).
+BUILTIN = {"guns1": (("ab6", TRIGGER),), "guns2": (("ab6", TRIGGER_2),),
+           "missile": (("ab6", MISSILE_BUTTON),), "mode_toggle": (("ab6", MODE_BUTTON),),
+           "laser": (BELIEF_BUTTONS["laser"],), "laser_type": (("ab6", LASER_TYPE),),
+           "module": tuple(("ab6", b) for b in MODULES), "jettison": (("mtq", JETTISON),),
+           "focused": (BELIEF_BUTTONS["focused"],), "left": (BELIEF_BUTTONS["left"],),
+           "right": (BELIEF_BUTTONS["right"],), "disintegrate": (BELIEF_BUTTONS["disintegrate"],),
+           "fracture": (BELIEF_BUTTONS["fracture"],), "structural": (("ab6", LASER_TYPE),),
+           "salvage_modifier": (("ab6", SALVAGE_MODIFIER),), "tractor": (("ab6", TRACTOR_THROW),),
+           "ping": (("ab6", PING),)}
+# The roles whose rule follows the hold of one button, so at most one pair each: the game gives each of
+# them one action, and an action holds one joystick input.
+ONE_BUTTON = BELIEFS + ("jettison", "ping")
+DEVICES = ("ab6", "mtq")       # the devices a read has, in the order its presses are taken
+BUTTON_MAX = 128               # the highest button number a joystick can report (HID usages 1 to 128)
 
 # --- section 13.16: the cues, the tunnel and the ground rush (stage E7b) ----------------------
 # A cue is a short event on the one cue slot (X1). At most one starts per snapshot, by priority (1
@@ -330,9 +354,11 @@ class State:
     and `mode_from` are read by the service for its trace, and so is `tools` (13.10.6): {"beliefs": {each of BELIEFS:
     bool}, "why": {each: the word of its last change of value, None until it has one}, "power":
     the lever's place with FULL as 1 (0 to 1) or None, "newest": the belief whose value changed
-    last, None until one has}."""
+    last, None until one has}. `buttons` is the button map in force (BUILTIN's shape), changed only
+    through `set_buttons`."""
 
     def __init__(self):
+        self.buttons = BUILTIN
         self.seq = None
         self.continuous = []
         self.settle_until = None
@@ -365,7 +391,7 @@ class State:
         self.tool_settle = 0           # the settle_count the beliefs last saw (rule 2)
         self.jettison_since = None     # the tick time of the press of the hold under way
         self.jettison_done = False     # its thump is played (or recorded) for this hold
-        self.ping_armed = False        # js1 20 pressed while live and not yet released
+        self.ping_armed = False        # the ping's button pressed while live and not yet released
         # Section 13.16.6. `tunnel` None or {"since", "v0", "moved", "quiet"}; `tunnel_g` the bed's own
         # filtered G; `rush_on` the ground-rush alarm; `cue_busy` the time the cue slot is free
         # again; `cue_t` {gap key: the time its rule last gave a candidate}; `dropped` the cues the
@@ -975,6 +1001,57 @@ def wanted(inputs, previous, state, settings=None):
     return out + state.continuous
 
 
+# --- the button map in force (plan T1220) ----------------------------------------------------
+def _is_map(mapping):
+    """True when `mapping` has exactly BUILTIN's shape: a dict with every role and no other, each a
+    sorted tuple of (slot, button) pairs with no pair twice (at most one for a role of ONE_BUTTON),
+    the slot a string and the button a whole number from 1 to BUTTON_MAX."""
+    if not isinstance(mapping, dict) or set(mapping) != set(BUILTIN):
+        return False
+    for role, pairs in mapping.items():
+        if not isinstance(pairs, tuple) or (role in ONE_BUTTON and len(pairs) > 1):
+            return False
+        for pair in pairs:
+            if not isinstance(pair, tuple) or len(pair) != 2 or not isinstance(pair[0], str) \
+                    or type(pair[1]) is not int or not 1 <= pair[1] <= BUTTON_MAX:
+                return False
+        if list(pairs) != sorted(set(pairs)):
+            return False
+    return True
+
+
+def set_buttons(state, mapping):
+    """Put a button map in force on `state`: True when taken. One of another shape (`_is_map`) is
+    refused, False, and the map in force stays. What was under way on a button whose role moved is
+    forgotten: a belief that was on ends (why `lost`: the button it followed is gone, and a hum
+    with no button would have nothing to end it), and so do a jettison's hold and a ping's press. A
+    role that kept its button keeps all of it, so the same map again changes nothing."""
+    if not _is_map(mapping):
+        return False
+    before, state.buttons = state.buttons, dict(mapping)
+    moved = {role for role, pairs in state.buttons.items() if pairs != before[role]}
+    for name in BELIEFS:
+        if name in moved:
+            _set(state, name, False, "lost")
+    if "jettison" in moved:
+        state.jettison_since, state.jettison_done = None, False
+    if "ping" in moved:
+        state.ping_armed = False
+    return True
+
+
+def _one(state, role):
+    """The one (slot, button) of a role of ONE_BUTTON, or None when it has none."""
+    pairs = state.buttons[role]
+    return pairs[0] if pairs else None
+
+
+def _held(rig, pair):
+    """True while the pair's button is held; False with no pair, or its device not readable."""
+    held = None if pair is None else _device(rig, pair[0], "held")
+    return held is not None and pair[1] in held
+
+
 # --- the rig's stand-ins (R58, P3, P4) -------------------------------------------------------
 def seat_mode(knob, inputs):
     """(the seat's mode, what gave it): the ship's own operator mode where SHIP_MODE has its word
@@ -988,12 +1065,13 @@ def seat_mode(knob, inputs):
 
 def _fire_mode(rig, knob, inputs, state):
     """P4, and the ship's word first (T1082). With the word the fire mode is the mode's own: "guns"
-    in 1, "missiles" in 2, None in every other, whatever moved it, so js1 button 4 needs no guess.
-    Without it: None until the knob is seen; "guns" when the resolved knob turns to 1, "missiles"
-    when it turns to 2, None on 3 to 5; a knob not seen (None) changes nothing. When the settle
-    window starts (a new seat or ship) it is set from the knob again. Then each rising edge of js1
-    button 4 flips guns and missiles (nothing when None). The knob is followed under the word too,
-    so when the word goes the last mode stays until the knob next turns."""
+    in 1, "missiles" in 2, None in every other, whatever moved it, so a press of `mode_toggle` (the
+    user's js1 4) needs no guess. Without it: None until the knob is seen; "guns" when the resolved
+    knob turns to 1, "missiles" when it turns to 2, None on 3 to 5; a knob not seen (None) changes
+    nothing. When the settle window starts (a new seat or ship) it is set from the knob again. Then
+    each press of a `mode_toggle` button flips guns and missiles (nothing when None). The knob is
+    followed under the word too, so when the word goes the last mode stays until the knob next
+    turns."""
     mode, source = seat_mode(knob, inputs)
     turned = knob is not None and (knob != state.fm_knob or state.fm_settle != state.settle_count)
     if knob is not None:
@@ -1003,18 +1081,18 @@ def _fire_mode(rig, knob, inputs, state):
         return state.fire_mode
     if turned:
         state.fire_mode = KNOB_MODE.get(knob)
-    pressed = rig.ab6_pressed if rig is not None else None
-    for button in (pressed or ()):
-        if button == MODE_BUTTON and state.fire_mode is not None:
-            state.fire_mode = "missiles" if state.fire_mode == "guns" else "guns"
+    for device in DEVICES:
+        for button in (_device(rig, device, "pressed") or ()):
+            if (device, button) in state.buttons["mode_toggle"] and state.fire_mode is not None:
+                state.fire_mode = "missiles" if state.fire_mode == "guns" else "guns"
     return state.fire_mode
 
 
 # --- mining and salvage (13.10): the beliefs and the six stand-ins, and the ping --------------
 def _device(rig, device, part):
-    """A RigNow's `<device>_<part>` (held or pressed), None when the rig or the device is not
-    readable."""
-    return None if rig is None else getattr(rig, device + "_" + part)
+    """A RigNow's `<device>_<part>` (held, pressed, changes or ages), None when the rig or the device
+    is not readable, or the read has no such device."""
+    return None if rig is None else getattr(rig, device + "_" + part, None)
 
 
 def _set(state, name, on, why):
@@ -1071,7 +1149,7 @@ def _detent_presses(rig):
     """The knob detents (limits.KNOB_DETENTS, MTQ 17 to 21) pressed in this read: from the MTQ's
     ordered changes (the presses among them) where the rig hands them on, else from its presses.
     Presses, never the held mask."""
-    changes = None if rig is None else getattr(rig, "mtq_changes", None)
+    changes = _device(rig, "mtq", "changes")
     if changes is not None:
         pressed = [b for b, down in changes if down]
     else:
@@ -1096,10 +1174,11 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
     The mode of rules 1 and 5 is the seat's (`seat_mode`, T1082): the ship's own word, else the knob.
     Returns the presses counted on this call as [(device, button)] in the order the rig gives them
     (the AB6's, then the MTQ's); none while not `live` (rule 4). `now` None (an old caller): no
-    hold is measured, so every press is a tap, and the speed spell runs on `inputs.t`. Rule 6
-    reads a release from the device's ordered changes where the rig hands them on (T730), so a
-    release and a new press inside one read after a hold count in their order; else from the
-    newest mask (where that one case reads as the press alone, 13.10.5). While not
+    hold is measured, so every press is a tap, and the speed spell runs on `inputs.t`. A belief
+    follows its one pair in `state.buttons` (T1220); with no pair it never turns on, and rule 3 asks
+    about no device for it. Rule 6 reads a release from the device's ordered changes where the rig
+    hands them on (T730), so a release and a new press inside one read after a hold count in their
+    order; else from the newest mask (where that one case reads as the press alone, 13.10.5). While not
     `live` the beliefs are kept as they are (rules 1 to 3 still end them), and a running hold and a
     running speed spell are forgotten. Rule 1 also ends a belief, why `mode`, on a press in this
     read of another mode's knob detent (13.19.11 V1: a round trip of the knob inside one read leaves
@@ -1119,13 +1198,14 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
     seat = state.tool_settle != state.settle_count
     state.tool_settle = state.settle_count
     detents = _detent_presses(rig)
-    for name, (device, _button) in BELIEF_BUTTONS.items():
+    own = {name: _one(state, name) for name in BELIEFS}    # each belief's (device, button), or None
+    for name, pair in own.items():
         if inputs is None or mode != _belief_mode(name) \
                 or _other_detent(name, detents, source):                       # rule 1
             _set(state, name, False, "mode")
         elif seat:                                                             # rule 2
             _set(state, name, False, "seat")
-        elif _device(rig, device, "held") is None:                             # rule 3
+        elif pair is not None and _device(rig, pair[0], "held") is None:       # rule 3
             _set(state, name, False, "lost")
     if inputs is None or not live:                                             # rule 4
         state.tool_hold.clear()
@@ -1134,9 +1214,9 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
     # The rig's changes in order (presses and releases, T730's `<device>_changes`) where the device
     # hands them on, else its presses alone; the AB6's first, then the MTQ's.
     events = []
-    for device in ("ab6", "mtq"):
-        changes = None if rig is None else getattr(rig, device + "_changes", None)
-        ages = None if rig is None or now is None else getattr(rig, device + "_ages", None)
+    for device in DEVICES:
+        changes = _device(rig, device, "changes")
+        ages = None if now is None else _device(rig, device, "ages")
         if changes is not None:
             ages = ages if ages is not None and len(ages) == len(changes) else (None,) * len(changes)
             events += [(device, b, bool(down), age) for (b, down), age in zip(changes, ages)]
@@ -1147,22 +1227,20 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
     for device, button, down, age in events:
         at = now if age is None else now - age
         if not down:                                       # rule 6, at the release in its order
-            for name, own in BELIEF_BUTTONS.items():
-                if own == (device, button) and name in state.tool_hold:
+            for name, pair in own.items():
+                if pair == (device, button) and name in state.tool_hold:
                     _release(state, name, at, age is not None)
             continue
-        if (device, button) == ("ab6", LASER_TYPE) and mode == TOOL_KNOB["mining"]:  # rule 5
+        if (device, button) in state.buttons["laser_type"] and mode == TOOL_KNOB["mining"]:  # rule 5
             _set(state, "laser", False, "type")
-        for name, own in BELIEF_BUTTONS.items():
-            if own != (device, button) or mode != _belief_mode(name):
+        for name, pair in own.items():
+            if pair != (device, button) or mode != _belief_mode(name):
                 continue
             _set(state, name, not on[name], "press")
             if on[name] and now is not None:
                 state.tool_hold[name] = (at, age is not None)
     for name in list(state.tool_hold):                     # rule 6, by the newest mask
-        device, button = BELIEF_BUTTONS[name]
-        held = _device(rig, device, "held")
-        if held is None or button not in held:
+        if not _held(rig, own[name]):
             _release(state, name, now)
     clock = now if now is not None else inputs.t
     speed = inputs.speed_mps
@@ -1179,28 +1257,30 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
 
 
 def _ping(rig, state, presses):
-    """True on the tick js1 20's release is seen after a press counted while live: held before and
-    not now, or pressed again (a release between), or a press and its release inside one read."""
-    held = _device(rig, "ab6", "held")
-    if held is None:
+    """True on the tick the release of the ping's button (the user's js1 20) is seen after a press
+    counted while live: held before and not now, or pressed again (a release between), or a press
+    and its release inside one read. Never with no button for it."""
+    pair = _one(state, "ping")
+    if pair is None or _device(rig, pair[0], "held") is None:
         state.ping_armed = False
         return False
-    count = presses.count(("ab6", PING))
-    fired = state.ping_armed and (count > 0 or PING not in held)
-    if count and PING not in held:
+    count, held = presses.count(pair), _held(rig, pair)
+    fired = state.ping_armed and (count > 0 or not held)
+    if count and not held:
         fired = True
-    state.ping_armed = PING in held and (count > 0 or state.ping_armed)
+    state.ping_armed = held and (count > 0 or state.ping_armed)
     return fired
 
 
 def _jettison(rig, mode, state, presses, now):
-    """True once per hold of the MTQ's button 1 in Mining (the seat's `mode`), on the tick the hold,
-    counted from its press, reaches JETTISON_HOLD_S. Needs `now`."""
-    held = _device(rig, "mtq", "held")
-    if now is None or mode != TOOL_KNOB["mining"] or held is None or JETTISON not in held:
+    """True once per hold of the jettison's button (the user's MTQ 1) in Mining (the seat's `mode`), on
+    the tick the hold, counted from its press, reaches JETTISON_HOLD_S. Needs `now`. Never with no
+    button for it."""
+    pair = _one(state, "jettison")
+    if now is None or mode != TOOL_KNOB["mining"] or not _held(rig, pair):
         state.jettison_since, state.jettison_done = None, False
         return False
-    if ("mtq", JETTISON) in presses:
+    if pair in presses:
         state.jettison_since, state.jettison_done = now, False
     if state.jettison_since is None or state.jettison_done \
             or now - state.jettison_since < JETTISON_HOLD_S - HOLD_EPS_S:
@@ -1223,29 +1303,32 @@ def tools_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
     if state.settle_until is not None and inputs.t < state.settle_until:
         return []
     mining, salvage = mode == TOOL_KNOB["mining"], mode == TOOL_KNOB["salvage"]
-    ab6 = {b for d, b in presses if d == "ab6"}
     on = state.tools["beliefs"]
     out = []
 
     def add(cmd):
         if _on(settings, cmd.effect):
             out.append(cmd)
+
+    def pressed(*roles):
+        return any(pair in presses for role in roles for pair in state.buttons[role])
+
     if mining and on["laser"]:
         add(_bed("laser", "sine", "x", LASER_PCT, laser_period_ms(state.tools["power"]), "laser"))
     if salvage and any(on[n] for n in SALVAGE_TOGGLES):
         field = any(on[n] for n in FIELD_BELIEFS)
         add(_bed("beam", "sine", "x", BEAM_PCT, BEAM_PERIOD_MS["field" if field else "scrape"],
                  "beam field" if field else "beam scrape"))
-    if mining and ab6 & set(MODULES):
+    if mining and pressed("module"):
         add(_event("module", "square", "x", MODULE_PCT, MODULE_PERIOD_MS, MODULE_MS, MODULE_GAP_MS,
                    "module"))
-    if (mining and LASER_TYPE in ab6) or (salvage and ab6 & {LASER_TYPE, SALVAGE_MODIFIER}):
+    if (mining and pressed("laser_type")) or (salvage and pressed("structural", "salvage_modifier")):
         add(_event("tool_mode", "square", "y", TOOL_MODE_PCT, TOOL_MODE_PERIOD_MS, TOOL_MODE_MS,
                    TOOL_MODE_GAP_MS, "tool mode"))
     if jettison:
         add(_event("jettison", "square", "y", JETTISON_PCT, JETTISON_PERIOD_MS, JETTISON_MS,
                    JETTISON_GAP_MS, "jettison"))
-    if salvage and TRACTOR_THROW in ab6:
+    if salvage and pressed("tractor"):
         add(_event("tractor", "square", "x", TRACTOR_PCT, TRACTOR_PERIOD_MS, TRACTOR_MS,
                    TRACTOR_GAP_MS, "tractor throw"))
     # The ping (13.16.4 #31): a cue, with the power plant and the sensors powered and its own gap,
@@ -1265,12 +1348,15 @@ def rig_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
     knob (1 to 5 or None), and from the governor its tick clock `now` and `live` (false when the
     gate is closed or the service is not `active`, section 13.10.6). Keeps the seat's mode
     (`state.mode`, `state.mode_from`: the ship's word, else the knob, T1082) and the fire mode; returns
-    the gunfire cadence while its five conditions hold (button 1 held, fire mode guns, `master` SCM,
-    `power_weapons` true, `weapons_ready` true) and a missile_launch event on a tick whose presses
-    hold button 2 while the fire mode is missiles, `master` SCM and `power_weapons` true (not in the
-    settle window). Off in settings, it still tracks the fire mode. Then keeps the six beliefs and
-    adds what `tools_wanted` returns (section 13.10). Gunfire is not wanted while the ground-rush
-    alarm has its slot (13.16.4 #23, with `ground_rush` on in settings).
+    the gunfire cadence while its five conditions hold (a button of `guns1` or `guns2` held, fire
+    mode guns, `master` SCM, `power_weapons` true, `weapons_ready` true), the faster one while one of
+    `guns2` is, and a missile_launch event on a tick whose presses hold a button of `missile` while
+    the fire mode is missiles, `master` SCM and `power_weapons` true (not in the settle window).
+    Group 2 alone plays since T1220, for a stick that has it on a button of its own; on the user's
+    grip it is the trigger's second stage, never held without the first (seen: 0 of 384,347 trace
+    lines of Dec 27 and 28, 2026). Off in settings, it still tracks the fire mode. Then keeps the six
+    beliefs and adds what `tools_wanted` returns (section 13.10). Gunfire is not wanted while the
+    ground-rush alarm has its slot (13.16.4 #23, with `ground_rush` on in settings).
 
     A cue `wanted` chose at this tick's snapshot has its `cue_busy` moved onto this tick's clock
     (`now` + its length + CUE_MARGIN_S, when later): the governor plays it now, and a snapshot is
@@ -1284,18 +1370,20 @@ def rig_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
     tools = tools_wanted(rig, knob, inputs, state, settings, now, live)
     if inputs is None or rig is None:
         return tools
-    held, pressed = rig.ab6_held, rig.ab6_pressed
+    first = any(_held(rig, pair) for pair in state.buttons["guns1"])
+    second = any(_held(rig, pair) for pair in state.buttons["guns2"])
+    launched = any(button in (_device(rig, device, "pressed") or ())
+                   for device, button in state.buttons["missile"])
     armed = inputs.master == "SCM" and inputs.power_weapons is True
     out = []
     alarm = state.rush_on and _on(settings, "ground_rush")
-    if held is not None and TRIGGER in held and mode == "guns" and armed and not alarm \
+    if (first or second) and mode == "guns" and armed and not alarm \
             and inputs.weapons_ready is True and _on(settings, "gunfire"):
-        second = TRIGGER_2 in held
         out.append(_periodic("gunfire", "square", "y", GUN_PCT,
                              GUN_2_PERIOD_MS if second else GUN_PERIOD_MS, limits.MAX_LIFE_MS,
                              True, None, "gunfire 2" if second else "gunfire", CADENCE))
     settling = state.settle_until is not None and inputs.t < state.settle_until
-    if pressed and MISSILE_BUTTON in pressed and mode == "missiles" and armed and not settling \
+    if launched and mode == "missiles" and armed and not settling \
             and _on(settings, "missile_launch"):
         out.append(_event("missile_launch", "square", "x", LAUNCH_PCT, LAUNCH_PERIOD_MS,
                           LAUNCH_MS, LAUNCH_GAP_MS, "missile launch"))
