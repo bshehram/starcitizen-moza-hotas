@@ -152,6 +152,11 @@
   }
 
   /* The frame's own bands, recomputed at every update. */
+  /* How the tables are read again: Setup for whoever installed with it, the command in a Git clone. */
+  function readAgain() {
+    return ["close the game and run Setup, Repair (Start menu, SC MOZA; in a Git clone ", cmd("python tools/guide.py patch"), ")"];
+  }
+
   function frameBands() {
     var el = D.el, m = SCG.manifest, out = {};
     var ff = Object.keys(SCG.faults);
@@ -185,7 +190,7 @@
         cmpVersion(st.build.version, m.build.version) > 0) {
       out.newer = {grade: GRADES.newer, kind: "warn", key: "Game is newer",
                    nodes: ["The game is at " + st.build.version + " and the knowledge base is from " + m.build.version +
-                           ": run ", cmd("python tools/guide.py patch"), " with the game closed. The Guide still works."]};
+                           ": "].concat(readAgain(), ". The Guide still works.")};
     }
     if (m && m.tables) {
       var miss = [], old = [];
@@ -197,12 +202,12 @@
       if (miss.length) {
         out.missing = {grade: GRADES.missing, kind: "warn", key: miss.length === 1 ? miss[0] + " missing" : "Tables missing",
                        nodes: [(miss.length === 1 ? "The " + miss[0] + " table was" : "The tables " + miss.join(", ") + " were") +
-                               " not built: run ", cmd("python tools/guide.py patch"), ". Every other section works."]};
+                               " not built: "].concat(readAgain(), ". Every other section works.")};
       }
       if (old.length) {
         out.other = {grade: GRADES.other, kind: "warn", key: "Older table",
                      nodes: [old.map(function (o) { return o[0] + " is from game " + o[1]; }).join("; ") + "; the rest from " +
-                             m.build.version + ". Its figures may be out of date: run ", cmd("python tools/guide.py patch"), "."]};
+                             m.build.version + ". Its figures may be out of date: "].concat(readAgain(), ".")};
       }
     }
     return out;
@@ -300,6 +305,7 @@
     if (!mine.length || !mine.every(function (t) { return m.tables[t] && m.tables[t].missing; })) return false;
     stateBox("", info.label + " · table missing", "The " + info.label + " table was not built.", [
       D.el("p", null, "Every other section works. " + info.label + "'s records, and the links to them from other records, show as plain text until the table is there."),
+      D.el("p", null, "To build it, close the game and run Setup, Repair (Start menu, SC MOZA), or in a Git clone:"),
       D.el("div", "cmdline", "python tools/guide.py patch")]);
     D.attr(parts.state, "data-state", "missing");
     return true;

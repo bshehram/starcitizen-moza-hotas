@@ -9,7 +9,7 @@ changed and one command makes the video again.
 | 1. Setup | `setup/storyboard.toml` | From the ZIP to the dashboard on the screen, filmed on a clean Windows |
 | 2. SC Dashboard | `dashboard/storyboard.toml` | What the dashboard shows while you play, and what you can press |
 
-The finished videos are on YouTube, not in this repo: `out/` is left out of git.
+The finished videos go to YouTube (none is up yet), not into this repo: `out/` is left out of git.
 
 ## Make one
 
