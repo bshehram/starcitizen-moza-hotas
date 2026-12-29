@@ -6,7 +6,7 @@ Get it here: https://{page}#quick-start
 
 Force feedback for Star Citizen on a MOZA AB6: you feel your ship in your stick. This video shows what you feel in a short flight (gear, boost, hard turns, guns, hits, shields, a quantum jump, the mining laser, touchdown), how to switch it on, how to make it stronger or weaker, why it is safe, and what to check when you feel nothing.
 
-What you need: a MOZA AB6 base with MOZA Cockpit, Windows 11 and Star Citizen 5.0 or newer. Two players report it works on a MOZA AB9 too, with the strength turned down (this video was made before that and says other bases are not tested). Other MOZA bases are not tested, and other brands don't work with it.
+What you need: a MOZA AB6 base with MOZA Cockpit, Windows 11 and Star Citizen 5.0 or newer. A MOZA AB9 works too, two players report, and starts at half strength there. (This video was made before that: it says other bases are not tested, and that the button effects follow my own bindings. They follow yours now.) Other MOZA bases are not tested, and other brands don't work with it.
 
 PART OF A BIGGER PROJECT
 Force feedback is one of the four parts of my free Star Citizen project. All four are in the same ZIP, and its setup installs any of them. Take one, or take them all:

@@ -88,7 +88,7 @@ the stick pushing. The base's own spring and your MOZA Cockpit settings are neve
 **On an AB9:** two players on Reddit told me it works on theirs. The AB9 is the stronger base and both had to turn
 the strength down, so there it starts at half. [What to set, and what to expect](ffb/README.md#does-it-work-with-my-base).
 
-You don't need my throttle: without an MTQ only the few effects that follow its controls stay silent.
+You don't need my grip or my throttle: an effect that follows a button follows yours, on whatever stick you bound it to.
 Set-up, every effect, and what to do when you feel nothing: **[the force feedback guide](ffb/README.md)**.
 
 ## SC Dashboard
