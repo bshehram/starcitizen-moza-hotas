@@ -1,0 +1,41 @@
+TITLE
+{title}
+
+DESCRIPTION
+Get it here: https://{page}#quick-start
+
+SC Guide is the whole game in one searchable window: ships, guns, armor, blueprints, missions, ores and places. This video asks it one real question, "How do I get my own Karna rifle?", and follows the answer: what it takes to craft one, which jobs pay out the blueprint, and where the ores are. Then a quick look around, what to do after a game patch, and what it doesn't know.
+
+What you need: Windows 11 and Star Citizen. No stick, no account and no other website: it is built on your PC from the game you have installed.
+
+PART OF A BIGGER PROJECT
+SC Guide is one of the four parts of my free Star Citizen project. All four are in the same ZIP, and its setup installs any of them. Take one, or take them all:
+- SC Dashboard: a page beside your game that changes by itself as you travel, mine, fight or haul. Works with any stick, throttle or gamepad.
+- SC Guide: ships, weapons, armor, blueprints, missions and places in one searchable window, built on your PC from the game you have installed. Works with any gear.
+- Force feedback: 33 effects on a MOZA AB6 base, such as boost, guns, hits, touchdown, quantum jumps and mining.
+- The bindings: a complete profile for the MOZA MHG grip, AB6 base and MTQ throttle, with cards you can print.
+
+Don't want to install anything? Daylight, ores, blueprints and contracts are also web pages, for a PC or a phone: https://bshehram.github.io/starcitizen-moza-hotas/
+
+THE VIDEOS
+Each part gets a short video of its own on this channel:
+1. Setup
+2. SC Dashboard: what it shows you and how to use it (coming soon)
+3. SC Guide: finding things in it (this video)
+4. The bindings and the printable cards (coming soon)
+5. Force feedback on the MOZA AB6 (coming soon)
+
+CHAPTERS
+{chapters}
+
+GOOD TO KNOW
+- Everything you see in the guide is the game's own data, Alpha 5.0. The Start menu, Setup's window and the game behind the guide are drawings.
+- It has no shop prices and not what most jobs pay: those are not in the game's files. What it doesn't know, it says.
+- After a game patch: close the game, then Start menu, SC MOZA, Setup, and choose Repair. The page Changes then shows what the patch did.
+- It only reads the game's files and changes nothing in them.
+- The guide's own page: https://{page}/tree/main/guide
+- Stuck? Open an issue: https://{page}/issues
+
+The voice is a computer's (not me): Kokoro-82M by hexgrad (Apache License 2.0), https://huggingface.co/hexgrad/Kokoro-82M
+This is a free fan project, not affiliated with Cloud Imperium Games or MOZA.
+Star Citizen is a trademark of Cloud Imperium Rights LLC.

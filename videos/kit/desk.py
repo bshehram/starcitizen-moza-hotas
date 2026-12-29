@@ -14,8 +14,8 @@ CHANGES = 24                             # pictures from one place to the next
 
 
 class Desk:
-    def __init__(self, size, font, soft):
-        self.size, self.font, self.soft = size, font, soft
+    def __init__(self, size, font, soft, title="SC Dashboard"):
+        self.size, self.font, self.soft, self.title = size, font, soft, title
         chance = random.Random(4)
         self.stars = [[chance.uniform(-1, 1), chance.uniform(-1, 1), chance.random()] for _ in range(420)]
         self.speed, self.view, self.since = 0.2, None, CHANGES
@@ -74,7 +74,7 @@ class Desk:
     def window(self, picture, x, y, w, h):
         draw = ImageDraw.Draw(picture)
         draw.rectangle([x - 2, y - 36, x + w + 1, y + h + 1], fill=(43, 50, 60), outline=EDGE, width=2)
-        draw.text((x + 14, y - 17), "SC Dashboard", font=self.font(20, False), fill=(214, 224, 234), anchor="lm")
+        draw.text((x + 14, y - 17), self.title, font=self.font(20, False), fill=(214, 224, 234), anchor="lm")
         for n, mark in enumerate(("\u2013", "\u25a1", "\u00d7")):
             draw.text((x + w - 104 + n * 40, y - 18), mark, font=self.font(24, False), fill=(214, 224, 234), anchor="mm")
 

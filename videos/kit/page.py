@@ -260,7 +260,7 @@ class Film:
                         " const r = all.map((e) => e.getBoundingClientRect()); const x = Math.min(...r.map((b) => b.left)), y = Math.min(...r.map((b) => b.top));"
                         " return [x, y, Math.max(...r.map((b) => b.right)) - x, Math.max(...r.map((b) => b.bottom)) - y]; })()" % json.dumps(selector))
         if not found:
-            raise Wrong("Nothing on the page is %r. It shows: %s" % (selector, self.js("document.getElementById('view-host').className")))
+            raise Wrong("Nothing on the page is %r. It shows: %s" % (selector, self.js("(document.getElementById('view-host') || document.body).className")))
         return found
 
     def look(self, what=None):
@@ -367,7 +367,8 @@ def film(name, story, spoken):
 def taken(name, story, spoken):
     folder = OUT / name / "takes" / datetime.datetime.now().strftime("%m%d-%H%M%S") / "out"
     folder.mkdir(parents=True)
-    acts, machine, now = session(name), Film(folder), None
+    acts = session(name)
+    machine, now = getattr(acts, "Film", Film)(folder), None          # a video's session.py can bring a machine of its own
     try:
         for step in story["steps"]:
             if "do" not in step:
