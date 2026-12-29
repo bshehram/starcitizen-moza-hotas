@@ -7,13 +7,14 @@ changed and one command makes the video again.
 | Video | Storyboard | What it shows |
 | --- | --- | --- |
 | 1. Setup | `setup/storyboard.toml` | From the ZIP to the dashboard on the screen, filmed on a clean Windows |
+| 2. SC Dashboard | `dashboard/storyboard.toml` | What the dashboard shows while you play, and what you can press |
 
 The finished videos are on YouTube, not in this repo: `out/` is left out of git.
 
 ## Make one
 
 ```powershell
-python videos/make.py get-voice         # once: fetch the voice (about 1.5 GB, into videos/out/kokoro)
+python videos/make.py get-voice         # once: fetch the voice (about 1.5 GB, into %LOCALAPPDATA%\sc-howto-voice)
 python videos/make.py setup             # film it, then make the video
 python videos/make.py setup --again     # make it from the last take, after a change of words or captions
 python videos/make.py setup --check     # only read the storyboard, and say how long the words are
@@ -31,6 +32,10 @@ is sent anywhere. `voice = "Microsoft Zira"` in a storyboard takes one of Window
 Sandbox's window open and keep the mouse off it meanwhile. The game has to be closed: when it starts, the Sandbox closes.
 
 ## What is real in them
+
+- The dashboard's video is the dashboard itself, run on an invented session (`dashboard/session.py`): nobody's name, balance or
+  places. The flight is filmed at its own speed and shown six times faster; what the hand presses is shown as it was. The screen with the stars
+  is a drawing. It needs Microsoft Edge, which nobody sees, the game closed, and the game's folder in `SCDASH_LIVE` for the list of the game's actions.
 
 - The setup video is filmed in Windows Sandbox, a throwaway Windows with nothing of anybody's in it. The mouse and the
   keys are a script's; what they do, and what the setup answers, happens as it would for you. (There the window's title starts with *Administrator*; yours will not.)

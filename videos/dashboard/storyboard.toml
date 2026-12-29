@@ -1,0 +1,193 @@
+# Video 2: SC Dashboard. `python videos/make.py dashboard` makes the whole video again from this file and session.py.
+#
+# The keys are the ones of ../setup/storyboard.toml, with these of its own, because the film is the dashboard's page:
+#   film = "page"   the page itself, filmed by kit/page.py in a hidden browser, with the invented session of session.py
+#   note            (at the top) the small line under every caption that names no other
+#   set             the dashboard a scene is filmed on: a name in session.py's SETS. A scene without one goes on in the last.
+#   do              a function do_<name> of session.py, with `with` for it
+#   view            "window": what the step looks at (the function says it); "desk-tall", "desk-wide", "desk-window": the
+#                   page on a drawn desk, upright, lying flat, or as a window
+#   fast            true: filmed six times longer and shown six times faster
+
+title = "Star Citizen: What SC Dashboard shows you while you play (Part 2)"
+film = "page"
+note = "Example data"
+voice = "af_heart"
+rate = "-3%"
+page = "github.com/bshehram/starcitizen-moza-hotas"
+
+clip = [["hello.1", 4.5], ["travel.2", 3], ["mining.2", 3.5, "start"], ["job.1", 3], ["fight.1", 4], ["cargo.2", 3.5], ["pick.1", 3.5]]
+
+[sounds]
+MOZA = "Mohza"
+SC = "S.C."
+
+[[scene]]
+id = "hello"
+chapter = "What it is"
+caption = "SC Dashboard: it follows what you do"
+set = "cruise"
+[[scene.step]]
+do = "jump-away"
+view = "desk-tall"
+say = "This is SC Dashboard. It sits next to your game, on a second screen. And look: you jump, and it changes by itself."
+[[scene.step]]
+do = "fly-on"
+view = "desk-wide"
+say = "Your second screen can stand upright, or lie flat."
+[[scene.step]]
+do = "fly-on"
+view = "desk-window"
+say = "Only one screen? Then it's a window, and you put it where you like."
+
+[[scene]]
+id = "start"
+chapter = "You start the game"
+caption = "You start the game, and it wakes up"
+set = "nothing"
+[[scene.step]]
+do = "look"
+with = "#view-host"
+say = "Before you play, it rests, and tells you how your last session went."
+[[scene.step]]
+do = "start-the-game"
+fast = true
+say = "Start the game, and it wakes up. You don't press anything."
+
+[[scene]]
+id = "travel"
+chapter = "You travel"
+caption = "You jump: where to, and what waits there"
+set = "travel"
+[[scene.step]]
+do = "jump"
+fast = true
+with = "#view-host"
+say = "Now let's play, six times faster. You pick a place and jump. It shows where you're going, and how long you've been on the way."
+[[scene.step]]
+do = "in-the-jump"
+fast = true
+with = "#view-host"
+say = "And it tells you what waits there, like the ores I picked. So you know what to do before you arrive."
+
+[[scene]]
+id = "mining"
+chapter = "You mine"
+caption = "You mine: is this rock worth it?"
+[[scene.step]]
+do = "arrive-to-mine"
+fast = true
+say = "You arrive in a mining ship, so it turns to mining."
+[[scene.step]]
+do = "scan"
+fast = true
+with = "#view-host"
+say = "Your ship's scanner gives every rock a number. Find that number here, and you know what's in it, before you fire the laser."
+[[scene.step]]
+do = "scan"
+fast = true
+with = "#view-host"
+say = "You choose the ores you want, and how good they have to be. Then it's simple: take it, or skip it."
+
+[[scene]]
+id = "job"
+chapter = "A job and a fight"
+caption = "You take a job: what to do, and who is waiting"
+set = "fight"
+[[scene.step]]
+do = "take-the-job"
+fast = true
+with = "#view-host"
+say = "Take a job, and it shows what to do next, who is waiting for you, and how many."
+
+[[scene]]
+id = "fight"
+caption = "You fight: it counts, and it warns you"
+[[scene.step]]
+do = "fight"
+fast = true
+with = "#view-host"
+say = "In the fight, it counts the ships you destroy, and shows your shields and your decoys."
+[[scene.step]]
+do = "missile"
+fast = true
+with = "#view-host"
+say = "And when something can't wait, it comes on top, in red. Like this missile."
+
+[[scene]]
+id = "cargo"
+chapter = "You haul"
+caption = "You haul: every stop in one list"
+set = "haul"
+[[scene.step]]
+do = "hauling"
+fast = true
+with = "#view-host"
+say = "Hauling? Every stop is in one list: what goes where, and how much is still on board."
+[[scene.step]]
+do = "deliver"
+fast = true
+say = "Drop something off, and it ticks it off, and shows you the next stop."
+
+[[scene]]
+id = "pick"
+chapter = "What you can press"
+caption = "The little arrow: pick a page yourself"
+set = "hands"
+[[scene.step]]
+do = "choose"
+with = "daylight"
+say = "You never have to press anything. But you can. This little arrow lets you pick a page yourself, like Daylight: where on a planet the sun is up right now."
+[[scene.step]]
+do = "live"
+say = "It stays, until something new happens in your game. Or you press Live, and it follows you again."
+
+[[scene]]
+id = "note"
+caption = "The small x: you have read it"
+[[scene.step]]
+do = "dismiss"
+with = "#alerts"
+say = "Have you read a message? Press the small X, and it's gone. New ones still come."
+
+[[scene]]
+id = "find"
+chapter = "Find a key"
+caption = "Which key was it? Rig reference, Find, Actions"
+[[scene.step]]
+do = "find"
+with = "landing"
+say = "Forgot a key? Open Rig reference, then Find, then Actions, and type a word. You see the game's own actions, with the keys they have from the start."
+
+[[scene]]
+id = "gear"
+chapter = "Settings"
+caption = "The gear: colors, layout, and what shows"
+[[scene.step]]
+do = "settings"
+say = "And the gear has the settings: your own color, dark or light, upright or wide, and the extras you want to see."
+
+[[scene]]
+id = "needs"
+chapter = "What it needs"
+caption = "It only reads. It never touches your game"
+[[scene.step]]
+do = "quiet"
+say = "Most of this needs nothing but the game. It reads the log that the game writes anyway."
+[[scene.step]]
+do = "readings"
+with = ".app"
+note = "Options > Comms, FOIP, VR & Head Tracking > Game Telemetry: Yes"
+say = "Only this strip needs more: your ship's speed, fuel and shields. For that, turn on Game Telemetry in the game, and say yes to the helper in the setup."
+[[scene.step]]
+do = "fly-on"
+view = "desk-tall"
+say = "It never presses a key for you, and it changes nothing in your game. It only reads."
+
+[[scene]]
+id = "end"
+caption = "That's it. See you out there!"
+[[scene.step]]
+card = "end"
+note = ""
+say = "That's SC Dashboard. The link is below, and so is the video about the setup. Fly safe!"

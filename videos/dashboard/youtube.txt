@@ -1,0 +1,40 @@
+TITLE
+{title}
+
+DESCRIPTION
+Get it here: https://{page}#quick-start
+
+SC Dashboard is a second-screen page that follows what you do in Star Citizen. This video shows what you see on it while you travel, mine, fight and haul, and the few things you can press: pick a page yourself, clear a message, find a key, and change the settings.
+
+What you need: Windows 11 and Star Citizen. Any stick, throttle or gamepad will do.
+
+PART OF A BIGGER PROJECT
+SC Dashboard is one of the four parts of my free Star Citizen project. All four are in the same ZIP, and its setup installs any of them. Take one, or take them all:
+- SC Dashboard: a page beside your game that changes by itself as you travel, mine, fight or haul. Works with any stick, throttle or gamepad.
+- SC Guide: ships, weapons, armor, blueprints, missions and places in one searchable window, built on your PC from the game you have installed. Works with any gear.
+- Force feedback: 33 effects on a MOZA AB6 base, such as boost, guns, hits, touchdown, quantum jumps and mining.
+- The bindings: a complete profile for the MOZA MHG grip, AB6 base and MTQ throttle, with cards you can print.
+
+Don't want to install anything? Daylight, ores, blueprints and contracts are also web pages, for a PC or a phone: https://bshehram.github.io/starcitizen-moza-hotas/
+
+THE VIDEOS
+Each part gets a short video of its own on this channel:
+1. Setup
+2. SC Dashboard: what it shows you and how to use it (this video)
+3. SC Guide: finding things in it (coming soon)
+4. The bindings and the printable cards (coming soon)
+5. Force feedback on the MOZA AB6 (coming soon)
+
+CHAPTERS
+{chapters}
+
+GOOD TO KNOW
+- Everything you see is example data, and the flight is shown six times faster. The other screen is a drawing, not the game.
+- The ship's readings (speed, fuel, shields) need Game Telemetry switched on in the game's options, and a small helper the setup builds on your PC. Without them the rest still works.
+- It only reads: it presses nothing in the game and changes none of the game's files.
+- The dashboard's guide: https://{page}/tree/main/dashboard
+- Stuck? Open an issue: https://{page}/issues
+
+The voice is a computer's (not me): Kokoro-82M by hexgrad (Apache License 2.0), https://huggingface.co/hexgrad/Kokoro-82M
+This is a free fan project, not affiliated with Cloud Imperium Games or MOZA.
+Star Citizen is a trademark of Cloud Imperium Rights LLC.

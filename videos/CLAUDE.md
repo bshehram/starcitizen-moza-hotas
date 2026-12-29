@@ -10,10 +10,13 @@ and at the top of `make.py`.
 | `make.py` | The one command. Order: words, take, words again (now `{minutes}` is known), cut, clip, YouTube's text. |
 | `kit/story.py` | Reads and checks a storyboard. Its keys are explained at the top of `setup/storyboard.toml`. |
 | `kit/voice.py` | The words. A line is made once and kept in `out/voice/` under a hash of its words. |
-| `kit/kokoro_say.py`, `kokoro.txt` | Kokoro's voice `af_heart` (the user's pick, 2026-12-28, over Windows' three), in a Python of its own under `out/kokoro/`: every package pinned, the model by revision, offline after `get-voice`. |
+| `kit/kokoro_say.py`, `kokoro.txt` | Kokoro's voice `af_heart` (the user's pick, 2026-12-28, over Windows' three), in a Python of its own in `%LOCALAPPDATA%/sc-howto-voice` (it holds `.xml` files, and the game lists every `.xml` under the mappings folder as a control profile): every package pinned, the model by revision, offline after `get-voice`. |
 | `kit/voice.ps1` | Windows' own OneCore voices, for a storyboard whose voice starts with "Microsoft". |
 | `kit/film.py` | Makes the take's folder and runs the Sandbox, with the code of [`../tools/install_fixture/sandbox/start.py`](../tools/install_fixture/sandbox/start.py): one at a time, never while the game runs, closed when the game starts. |
 | `kit/film.ps1` | Runs inside the Sandbox: mouse, clicks, keys, the recording, and `marks.jsonl`. |
+| `kit/page.py` | Films the dashboard's page (`film = "page"`): a set is `capture.py`'s scene (a service of its own, a stand-in game and telemetry), the browser starts through `tools/headless.py`, and the camera keeps each picture that differs. |
+| `kit/desk.py` | The drawn desk: a screen with stars for the game, and the filmed page upright, flat or as a window. |
+| `dashboard/session.py` | Video 2's invented session: the log's lines, the sets, and a `do_` function for each thing a step does. |
 | `kit/cut.py` | Take and words into the video, picture by picture with Pillow. |
 | `<video>/storyboard.toml`, `youtube.txt` | The video itself: change these first. |
 
@@ -32,7 +35,10 @@ and at the top of `make.py`.
 - **A word the voice gets wrong:** `out/voice/sounds.txt` has the sounds of the lines made last. Respell it under `[sounds]` in the
   storyboard, as it sounds or as `[word](/sounds/)`; the caption and the subtitles keep the right spelling.
 - **The installer's window** is shown as wide as it is, down to the line it writes in (`view = "console"`), or from its top.
-- **winget** comes as packages: `drive.ps1`'s way asks GitHub's API, which refused after about ten takes in an hour.
+- **winget** comes as packages, by `drive.ps1`'s `Add-Winget`: GitHub's API refused after about ten takes in an hour.
+- **A page's film** draws about once a second, so a flight is filmed six times longer and shown six times faster (`fast = true`, `page.FASTER`).
+  `--only travel,mining` films and cuts those scenes alone. A set takes under a minute to open. `film.look()` says what fills the picture.
+- **The page's words are checked** at the end of each step against the names and ids of this PC's own game logs (`capture.Privacy`): one hit stops the take.
 - **The Start menu's All** is set to its List view before the film starts: a script's mouse could not switch it.
 - **A step's length** is its words or its action, whichever is longer. Waits without any movement are cut to 1.2 seconds;
   `fast = true` runs the whole step at the speed that fits the words, with a clock of the real time.

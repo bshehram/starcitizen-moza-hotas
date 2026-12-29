@@ -487,29 +487,10 @@ function Do-OpenSetup {
 
 # --- The film --------------------------------------------------------------------------------------------------------
 
-# winget from its own release page, as packages. drive.ps1's way asks GitHub's API, which answers one address only so
-# often an hour: after ten takes in an hour it refused (Dec 28, 2026).
-function Add-WingetPackage {
-    Invoke-Step 'winget, as packages' {
-        $from = 'https://github.com/microsoft/winget-cli/releases/latest/download'
-        $to = 'C:\winget'
-        [void][IO.Directory]::CreateDirectory($to)
-        foreach ($file in @('Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle', 'DesktopAppInstaller_Dependencies.zip')) {
-            $ran = Invoke-Quiet "$env:SystemRoot\System32\curl.exe" "-sSfL --retry 3 -o $to\$file $from/$file" 10
-            if ($ran.Code -ne 0) { throw "$file did not come: $($ran.Output)" }
-        }
-        Expand-Archive -LiteralPath "$to\DesktopAppInstaller_Dependencies.zip" -DestinationPath "$to\more"
-        Add-AppxPackage -Path "$to\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" -DependencyPath @(Get-ChildItem "$to\more\x64\*.*x" | ForEach-Object { $_.FullName })
-        $said = (Invoke-Quiet "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" '--version').Output.Trim()
-        if ($said -notmatch '^v\d') { throw "winget does not answer: $said" }
-        $said
-    } -Must
-}
-
 function Set-Stage {
     Install-Game @($Place.UsualGame, $Place.TypedGame)
     Set-QuickInstall
-    Add-WingetPackage
+    Add-Winget
     [Film]::PlainDesktop()
     Get-ChildItem "$env:USERPROFILE\Desktop", "$env:PUBLIC\Desktop" -Filter '*.lnk' -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue
     # The installer's window in large letters: every console window that opens from now on.

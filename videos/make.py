@@ -4,12 +4,14 @@
     python videos/make.py setup               film setup/storyboard.toml in Windows Sandbox, then make the video
     python videos/make.py setup --again       make the video from the newest take, without filming
     python videos/make.py setup --check       read the storyboard and say how long the words are; nothing is made
-    python videos/make.py get-voice           once: fetch the voice, about 1.5 GB, into videos/out/kokoro
+    python videos/make.py dashboard           the same for dashboard/storyboard.toml, whose film is a page in a hidden browser
+    python videos/make.py get-voice           once: fetch the voice, about 1.5 GB, into %LOCALAPPDATA%/sc-howto-voice
     python videos/make.py voices              two sentences in each English voice of this Windows
 
     --branch NAME   the branch whose page and ZIP are filmed (default: the storyboard's)
     --voice NAME    another voice than the storyboard's, such as "Microsoft Zira"
     --quick         a rougher picture, for a rehearsal
+    --only A,B      these scenes alone, for a rehearsal of a page's film: no clip, no text for YouTube
 
 Everything goes to videos/out/, which git ignores: the video, a moving picture for the front page (.gif), the subtitles
 (.srt), YouTube's title, description and chapters (youtube.txt), a picture of each step (frames/, sheet.jpg), the takes.
@@ -60,13 +62,20 @@ def make(name, args):
     story = load(name)
     if args.voice:
         story["voice"] = args.voice
+    if args.only:
+        only = args.only.split(",")
+        story["scene"] = [scene for scene in story["scene"] if scene["id"] in only]
+        story["steps"] = [step for step in story["steps"] if step["scene"] in only]
     said, files, lengths = spoken(story, "about 5 minutes")
     print("%s: %d steps, %d words, %d seconds of speech" % (name, len(said), sum(len(t.split()) for t in said.values()), sum(lengths.values())))
     if args.check:
         return
     import cut
     take = None
-    if story.get("film"):
+    if story.get("film") == "page":
+        import page
+        take = cut.PageTake(newest(name) if args.again else page.film(name, story, lengths))
+    elif story.get("film"):
         import film
         folder = newest(name) if args.again else film.film(name, story, lengths, args.branch or story["branch"])
         take = cut.Take(folder)
@@ -75,6 +84,8 @@ def make(name, args):
     video, times = cut.cut(story, take, files, lengths, out, args.quick)
     (out / (name + ".srt")).write_text(cut.subtitles(story, times, lengths, said), encoding="utf-8")
     cut.sheet(out / "frames", out / "sheet.jpg")
+    if args.only:
+        return
     if story.get("clip"):
         cut.clip(video, times, story["clip"], out / (name + ".gif"))
     (out / "youtube.txt").write_text(youtube(name, story, times), encoding="utf-8")
@@ -96,6 +107,7 @@ def main():
     p.add_argument("what")
     for flag in ("again", "check", "quick"):
         p.add_argument("--" + flag, action="store_true")
+    p.add_argument("--only")
     p.add_argument("--branch")
     p.add_argument("--voice")
     args = p.parse_args()

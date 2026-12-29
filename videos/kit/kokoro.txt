@@ -1,4 +1,4 @@
-# The voice's own Python packages, exactly these: python videos/make.py get-voice puts them under videos/out/kokoro.
+# The voice's own Python packages, exactly these: python videos/make.py get-voice puts them under %LOCALAPPDATA%/sc-howto-voice, outside the repo.
 --extra-index-url https://download.pytorch.org/whl/cpu
 addict==2.4.0
 annotated-doc==0.0.7

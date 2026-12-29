@@ -90,6 +90,61 @@ class Filming(unittest.TestCase):
             self.assertIn("film.ps1", (folder / "run.wsb").read_text(encoding="utf-8"))
 
 
+class PageFilms(unittest.TestCase):
+    """Video 2's kind: the dashboard's own page. No browser and no service starts here."""
+
+    def setUp(self):
+        self.folder = Path(self.enterContext(__import__("tempfile").TemporaryDirectory()))
+        self.enterContext(mock.patch.dict(sys.modules))
+
+    def take(self, *marks):
+        import json
+        from PIL import Image
+        for name, color in (("wide-1", "red"), ("tall-1", "blue")):
+            (self.folder / name).mkdir()
+            Image.new("RGB", (8, 4), color).save(self.folder / name / "1.jpg")
+        first = [{"kind": "screen", "t": 0, "w": 8, "h": 4}, {"kind": "shot", "t": 0.1, "eyes": "wide-1", "file": "wide-1/1.jpg"},
+                 {"kind": "shot", "t": 0.1, "eyes": "tall-1", "file": "tall-1/1.jpg"}]
+        (self.folder / "marks.jsonl").write_text("\n".join(json.dumps(m) for m in first + list(marks)), encoding="utf-8")
+        return cut.PageTake(self.folder)
+
+    def test_a_step_ends_where_its_work_did_not_where_the_next_begins(self):
+        take = self.take({"kind": "step", "t": 1, "id": "a.1"}, {"kind": "off", "t": 13}, {"kind": "step", "t": 60, "id": "b.1"}, {"kind": "off", "t": 64})
+        self.assertEqual({"a.1": (1, 13), "b.1": (60, 64)}, take.steps)
+        self.assertEqual([[1, 13, 6.0]], take.pieces({"id": "a.1", "fast": True}, 2))
+        self.assertEqual([[60, 64, 1.0]], take.pieces({"id": "b.1"}, 2))
+
+    def test_the_upright_desk_shows_the_upright_page(self):
+        take = self.take()
+        for view, red in (("desk-tall", False), ("desk-wide", True), ("window", True)):
+            take.watch({"view": view})
+            _, image = next(take.frames(0, 1, 1))
+            self.assertEqual(red, image.getpixel((1, 1))[0] > 128, view)
+
+    def test_a_hidden_pointer_is_not_drawn(self):
+        take = self.take({"kind": "mouse", "t": 1, "x": 5, "y": 5}, {"kind": "mouse", "t": 3, "x": -1000, "y": -1000})
+        self.assertEqual([(5, 5), None], [take.mouse(2), take.mouse(4)])
+
+    def test_every_set_and_every_line_of_the_session_is_nobodys(self):
+        import page
+        acts, told = page.session("dashboard"), story.load("dashboard")
+        self.assertEqual([], [s["id"] for s in told["steps"] if "do" in s and s["set"] not in acts.SETS])
+        text = page.Film.written(page.Film, acts.past(900, acts.OX, *acts.ago(90, *acts.job(*acts.HAUL)))).decode()
+        self.assertEqual({acts.ME}, set(re.findall(r"(?:Player ?\[|name |Handle\[)(\w+)", text)))
+        self.assertTrue(all(len(n) == 12 and n.startswith("9000000") for n in re.findall(r"(?<![-\w])\d{10,}\b", text)))
+
+    def test_every_picture_with_data_says_so(self):
+        told = story.load("dashboard")
+        bare = [s["id"] for s in told["steps"] if "do" in s and s["note"] != "Example data"]
+        self.assertEqual(["needs.2"], bare)                  # its small line is where the switch is; the scene has said it
+
+
+class Voices(unittest.TestCase):
+    def test_the_voices_python_is_outside_the_mappings_folder(self):
+        """It holds .xml files, and the game lists every .xml under that folder as a control profile."""
+        self.assertFalse(voice.KOKORO.resolve().is_relative_to(story.REPO.resolve()))
+
+
 class Cutting(unittest.TestCase):
     def test_a_wait_without_movement_is_cut_and_the_rest_is_kept(self):
         take = a_take({"a.1": (0, 30)}, mouse=[1, 2, 28])

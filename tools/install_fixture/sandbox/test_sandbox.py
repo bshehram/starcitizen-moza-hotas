@@ -83,6 +83,7 @@ SMARTSCREEN = {"title": "Windows protected your PC", "class": "Shell_Dialog", "p
                "words": ["Hyperlink: More info", "Button: Run anyway", "Button: Don't run"]}
 STRANGE = {"title": "Something else", "class": "#32770", "process": "explorer", "words": ["Text: Hello"]}
 UAC_ON = {"EnableLUA": 1, "ConsentPromptBehaviorAdmin": 5}
+WINGET = {"match": r"winget\.exe --version", "code": 0, "output": "v1.30"}
 
 
 @unittest.skipUnless(POWERSHELL.is_file(), "needs Windows PowerShell 5.1")
@@ -155,7 +156,7 @@ class DryRuns(unittest.TestCase):
         code, done, steps, calls = self.drive("b", [
             {"windows": [SMARTSCREEN, STRANGE], "chunks": first, "exit": 1, "home": "C:/home"},
             {"chunks": transcript("again-remove"), "exit": 0},
-            {"chunks": odd, "exit": 0, "home": "C:/odd"}], quiet=[{"match": "WinGet.Client", "code": 0, "output": "v1.30"}])
+            {"chunks": odd, "exit": 0, "home": "C:/odd"}], quiet=[WINGET])
         # The strange dialog stays: it is pictured, nothing in it is pressed, and the installer never opens.
         self.assertFalse(done["ok"])
         self.assertIn("b1 did not open", done["fault"])
@@ -167,7 +168,7 @@ class DryRuns(unittest.TestCase):
         code, done, steps, calls = self.drive("b", [
             {"windows": [SMARTSCREEN], "chunks": first, "exit": 1, "home": "C:/home"},
             {"chunks": transcript("again-remove"), "exit": 0},
-            {"chunks": odd, "exit": 0, "home": "C:/odd"}], quiet=[{"match": "WinGet.Client", "code": 0, "output": "v1.30"}])
+            {"chunks": odd, "exit": 0, "home": "C:/odd"}], quiet=[WINGET])
         self.held(done)
         typed = [c[5:] for c in calls if c.startswith("type ")]
         self.assertEqual(["y", "2 3", "y", "y", "y", "y", "r", "s", ""], typed[:9])
@@ -200,10 +201,23 @@ class DryRuns(unittest.TestCase):
         self.assertEqual(3, calls.count("explorer Setup.lnk"))
         self.assertTrue((self.out / "c4-listing.txt").is_file())
 
+    def test_winget_comes_as_packages_and_a_run_without_it_stops(self):
+        """GitHub's API refuses after about ten runs in an hour, so nothing here may ask it."""
+        first = [P1]
+        code, done, steps, calls = self.drive("b", [{"chunks": first, "exit": 0}], quiet=[
+            {"match": r"msixbundle https://github\.com/.*/latest/download/", "code": 22, "output": "404"}])
+        self.assertEqual((1, False), (code, done["ok"]))
+        self.assertIn("ended with 22: 404", done["fault"])
+        self.assertFalse([c for c in calls if "api.github.com" in c or "WinGet.Client" in c or c.startswith("explorer")])
+        code, done, steps, calls = self.drive("b", [{"chunks": first, "exit": 0}], quiet=[WINGET])
+        self.assertEqual("v1.30", self.one(steps, "winget, as packages")["note"])
+        self.assertEqual(["curl.exe", "curl.exe", "tar.exe", "powershell.exe", "winget.exe"],
+                         [c.split()[1] for c in calls if "winget" in c.lower() and c.startswith("run ")][1:6])          # the first one asks whether it is there
+
     def test_run_d(self):
         first = transcript("no-moza-gear")
         first[0] += "Microsoft's C++ build tools"
-        quiet = [{"match": "WinGet.Client", "code": 0, "output": "v1.30"}, {"match": "installationPath", "code": 0, "output": "C:\\BT\n"},
+        quiet = [WINGET, {"match": "installationPath", "code": 0, "output": "C:\\BT\n"},
                  {"match": "vswhere", "code": 0, "output": ""}]
         first[0], first[-2] = first[0].replace("Microsoft's C++ build tools", ""), "Microsoft's C++ build tools\n" + first[-2]
         code, done, steps, calls = self.drive("d", [{"chunks": first, "exit": 0, "home": "C:/home"}], quiet=quiet)

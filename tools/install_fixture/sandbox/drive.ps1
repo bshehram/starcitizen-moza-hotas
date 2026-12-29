@@ -737,14 +737,28 @@ function Test-Whole([string]$Folder) {
     return ((Get-FileCount $Folder) -eq $files)
 }
 
-# winget, the way Microsoft documents for the Sandbox:
-# learn.microsoft.com/windows/package-manager/winget, "Install WinGet on Windows Sandbox".
+# winget from its own release page, as packages: Windows Sandbox has none. The way Microsoft documents for the Sandbox
+# (learn.microsoft.com/windows/package-manager/winget, Repair-WinGetPackageManager) asks GitHub's API, which answers
+# one address only so many times an hour: it refused after about ten runs (Dec 28, 2026).
 function Add-Winget {
-    $words = '$ProgressPreference = ''SilentlyContinue''; Install-PackageProvider -Name NuGet -Force | Out-Null; ' +
-        'Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery | Out-Null; Repair-WinGetPackageManager -AllUsers; ' +
-        '& ([IO.Path]::Combine($env:LOCALAPPDATA, ''Microsoft\WindowsApps\winget.exe'')) --version'
-    $ran = Invoke-Line 'winget-added' "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -Command `"$words`"" 20
-    if ($ran.Output -notmatch 'v\d+\.\d+') { throw 'winget could not be added to the Sandbox' }
+    Invoke-Step 'winget, as packages' {
+        $from = 'https://github.com/microsoft/winget-cli/releases/latest/download'
+        $to = 'C:\winget-packages'
+        $bundle = 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
+        $needs = 'DesktopAppInstaller_Dependencies.zip'
+        $add = "Add-AppxPackage -Path $to\$bundle -DependencyPath (Get-ChildItem $to\x64\*.*x).FullName -ErrorAction Stop"
+        foreach ($one in @(
+            @('curl.exe', "-sSfL --retry 3 --create-dirs -o $to\$bundle $from/$bundle"),
+            @('curl.exe', "-sSfL --retry 3 --create-dirs -o $to\$needs $from/$needs"),
+            @('tar.exe', "-xf $to\$needs -C $to"),
+            @('WindowsPowerShell\v1.0\powershell.exe', "-NoProfile -ExecutionPolicy Bypass -Command `"$add`""))) {
+            $ran = Invoke-Quiet "$env:SystemRoot\System32\$($one[0])" $one[1] 10
+            if ($ran.Code -ne 0) { throw "$($one[0]) $($one[1]) ended with $($ran.Code): $($ran.Output)" }
+        }
+        $said = (Invoke-Quiet "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" '--version').Output.Trim()
+        if ($said -notmatch '^v\d') { throw "winget does not answer: $said" }
+        $said
+    } -Must
 }
 
 # Nobody can click a UAC question here, and its desktop cannot be pictured. So this throwaway Windows is told to say

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from desk import Desk
 from story import REPO, Wrong
 
 FPS = 30
@@ -53,6 +54,9 @@ class Take:
         self.white = [m["t"] for m in self.marks.get("front", []) if m["title"].startswith("127.0.0.1")]
         self.moves = sorted(m["t"] for m in marks if m["kind"] in ("mouse", "click", "key", "front"))
         self.when = {kind: [m["t"] for m in found] for kind, found in self.marks.items()}
+
+    def watch(self, step):
+        """Before a step's pictures are asked for."""
 
     def last(self, kind, t):
         n = bisect.bisect_right(self.when.get(kind, []), t) - 1
@@ -111,6 +115,42 @@ class Take:
                 yield a + n / FPS * speed, image
             run.stdout.close()
             run.kill()
+
+
+class PageTake(Take):
+    """The folder kit/page.py made: a picture of the page for each change, and marks.jsonl on one clock."""
+
+    def __init__(self, folder):
+        self.folder, self.eyes, self.kept = folder, "wide", (None, None)
+        marks = [json.loads(line) for line in (folder / "marks.jsonl").read_text(encoding="utf-8").splitlines()]
+        marks.sort(key=lambda m: m["t"])
+        self.marks = {}
+        for mark in marks:
+            self.marks.setdefault(mark["kind"] if mark["kind"] != "shot" else mark["eyes"].partition("-")[0], []).append(mark)
+        self.size = (self.marks["screen"][0]["w"], self.marks["screen"][0]["h"])
+        # A step ends where its own work did: between two of them a new set may have been opened.
+        self.steps = {a["id"]: (a["t"], b["t"]) for a, b in zip(self.marks.get("step", []), self.marks.get("off", []))}
+        self.moves, self.white = [], []
+        self.when = {kind: [m["t"] for m in found] for kind, found in self.marks.items()}
+
+    def watch(self, step):
+        self.eyes = "tall" if step.get("view") == "desk-tall" else "wide"
+
+    def mouse(self, t):
+        at = super().mouse(t)
+        return at if at and at[0] >= 0 else None
+
+    def pieces(self, step, room):
+        start, end = self.steps[step["id"]]
+        return [[start, end, max(1.0, (end - start) / room) if step.get("fast") else 1.0]]
+
+    def frames(self, a, b, speed):
+        for n in range(max(1, round((b - a) / speed * FPS))):
+            t = a + n / FPS * speed
+            shot = (self.last(self.eyes, t) or self.marks[self.eyes][0])["file"]
+            if self.kept[0] != shot:
+                self.kept = (shot, Image.open(self.folder / shot).convert("RGB"))
+            yield t, self.kept[1]
 
 
 # --- What part of the screen is shown -----------------------------------------------------------------------------
@@ -259,6 +299,7 @@ class Painter:
         self.story, self.take, self.pipe = story, take, pipe
         self.eye, self.bars, self.last, self.kept = Eye(), {}, None, (None, None)
         self.fade, self.old, self.count = 0, None, 0
+        self.desk = Desk((WIDE, PICTURE), font, SOFT)
 
     def keys_at(self, t):
         keys = []
@@ -276,6 +317,8 @@ class Painter:
         return self.bars[want]
 
     def filmed(self, step, t, image, jump):
+        if str(step.get("view")).startswith("desk"):
+            return self.desk.draw(step["view"], image, self.take.last("warp", t)["v"])
         box = tuple(self.eye.look(view_box(self.take, step, t), jump))
         if self.kept[0] != (id(image), box):
             x, y, w, h = box
@@ -318,7 +361,7 @@ def cut(story, take, files, lengths, out, quick=False):
     encode = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (WIDE, HIGH), "-r", str(FPS), "-i", "-",
               "-c:v", "libx264", "-preset", "veryfast" if quick else "slow", "-crf", "18", "-pix_fmt", "yuv420p",
               "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-vf", "scale=out_color_matrix=bt709:out_range=tv", str(silent)]
-    times, before = {}, ""
+    times, before, on_desk = {}, "", False
     with subprocess.Popen(encode, stdin=subprocess.PIPE) as run:
         painter = Painter(story, take, run.stdin)
         for step in story["steps"]:
@@ -330,9 +373,13 @@ def cut(story, take, files, lengths, out, quick=False):
             if kind == "do":
                 shown, jump = None, change
                 start = take.steps[step["id"]][0]
+                take.watch(step)
+                change = change or str(step.get("view")).startswith("desk") != on_desk
+                jump = change
+                on_desk = str(step.get("view")).startswith("desk")
                 for a, b, speed in take.pieces(step, room):
                     for t, image in take.frames(a, b, speed):
-                        clock = "%d:%02d" % divmod(int(t - start), 60) if step.get("fast") else ""
+                        clock = "%d:%02d" % divmod(int(t - start), 60) if step.get("fast") and story["film"] == "sandbox" else ""
                         shown = (t, image, clock)
                         painter.put(painter.filmed(step, t, image, jump), painter.bar_for(step, t, clock), change)
                         change = jump = False

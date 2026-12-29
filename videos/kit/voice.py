@@ -27,7 +27,8 @@ def ssml(text, rate, sounds):
             "<prosody rate='%s'>%s</prosody></speak>" % (rate, text))
 
 
-KOKORO = OUT / "kokoro"
+# Outside the repo: it holds .xml files, and the game lists every .xml under the mappings folder as a control profile.
+KOKORO = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share") / "sc-howto-voice"
 PYTHON = KOKORO / "venv" / "Scripts" / "python.exe"
 
 
