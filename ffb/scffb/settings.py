@@ -186,11 +186,13 @@ def names_master(obj):
 
 
 def start_base(held, last_held, ab9_seen):
-    """The base whose start counts, a key of BASE_START or another model word, or None: the one held, else
-    the one last held in this run (a reader that loses a base for a moment must not double its strength),
-    else an AB9 when Windows has ever listed one (`ab9_seen`): the SDK plays on a base our reader never
-    opened."""
-    return held or last_held or ("AB9" if ab9_seen else None)
+    """The base whose start counts, a key of BASE_START or another model word, or None. An AB9 wherever one
+    can be the base the SDK plays on: held, last held in this run, or ever listed by Windows (`ab9_seen`),
+    beside an AB6 too, because our reader may refuse it, lose it, or call the AB6 the base while the SDK
+    opened the AB9 (T1236). Else the one held, else the one last held."""
+    if ab9_seen or "AB9" in (held, last_held):
+        return "AB9"
+    return held or last_held
 
 
 def in_force(settings, named, base):

@@ -295,7 +295,7 @@ class Printed(Case):
         real, hid = sources.Bindings, More({"ab9": 0})
         with mock.patch.object(sources, "Bindings", lambda: real(self.path, tl.Clock(0.0))), \
                 mock.patch.object(sources, "default_backend", return_value=hid) as made, mock.patch("builtins.print"):
-            self.assertEqual(service.cmd_buttons(SimpleNamespace()), 0)
+            self.assertEqual(service.cmd_buttons(SimpleNamespace(data=self.tmp)), 0)
         made.assert_called_once_with((2, 3), {"x1": (STICK, (1, 2)), "x2": (THROTTLE, (14, 40, 41))})
         self.assertEqual(hid.closed, 1)
 

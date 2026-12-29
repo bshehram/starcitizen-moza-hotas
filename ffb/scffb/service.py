@@ -77,7 +77,7 @@ number or path (R-S3); the log gets one line a change. Two of the `notes` are ab
 under a number the device does not have). The `buttons` command prints the same for a person, with ids
 and numbers, by its own read of the devices and the file: it loads no SDK, sends nothing, and runs beside
 the service.
-Up to two other joysticks of the player's bindings are read too (stage S2; `sources.Bindings.more`), on any
+Up to two other joysticks of the player's bindings are read too (stage S2; `sources.Bindings.extra_ids`), on any
 base whose map comes from the bindings. `_rig_plan` is the one place that says what the rig is made with:
 the buttons bound on an AB9, and those joysticks with theirs. When the plan is another than the rig's, the
 rig is closed as above, at most once in RETRY_S, since where the map comes from can turn as a base comes
@@ -85,9 +85,18 @@ and goes. While a base is held, a role that the bindings follow is silent when n
 (`unread`): `device not read` when a button of it is on a joystick that is not held, else `no such button`.
 The user's own profile names no other joystick, so his rig is made and read as before.
 
+**A button the player names** (stage S5; `settings.buttons`, `set buttons.<role> ...`) goes over whichever map
+`button_map` picked (`with_own`): that role gets exactly the buttons its value comes to, and every other role
+keeps its own. `base` is the slot of the base, whatever is held, `mtq` the MTQ, `js<K>` what the saved
+bindings say joystick K is (`sources.Bindings.slot_of`); a button on a joystick that comes to nothing is
+dropped. `rig_plan` counts them: a button named on an AB9, and another joystick of the map in force, whatever
+map that is. Such a role leaves what the bindings said of it: it is followed, with `unread` as for any role, or
+silent as `off by your setting` (given `none`, which no note is about) or `setting not followed` (nothing left
+of what was named). The mode of a press stays the action's.
+
 **The master nobody set** (T1220 stage S3, Dec 29, 2026): while the settings name none, the master in force is
-the base's own start, 50 on an AB9 and 100 on any other (`settings.in_force`), for the base held, else the one
-last held in this run, else an AB9 that Windows has ever listed (`settings.start_base`, `sources.usb_seen`).
+the base's own start, 50 on an AB9 and 100 on any other (`settings.in_force`), and an AB9 counts
+when it is held, was last held in this run, or was ever listed by Windows, beside an AB6 too (`settings.start_base`, `sources.usb_seen`).
 `Service.settings` and status.json's `master` are always the ones in force. Nothing is written for it, and
 `set` of another key keeps a master that is not named (`null` in the file).
 
@@ -196,6 +205,8 @@ NO_MTQ = "no mtq"
 NO_BINDINGS, SILENT_BUTTONS = "no bindings", "silent buttons"      # T1220, the held base's buttons
 # Why a role the bindings follow is silent all the same (T1220, stage S2), beside bindings.OUTCOMES.
 NOT_READ, NO_BUTTON = "device not read", "no such button"
+# Why a role the player's settings name is silent (stage S5), and the source `buttons` prints for such a role.
+OFF_BY_SETTING, SETTING_LOST, YOUR_SETTING = "off by your setting", "setting not followed", "your setting"
 NOTES = {
     "stream": "No telemetry from the game yet. It comes once you are in the world, and only with Game Telemetry "
               "set to Yes in the game's options (Comms, FOIP, VR & Head Tracking).",
@@ -224,8 +235,9 @@ NOTES = {
                  "missile launch, radar ping, mining, salvage) wait for them. Quit the game once, so that it writes "
                  "them; the service reads them within a few seconds.",
     SILENT_BUTTONS: "Some effects that follow a button are silent: the game has that button on a device or a control "
-                    "this service does not read, or under a number the device does not have. python ffb/scffb.py "
-                    "buttons lists them; every other effect plays.",
+                    "this service does not read, or under a number the device does not have, or your own setting "
+                    "names a joystick it does not find. python ffb/scffb.py buttons lists them; every other effect "
+                    "plays.",
 }
 # What `status` says for each (state, why), with the service running (T1158). `active`, `off` / `settings`
 # and `idle` are finished in `spoken`; a test holds the pairs to the dashboard's ROWS, whose facts these are.
@@ -334,6 +346,40 @@ def button_map(saved, base):
     if saved.buttons is not None and (saved.named or base == "AB9"):
         return saved.buttons, BY_BINDINGS
     return (bindings.EMPTY, BY_NONE) if base == "AB9" else (effects.BUILTIN, BY_BUILTIN)
+
+
+def joysticks_named(chosen):
+    """The game's joystick numbers that a `settings.buttons` names, sorted, each once."""
+    return tuple(sorted({int(word[2:]) for _role, pairs in chosen for word, _n in pairs if word.startswith("js")}))
+
+
+def _slot(word, saved):
+    """The slot of a pair's device word, or None when it comes to nothing (module text)."""
+    return {"base": sources.AB6, "mtq": sources.MTQ}.get(word) or saved.slot_of(int(word[2:]))
+
+
+def with_own(buttons, chosen, saved):
+    """(the map with each role of `chosen` replaced by what its pairs come to, {role: OFF_BY_SETTING or
+    SETTING_LOST} for those left with none). `buttons` is a map of effects.BUILTIN's shape, `chosen` a
+    `settings.buttons` and `saved` a sources.Bindings just looked at for the base held, with its
+    `joysticks_named`."""
+    out, why = dict(buttons), {}
+    for role, pairs in chosen:
+        found = {(_slot(word, saved), number) for word, number in pairs}
+        out[role] = tuple(sorted(pair for pair in found if pair[0] is not None))
+        if not out[role]:
+            why[role] = SETTING_LOST if pairs else OFF_BY_SETTING
+    return out, why
+
+
+def rig_plan(saved, chosen, buttons):
+    """What a rig is made with: (the buttons to watch on an AB9: those the bindings have there and those
+    `chosen`, a `settings.buttons`, names there; the other joysticks of the map `buttons` with theirs, as
+    `sources.others` gives them)."""
+    ab9 = sources.BASE_IDS["AB9"]
+    named = {number for _role, pairs in chosen for word, number in pairs
+             if word == "base" or (word.startswith("js") and saved.id_of(int(word[2:])) == ab9)}
+    return tuple(sorted(named.union(saved.ab9_buttons))), sources.others(buttons, saved.extra_ids)
 
 
 def unread(buttons, held, left):
@@ -781,6 +827,7 @@ class Service:
         self.held_base = None           # the base's model word at the last look (T1220) ...
         self._last_base = None          # ... and the last one held in this run
         self.buttons_from, self._buttons_line = BY_BUILTIN, None
+        self._own = {}                  # {role the settings in force name: None, or why it has no button}
         self._rig_buttons, self._rig_more = (), {}     # the plan (`_rig_plan`) the rig was last made with ...
         self._plan_closed = None        # ... and when a rig was last closed for another one
         self._next_make = None
@@ -1014,23 +1061,23 @@ class Service:
         return state, front
 
     def _rig_plan(self):
-        """(the buttons bound on an AB9, the other joysticks as `sources.Bindings.more` gives them, {} unless
-        the map in force is the bindings'): what a rig is made with, and the one place that says so."""
-        more = self.bindings.more if self.buttons_from == BY_BINDINGS else {}
-        return tuple(self.bindings.ab9_buttons), dict(more)
+        """`rig_plan` of the map in force: what a rig is made with, and the one place that says so."""
+        return rig_plan(self.bindings, self.settings.buttons, self.effects_state.buttons)
 
     def _look_buttons(self):
-        """The saved bindings looked at for the base held now, and the map they give put in force
-        (module text, T1220). When the rig's plan is another than the one it was made with (the first half of
-        it only on an AB9), the rig is closed, at most once in RETRY_S: the next tick makes it again. A log
-        line at each change of what it comes to."""
+        """The saved bindings looked at for the base held now, and the map they give, with the player's own
+        settings over it, put in force (module text, T1220). When the rig's plan is another than the one it was
+        made with (the first half of it only on an AB9), the rig is closed, at most once in RETRY_S: the next
+        tick makes it again. A log line at each change of what it comes to."""
         saved, self.held_base = self.bindings, getattr(self.rig, "base", None)
         self._last_base = self.held_base or self._last_base
         self._start_master()
-        saved.look(self.held_base)
+        chosen = self.settings.buttons
+        saved.look(self.held_base, joysticks_named(chosen))
         buttons, source = button_map(saved, self.held_base)
+        buttons, lost = with_own(buttons, chosen, saved)
         if buttons == self.effects_state.buttons or effects.set_buttons(self.effects_state, buttons):
-            self.buttons_from = source
+            self.buttons_from, self._own = source, {role: lost.get(role) for role, _pairs in chosen}
         modes = bindings.modes(saved.lines) if self.buttons_from == BY_BINDINGS else effects.BUILTIN_MODES
         if modes != self.effects_state.modes:
             effects.set_modes(self.effects_state, modes)
@@ -1038,6 +1085,7 @@ class Service:
         line = ("read: %d followed, %d silent" % (len(followed), len(silent)) if self.buttons_from == BY_BINDINGS
                 else "%s: %s" % ("read, this base is not in them" if saved.state == sources.READ else saved.state,
                                  "the built-in buttons" if self.buttons_from == BY_BUILTIN else "no buttons"))
+        line += ", %d by your settings" % len(self._own) if self._own else ""
         if line != self._buttons_line:
             self._buttons_line = line
             self.logs.line("bindings %s" % line)
@@ -1054,16 +1102,16 @@ class Service:
                 pass
 
     def _button_words(self):
-        """(the roles whose buttons are followed, {role: why not}) of the map in force; with a base held, a
-        role of the bindings' with no button read is one of the second (`unread`)."""
-        if self.buttons_from != BY_BINDINGS:
-            return [role for role in bindings.ROLES if self.effects_state.buttons[role]], {}
-        followed, silent = sources.in_words(self.bindings.lines)
-        if self.rig is None or self.held_base is None:
-            return followed, silent
-        silent.update(unread(self.effects_state.buttons, getattr(self.rig, "held", None),
-                             getattr(self.rig, "left", None)))
-        return [role for role in followed if role not in silent], {r: silent[r] for r in bindings.ROLES if r in silent}
+        """(the roles whose buttons are followed, {role: why not}) of the map in force. A role the settings
+        name has their word and none of the bindings'; with a base held, a role with no button read is one of
+        the second (`unread`)."""
+        buttons = self.effects_state.buttons
+        silent = sources.in_words(self.bindings.lines)[1] if self.buttons_from == BY_BINDINGS else {}
+        silent.update(self._own)
+        if self.rig is not None and self.held_base is not None:
+            silent.update(unread(buttons, getattr(self.rig, "held", None), getattr(self.rig, "left", None)))
+        silent = {role: silent[role] for role in bindings.ROLES if silent.get(role)}
+        return [role for role in bindings.ROLES if buttons[role] and role not in silent], silent
 
     def _read_stream(self):
         if self.stream is None:
@@ -1390,7 +1438,7 @@ class Service:
             silent = self._button_words()[1]
             if self.buttons_from == BY_NONE:
                 words.append(NO_BINDINGS)
-            elif any(why != bindings.NOT_ON_A_STICK for why in silent.values()):
+            if any(why not in (bindings.NOT_ON_A_STICK, OFF_BY_SETTING) for why in silent.values()):
                 words.append(SILENT_BUTTONS)
         return [NOTES[w] for w in dict.fromkeys(words) if w in NOTES]
 
@@ -1663,11 +1711,11 @@ def look_for_base(backend):
         "MOZA %s, %04X:%04X" % ((word,) + ids) for _name, word, ids in sources.BASES)], ()
 
 
-def look_for_more(saved, backend):
-    """(the slots of `saved.more` held, {slot: the bound buttons it does not have}, the printed lines): the
-    other joysticks of the bindings, each by its number in them and its id."""
+def look_for_more(saved, backend, plan):
+    """(the slots of `plan`, the second half of `rig_plan`, held, {slot: the bound buttons it does not have},
+    the printed lines): the other joysticks, each by its number in the bindings and its id."""
     held, left, lines = set(), {}, []
-    for slot, (ids, _buttons_on_it) in saved.more.items():
+    for slot, (ids, _buttons_on_it) in plan.items():
         number = next(n for n, there in saved.profile.instances.items() if there == ids)
         try:
             there, words, _why, left[slot] = look_for(backend, slot)
@@ -1690,12 +1738,29 @@ def _where(lines):
     return " and ".join(out)
 
 
-def role_lines(saved, source, silent):
+def _where_named(pairs):
+    """The same for pairs of the settings: "button 3 on the base and button 14 on joystick 2"; "-" for none."""
+    words = {"base": "the base", "mtq": "the throttle"}
+    out = []
+    for word in dict.fromkeys(word for word, _n in pairs):
+        found = sorted(n for there, n in pairs if there == word)
+        out.append("%s %s on %s" % ("button" if len(found) == 1 else "buttons", ", ".join(map(str, found)),
+                                    words.get(word) or "joystick " + word[2:]))
+    return " and ".join(out) or "-"
+
+
+def role_lines(saved, source, silent, chosen=()):
     """The `buttons` command's table: a line a role, and one more under it for what else the role is bound
-    to and is not followed. `silent` ({role: a word}, `unread`'s) takes the outcome's place for a role whose
-    followed buttons are not read."""
-    rows = []
+    to and is not followed. `silent` ({role: a word}, `with_own`'s and `unread`'s) takes the outcome's place
+    for a role whose followed buttons are not read. A role of `chosen`, a `settings.buttons`, has one line:
+    the buttons named, without those that come to nothing unless all of them do."""
+    rows, named = [], dict(chosen)
     for role in bindings.ROLES:
+        if role in named:
+            found = [(word, n) for word, n in named[role] if _slot(word, saved) is not None]
+            rows.append((ROLE_WORDS[role], _where_named(found or named[role]), YOUR_SETTING,
+                         silent.get(role, bindings.FOLLOWED)))
+            continue
         if source != BY_BINDINGS:
             pairs = effects.BUILTIN[role] if source == BY_BUILTIN else ()
             slots = sorted({slot for slot, _b in pairs})
@@ -1720,22 +1785,23 @@ def role_lines(saved, source, silent):
     return ["%-22s %-*s %-13s %s" % (label, width, where, by, outcome) for label, where, by, outcome in rows]
 
 
-def button_report(saved, backend):
+def button_report(saved, backend, chosen=()):
     """What `buttons` prints: ids and button numbers, and never a path, a serial or a device's name but the
-    base's model. `backend` None: the game controllers could not be read."""
-    base, lines, held, left, silent = None, ["Base: Windows' game controllers could not be read"], None, (), {}
+    base's model. `backend` None: the game controllers could not be read; `chosen` the `settings.buttons`."""
+    base, lines, left = None, ["Base: Windows' game controllers could not be read"], ()
     if backend is not None:
         try:
             base, lines, left = look_for_base(backend)
         except Exception:                        # its words are not ours to print
             pass
     word = None if base is None else base[1]
-    saved.look(word)
+    saved.look(word, joysticks_named(chosen))
     buttons, source = button_map(saved, word)
-    if source == BY_BINDINGS and backend is not None:
-        held, missing, more = look_for_more(saved, backend)
+    buttons, silent = with_own(buttons, chosen, saved)
+    if backend is not None:
+        held, missing, more = look_for_more(saved, backend, rig_plan(saved, chosen, buttons)[1])
         lines += more
-        silent = unread(buttons, held, {sources.AB6: left, **missing})
+        silent.update(unread(buttons, held, {sources.AB6: left, **missing}))
     lines.append("Saved bindings: %s" % {sources.READ: "found, read", sources.NO_FILE: "not found",
                                          sources.UNREADABLE: "found, not readable"}[saved.state])
     if saved.profile is not None:
@@ -1747,19 +1813,22 @@ def button_report(saved, backend):
             lines.append("This base is not among them%s. With it plugged in, load your bindings in the game once and "
                          "quit the game." % (", so the built-in buttons stand" if source == BY_BUILTIN else ""))
     elif source == BY_NONE:
-        lines.append("Without them no button is followed on this base. Quit the game once, so that it writes them.")
-    return lines + role_lines(saved, source, silent)
+        lines.append("Without them %s followed on this base. Quit the game once, so that it writes them."
+                     % ("only the buttons you named are" if chosen else "no button is"))
+    return lines + role_lines(saved, source, silent, chosen)
 
 
 def cmd_buttons(args):
+    chosen = settings_mod.load(_data(args) / SETTINGS)[0].buttons
     saved = sources.Bindings()
-    saved.look()                                 # first: a device is opened with its bound buttons watched
+    saved.look(None, joysticks_named(chosen))    # first: a device is opened with its bound buttons watched
     try:
-        backend = sources.default_backend(saved.ab9_buttons, saved.more)
+        backend = sources.default_backend(
+            *rig_plan(saved, chosen, with_own(saved.buttons or bindings.EMPTY, chosen, saved)[0]))
     except Exception:
         backend = None
     try:
-        for line in button_report(saved, backend):
+        for line in button_report(saved, backend, chosen):
             print(line)
     finally:
         if backend is not None:
@@ -1784,9 +1853,15 @@ def cmd_stop(args):
 
 
 def _set_value(key, text):
-    """(path in the settings object, value), or None for a key or value not allowed."""
+    """(path in the settings object, value), or None for a key or value not allowed. The value None, of a
+    role of `buttons` alone, takes the entry out."""
     low = text.strip().lower()
     parts = key.split(".")
+    if len(parts) == 2 and parts[0] == "buttons" and parts[1] in settings_mod.BUTTON_ROLES:
+        if low == "auto":
+            return parts, None
+        taken = settings_mod.from_obj({"buttons": {parts[1]: text}}).buttons      # the file's own rules
+        return (parts, settings_mod.button_text(taken[0][1])) if taken else None
     if key == "enabled" or (len(parts) == 2 and parts[0] in settings_mod.NAMES
                             and parts[1] == "on"):
         if low not in ("true", "false"):
@@ -1811,7 +1886,8 @@ def cmd_set(args):
     parsed = _set_value(args.key, args.value)
     if parsed is None:
         print("scffb: set takes enabled true|false, master 0-100, <effect>.on true|false or "
-              "<effect>.strength 0-100")
+              "<effect>.strength 0-100, or buttons.<role> base:N | mtq:N | js<K>:N | none | auto (roles: %s)"
+              % ", ".join(settings_mod.BUTTON_ROLES))
         return EXIT_USAGE
     path = data / SETTINGS
     current, word, named = settings_mod.load_named(path)
@@ -1820,13 +1896,16 @@ def cmd_set(args):
         return EXIT_FAILED
     obj = settings_mod.to_obj(current, named)     # a master not named stays so, unless it is the key
     keys, value = parsed
-    if len(keys) == 2:
+    if keys[0] == "buttons":
+        obj["buttons"] = {**obj.get("buttons", {}), keys[1]: value}      # a None is left out as it is read back
+    elif len(keys) == 2:
         obj["effects"][keys[0]][keys[1]] = value
     else:
         obj[keys[0]] = value
     data.mkdir(parents=True, exist_ok=True)
     settings_mod.save(path, settings_mod.from_obj(obj), settings_mod.names_master(obj))
-    print("scffb: %s set to %s" % (args.key, json.dumps(value)))
+    print("scffb: %s follows the game's bindings again" % args.key if value is None else
+          "scffb: %s set to %s" % (args.key, json.dumps(value)))
     return EXIT_OK
 
 
@@ -1871,4 +1950,5 @@ def register(subparsers):
     data_arg(p)
     p.set_defaults(func=cmd_replay)
     p = subparsers.add_parser("buttons", help="say which base is found and which button plays which effect")
+    data_arg(p)
     p.set_defaults(func=cmd_buttons)

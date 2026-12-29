@@ -676,7 +676,7 @@ class Printed(Folder):
         real = sources.Bindings
         with mock.patch.object(sources, "Bindings", lambda: real(self.path, tl.Clock(0.0))), \
                 mock.patch.object(sources, "default_backend", return_value=hid) as made, contextlib.redirect_stdout(said):
-            self.assertEqual(service.cmd_buttons(SimpleNamespace()), 0)
+            self.assertEqual(service.cmd_buttons(SimpleNamespace(data=self.tmp)), 0)
         made.assert_called_once_with((2, 3), {"x1": (OTHER, (1, 2))})  # the reader is made as the service makes it
         self.assertEqual((hid.closed, hid.recording), (1, 1))
         self.assertIn("346E:1000 (the base)", said.getvalue())
