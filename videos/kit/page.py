@@ -11,7 +11,9 @@ import base64
 import datetime
 import importlib.util
 import json
+import msvcrt
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -341,8 +343,28 @@ def session(name):
     return module
 
 
+def turn():
+    """Waits until no other film is being taken on this PC: two at once would both stutter. Windows ends it with the program."""
+    ours, said = open(Path(tempfile.gettempdir()) / "sc-howto-film.lock", "a+b"), False
+    while True:
+        try:
+            ours.seek(0)
+            msvcrt.locking(ours.fileno(), msvcrt.LK_NBLCK, 1)
+            return ours
+        except OSError:
+            if not said:
+                print("Another video is being filmed. This one starts after it.", flush=True)
+            said = True
+            time.sleep(2)
+
+
 def film(name, story, spoken):
     """A take: its folder with marks.jsonl and the pictures."""
+    with turn():
+        return taken(name, story, spoken)
+
+
+def taken(name, story, spoken):
     folder = OUT / name / "takes" / datetime.datetime.now().strftime("%m%d-%H%M%S") / "out"
     folder.mkdir(parents=True)
     acts, machine, now = session(name), Film(folder), None
