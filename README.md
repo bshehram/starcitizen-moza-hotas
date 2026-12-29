@@ -26,6 +26,14 @@ throttle. It is free, my part of it is MIT-licensed, and you can take one piece 
 All but the web pages runs on Windows with your own copy of Star Citizen. To set it up,
 **[download one ZIP and double-click one file](#quick-start)**.
 
+### You have other hardware?
+
+I only own the MOZA gear in this table, so I can't add or test anything else by myself. But I can do it with you:
+**[ask for your hardware](https://github.com/bshehram/starcitizen-moza-hotas/issues/new?template=hardware.yml)**. The form tells you what I need (what the game calls your
+device, your button numbers, what works and what doesn't) and how to find it in a few minutes. I write it, you try it
+on your gear, and what works goes in for everyone. It is my spare time, so I can't promise every request, and
+force feedback on another maker's base is a long shot: it goes through MOZA's own SDK.
+
 ## The videos
 
 Five short videos: one sets it all up, and one shows each part. They are on YouTube, also as [one playlist](https://www.youtube.com/playlist?list=PLBovFVKs1wcY).

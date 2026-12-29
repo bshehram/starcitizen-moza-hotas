@@ -143,7 +143,8 @@ The button numbers are MOZA's, so on other sticks this is a starting point, not 
 The game's Load dialog also asks which of your devices each part of a profile goes to. That may do
 step 2 for you; I have not tried it.
 
-With another MOZA grip or throttle, a pull request with your version is welcome.
+**You would like yours added?** [Ask for it](https://github.com/bshehram/starcitizen-moza-hotas/issues/new?template=hardware.yml): the form lists
+what I need, and you try the result on your gear. A pull request with your own version is just as welcome.
 
 ## Changing a binding
 

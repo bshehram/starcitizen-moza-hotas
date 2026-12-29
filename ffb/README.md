@@ -48,8 +48,8 @@ The service is made for the AB6, and its sizes are what feels right to me on tha
   nobody with an AB9 has told me about those nine yet. With an MTQ throttle, the effects that follow its buttons
   should still play.
 
-You fly it on an AB9, or on another base? [Tell me how it goes](https://github.com/bshehram/starcitizen-moza-hotas/issues),
-and which strength felt right.
+**You fly it on an AB9, or on another base?** [Tell me about it](https://github.com/bshehram/starcitizen-moza-hotas/issues/new?template=hardware.yml):
+which strength felt right, and what stays silent. With your button numbers and your base's id I can try to add the other nine.
 
 ## Set it up
 

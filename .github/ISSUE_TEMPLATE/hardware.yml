@@ -1,0 +1,94 @@
+# The form behind "Ask for yours" on the front page. What each answer is for:
+#   name in the game's log  the USB id (1002346E = product 1002, maker 346E) and the exact name: ffb's button reader
+#                           (dashboard/scdash/riginput.py, DEVICES) and the profile's Product line both need them
+#   probe                   what MOZA's SDK calls the base, and its mode and spring
+#   button numbers          the nine Button effects (ffb/README.md) and a card or profile for that stick
+#   strength                a starting strength for that base
+name: Support for my hardware
+description: You have a base, stick or throttle that is not covered yet. Tell me about it here.
+title: "Hardware: "
+labels: ["hardware"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        I only own a MOZA AB6 base, an MHG grip and an MTQ throttle, so I can't try anything else myself. With the answers below I can write it, and **you try it on your gear and tell me what happens**.
+
+        This is a free project in my spare time: I read every request, but I can't promise that each one works out. The dashboard and the guide already work with any gear, so this form is for force feedback, bindings and button cards.
+  - type: dropdown
+    id: wish
+    attributes:
+      label: What would you like?
+      multiple: true
+      options:
+        - Force feedback on my base
+        - The effects that follow buttons (guns, missiles, ping, mining, salvage)
+        - Bindings or a button card for my stick or throttle
+        - Something else (say it below)
+    validations:
+      required: true
+  - type: input
+    id: gear
+    attributes:
+      label: Your gear
+      description: Maker and exact model of the base, the grip, the throttle and the pedals, whatever you have.
+      placeholder: MOZA AB9 base, MOZA MHG grip, no throttle
+    validations:
+      required: true
+  - type: textarea
+    id: names
+    attributes:
+      label: What the game calls it
+      description: |
+        Connect everything, start the game once and quit it. Then open *PowerShell* from the Start menu, paste this line, and copy what it prints. (Your game is on another drive? Change the path.)
+
+        `Select-String "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Game.log" -Pattern "Connected joystick" | % Line`
+      placeholder: "- Connected joystick0: MOZA AB6 FFB Base  {1002346E-0000-0000-0000-504944564944}"
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What works now, and what doesn't?
+      description: If you haven't tried it yet, say so. For force feedback, say what you feel and what stays silent.
+    validations:
+      required: true
+  - type: input
+    id: strength
+    attributes:
+      label: "Force feedback: which strength feels right?"
+      description: The overall strength from the dashboard's settings, or the number you gave `set master`.
+      placeholder: "60"
+  - type: textarea
+    id: probe
+    attributes:
+      label: "MOZA bases: what the probe says"
+      description: |
+        Only if you installed the force feedback. Leave MOZA Cockpit running and close the game. Paste `%LOCALAPPDATA%\Programs\starcitizen-moza-hotas` into File Explorer's address bar, right-click an empty spot, choose *Open in Terminal*, and run `python ffb/scffb.py probe`. It only reads, and prints the model and its settings, nothing about you.
+      render: json
+  - type: textarea
+    id: buttons
+    attributes:
+      label: Your button numbers
+      description: |
+        For the effects that follow buttons, a card or a profile. Press Windows+R, type `joy.cpl`, choose your stick, *Properties*, then press each button and note the number that lights up. A line that doesn't fit your gear can stay empty. The maker's drawing with the button numbers helps a lot: drop the picture in here.
+      value: |
+        Trigger, first stage:
+        Trigger, second stage:
+        Launch missile:
+        Radar ping:
+        Mining laser on / off:
+        Mining modules 1, 2, 3:
+        Laser: break or collect:
+        Salvage beam on / off:
+        Jettison cargo:
+        Other buttons, hats and levers:
+  - type: checkboxes
+    id: sure
+    attributes:
+      label: Before you send it
+      options:
+        - label: I can try a test version on my gear and say what happens.
+          required: true
+        - label: "This page is public: I left out my name, my e-mail address and my telemetry passphrase."
+          required: true

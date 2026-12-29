@@ -37,7 +37,7 @@ mappings/
 ├─ SCBOT.md                  ← the user's session brief for Claude: ramp-up, preferences, recurring asks
 ├─ LICENSE                   ← MIT
 ├─ Install.cmd               ← the double-click installer for strangers (its code: tools/install.py, tools/scinstall/)
-├─ .gitattributes · .gitignore · .github/workflows/installer.yml (tests the installer on GitHub's Windows; uploads nothing)
+├─ .gitattributes · .gitignore · .github/workflows/installer.yml (tests the installer on GitHub's Windows; uploads nothing) · .github/ISSUE_TEMPLATE/hardware.yml (the form for people who ask for their own hardware)
 ├─ dashboard/                ← side-screen dashboard: every feature built (where the build stands is at the top of CLAUDE.md; setup in README.md)
 │   └─ CLAUDE.md (starts with where the build stands) · README.md · DECISIONS.md · STATE.md · RIG.md · scdash.py (`timeline`, `run`, `start`, `stop`, `status`, `replay`, `record`, `last`) · scdash/ · web/ · reference/ · screenshots/ (the READMEs' images and `capture.py`) · tests/
 ├─ guide/                    ← SC Guide: the game's knowledge base and the user's own record, as an app
