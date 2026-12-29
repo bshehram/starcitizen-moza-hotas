@@ -480,7 +480,7 @@ class Beliefs(unittest.TestCase):
                 t = self._timed(hold, phase)
                 self.assertEqual((t.on(), t.why()), (on, why), (hold, phase))
         s = self._timed(0.265, 0.02, "mtq", 2, SALV)
-        self.assertEqual((s.on("left"), s.why("left")), (False, "release"))
+        self.assertEqual((s.on("left"), s.why("left")), (True, "press"))
 
     def test_rule_6_without_both_times_keeps_the_tick_clocks_limit(self):
         for first, last in ((None, (0.0,)), ((0.0,), None), (None, None), ((0.0, 0.0), (0.0,))):
@@ -543,7 +543,7 @@ class Beliefs(unittest.TestCase):
         s.tick(mtq_pressed=(2,), mtq_held={2}, mtq_changes=((2, 1),))
         s.ticks(7, mtq_held={2}, mtq_changes=())
         s.tick(mtq_pressed=(2,), mtq_held={2}, mtq_changes=((2, 0), (2, 1)))
-        self.assertEqual((s.on("left"), s.why("left")), (True, "press"))
+        self.assertEqual((s.on("left"), s.why("left")), (False, "press"))
 
     def test_R65_presses_in_one_read_count_in_their_order(self):
         t = Tool()

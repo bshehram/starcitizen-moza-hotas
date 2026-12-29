@@ -414,7 +414,8 @@ The repo was posted publicly that day, and two things stopped a stranger without
   `RETRY_S`. Which buttons an AB6 without the MHG grip, or with another grip, gives is not known.
 - **On an AB9** (two Reddit users told the user, by Dec 29, 2026, that it works on theirs, with the strength turned down further
   than on an AB6) **[told, second-hand]**: `moza.py` opens the first flight base the SDK lists, whatever its model, so the force
-  plays. Its buttons are read since T1220 (next section); no AB9 owner has flown that yet.
+  plays. Its buttons are read since T1220 (next section); no AB9 owner has flown that yet. With no master strength set it
+  starts at 50 (*An AB9 starts at 50*, below).
 - **With both devices there nothing changed.** The six traces of Dec 24 and 25 (396,670 snapshots) through
   the whole service, before and after: every tick's state, every command and every stop the same **[seen,
   Dec 25]**; and with the MTQ taken out of them the same 25,004 sends, where the old code waited throughout.
@@ -469,11 +470,63 @@ AB6 was read, so they were silent on any other rig. Now the service reads the pl
   `ctypes` here, R16), and closed before it is parsed, about 0.06 ms in the middle case **[seen, Dec 29]**. While it is open the
   game can write it, or rename or delete it and put another there. What Windows refuses whatever we share is a rename over an
   open file (`MoveFileEx`, `os.replace`) **[seen]**; how the game writes the file is not known **[verify]**.
-- **Not read:** any other stick or throttle, a hat, an axis, two inputs together, a second device of one id; and the binding's
-  activation mode, which `Line.mode` carries and no effect asks for yet (the rest of the plan).
+- **Not read:** any other stick or throttle, a hat, an axis, two inputs together, a second device of one id.
 - **The flight reader judges by the user's profile only:** `flight.py` holds its own copy of the user's button numbers and
-  takes gunfire from the trigger alone, and `replay` runs on `BUILTIN`; the trace does not say which map was in force. So on a
-  trace from another rig the reader would call that player's gunfire, launches and laser false, and a replay would leave them out.
+  takes gunfire from the trigger alone, and a jettison from a hold of 0.25 s; `replay` runs on `BUILTIN` and `BUILTIN_MODES`; the
+  trace does not say which map or modes were in force. So on a trace from another rig the reader would call that player's gunfire,
+  launches and laser false, and a replay would leave them out.
+
+### How the press works (stage S3, Dec 29, 2026)
+
+The seven roles of one action each whose effect goes by how the press works (`MODE_ROLES`: the mining laser, the five salvage
+toggles, the jettison) follow the activation mode their binding has in the game: `Line.mode`, the rebind's own, else the stock one.
+`bindings.modes(lines)` gives them, `effects.set_modes` puts them in force in `State.modes`, beside the map, and the service hands
+them over with a map that comes from the bindings, `BUILTIN_MODES` with any other. The user's answer D2 (Dec 29): the salvage hums on
+A2 / A3 follow the press. Tests: `test_effects_modes.py`.
+
+| Role | Mode | What it does |
+| --- | --- | --- |
+| a toggle | `press`, `tap`, `double_tap`, `delayed_press` (`FLIP_MODES`) | each press flips it, and no release ends it |
+| a toggle | `hold` | on from its press to its button's release, however short |
+| a toggle | `smart_toggle`, none, any other word | rule 6 of `beliefs`, as before: a press flips it, and the release of a hold of 0.25 s or more that turned it on ends it |
+| the jettison | `delayed_press` | once a hold, as it reaches 0.25 s, as before |
+| the jettison | anything else, none too | at its press |
+
+- **On the user's rig one thing moved:** A2 and A3 are on `press` since Dec 18, and until this stage a hold of one past 0.25 s ended the
+  left or right salvage hum at its release; by the game's file the beam goes on there (`press` fires once, at the press) **[game]**, which
+  nobody has watched on A2 / A3 yet (root `reference/ISSUES.md` item 40). The other five are as they were. `BUILTIN_MODES` is what
+  `MOZA.xml` gives (a test). The 12 traces of Dec 27 to 29 (390,242 snapshot lines) through the whole service give the same decision at
+  every tick and the same base calls as the commit before (`74e3823`), five runs a trace; neither key is held in any of them **[seen, Dec 29]**,
+  so the change itself is shown by the tests alone and not yet flown.
+- **Not modeled:** the 0.25 s of `tap` and `delayed_press`, and the second press of `double_tap`, on a toggle: each flips at its press.
+- A changed mode ends that role's hum (why `lost`) and forgets a jettison's hold, as a moved button does. Nothing of the modes is in
+  `status.json`, the trace or the `buttons` printout.
+
+## An AB9 starts at 50 (T1220 stage S3, Dec 29, 2026)
+
+The user's answer D1: "a new AB9 starts at 50", however the program was installed. By MOZA's figures the AB9 peaks at 12 N·m and the
+AB6 at 6 **[ref, MOZA's support pages, Dec 29]**, and a strength is a percent of the base's own torque. While the settings name no master strength, the
+master in force is the base's own start, `settings.BASE_START`: 50 on an AB9, 100 on anything else. A file that names one, 100 too, is
+obeyed on every base; an invalid file is off as before. Tests: `test_master_start.py`.
+
+- **"Name no master":** there is no `settings.json`, or its `master` is absent or not a number. `set` writes `"master": null` when it
+  changes another key and none was named: it writes the whole file, and the dashboard's page writes through it, so a first
+  `set gunfire.on false` would else have named 100 and doubled the force unasked. `set master N` names it. A file that names one is
+  written byte for byte as before.
+- **In memory only:** the service writes no file for it. `Service.settings` is always the settings in force (`settings.in_force`), made
+  again after each look at the file and, before the governor's tick, after each look at the rig, so no tick goes out at 100 with an
+  AB9 held. `status.json`'s `master` is the one in force. The log says `master 50: the AB9's start (none is set)`, and
+  `master N: the AB9's start ends` when it no longer counts; nothing on a PC that never had an AB9.
+- **Which base** (`settings.start_base`): the one held, else the one last held in this run, else an AB9 when Windows has ever listed one.
+  `Rig.base` is the HID reader's word and the SDK plays without it, so a reader that refuses the AB9, or loses it for a moment, must
+  not put it at 100. `sources.usb_seen` asks the registry for one key (`HKLM\SYSTEM\CurrentControlSet\Enum\USB\VID_346E&PID_1000`, read
+  only, the installer's own test), at most every `SETTINGS_S` and only while no master is named; a yes is kept for the run, so a look
+  that fails later changes nothing. Under the tests' fence the registry is not opened.
+- **The flight reader** takes the master the same way, with no base held (`flight._settings_now`), so its sizes agree with the
+  service's. `replay` does not: with no master named it runs at 100.
+- **Known limit:** the dashboard's page shows 100 for a master that is not named while this service is not running; it has no
+  status to read then.
+- On the user's PC nothing moved: their file names master 100, and Windows never listed an AB9 there **[seen, Dec 29]**.
 
 ## Module map
 
@@ -490,7 +543,7 @@ AB6 was read, so they were silent on any other rig. Now the service reads the pl
 | `scffb/bindings.py` | The game's saved profile to the button map (T1220): the roles, the actions behind them, the stock inputs, `read` and `derive`. Opens the one file it is given, no device; imports nothing of `scffb`. | no (one file) |
 | `scffb/governor.py` | The gate, the caps, the per-axis stacking by rank, the refresh, the call budget, the fault latch; the only caller of a `Base` (bench aside). | yes |
 | `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of both devices; the MTQ may be missing; the base an AB6 or an AB9, `Rig.base`), the saved bindings (`Bindings`, T1220), the game's folder, the telemetry stream (`Stream`: one `SdkReader` over CIG's bridge, the port rule, the word for why it is missing). | no |
-| `scffb/settings.py` | `data/settings.json`: defaults, validation, clamping, the whole-file write. | no |
+| `scffb/settings.py` | `data/settings.json`: defaults, validation, clamping, the whole-file write; whether a master is named, and the base's own start while none is (`load_named`, `in_force`). | no |
 | `scffb/service.py` | The loop and its states, the lock, `status.json` (its `notes`: what is not there and what to do), the logs, the trace, the replay; which button map is in force; `run`, `status`, `stop`, `set`, `replay`, `buttons`. | no |
 | `scffb/task.py` | The logon task (`install`, `uninstall`), `schtasks` by full path, the account by its SID. | no |
 | `scffb/probe.py` | Reads the SDK's devices, the base's settings and the rig once; refuses while the game runs. | no |

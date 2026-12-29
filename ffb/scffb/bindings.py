@@ -35,7 +35,11 @@ The game's rules it goes by (root CLAUDE.md section 2.5 [seen]): an action holds
 across all instances, so the last `js<N>_` rebind counts, a clear (`js1_ `) included; a rebind only to
 a keyboard, a mouse or a gamepad leaves the stock joystick input live; a stock input is instance 1's.
 
-A `Line` is for `status` and the `buttons` command. `instance` is None where the action has no joystick
+`modes(lines)` gives the activation mode of each role in MODE_ROLES, the seven that have one action each
+and whose effect goes by how the press works (plan T1220 section 5.5, stage S3): the word as the line has
+it. `effects.set_modes` takes it.
+
+A `Line` is for `status`, the `buttons` command and `modes`. `instance` is None where the action has no joystick
 input, `button` where the input is not a button; `mode` is the rebind's activationMode as the file has
 it, else the stock one. Nothing here knows a device's name or serial, and nothing here opens a device.
 """
@@ -45,6 +49,7 @@ from collections import Counter, namedtuple
 
 ROLES = ("guns1", "guns2", "missile", "mode_toggle", "laser", "laser_type", "module", "jettison", "focused",
          "left", "right", "disintegrate", "fracture", "structural", "salvage_modifier", "tractor", "ping")
+MODE_ROLES = ("laser", "jettison", "focused", "left", "right", "disintegrate", "fracture")   # one action each
 
 # {role: {(actionmap, action): (stock joystick input or None, stock activation mode)}} [game, the catalog
 # v5.0, build 5.0.205.51942]. ACTIONS and STOCK are its two views.
@@ -161,6 +166,13 @@ def derive(profile, slots):
                 pairs[role].add((slots[profile.instances[instance]], button))
             lines.append(Line(role, *key, source, instance, button, outcome, mode or stock_mode))
     return {role: tuple(sorted(pairs[role])) for role in ROLES}, tuple(lines)
+
+
+def modes(lines):
+    """{role: the activation mode of its one action} of derive's lines, for every role of MODE_ROLES; None
+    for a role with no line in them."""
+    found = {line.role: line.mode for line in lines}
+    return {role: found.get(role) for role in MODE_ROLES}
 
 
 def _place(text, instances, held, slots):

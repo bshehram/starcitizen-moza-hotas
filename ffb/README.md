@@ -25,7 +25,7 @@ feels exactly as it did before.
 | Your gear | What to expect |
 | --- | --- |
 | **MOZA AB6** | Tested. One base, mine (firmware 1.1.6.2), flown on it since December 2026. |
-| **MOZA AB9** | Reported to work: two players on Reddit told me it plays on theirs. I have no AB9 to test on. Turn the strength down first, and see [below](#on-an-ab9) for its buttons. |
+| **MOZA AB9** | Reported to work: two players on Reddit told me it plays on theirs. I have no AB9 to test on. It starts at half strength there: see [below](#on-an-ab9), for its buttons too. |
 | **Another MOZA flight base** | Not tested. The service opens the first MOZA flight base the SDK lists, so it may well play on one. A stronger base pushes harder: start with `set master 20`. |
 | **Another maker's base** | No. The effects go through MOZA's SDK. |
 | **Another grip, or your own bindings** | 24 effects come from the game's telemetry and don't care. The other nine follow buttons, because the game does not say when you fire or press a mining module. The service takes yours from the bindings the game saves, on the base's grip and on a MOZA MTQ throttle; what you have on any other stick or throttle stays silent. `python ffb/scffb.py buttons` [lists them](#which-button-plays-what). |
@@ -41,9 +41,11 @@ It works in ships, from a pilot's or a crew seat: not on foot and not in ground 
 
 The service is made for the AB6, and its sizes are what feels right to me on that base.
 
-- **Turn it down before you fly.** Every strength is a percentage of the base's own torque, and the AB9 has more of
-  it, so the same setting pushes harder. Both players had to go lower than on an AB6. Start at half and go up or down
-  from there: `python ffb/scffb.py set master 50`, or *Overall strength* in [the dashboard](#on-off-and-strength).
+- **It starts at half strength.** Every strength is a percentage of the base's own torque, and the AB9 has more of
+  it, so the same setting pushes harder. Both players had to go lower than on an AB6. So on an AB9 the overall strength
+  is 50, not 100, until you set one yourself: `python ffb/scffb.py set master N` (0 to 100), or *Overall strength* in
+  [the dashboard](#on-off-and-strength). Once you set it, your number counts, 100 too. Deleting `ffb/data/settings.json`
+  brings the 50 back, and every other setting to its default.
 - **24 of the 33 effects** come from the game's telemetry and need no button.
 - **The other nine follow buttons:** guns, missile launch, radar ping, and the mining and salvage ones. Since
   December 29, 2026 the service reads an AB9's buttons too, and looks up in your own bindings which one fires, launches or
@@ -68,6 +70,9 @@ nothing to the base, and works while the service runs. It shows device ids and b
 | `not a button` | It is on a hat, an axis, or two inputs together. The service follows plain buttons only. |
 | `two devices of one id` | You have two of the same device, and nothing says which of them it is. |
 
+The mining laser, the salvage beams and the jettison also follow how you bound them, as the game does: a beam on
+`press` hums from one press to the next, a beam on `hold` while you hold the button.
+
 When you load another profile in the game, the service follows it within seconds. With no saved bindings to
 read, an AB6 gets the buttons of [my binding profile](../README.md#the-binding-profile).
 
@@ -79,7 +84,8 @@ same thing by hand.
 After the quick way, only steps 2 and 3 are still yours. Good to know then:
 
 - The repo's folder, where you type the commands of this guide, is `%LOCALAPPDATA%\Programs\starcitizen-moza-hotas`.
-- It leaves the strength at its full size. To start low: `python ffb/scffb.py set master 50`.
+- It leaves the strength at its full size (on an AB9, [at half](#on-an-ab9)). To start low:
+  `python ffb/scffb.py set master 50`.
 - To try it without force first (step 6), stop the running service: `python ffb/scffb.py stop`.
 - If you said no to starting it at sign-in, start it yourself: *Start force feedback* in the Start menu, under
   *SC MOZA*.

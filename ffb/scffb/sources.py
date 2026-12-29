@@ -118,6 +118,9 @@ AB6 = DEVICE_NAMES["AB6"]
 # product id) [the AB6's seen here; the AB9's from an owner's Game.log, told]. The user's own is first.
 AB9 = "ab9"
 BASES = ((AB6, "AB6", (0x346E, 0x1002)), (AB9, "AB9", (0x346E, 0x1000)))
+BASE_IDS = {word: ids for _name, word, ids in BASES}
+# Where Windows keeps every USB device it ever listed, under its vendor and product id.
+USB_KEY = "SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_%04X&PID_%04X"
 # A device id -> the slot its buttons have in a button map (effects.BUILTIN's shape): a base's is AB6's name.
 SLOTS = {(0x346E, 0x1002): AB6, (0x346E, 0x1000): AB6, (0x346E, 0x1101): MTQ}
 BINDINGS_EVERY_S = 5.0          # the saved bindings' file looked at this often at most (one stat)
@@ -249,6 +252,22 @@ def default_backend(base_buttons=()):
     return riginput.HidBackend(devices=tuple(riginput.DEVICES) + tuple(more),
                                watched={**riginput.WATCHED,
                                         **{name: tuple(base_buttons) or (1,) for name, _ids in more}})
+
+
+def usb_seen(ids):
+    """True when Windows has ever listed a USB device of `ids` (vendor id, product id): its key under the
+    registry's USB list, the installer's own test. One key opened for reading and closed; no device is
+    touched. False on any failure, on another system, and under the tests' fence, where the registry is
+    not opened. Never raises."""
+    if fenced():
+        return False
+    try:
+        import winreg
+        with winreg.OpenKeyEx(winreg.HKEY_LOCAL_MACHINE, USB_KEY % tuple(ids), 0,
+                              winreg.KEY_READ | winreg.KEY_WOW64_64KEY):
+            return True
+    except Exception:
+        return False
 
 
 def _open_shared(path):
