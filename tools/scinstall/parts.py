@@ -41,6 +41,7 @@ from .world import DryWorld, Ran, command_words, join
 
 SCFFB, SCDASH = "ffb/scffb.py", "dashboard/scdash.py"
 GUIDE_PY, GUIDE_WINDOW = "tools/guide.py", "tools/guide_window.py"
+OLD_TABLES = "guide/data/game/prev"
 
 SDK_FILE = "ffb\\sdk\\MOZA_SDK.dll"
 CONFIG = "dashboard\\data\\config.json"
@@ -54,6 +55,7 @@ MINUTES = 3                              # for a command that is over in seconds
 KB_MINUTES, BUILD_MINUTES, CHECK_MINUTES = 60, 30, 10          # about 3, 1 and 1/2 minutes here
 ANSWER_S = 30                            # for the force feedback service to give its first word
 IDENTITY_TRIES, IDENTITY_S = 4, 2        # for the window to be there
+NO_DIFF = 2                              # `guide.py kb diff` could not make one
 GAME_RUNS, NO_IDENTITY = 3, 3            # `guide.py kb build` refused; `shortcut` wrote one without an identity
 
 STEPS_OF = {FFB: ("F1", "F2", "F3"), DASHBOARD: ("D1", "D2", "D3", "D4"), GUIDE: ("G1", "G2", "G3"),
@@ -471,9 +473,11 @@ def guide_tables(work, record):
 
 @step("G2")
 def guide_app(work, record):
-    """The guide made from the tables."""
+    """The guide made from the tables, with what the last patch changed: G1 keeps the tables of the build before."""
     if guide_is_whole(work):
         return work.done("current")
+    if work.world.is_dir(work.path(OLD_TABLES)):
+        work.do(GUIDE_PY, "kb", "diff", fine=(0, NO_DIFF))       # with no list of changes the guide is still right
     work.do(GUIDE_PY, "build", minutes=BUILD_MINUTES)
     if work.dry:
         return work.dry_run()
