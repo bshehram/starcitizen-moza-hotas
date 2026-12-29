@@ -72,10 +72,10 @@ def make(name, args):
         return
     import cut
     take = None
-    if story.get("film") == "page":
+    if story.get("film") == "page" and any("do" in step for step in story["steps"]):
         import page
         take = cut.PageTake(newest(name) if args.again else page.film(name, story, lengths))
-    elif story.get("film"):
+    elif story.get("film") == "sandbox":
         import film
         folder = newest(name) if args.again else film.film(name, story, lengths, args.branch or story["branch"])
         take = cut.Take(folder)

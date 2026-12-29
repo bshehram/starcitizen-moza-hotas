@@ -1,15 +1,17 @@
 """Cuts a take into the finished video: fits it to the words, zooms, draws the pointer, the captions and the keys."""
 import bisect
+import importlib.util
 import json
 import math
 import subprocess
+import sys
 import wave
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 from desk import Desk
-from story import REPO, Wrong
+from story import REPO, VIDEOS, Wrong
 
 FPS = 30
 WIDE, HIGH, PICTURE = 1920, 1080, 904          # the picture on top, the caption's bar below it
@@ -350,6 +352,15 @@ class Painter:
         self.count += 1
 
 
+def drawn(story):
+    """The video's own drawn.py, for its steps with `draw`: picture(step, seconds, of how many) gives the picture above the bar."""
+    sys.path.insert(0, str(VIDEOS / story["name"]))
+    spec = importlib.util.spec_from_file_location("drawn_" + story["name"], VIDEOS / story["name"] / "drawn.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def cut(story, take, files, lengths, out, quick=False):
     """Writes the video, its subtitles and a picture of each step. Gives back each step's start and end."""
     out.mkdir(parents=True, exist_ok=True)
@@ -361,15 +372,15 @@ def cut(story, take, files, lengths, out, quick=False):
     encode = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (WIDE, HIGH), "-r", str(FPS), "-i", "-",
               "-c:v", "libx264", "-preset", "veryfast" if quick else "slow", "-crf", "18", "-pix_fmt", "yuv420p",
               "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-vf", "scale=out_color_matrix=bt709:out_range=tv", str(silent)]
-    times, before, on_desk = {}, "", False
+    times, before, on_desk, pen = {}, "", False, None
     with subprocess.Popen(encode, stdin=subprocess.PIPE) as run:
         painter = Painter(story, take, run.stdin)
         for step in story["steps"]:
             begins = painter.count
             room = lengths[step["id"]] + step.get("pause", 0.35)
             total = max(1, math.ceil(room * FPS))
-            kind = next(k for k in ("do", "picture", "card") if k in step)
-            change = kind != before or kind != "do"
+            kind = next(k for k in ("do", "picture", "card", "draw") if k in step)
+            change = kind != before or kind not in ("do", "draw")
             if kind == "do":
                 shown, jump = None, change
                 start = take.steps[step["id"]][0]
@@ -387,6 +398,10 @@ def cut(story, take, files, lengths, out, quick=False):
                 while painter.count - begins < total:
                     t += 1 / FPS / 1000                  # the words are longer than the film: its last picture stays
                     painter.put(painter.filmed(step, t, image, False), painter.bar_for(step, t, clock))
+            elif kind == "draw":
+                pen = pen or drawn(story)
+                for n in range(total):
+                    painter.put(pen.picture(step, n / FPS, total / FPS), painter.bar_for(step), change and n == 0)
             else:
                 picture = card(story) if kind == "card" else still(step["picture"], step.get("part"))
                 for n in range(total + (FPS if kind == "card" else 0)):

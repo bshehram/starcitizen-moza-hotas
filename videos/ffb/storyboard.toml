@@ -1,0 +1,167 @@
+# Video 5: force feedback on the MOZA AB6. `python videos/make.py ffb` makes the whole video again from this file, drawn.py and session.py.
+#
+# The keys are the ones of ../setup/storyboard.toml and ../dashboard/storyboard.toml, with one of its own:
+#   draw   a picture made by a function draw_<name> of drawn.py, with `with` for it. The stick's shapes come from the
+#          force feedback program's own effects, worked out from invented readings; nothing is sent to a stick.
+
+title = "Star Citizen: Force feedback on the MOZA AB6 (Part 5)"
+film = "page"
+note = "Drawing: movement enlarged, 5 times slower. The shapes come from the program"
+voice = "af_heart"
+rate = "-3%"
+page = "github.com/bshehram/starcitizen-moza-hotas"
+
+clip = [["hello.1", 2.5], ["takeoff.1", 3.5, "start"], ["takeoff.2", 3.5, "start"], ["fight.1", 3.5, "start"], ["fight.3", 3], ["travel.1", 3.5, "start"], ["travel.2", 3, "start"], ["landing.1", 3, "start"]]
+
+[sounds]
+MOZA = "Mohza"
+SC = "S.C."
+AB6 = "A B six"
+
+[[scene]]
+id = "hello"
+chapter = "What it is, and for which base"
+caption = "Force feedback for Star Citizen, on a MOZA AB6"
+[[scene.step]]
+draw = "hello"
+say = "This is force feedback for Star Citizen. You feel your ship in your stick."
+[[scene.step]]
+draw = "bases"
+note = "Free, and part of the same download as SC Dashboard"
+say = "It's made for one base: the MOZA AB6. Other MOZA bases are not tested, and other brands don't work with it."
+[[scene.step]]
+draw = "spring"
+say = "Without it, the AB6 centers your stick in this game, and does little else. This adds thirty-three effects. Let me show you some."
+
+[[scene]]
+id = "takeoff"
+chapter = "What you feel: take-off"
+caption = "You take off"
+[[scene.step]]
+draw = "gear"
+say = "The landing gear moves: one thunk as it starts, and one when it's in."
+[[scene.step]]
+draw = "boost"
+say = "You boost: a kick, and then a rumble, for as long as you boost."
+[[scene.step]]
+draw = "turn"
+say = "You pull a hard turn: a fine buzz, and the stick gets stiffer. The harder you turn, the more you feel."
+
+[[scene]]
+id = "fight"
+chapter = "What you feel: a fight"
+caption = "You fight"
+[[scene.step]]
+draw = "guns"
+say = "You shoot: a beat, for as long as you hold the trigger."
+[[scene.step]]
+draw = "guns-more"
+note = "The other 24 come from the game itself, and work with any buttons"
+say = "The game doesn't tell when you shoot. So nine effects, like this one, follow the buttons of my own bindings. Do you have other bindings? Then switch those nine off."
+[[scene.step]]
+draw = "hit"
+say = "Something hits you: a knock."
+[[scene.step]]
+draw = "shields"
+say = "And if your shields go down: three heavy knocks."
+
+[[scene]]
+id = "travel"
+chapter = "What you feel: travel, mining, landing"
+caption = "You travel, and you mine"
+[[scene.step]]
+draw = "quantum"
+say = "A quantum jump: you feel it start. And after a long one, there's a thump when you arrive."
+[[scene.step]]
+draw = "laser"
+say = "The mining laser hums in your hand while it fires."
+
+[[scene]]
+id = "landing"
+caption = "You land"
+[[scene.step]]
+draw = "touchdown"
+say = "And then you land: a bump, and a firmer one when you come down hard."
+
+[[scene]]
+id = "on"
+chapter = "Switch it on"
+caption = "Switch it on: three things, once"
+[[scene.step]]
+draw = "switch-on"
+with = 1
+note = "The setup is video 1. The link is below"
+say = "Do you want it? Run the setup from the first video, and pick number one, force feedback. Say yes to the helper it asks about."
+[[scene.step]]
+draw = "switch-on"
+with = 2
+note = "Options > Comms, FOIP, VR & Head Tracking > Game Telemetry"
+say = "In the game's options, set Game Telemetry to yes. Leave Game Telemetry Actions off."
+[[scene.step]]
+draw = "switch-on"
+with = 3
+note = "Leave MOZA Cockpit running when you fly"
+say = "And in MOZA Cockpit, set your AB6 to Integrated, with force feedback on, and the spring above zero. That spring centers your stick. Leave Cockpit running when you fly."
+
+[[scene]]
+id = "strength"
+chapter = "On, off, and how strong"
+caption = "Too strong? Too weak? Click the gear"
+set = "flying"
+[[scene.step]]
+do = "switch"
+note = "Example data. Without the dashboard: two commands, in the guide below"
+say = "Now make it yours. With SC Dashboard, click the gear. Here you switch force feedback off, and on again."
+[[scene.step]]
+do = "overall"
+note = "Example data"
+say = "Under Strength and effects, the first number is for everything together. Is it too strong? Make it smaller."
+[[scene.step]]
+do = "each"
+note = "Example data"
+say = "And every effect has its own switch, and its own strength. You don't like one? Switch it off. You can do that while you fly."
+
+[[scene]]
+id = "safe"
+chapter = "Is it safe?"
+caption = "Is it safe? What it can do, and what it can't"
+[[scene.step]]
+draw = "ceiling"
+note = "In percent of the base's full force"
+say = "Is that safe? It never uses more than thirty percent of what your base can do, and no setting can change that."
+[[scene.step]]
+draw = "half-second"
+note = "Drawing. Tested by stopping the program in the middle of a push"
+say = "Every push ends by itself, after half a second at most. So if the program ever stops, your stick goes quiet."
+[[scene.step]]
+draw = "untouched"
+note = ""
+say = "And it changes nothing in your base's settings. Switch it off, and your stick feels just like before."
+
+[[scene]]
+id = "nothing"
+chapter = "You feel nothing?"
+caption = "You feel nothing? Check these three"
+[[scene.step]]
+draw = "checks"
+with = 1
+note = "Set Game Telemetry to Yes, then restart the game"
+say = "You feel nothing? Check three things. One: is Game Telemetry on, in the game?"
+[[scene.step]]
+draw = "checks"
+with = 2
+note = "Force feedback mode: Integrated. Force feedback: on"
+say = "Two: is MOZA Cockpit running, with the AB6 on Integrated?"
+[[scene.step]]
+draw = "checks"
+with = 3
+note = "It does not work on foot, or in ground vehicles"
+say = "And three: are you sitting in a ship, with the game in front? It plays only there. The guide below has the rest."
+
+[[scene]]
+id = "end"
+caption = "That's it. Hold on to your stick!"
+[[scene.step]]
+card = "end"
+note = ""
+say = "That's it! The link is below. Hold on to your stick, and fly safe!"
