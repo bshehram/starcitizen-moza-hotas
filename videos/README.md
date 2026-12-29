@@ -1,0 +1,40 @@
+# The how-to videos
+
+Short videos that show how to set this up and use it, and what makes them. Each is made from a text file, its
+storyboard: what is shown, the caption, and the words a computer voice says. When something changes, the storyboard is
+changed and one command makes the video again.
+
+| Video | Storyboard | What it shows |
+| --- | --- | --- |
+| 1. Setup | `setup/storyboard.toml` | From the ZIP to the dashboard on the screen, filmed on a clean Windows |
+
+The finished videos are on YouTube, not in this repo: `out/` is left out of git.
+
+## Make one
+
+```powershell
+python videos/make.py get-voice         # once: fetch the voice (about 1.5 GB, into videos/out/kokoro)
+python videos/make.py setup             # film it, then make the video
+python videos/make.py setup --again     # make it from the last take, after a change of words or captions
+python videos/make.py setup --check     # only read the storyboard, and say how long the words are
+python videos/make.py voices            # hear the voices this Windows has
+```
+
+What comes out, in `videos/out/setup/`: the video (`setup.mp4`), a moving picture without sound for the front page
+(`setup.gif`), subtitles (`setup.srt`), the title, description and chapters for YouTube (`youtube.txt`), and a picture
+of each step (`sheet.jpg`).
+
+What you need: Windows 11 with **Windows Sandbox** turned on, Python 3.12 or newer with Pillow
+(`python -m pip install pillow`), and **ffmpeg** (`winget install Gyan.FFmpeg`). The voice
+is [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad (Apache License 2.0); it speaks on your PC, and nothing
+is sent anywhere. `voice = "Microsoft Zira"` in a storyboard takes one of Windows' own instead. Filming takes about ten minutes. Leave the
+Sandbox's window open and keep the mouse off it meanwhile. The game has to be closed: when it starts, the Sandbox closes.
+
+## What is real in them
+
+- The setup video is filmed in Windows Sandbox, a throwaway Windows with nothing of anybody's in it. The mouse and the
+  keys are a script's; what they do, and what the setup answers, happens as it would for you. (There the window's title starts with *Administrator*; yours will not.)
+- The long wait is shown faster, with a clock of the real time, and the voice says how long it took in that take.
+- The letters in the setup's window are larger than on your PC, and the desktop is plain.
+- The game in it is an empty folder. The pictures of a busy dashboard are the ones of
+  [the dashboard guide](../dashboard/README.md), with example data, and the video says so.

@@ -381,6 +381,7 @@ python tools/guide_window.py open   # open it in its own window
 | [`cards/`](cards/README.md), [`diagrams/`](diagrams/README.md) | The printable cards, and MOZA's button-number drawings they are made from |
 | [`reference/`](reference/README.md) | The profile in detail, and every action of the game with its defaults |
 | [`cockpit/`](cockpit/README.md) | The MOZA Cockpit settings: what the profile expects, and my AB6 preset |
+| [`videos/`](videos/README.md) | How the how-to videos are made |
 | [`tools/`](tools/README.md) | The commands: profile checks, cards, the guide, trade prices |
 | [`scsdk/`](scsdk/README.md) | The telemetry bridge, on Cloud Imperium Games' SDK |
 | [`prompts/`](prompts/README.md) | How the Claude Code sessions behind this are run |

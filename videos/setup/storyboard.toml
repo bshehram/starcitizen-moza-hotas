@@ -1,0 +1,236 @@
+# Video 1: the setup. `python videos/make.py setup` makes the whole video again from this file.
+#
+# A scene has a caption (on the screen the whole scene) and steps. A step has:
+#   say      what the voice says. {minutes} becomes the real minutes the wait took in the take.
+#   do       what happens in the filmed Windows meanwhile: a name in kit/film.ps1 (Do-<name>), with `with` for it.
+#   picture  a picture of this repo instead of the film; `part` = [x, y, w, h] shows only that part of it.
+#   view     what part of the filmed screen fills the picture: "screen", "window" (the window in front),
+#            "console" (the last lines of the installer's window), "console-top" (its first), or [x, y, w, h] in the filmed screen's pixels.
+#   fast     true: the step is run as fast as its words need, with a clock of the real time.
+#   note     a small line under the caption, only during this step.
+# A step lasts as long as its words or its action, whichever is longer.
+
+title = "Set up the Star Citizen dashboard, step by step"
+film = "sandbox"
+branch = "main"
+voice = "af_heart"
+rate = "-3%"
+page = "github.com/bshehram/starcitizen-moza-hotas"
+
+# The front page's moving picture: a step, how many of its seconds, and "start" for its first ones (else its last).
+clip = [["download.2", 3.5, "start"], ["unpack.2", 4, "start"], ["open.2", 3], ["warning.2", 2.5, "start"], ["parts.2", 3.5], ["wait.2", 4], ["dashboard.1", 2.5], ["dashboard.2", 3]]
+
+# How the voice says words it gets wrong.
+[sounds]
+MOZA = "Mohza"
+SC = "S.C."
+FOIP = "foyp"
+Extract = "[Extract](/ɪkstɹˈækt/)"                # the verb, not the noun
+
+[[scene]]
+id = "hello"
+chapter = "What you get"
+caption = "A free second-screen dashboard for Star Citizen"
+[[scene.step]]
+picture = "dashboard/screenshots/hero-mining-landscape.png"
+part = [0, 0, 1120, 540]
+note = "Example data"
+say = "Hi! This is SC Dashboard, a free fan project for Star Citizen. It sits next to your game, and follows what you do."
+[[scene.step]]
+picture = "guide/screenshots/blueprint.png"
+note = "SC Guide, one of the four parts"
+say = "It comes with a guide to the whole game, and more for MOZA flight sticks. You need Windows 11 and the game, and no computer skills. Let's set it up."
+
+[[scene]]
+id = "download"
+chapter = "Download the ZIP"
+caption = "1. Download the ZIP"
+[[scene.step]]
+do = "open-page"
+view = "window"
+note = "{page}"
+say = "Open the project's page. The link is below this video, and it takes you right to Quick start."
+[[scene.step]]
+do = "click-zip"
+view = "window"
+say = "Here, click the ZIP. It is a small download, only a few seconds."
+
+[[scene]]
+id = "unpack"
+chapter = "Unpack it"
+caption = "2. Unpack it: right-click, Extract All"
+[[scene.step]]
+do = "open-downloads"
+view = "window"
+say = "Now open your Downloads folder, and right-click the file you just got."
+[[scene.step]]
+do = "extract-all"
+view = "window"
+say = "Choose Extract All, and then Extract. Don't skip this: the setup can't run from inside the ZIP."
+
+[[scene]]
+id = "open"
+chapter = "Start the setup"
+caption = "3. Double-click Install"
+[[scene.step]]
+do = "open-folder"
+view = "window"
+say = "A new folder opens. Go one folder further in."
+[[scene.step]]
+do = "open-install"
+view = "window"
+say = "Find the file called Install, and double-click it."
+
+[[scene]]
+id = "warning"
+caption = "Windows asks if you are sure: press Run"
+[[scene.step]]
+do = "look-at-warning"
+view = "window"
+say = "Windows asks if you're sure, because the file came from the internet and isn't signed. It is plain text, so you can read it in Notepad first."
+[[scene.step]]
+do = "press-run"
+view = "window"
+note = "A blue box instead? More info, then Run anyway"
+say = "Happy with it? Press Run."
+
+[[scene]]
+id = "python"
+chapter = "Answer a few questions"
+caption = "It asks, you answer. Enter means: yes, go on"
+[[scene.step]]
+do = "read"
+with = "P1"
+view = "console"
+say = "This window asks you a few questions. You type a letter or a number, and press Enter."
+[[scene.step]]
+do = "answer"
+with = ["P1", "y"]
+view = "console"
+note = "Python: a free language these programs are written in"
+say = "First, it needs Python. That's free, and it runs these programs. I say yes: Y, and Enter."
+
+[[scene]]
+id = "parts"
+caption = "Pick your parts: 2 is the dashboard, A is all four"
+[[scene.step]]
+do = "read"
+with = "Q1"
+view = "console"
+say = "Then it looks at your PC, and asks what you want. Two is the dashboard, and three is the guide. Both work with any stick. One and four are for MOZA gear."
+[[scene.step]]
+do = "answer"
+with = ["Q1", "2"]
+view = "console"
+note = "The guide adds about 3 minutes, with the game closed"
+say = "I take the dashboard: two, and Enter."
+
+[[scene]]
+id = "bridge"
+caption = "Your ship's speed, fuel and shields: Y adds them"
+[[scene.step]]
+do = "read"
+with = "Q3"
+view = "console"
+say = "This is the big question. To show your ship's speed, fuel and shields, the dashboard needs a small helper that is built on your own PC."
+[[scene.step]]
+do = "hold"
+view = "console"
+note = "About 6 GB, and 5 to 40 minutes"
+say = "That takes about six gigabytes, and between five and forty minutes, depending on your internet. You can say no: the dashboard still works, and you can add this later."
+[[scene.step]]
+do = "answer"
+with = ["Q3", "y"]
+view = "console"
+say = "I want it: Y, and Enter."
+
+[[scene]]
+id = "last"
+caption = "Two quick ones, then the list of what it will do"
+[[scene.step]]
+do = "answer"
+with = ["Q4", "y"]
+view = "console"
+say = "Should it start by itself when you sign in to Windows? Yes."
+[[scene.step]]
+do = "answer"
+with = ["Q5", "y"]
+view = "console"
+say = "A shortcut on the desktop? Yes, please."
+[[scene.step]]
+do = "read"
+with = "W3"
+view = "console"
+say = "Now it lists everything it is going to do. Read it, and press Enter to start."
+[[scene.step]]
+do = "answer"
+with = ["W3", ""]
+view = "console"
+
+[[scene]]
+id = "wait"
+chapter = "Let it work"
+caption = "Now it works by itself"
+[[scene.step]]
+do = "watch"
+view = "console"
+say = "And now, it works by itself. If Windows asks whether Microsoft's installer may make changes, answer Yes."
+[[scene.step]]
+do = "wait-for-dashboard"
+fast = true
+view = "console"
+note = "Skipping ahead"
+say = "I'm skipping ahead here. On this PC the wait was {minutes}, with fast internet. On yours it can be more."
+
+[[scene]]
+id = "dashboard"
+chapter = "The dashboard"
+caption = "The dashboard opens by itself"
+[[scene.step]]
+do = "show-dashboard"
+view = "window"
+say = "And there it is! It has opened by itself. It's quiet, because the game isn't running."
+[[scene.step]]
+picture = "dashboard/screenshots/hero-mining-landscape.png"
+note = "While you play (example data)"
+say = "While you play, it fills up by itself, and it changes with what you do."
+
+[[scene]]
+id = "by-hand"
+chapter = "One thing only you can do"
+caption = "Only you can do this: Game Telemetry on"
+[[scene.step]]
+do = "back-to-installer"
+with = "only you can do"
+view = "console-top"
+say = "Back in the first window, there is one thing left that only you can do."
+[[scene.step]]
+do = "hold"
+view = "console-top"
+note = "Options > Comms, FOIP, VR & Head Tracking > Game Telemetry: Yes"
+say = "In the game, open Options, then Comms, FOIP, VR and Head Tracking. Set Game Telemetry to Yes, and leave Game Telemetry Actions off. Then quit the game once."
+[[scene.step]]
+do = "close-installer"
+view = "console-top"
+say = "Did you pick other parts? Then your list may be longer."
+
+[[scene]]
+id = "later"
+chapter = "Later: check, change or remove"
+caption = "Later: Start menu, SC MOZA, Setup"
+[[scene.step]]
+do = "start-menu"
+view = "screen"
+note = "Under All. No folder there? Set View to List"
+say = "For later: open the Start menu, and look for the folder SC MOZA. The dashboard is in there, and so is Setup."
+[[scene.step]]
+do = "open-setup"
+view = "console"
+say = "Setup checks that everything works. It can also add parts, repair them after a game update, or take everything away again."
+
+[[scene]]
+id = "end"
+caption = "That's it. See you out there!"
+[[scene.step]]
+card = "end"
+say = "That's all. If you get stuck, the project's page has the answers, and you can ask there too. Fly safe!"

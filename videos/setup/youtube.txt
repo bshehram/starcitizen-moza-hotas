@@ -1,0 +1,24 @@
+TITLE
+{title}
+
+DESCRIPTION
+A free fan project, not affiliated with Cloud Imperium Games or MOZA.
+
+Get it here: https://{page}#quick-start
+
+SC Dashboard is a second-screen page that follows what you do in Star Citizen. This video shows the whole setup on a clean Windows 11 PC, from the download to the dashboard on your screen: download one ZIP, unpack it, double-click one file and answer a few questions. You don't need to know Git, Python or a terminal.
+
+What you need: Windows 11 and Star Citizen. Any stick, throttle or gamepad will do.
+
+CHAPTERS
+{chapters}
+
+Good to know
+- The ship's readings (speed, fuel, shields) need a small helper that is built on your PC: about 6 GB, and 5 to 40 minutes, depending on your internet. You can say no and add it later.
+- Setup can check, change, repair and remove everything again: Start menu, SC MOZA, Setup.
+- It never changes your bindings or the game's own files, and it sends nothing anywhere.
+- Stuck? Open an issue: https://{page}/issues
+
+The voice is a computer's: Kokoro-82M by hexgrad (Apache License 2.0), https://huggingface.co/hexgrad/Kokoro-82M
+
+Star Citizen is a trademark of Cloud Imperium Rights LLC.
