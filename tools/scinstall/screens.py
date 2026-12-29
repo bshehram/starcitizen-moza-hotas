@@ -60,6 +60,7 @@ Looking at this PC...""",
     "W2.game": "Star Citizen: {channel} in {folder}\tok",
     "W2.game.no": "Star Citizen\tnot found",
     "W2.moza": "MOZA AB6: {ab6}    MOZA MTQ: {mtq}",
+    "W2.moza.ab9": "MOZA AB9: {ab9}    MOZA MTQ: {mtq}",       # the three `.ab9` texts: an AB9 seen and no AB6
     "W2.moza.yes": "seen",
     "W2.moza.no": "not seen",
     "W2.browser": "{name}\tok",
@@ -99,6 +100,8 @@ Which parts do you want? Type their numbers, or A for all four.
     "Q1.no_ab6_4": "for the MHG + AB6 + MTQ: no AB6 was seen on this PC",
     "Q1.anyway1": "No AB6 was seen. Two players report that it works on an AB9, with the strength turned down. Other "
                   "MOZA flight bases are not tested, and it does nothing on other makers' bases.",
+    "Q1.ab9": "An AB9 was seen. Two players report that force feedback works on one; I have none to test on. It starts "
+              "at half strength there. Before you fly, read \"On an AB9\" in its guide, ffb\\README.md.",
     "Q1.anyway4": "On other hardware the game will not load this profile cleanly: it names these devices by "
                   "their ids. I will still copy it for you to read or change.",
 
@@ -216,6 +219,9 @@ bindings still work. Build the bridge anyway? [y/N]""",
      Game Telemetry to Yes. Leave Game Telemetry Actions off. Then quit.""",
     "W5.cockpit": """\
  [{mark}] In MOZA Cockpit: on the AB6, force feedback mode Integrated, force
+     feedback on, Spring above zero. Leave Cockpit running when you fly.""",
+    "W5.cockpit.ab9": """\
+ [{mark}] In MOZA Cockpit: on the AB9, force feedback mode Integrated, force
      feedback on, Spring above zero. Leave Cockpit running when you fly.""",
     "W5.bindings": """\
  [{mark}] In the game: Options, Keybindings, Control Profiles. First save your

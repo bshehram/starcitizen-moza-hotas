@@ -357,7 +357,7 @@ class Flow:
         self.say("W1")
         self.gap()
         found = self.look(self.home)
-        shown = ["windows", "winget", "python", "game", "ab6", "mtq", "browser", "disk", "smart_app_control",
+        shown = ["windows", "winget", "python", "game", "ab6", "ab9", "mtq", "browser", "disk", "smart_app_control",
                  "game_closed"]
         hidden = {need for need in ("winget", "smart_app_control", "game_closed") if found[need]["ok"]}
         for line in checks.rows(self.world, {need: found[need] for need in shown if need not in hidden}):
@@ -408,15 +408,17 @@ class Flow:
         raise Stop(QUIT)
 
     def which_parts(self, found, was):
-        ab6, mtq = found["ab6"]["ok"], found["mtq"]["ok"]
-        usual = was or [p for p in PARTS if p in (DASHBOARD, GUIDE) or (ab6 and (p == FFB or mtq))]
+        """Q1. Force feedback needs a base, the AB6 or the AB9; the bindings name the AB6 and the MTQ by their ids."""
+        ab6, mtq, base = found["ab6"]["ok"], found["mtq"]["ok"], checks.base_word(found)
+        fits = {FFB: base, DASHBOARD: True, GUIDE: True, BINDINGS: ab6 and mtq}
+        usual = was or [part for part in PARTS if fits[part]]
         default = " ".join(str(PARTS.index(part) + 1) for part in usual)
         note4 = "" if ab6 and mtq else screens.TEXTS["Q1.no_mtq" if not mtq else "Q1.no_ab6_4"]
         self.gap()
-        parts = self.ask("parts", screens.render("Q1", note1="" if ab6 else screens.TEXTS["Q1.no_ab6"], note4=note4,
+        parts = self.ask("parts", screens.render("Q1", note1="" if base else screens.TEXTS["Q1.no_ab6"], note4=note4,
                                                  default=default), (usual, default), read_parts, "1, 2, 3, 4, A, Q")
-        for part, note, against in ((FFB, "Q1.anyway1", not ab6), (BINDINGS, "Q1.anyway4", bool(note4))):
-            if part in parts and part not in was and against:
+        for part, note in ((FFB, {"AB9": "Q1.ab9", None: "Q1.anyway1"}.get(base)), (BINDINGS, note4 and "Q1.anyway4")):
+            if note and part in parts and part not in was:
                 self.say(note)
         return list(parts)
 
@@ -806,7 +808,8 @@ class Flow:
             if matters:
                 one = found.get(need)
                 known = one is None or one["fields"].get("known", True)
-                items.append(("W5." + need, "x" if one and one["ok"] else " " if known else "?"))
+                text_id = self.cockpit_step() if need == "cockpit" else "W5." + need
+                items.append((text_id, "x" if one and one["ok"] else " " if known else "?"))
         if checking:
             items = [item for item in items if item[1] == " "]
         open_ones = sum(mark != "x" for _, mark in items)
@@ -823,6 +826,12 @@ class Flow:
         if DASHBOARD in chosen and note and not checking:
             self.gap()
             self.say(note)
+
+    def cockpit_step(self):
+        """W5's step in MOZA Cockpit, by the base this PC has. It looks for itself: a run that goes on, an update and
+        *Check* have no results of `look`, and the final check has no row for a base."""
+        base = checks.base_word({"ab6": checks.ab6(self.world), "ab9": checks.ab9(self.world)})
+        return "W5.cockpit.ab9" if base == "AB9" else "W5.cockpit"
 
     def ours_to_load(self, one):
         """Whether the MOZA.xml in the game's folder is this program's: beside another one, "Load, pick MOZA" would load

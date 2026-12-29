@@ -10,6 +10,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import re
 import sys
 import tempfile
 import time
@@ -31,6 +32,7 @@ LINKS = LOCAL + "\\Microsoft\\WinGet\\Links\\protoc.exe"
 KIT = X86 + "\\Windows Kits\\10\\Lib\\10.0.26100.0\\um\\x64\\kernel32.lib"
 BRIDGE = "python -X utf8 " + SOURCE + "\\tools\\scsdk.py check"
 WINGET = LOCAL + "\\Microsoft\\WindowsApps\\winget.exe"
+WITH_AB9 = {"reg": {USB + "VID_346E&PID_1000\\1": {}}}       # the stock PC has an AB6 alone: every need is met with both
 SHAPE = {"id", "ok", "found", "detail", "sentence", "fields"}
 
 
@@ -66,7 +68,7 @@ class Case(unittest.TestCase):
 
 class EveryNeed(Case):
     def test_all_there(self):
-        world = FakeWorld(stock_pc())
+        world = FakeWorld(stock_pc(**WITH_AB9))
         found = look(world, SOURCE)
         self.assertEqual(list(checks.NEEDED_BY), list(found))
         for need, one in found.items():
@@ -78,7 +80,8 @@ class EveryNeed(Case):
             "python": "3.15.3", "zstandard": "built in", "pillow": "13.0.0", "game": "LIVE in " + LIVE,
             "browser": "Microsoft Edge 159.0.4402.78", "disk": "C: 140 GB", "rust": "1.100.1", "protoc": "36.2",
             "cpp": "C++ tools 18.13.12514.329, Windows SDK 10.0.26100.0", "bridge": "built", "ab6": "seen",
-            "mtq": "seen", "cockpit": "running", "smart_app_control": "evaluation", "game_closed": "closed",
+            "ab9": "seen", "mtq": "seen", "cockpit": "running", "smart_app_control": "evaluation",
+            "game_closed": "closed",
         }, {need: one["found"] for need, one in found.items()})
         self.assertEqual([], world.changed)
 
@@ -98,6 +101,7 @@ class EveryNeed(Case):
             "cpp": ({"files": {VSWHERE: None}}, None, ()),
             "bridge": ({"runs": {BRIDGE: "scsdk: sc-5.0.4 (0123456789ab), 5 files, bridge: not built\n"}}, None, ()),
             "ab6": ({"reg": {USB + "VID_346E&PID_1002\\1": None}}, None, ()),
+            "ab9": ({"reg": {USB + "VID_346E&PID_1000\\1": None}}, None, ()),
             "mtq": ({"reg": {USB + "VID_346E&PID_1101\\1": None}}, None, ()),
             "cockpit": ({"processes": ["explorer.exe"]}, None, ()),
             "smart_app_control": ({"reg": {POLICY: {"VerifiedAndReputablePolicyState": 1}}}, "S9", ()),
@@ -106,7 +110,7 @@ class EveryNeed(Case):
         self.assertEqual(set(checks.NEEDED_BY) - {"zstandard"}, set(gone))      # its own test: this Python has it
         for need, (changes, sentence, more) in gone.items():
             with self.subTest(need):
-                pc = stock_pc(**changes)
+                pc = overlaid(stock_pc(**WITH_AB9), changes)
                 if need == "game":
                     pc["files"].pop(LIVE + "\\Data.p4k")
                     pc["files"].pop(LIVE + "\\Game.log")
@@ -121,6 +125,40 @@ class EveryNeed(Case):
                     fields = dict(found[need]["fields"], program="Python", address="python.org/downloads")
                     wanted = checks.screens.fields_of(sentence)
                     checks.screens.render(sentence, **{n: fields[n] for n in wanted})
+
+
+class Bases(unittest.TestCase):
+    """The base force feedback plays on, an AB6 or an AB9 (plan T1220, 5.10): what Windows has listed, the word for it,
+    and W2's one line for the devices."""
+
+    AB6, AB9, MTQ = "VID_346E&PID_1002", "VID_346E&PID_1000", "VID_346E&PID_1101"
+
+    def test_every_mix_of_the_three_devices(self):
+        ab6, ab9, mtq = self.AB6, self.AB9, self.MTQ
+        for there, word, line in (((ab9, mtq), "AB9", "MOZA AB9: seen    MOZA MTQ: seen"),
+                                  ((ab9,), "AB9", "MOZA AB9: seen    MOZA MTQ: not seen"),
+                                  ((ab6, ab9, mtq), "AB6", "MOZA AB6: seen    MOZA MTQ: seen"),
+                                  ((ab6, ab9), "AB6", "MOZA AB6: seen    MOZA MTQ: not seen"),
+                                  ((ab6, mtq), "AB6", "MOZA AB6: seen    MOZA MTQ: seen"),
+                                  ((ab6,), "AB6", "MOZA AB6: seen    MOZA MTQ: not seen"),
+                                  ((mtq,), None, "MOZA AB6: not seen    MOZA MTQ: seen"),
+                                  ((), None, "MOZA AB6: not seen    MOZA MTQ: not seen")):
+            with self.subTest(there):
+                world = FakeWorld(stock_pc(reg={USB + one + "\\1": {} if one in there else None
+                                                for one in (ab6, ab9, mtq)}))
+                found = look(world, SOURCE)
+                self.assertEqual({"ab6": ab6 in there, "ab9": ab9 in there, "mtq": mtq in there},
+                                 {need: found[need]["ok"] for need in ("ab6", "ab9", "mtq")})
+                self.assertEqual("seen" if ab9 in there else None, found["ab9"]["found"])
+                self.assertEqual(word, checks.base_word(found))
+                lines = checks.rows(world, found)
+                self.assertEqual(["  " + line], [one for one in lines if re.search("AB[69]|MTQ", one)])
+                self.assertEqual(len(found) - 2, len(lines))
+                self.assertEqual([], world.changed)
+
+    def test_which_parts_need_which_base(self):
+        self.assertEqual(((checks.FFB, checks.BINDINGS), (checks.FFB,), (checks.BINDINGS,)),
+                         tuple(checks.NEEDED_BY[need] for need in ("ab6", "ab9", "mtq")))
 
 
 class Python(Case):
@@ -370,7 +408,7 @@ class Table(unittest.TestCase):
                            "env": {"USERPROFILE": PROFILE}})
         found = look(world, SOURCE)
         lines = checks.rows(world, found)
-        self.assertEqual(len(found) - 1, len(lines))
+        self.assertEqual(len(found) - 2, len(lines))
         self.assertIn("  Windows 10, 64-bit                      too old for this", lines)
         self.assertIn("  MOZA AB6: not seen    MOZA MTQ: not seen", lines)
         self.assertEqual({"smart_app_control", "disk"}, {n for n, one in found.items() if one["ok"]})
@@ -642,7 +680,7 @@ class Entry(unittest.TestCase):
         for args in (("--check",), ("--dry-run", "--check"), ("--bootstrap", "--check")):
             code, printed = self.main(*args)
             self.assertEqual(0, code)
-            self.assertEqual(len(checks.NEEDED_BY), len(printed))
+            self.assertEqual(len(checks.NEEDED_BY) - 1, len(printed))
             self.assertEqual("  Windows 11, 64-bit                      ok", printed[0])
             self.assertTrue(printed[-1].endswith("tried only when you choose part 4"))
 

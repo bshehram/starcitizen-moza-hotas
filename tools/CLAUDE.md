@@ -1210,6 +1210,14 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - **Nobody's file is replaced or deleted** unless its SHA-256 is one the manifest recorded, or it is damaged (empty or zeroed). A run that was cut off
     anywhere goes on at the next start (`pending` in the manifest and the record). Break a rule here only with the review's list beside you
     (`.claude/scbot/notes/T1206/`).
+  - **Two bases, an AB6 or an AB9** (2026-12-29, plan `.claude/scbot/notes/T1220/PLAN.md`, 5.10). Force feedback needs one of them: the needs `ab6` and `ab9`
+    (USB id `VID_346E&PID_1000`; like the others, "Windows has listed it at some time"). `checks.base_word(found)` says which one this PC has: `"AB6"` when it was seen,
+    beside an AB9 too, as in the service; else `"AB9"`; else None. **`ab6` still means the AB6 itself:** the bindings, their notes and the dashboard's joystick
+    check (step D1) go by it and the MTQ. Three texts show only with an AB9 and no AB6: `W2.moza.ab9` (the devices' line in the table), `Q1.ab9` (said
+    when force feedback is chosen, in place of `Q1.anyway1`) and `W5.cockpit.ab9` (the step in MOZA Cockpit; `Flow.cockpit_step` looks for itself, because
+    *Check*, an update and a run that goes on have no results of `look`). A PC with an AB6, or with no base, reads what it read before, so the set-up
+    video stands. The installer writes no setting of the service: the "half strength" of `Q1.ab9` is the service's own start on an AB9 (stage S3).
+    The transcript is `ab9-no-ab6.txt`.
   - **A changed question or sentence** moves three things: `screens.py`, `install_fixture/screens/` (the plan's texts, compared word for word) or `NOT_IN_PLAN`,
     and the transcripts (`python tools/test_install_flow.py --write`, then READ them: they are what a person sees); a changed question also goes into
     `install_fixture/sandbox/runs.json`.
