@@ -4263,8 +4263,9 @@ the process's creation), so a left-over file does not spoil ownership.
   `/api/status` (T037 finding 4). The log line keeps the full words (`data/` is local).
 
 **The window during the game** (T1243, Dec 29; DECISIONS WN-11 has the user's words)
-[built and tested over a stand-in user32 and on real windows of an unshown desktop; not yet run on the
-real dashboard window or during a game]. `window.WindowWatch`, made by every `GameWindow` as `watch`, told of the
+[built and tested over a stand-in user32 and on real windows of an unshown desktop; run on the real dashboard
+window on the side monitor on Dec 30, 2026, the game closed and Python standing in for it: minimized, back after
+7 s with Chrome still in front, minimized again 3 s later and left down; not yet seen during a game]. `window.WindowWatch`, made by every `GameWindow` as `watch`, told of the
 game by `game_started()` and `game_ended()` in a live instance, turned by `GameWindow.tick()`. With no
 game it looks at nothing.
 

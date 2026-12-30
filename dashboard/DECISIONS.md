@@ -2221,8 +2221,10 @@ moved, and a cover under 5 s is not said. `window.restore_during_game`, on by de
 back off; the record stays. *Claude's additions:* covered means that another program lies over at least
 three of five points of the window; and the window stays minimized when the display it would return to
 is gone or is the one the game is on, because a window shown again comes above the others and would hide the
-game (a PC with one display). *Who:* the user's answer of Dec 29, 6:38 PM; built by T1243. *Not proven
-yet:* on the real window and the side monitor.
+game (a PC with one display). *Who:* the user's answer of Dec 29, 6:38 PM; built by T1243. *Seen* on the real
+window and the side monitor on Dec 30, with the game closed and a stand-in for its process: back 7 s after it
+was minimized, the focus left where it was, and down for good after the second time. *Not seen yet:* during a
+game.
 
 ## 8. The rig reference
 

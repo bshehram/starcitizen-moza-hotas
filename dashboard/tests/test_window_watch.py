@@ -614,7 +614,7 @@ class Said(Case):
     def test_a_program_is_its_bare_name_and_never_a_path_or_a_title(self):
         """What the log, the status and the recording hold of another program."""
         for name, want in (("brave.exe", "brave.exe"), ("notepad++.exe", "notepad++.exe"), ("RSI Launcher.exe",) * 2,
-                           ("C:\\Users\\x\\a.exe", "another program"), ("https://a.b/c.exe", "another program"),
+                           ("C:\\Tools\\x\\a.exe", "another program"), ("https://a.b/c.exe", "another program"),
                            ("My diary - Brave", "another program"), ("", "another program"), (None, "another program"),
                            ("x" * 80 + ".exe", "another program"), ("a\nb.exe", "another program"), ("caf\u00e9.exe", "another program")):
             with self.subTest(name=name):
