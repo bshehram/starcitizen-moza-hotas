@@ -32,6 +32,9 @@ For `open` and `shortcut` (stage 4, `window.py`):
   read from the window's property store, never written. `taskbar_pins()`: the pinned shortcuts,
   listed only. `show_window()`: SC Guide's launcher's (tools/guide_window.py); nothing in
   scdash calls it.
+- `dashboard_look()`: whether the dashboard's own window is minimized, covered or shown, read only.
+  `bring_back()`: shows that window again without the focus, when it was minimized during the game
+  (T1243, `window.WindowWatch`).
 
 One kind of handle is opened to another program's process, never to the game's (plan T452, DECISIONS
 TL-13): `open_to_wait(pid)`, SYNCHRONIZE and nothing else, to the RSI Launcher's processes, so the
@@ -44,13 +47,14 @@ or signals another program's process; what scdash ends is what it started itself
 its program and everything that program started (the block "the terminal (stage 4b)" at the
 end: `pseudo_console()`, `start_in_pseudo_console()`, `end_job()`, called from `terminal.py` only), and
 the bridge, which `telemetry_sdk.py` holds in a job of its own (`kill_on_close_job()`, `hold_in_job()`).
-One message reaches another program: `close_windows(pid)` posts `WM_CLOSE`, the request
+Of the messages that reach another program, `close_windows(pid)` posts `WM_CLOSE`, the request
 Alt+F4 makes, to the visible top-level windows of one process. Only the service calls it, for
 the browser it started itself for the window, a few minutes after the game has exited, and only
 once that process's id, creation time and name still match what it recorded at the launch
 (`window.GameWindow`); and, when the RSI Launcher exits, for the dashboard's browser found by its
 profile folder (`profile_browser`), whoever started it (plan T452). The window may refuse; the
-browser's process is never ended.
+browser's process is never ended. The other two: `close_launcher_window()`, to the RSI Launcher's
+window (stage LW), and `bring_back()`, to the dashboard's own (T1243).
 """
 import os
 import socket
@@ -668,8 +672,8 @@ def visible_window_count(pids):
 # back to the front with the focus on Launch, so a stray spacebar starts the game again. The service
 # then posts one WM_CLOSE (the request a click on the window's X makes) to the launcher's main window,
 # once, and only when that window is the foreground window: the one a stray key would reach. It is
-# the second and last message scdash sends another program (tests/test_service.py,
-# NothingEndsAProcess). Read only up to that post: the process table (no handle to any process) and
+# the second of the three messages scdash sends another program's window (tests/test_service.py,
+# NothingEndsAProcess; the third is T1243's, `bring_back`). Read only up to that post: the process table (no handle to any process) and
 # one pass of EnumWindows. Never by title.
 #
 # A launcher main window: top level, visible, not owned, none of WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE
@@ -835,6 +839,164 @@ def profile_browser(profile):
             found.add(pid)
         after = hwnd
     return tuple(sorted(found))
+
+
+# ------------------------------------------------------------------------- T1243: the dashboard's own window, seen and brought back
+# The user lost the dashboard's window in the middle of a session (Dec 29, 2026), and nothing said
+# whether it was minimized or covered, or by what. `dashboard_look(pid)` says which, read only: no
+# message to any window, no handle to any process, no window's title. `bring_back()` shows the
+# window again where it was, without the focus: scdash's third and last message to a window, and the
+# only one that moves one. Both are called from `window.WindowWatch` alone, while the game runs.
+
+LOOK_POINTS = ((0.5, 0.5), (0.1, 0.1), (0.9, 0.1), (0.1, 0.9), (0.9, 0.9))   # of the window: its center, and near its corners
+_GA_ROOT = 2
+_SW_SHOWNOACTIVATE = 4                             # shown at its last size and place, and not activated
+_MONITOR_DEFAULTTONULL = 0
+
+if IS_WINDOWS:
+    class _WINDOWPLACEMENT(ctypes.Structure):
+        _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                    ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT),
+                    ("rcNormalPosition", wintypes.RECT)]
+
+    _user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    _user32.WindowFromPoint.restype = wintypes.HWND
+    _user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    _user32.GetAncestor.restype = wintypes.HWND
+    _user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    _user32.GetWindowRect.restype = wintypes.BOOL
+    _user32.GetWindowPlacement.argtypes = [wintypes.HWND, ctypes.POINTER(_WINDOWPLACEMENT)]
+    _user32.GetWindowPlacement.restype = wintypes.BOOL
+    _user32.MonitorFromRect.argtypes = [ctypes.POINTER(wintypes.RECT), wintypes.DWORD]
+    _user32.MonitorFromRect.restype = wintypes.HMONITOR
+    _user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    _user32.MonitorFromWindow.restype = wintypes.HMONITOR
+
+
+def _another_process(pid):
+    """Whether `pid` can be another program's process: a whole number, not 0, 4 or this process."""
+    return isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 and pid not in (SYSTEM_PID, os.getpid())
+
+
+def _own_main_windows(pid):
+    """The shown (minimized ones count) main windows of the process `pid`, the front one first, as
+    `EnumWindows` gives them (`_main_window`: not owned, not a tool window, a Chromium window). None when
+    `EnumWindows` failed."""
+    found = []
+
+    def one(hwnd, _data):
+        if _window_pid(hwnd) == pid and _user32.IsWindowVisible(hwnd) and _main_window(hwnd):
+            found.append(hwnd)
+        return True
+
+    return found if _user32.EnumWindows(_WNDENUMPROC(one), 0) else None
+
+
+def _covering_pid(hwnd, pid):
+    """The process whose windows lie over most of LOOK_POINTS of the window `hwnd` (of the process
+    `pid`): 0 when at most half of them are another process's (the window is shown), None when it
+    cannot be told. The top window at a point is `WindowFromPoint`'s, judged by its root window's
+    process, since a browser's page is a child window; a window clicks pass through (an overlay) is not
+    counted, because `WindowFromPoint` looks through it. A point off every display is left out."""
+    r = wintypes.RECT()
+    if not _user32.GetWindowRect(hwnd, ctypes.byref(r)) or r.right <= r.left or r.bottom <= r.top:
+        return None
+    tops = []
+    for fx, fy in LOOK_POINTS:
+        top = _user32.WindowFromPoint(wintypes.POINT(int(r.left + (r.right - r.left) * fx),
+                                                     int(r.top + (r.bottom - r.top) * fy)))
+        owner = _window_pid(_user32.GetAncestor(top, _GA_ROOT) or top) if top else 0
+        if owner:
+            tops.append(owner)
+    others = [p for p in tops if p != pid]
+    if not tops:
+        return None
+    return max(others, key=others.count) if 2 * len(others) > len(tops) else 0    # among equals, the center's
+
+
+def dashboard_look(pid):
+    """T1243, read only: what has become of the window of the dashboard's browser, the process `pid`.
+    `{"hwnd", "state", "by"}`: `state` "minimized" (`by` the foreground window's process, None when
+    there is none or it is `pid`'s own), "covered" (`by` the covering process, `_covering_pid`),
+    "shown", or "none", the process shows no main window (`hwnd` 0). With more than one main window,
+    the front one that is not minimized is judged. None when it cannot be told (off Windows, or a call
+    failed). One pass of `EnumWindows` and five `WindowFromPoint`; no process is opened."""
+    if not IS_WINDOWS or not _another_process(pid):
+        return None
+    mine = _own_main_windows(pid)
+    if mine is None:
+        return None
+    if not mine:
+        return {"hwnd": 0, "state": "none", "by": None}
+    hwnd = next((h for h in mine if not _user32.IsIconic(h)), None)
+    if hwnd is None:
+        front = _window_pid(_foreground_window())
+        return {"hwnd": mine[0], "state": "minimized", "by": front if front and front != pid else None}
+    old = _SetThreadDpiAwarenessContext(_PER_MONITOR_AWARE_V2) if _SetThreadDpiAwarenessContext else None
+    try:                                           # physical pixels, as `monitors`
+        by = _covering_pid(hwnd, pid)
+    finally:
+        if old:
+            _SetThreadDpiAwarenessContext(ctypes.c_void_p(old))
+    if by is None:
+        return None
+    return {"hwnd": hwnd, "state": "covered" if by else "shown", "by": by or None}
+
+
+def _on_display(pids, display):
+    """Whether a shown, not minimized top-level window of one of the processes `pids` is on `display`."""
+    hit = []
+
+    def one(hwnd, _data):
+        if _window_pid(hwnd) in pids and _user32.IsWindowVisible(hwnd) and not _user32.IsIconic(hwnd) \
+                and _user32.MonitorFromWindow(hwnd, _MONITOR_DEFAULTTONULL) == display:
+            hit.append(hwnd)
+        return True
+
+    _user32.EnumWindows(_WNDENUMPROC(one), 0)
+    return bool(hit)
+
+
+def bring_back(hwnd, pid, game_pids=()):
+    """T1243: show the dashboard's own minimized window `hwnd`, of its browser's process `pid`, again: at
+    its last size and place, full screen when it was, and without the focus, so the game keeps the
+    keyboard and the mouse [seen 2026-12-29 on stand-in windows: a full-screen one and a maximized one
+    came back as they were, and none was sent an activation]. One word:
+
+    - "asked": Windows took the request (it is the window's own thread that shows it, so nothing waits
+      here for a browser that does not answer); "failed": it did not.
+    - "changed": nothing was asked, because `hwnd` is not a minimized main window of `pid` any more (its
+      process is read again right before the request).
+    - "no display": nothing was asked: the display it would return to is not there now, so Windows
+      would put it on another one, the game's.
+    - "over the game": nothing was asked: a window of the game (`game_pids`) is on that display, and a
+      window shown again comes above the others.
+
+    Called from `window.WindowWatch._bring_back` alone. The one place scdash calls ShowWindowAsync
+    (tests/test_service.py, NothingEndsAProcess), its signature with it."""
+    if not IS_WINDOWS or not _another_process(pid) or isinstance(hwnd, bool) or not isinstance(hwnd, int) or hwnd <= 0:
+        return "changed"
+    show = _user32.ShowWindowAsync
+    if isinstance(_user32, ctypes.WinDLL):
+        show.argtypes, show.restype = [wintypes.HWND, ctypes.c_int], wintypes.BOOL
+    old = _SetThreadDpiAwarenessContext(_PER_MONITOR_AWARE_V2) if _SetThreadDpiAwarenessContext else None
+    try:
+        place = _WINDOWPLACEMENT()
+        place.length = ctypes.sizeof(place)
+        if _window_pid(hwnd) != pid or not _user32.IsWindowVisible(hwnd) or not _user32.IsIconic(hwnd) \
+                or not _main_window(hwnd) or not _user32.GetWindowPlacement(hwnd, ctypes.byref(place)):
+            return "changed"
+        display = _user32.MonitorFromRect(ctypes.byref(place.rcNormalPosition), _MONITOR_DEFAULTTONULL)
+        if not display:
+            return "no display"
+        if _on_display(frozenset(game_pids), display):
+            return "over the game"
+        if _window_pid(hwnd) != pid:
+            return "changed"
+        return "asked" if show(hwnd, _SW_SHOWNOACTIVATE) else "failed"
+    finally:
+        if old:
+            _SetThreadDpiAwarenessContext(ctypes.c_void_p(old))
 
 
 WAIT_MAX = 64                                      # handles one WaitForMultipleObjects takes, at most

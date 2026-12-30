@@ -67,7 +67,12 @@ to 10 s. Under the tests' variable the default profile folder is never looked up
 Stage LW: with `window.close_launcher_after_quit`, after a game quit the
 service read live in the log, the RSI Launcher's main window is asked to close, once, when it is the
 foreground window (`LauncherWatch`, `winutil.close_launcher_window`): the one message the service
-sends a window it did not open.
+sends another program's window.
+
+T1243: while the game runs, `WindowWatch` looks at the dashboard's window every 2 s, says in the log
+and in the session's recording when it is minimized, covered or shown again, and by which program,
+and, with `window.restore_during_game` (on by default), brings a minimized one back after about 5 s,
+without the focus (DECISIONS WN-11).
 """
 import hashlib
 import importlib
@@ -1266,7 +1271,10 @@ class GameWindow:
     close stays with a window this run opened (`_own`). Until T452 the launcher's close, too, went
     only to `_own`: a restarted service, or a window the shortcut opened, was never closed. Seams:
     `launcher_windows` (the visible windows of some processes, for the line LAUNCHER_BARE_SECONDS
-    gives), `end_watch`."""
+    gives), `end_watch`.
+
+    T1243: `watch`, a `WindowWatch`, told of the game by `game_started()` and `game_ended()` in a live
+    instance and turned by `tick()`: what becomes of the window during the game, whoever opened it."""
 
     CLOSE_CHECK_SECONDS = 15.0             # after a close: looks end this long after it, the browser left alone
     CLOSE_LOOK_SECONDS = 1.0               # T215: after a close, a look this often until the window has gone
@@ -1345,6 +1353,9 @@ class GameWindow:
         self.on_launcher_end = on_launcher_end   # the service's wake-up (`Service._launcher_ended`), or None
         self.end_watch = (EndWatch(self._launcher_end, log, game=self.game_process, launcher=self.launcher_name)
                           if self.with_launcher and self.enabled else None)
+        # T1243: the dashboard's window during the game: said, and brought back when it was minimized.
+        self.watch = WindowWatch(w.get("restore_during_game", True) is True, self.game_process, self._watched, log,
+                                 on_event=self._event)
         # Stage LW: the watch on the launcher's window after a game quit (`LauncherWatch`), given by
         # the service; `status()` shows it as `after_quit`, and `stop()` ends a watch that runs.
         self.after_quit = None
@@ -1354,6 +1365,8 @@ class GameWindow:
     def game_started(self, restart=False):
         """The game process appeared (`restart`: the service started with the game running, which
         opens nothing unless `OPEN_AT_SERVICE_START`)."""
+        if self.enabled:
+            self.watch.begin()                         # T1243
         with self._lk:
             self._game = True
             self._gone_at = None
@@ -1380,6 +1393,7 @@ class GameWindow:
 
     def game_ended(self):
         """The game process has gone: the window it opened closes `close_after` minutes later."""
+        self.watch.end()                               # T1243: the window is the user's from here on
         with self._lk:
             self._game = False
             self._gone_at = self.mono()
@@ -1390,8 +1404,10 @@ class GameWindow:
     def tick(self):
         """One turn of the main loop: a close that is due, and the looks after it (each second, at
         most 15 s). Fast: a look and a close each take a snapshot or two of the process table and
-        one pass over the top-level windows."""
+        one pass over the top-level windows. T1243: and, while the game runs, a look at the window
+        every 2 s (`WindowWatch.tick`)."""
         mono = self.mono()
+        self.watch.tick(mono)
         with self._lk:
             close = self._close_due is not None and mono >= self._close_due and not self._game
             held = False
@@ -1501,7 +1517,7 @@ class GameWindow:
                 "own": ({"pid": own["pid"], "name": own["name"], "opened": iso(own["opened"])} if own else None),
                 "own_open": alive, "close_due": iso(close_due) if close_due else None,
                 "last": hide_home(last), "last_at": iso(last_at) if last_at else None, "held": held,
-                "launcher": launcher,
+                "launcher": launcher, "watch": self.watch.status(),                       # T1243
                 "after_quit": self.after_quit.status() if self.after_quit is not None else None}   # stage LW
 
     # -------------------------------------------------------------- inside
@@ -1811,23 +1827,33 @@ class GameWindow:
             self._note("the RSI Launcher has exited: the dashboard window, if one is open, is asked to close now%s"
                        % (", in place of the close set for the game's exit" if replaced else ""))
 
-    def _found(self):
+    def _watched(self):
+        """T1243: the dashboard's browser for `WindowWatch`: the one this run started while its process is
+        still that one, else the one found by its profile folder (no line for one that is not told)."""
+        with self._lk:
+            own = dict(self._own) if self._own else None
+        if own and _same_process(own, winutil.process_table()) is not None:
+            return own
+        return self._found(say=False)
+
+    def _found(self, say=True):
         """Plan T452 (DECISIONS TL-13): the dashboard's window found by its profile folder, whoever
-        opened it, asked for at the moment the launcher's close is made, never stored. A record
+        opened it, asked for at the moment the launcher's close is made, never stored (T1243: `WindowWatch`
+        keeps the record while the window is open, and judges its process again before it acts). A record
         `{"pid", "created", "name", "label", "found": True}` only when, in this order: the profile
         folder setting is not refused; the folder is not fenced (`profile_fenced`: then nothing is
         looked up at all, line F once); exactly one process owns Chromium's singleton window for it
         (`winutil.profile_browser`, the one caller); one snapshot of the process table lists that id
         with a creation time; and its name is neither the game's nor the launcher's. Anything else is
-        None, with one line per kind (none for "nothing found"). Outside the lock: a lookup and a
-        snapshot."""
+        None, with one line per kind (none for "nothing found", and none at all with `say` false).
+        Outside the lock: a lookup and a snapshot."""
         try:
             folder = profile_dir(self.profile_setting, live=self.live_dir)
         except Exception:                              # noqa: BLE001 - Refused, or anything that is not a folder
-            self._unfound("the profile folder setting is refused")
+            self._unfound("the profile folder setting is refused", say)
             return None
         if profile_fenced(folder, live=self.live_dir):
-            if not self._fence_said:
+            if say and not self._fence_said:
                 self._fence_said = True
                 self.log.info("window: %s", FENCE_LINE)
             return None
@@ -1835,22 +1861,22 @@ class GameWindow:
         if not pids:
             return None
         if len(pids) != 1:
-            self._unfound("two processes claim it")
+            self._unfound("two processes claim it", say)
             return None
         row = next(((p, n, c) for p, n, c in winutil.process_table() if p == pids[0]), None)
         if row is None or row[2] is None:
-            self._unfound("its process is not in the process list")
+            self._unfound("its process is not in the process list", say)
             return None
         name = (row[1] or "").lower()
         if not name or name == self.game_process or name == self.launcher_name:
-            self._unfound("it has the game's or the launcher's name")
+            self._unfound("it has the game's or the launcher's name", say)
             return None
         return {"pid": row[0], "created": row[2], "name": row[1], "label": browser_label(row[1]), "found": True}
 
-    def _unfound(self, why):
+    def _unfound(self, why, say=True):
         """One line per kind (`why`, fixed words) of a dashboard browser that could not be told by its
         profile folder: only a window this service opened is closed then."""
-        if why in self._unfound_said:
+        if not say or why in self._unfound_said:
             return
         self._unfound_said.add(why)
         self.log.info("window: the dashboard's browser could not be told from its profile folder (%s): only a window "
@@ -1906,6 +1932,237 @@ class GameWindow:
                 self._note("%s has closed, %.1f s after the close request"
                            % (self._which(rec, own), mono - rec["asked"]))
                 self._event("window closed", {"after_s": round(mono - rec["asked"], 1)})
+
+
+# ---------------------------------------------------------------------------- T1243: the window during the game
+
+PROGRAM_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.()+-]{0,59}\.exe", re.IGNORECASE)   # a program's bare file name
+OTHER_PROGRAM = "another program"      # said for a name PROGRAM_RE does not take (never a path, a title or a URL)
+WATCH_MARKS = frozenset({"window minimized", "window covered", "window shown", "window brought back",
+                         "window left down"})          # the recorder's words for this block (`GameWindow._event`)
+
+
+class WindowWatch:
+    """T1243 (DECISIONS WN-11): what becomes of the dashboard's window while the game runs, said in the
+    log and the session's recording, and the window brought back when it was minimized. Asked for by the user after the
+    window vanished in the middle of a session on Dec 29, 2026, with nothing to say why; their word: "Come back
+    by itself". `GameWindow` owns one, tells it when the game starts and ends (`begin`, `end`), and gives it each turn
+    of the main loop (`tick`). With the game not running it looks at nothing: the window is the user's.
+
+    - **The look**, every LOOK_SECONDS: `winutil.dashboard_look` of the browser's process, read only. The browser is
+      the one the service started, else the one that runs from the dashboard's profile folder (`find`,
+      `GameWindow._watched`), looked for at most every FIND_SECONDS while there is none. Its windows are found afresh by
+      its process at each look, so a handle Windows gave to another program is never taken for the dashboard's.
+    - **What is said**, each change once: "minimized" at once, with the program in front; "covered" once a
+      cover has lasted STEADY_SECONDS, with the program over the window (the Start menu and a notification are gone
+      sooner), and again when another program has taken its place for as long; "shown" again. A program is its bare file name.
+      The first look that finds the window shown says nothing.
+    - **Coming back**, with `window.restore_during_game`: minimized at every look for STEADY_SECONDS, and the game's
+      process in the snapshot just read, `winutil.bring_back` is asked once, and not again before the window was seen up.
+      Minimized again at most AGAIN_SECONDS after it was asked, it stays down for the rest of this run of the game (kept
+      in memory: a restarted service starts afresh). A display that is gone, or one the game is on, is waited out: asked again every FIND_SECONDS.
+      A covered window is never touched.
+
+    Never raises, and never waits on the browser. Main loop only; `status()` reads values that are replaced whole."""
+
+    LOOK_SECONDS = 2.0
+    STEADY_SECONDS = 5.0           # minimized this long: brought back; covered this long: said
+    AGAIN_SECONDS = 60.0           # minimized again this soon after it came back: left down for this run of the game
+    FIND_SECONDS = 10.0            # the browser is looked for, and a way back that was not there tried again, this often
+    AFTER_SECONDS = 0.5            # the first look after a way back was asked for
+
+    def __init__(self, restore, game_process, find, log, on_event=None):
+        self.restore = restore
+        self.game_process = game_process
+        self.find = find
+        self.log = log
+        self.on_event = on_event or (lambda what, fields: None)
+        self._fault_said = False
+        self._said = None              # the last change said: (state, program or None, since when (wall))
+        self._game = False
+        self._reset()
+
+    def _reset(self):
+        """A run of the game starts, or ends."""
+        self._next = self._find_at = 0.0
+        self._known = None             # (state, program) said in this run, or seen shown at the first look
+        self._known_since = 0.0        # (mono) since when
+        self._back_at = None           # (mono) the last time Windows took the request to bring it back
+        self._left = False             # minimized again too soon: left down for the rest of this run
+        self._forget()
+
+    def _forget(self):
+        """No window is watched: none is open, or it cannot be told any more."""
+        self._rec = None
+        self._up = False               # seen not minimized since "minimized" was last said
+        self._asked = None             # `bring_back`'s word, once asked: not again until the window was seen up
+        self._drop_spell()
+
+    def _drop_spell(self):
+        self._state = None             # what the last look saw, unbroken since _since; None: nothing
+        self._hwnd = self._since = self._since_wall = None
+        self._by_pid = self._by = self._by_since = self._by_wall = None
+        self._try_at = 0.0
+        self._words = set()            # the reasons said in this spell
+
+    # -------------------------------------------------------------- what GameWindow calls
+
+    def begin(self):
+        self._reset()
+        self._game = True
+
+    def end(self):
+        self._reset()
+        self._game = False
+
+    def tick(self, mono):
+        if not self._game or mono < self._next:
+            return
+        self._next = mono + self.LOOK_SECONDS
+        try:
+            self._look(mono)
+        except Exception:                              # noqa: BLE001 - an aid: the window's own rules go on without it
+            self._forget()
+            if not self._fault_said:
+                self._fault_said = True
+                self.log.exception("window: the look at the dashboard's window failed")
+
+    def status(self):
+        said = self._said
+        return {"restore": self.restore, "state": said[0] if said else None, "by": said[1] if said else None,
+                "at": iso(said[2]) if said else None, "left_down": self._left}
+
+    # -------------------------------------------------------------- inside
+
+    def _look(self, mono):
+        if self._rec is None:
+            if mono < self._find_at:
+                return
+            self._find_at = mono + self.FIND_SECONDS
+            self._rec = self.find()
+            if self._rec is None:
+                return
+        look = winutil.dashboard_look(self._rec["pid"])
+        if look is None:                               # it cannot be told: nothing goes on "in a row" over it
+            self._drop_spell()
+            return
+        if look["state"] == "none":                    # closed, or the browser has ended
+            self._forget()
+            return
+        if look["state"] != self._state or look["hwnd"] != self._hwnd:
+            if not self._new_spell(look, mono):
+                return
+        elif look["state"] == "covered" and look["by"] != self._by_pid:
+            by = self._program(look["by"], winutil.process_table())
+            self._by_pid = look["by"]
+            if by != self._by:                         # another program, not another window of the same one
+                self._by, self._by_since, self._by_wall = by, mono, time.time()
+        if self._state == "minimized":
+            self._minimized(mono)
+            return
+        self._up, self._asked = True, None
+        (self._shown if self._state == "shown" else self._covered)(mono)
+
+    def _new_spell(self, look, mono):
+        """The window looks otherwise than at the last look. False, and nothing is watched any more, when the browser is
+        not the process it was (one snapshot, which names the program too)."""
+        table = winutil.process_table()
+        if _same_process(self._rec, table) is None:
+            self._forget()
+            return False
+        self._drop_spell()
+        self._state, self._hwnd, self._since, self._since_wall = look["state"], look["hwnd"], mono, time.time()
+        self._by_pid, self._by = look["by"], self._program(look["by"], table)
+        self._by_since, self._by_wall = self._since, self._since_wall
+        return True
+
+    @staticmethod
+    def _program(pid, table):
+        """The bare file name of the process `pid`, OTHER_PROGRAM for one that is not in the snapshot or whose name is
+        not one, None for no process."""
+        if not pid:
+            return None
+        name = next((n for p, n, _c in table if p == pid), None) or ""
+        return name if PROGRAM_RE.fullmatch(name) else OTHER_PROGRAM
+
+    def _say(self, state, by, since, wall, text, fields):
+        self.log.info("window: %s", text)
+        self._known, self._known_since, self._said = (state, by), since, (state, by, wall)
+        self.on_event("window " + state, fields)
+
+    def _shown(self, mono):
+        if self._known is None:
+            self._known, self._known_since = ("shown", None), mono
+        elif self._known[0] != "shown":
+            after = mono - self._known_since
+            self._say("shown", None, mono, time.time(), "shown again, %.0f s after it was %s" % (after, self._known[0]),
+                      {"after_s": round(after, 1)})
+
+    def _covered(self, mono):
+        again = self._known is not None and self._known[0] == "covered"
+        if again and self._known[1] == self._by:
+            return
+        since, wall = (self._by_since, self._by_wall) if again else (self._since, self._since_wall)
+        if mono < since + self.STEADY_SECONDS:
+            self._next = min(self._next, since + self.STEADY_SECONDS)
+            return
+        self._say("covered", self._by, since, wall, "covered by %s since %s" % (self._by, _clock(wall)),
+                  {"by": self._by, "for_s": round(mono - since, 1)})
+
+    def _minimized(self, mono):
+        if self._up or self._known is None or self._known[0] != "minimized":
+            self._say("minimized", self._by, mono, self._since_wall,
+                      "minimized during the game, with %s in front" % (self._by or "no other window"), {"by": self._by})
+            if self._up and self._back_at is not None and mono - self._back_at <= self.AGAIN_SECONDS and not self._left:
+                self._left = True
+                self.log.info("window: minimized again %.0f s after it was brought back: it stays down for the rest of "
+                              "this run of the game", mono - self._back_at)
+                self.on_event("window left down", {"after_s": round(mono - self._back_at, 1)})
+            self._up = False
+        if not self.restore or self._left:
+            return
+        if self._asked is not None:
+            if self._asked == "asked" and mono - self._back_at >= self.LOOK_SECONDS:
+                self._once("still", "still minimized %.0f s after it was asked to come back: left alone"
+                           % (mono - self._back_at))
+            return
+        due = max(self._since + self.STEADY_SECONDS, self._try_at)
+        if mono < due:
+            self._next = min(self._next, due)
+            return
+        self._bring_back(mono)
+
+    def _bring_back(self, mono):
+        """Ask for the window once (`winutil.bring_back`), with one fresh snapshot: the browser is still the
+        process it was, and the game's process is still there."""
+        table = winutil.process_table()
+        if _same_process(self._rec, table) is None:
+            self._forget()
+            return
+        game = [p for p, n, _c in table if (n or "").lower() == self.game_process]
+        if not game:                                   # it has just gone: the window is the user's
+            return
+        word = winutil.bring_back(self._hwnd, self._rec["pid"], game)
+        if word in ("asked", "failed"):
+            self._asked = word
+            if word == "asked":
+                self._back_at, self._next = mono, mono + self.AFTER_SECONDS
+            self.log.info("window: minimized for %.0f s with the game running: %s", mono - self._since,
+                          "asked to come back where it was, without the focus" if word == "asked" else
+                          "Windows did not take the request to bring it back, and it is left alone")
+            self.on_event("window brought back", {"ok": word == "asked"})
+            return
+        self._try_at = mono + self.FIND_SECONDS
+        if word == "no display":
+            self._once(word, "it stays minimized: the display it would come back to is not there now (looked at again "
+                             "every %.0f s)" % self.FIND_SECONDS)
+        elif word == "over the game":
+            self._once(word, "it stays minimized: it would come back over the game, on the game's own display")
+
+    def _once(self, key, text):
+        if key not in self._words:
+            self._words.add(key)
+            self.log.info("window: %s", text)
 
 
 # ---------------------------------------------------------------------------- stage LW: the launcher's window after a quit

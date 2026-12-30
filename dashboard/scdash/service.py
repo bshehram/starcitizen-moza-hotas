@@ -4096,8 +4096,9 @@ class Service:
 
     def _rec_event(self, what, fields=None):
         """`on_event` for GameWindow, LauncherWatch and Terminal (their own threads): one `svc` line
-        with the word, and of the fields only null, bools, numbers and the texts of REC_EVENT_WORDS (any
-        other text, a window title say, is dropped and counted in `status.record.refused`, as the writer
+        with the word, and of the fields only null, bools, numbers, the texts of REC_EVENT_WORDS and, in the
+        `by` of a WATCH_MARKS mark, a program's bare file name (T1243: `window.PROGRAM_RE`, or
+        OTHER_PROGRAM; any other text, a window title say, is dropped and counted in `status.record.refused`, as the writer
         counts what its own rules refuse: a filter working, not a fault). A mark that fails is counted in
         `status.record.errors`. Never raises."""
         try:
@@ -4110,7 +4111,9 @@ class Service:
             for k, v in (fields or {}).items():
                 if not isinstance(k, str) or k == "what":
                     continue
-                if v is None or isinstance(v, (bool, int, float)) or (isinstance(v, str) and v in REC_EVENT_WORDS):
+                if v is None or isinstance(v, (bool, int, float)) or (isinstance(v, str) and (
+                        v in REC_EVENT_WORDS or (k == "by" and what in windowlib.WATCH_MARKS and (
+                            v == windowlib.OTHER_PROGRAM or windowlib.PROGRAM_RE.fullmatch(v))))):
                     kept[k] = v                        # a text only when it is one of the marks' own words
                 else:
                     self._rec_refused += 1             # a window title, a path, ...: never written

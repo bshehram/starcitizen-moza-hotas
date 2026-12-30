@@ -943,6 +943,11 @@ def _window_words(w, clock):
         parts.append("opening now")
     if w.get("close_due"):
         parts.append("closes at %s" % _clock_iso(w["close_due"], clock))
+    seen = w.get("watch") or {}
+    if seen.get("state"):                              # T1243: the last change seen while the game ran
+        by = {"minimized": ", %s in front", "covered": " by %s"}.get(seen["state"], "")
+        parts.append("%s at %s%s%s" % (seen["state"], _clock_iso(seen.get("at"), clock), by % seen["by"] if by and seen.get("by") else "",
+                                       ", left down for this run of the game" if seen.get("left_down") else ""))
     if w.get("last"):
         parts.append("last: %s" % w["last"])
     return "; ".join(parts)

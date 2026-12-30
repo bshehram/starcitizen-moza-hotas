@@ -90,6 +90,8 @@ UNIVERSE = "universe clock"                           # plan T1108 R12
 SVC_WORDS = ("game appeared", "game gone", "service started", "service stopped", "rig", "stream",
              "setting", "actions", "keys", "window opened", "window close asked", "window close held",
              "window closed", "launcher gone", "launcher post", "terminal on", "terminal off",
+             "window minimized", "window covered", "window shown", "window brought back",   # T1243: window.WATCH_MARKS
+             "window left down",
              "terminal started", "terminal ended",
              "pin set", "pin cleared",                # stage RC1 (ruling U127): the pin route's marks, no field
              UNIVERSE)

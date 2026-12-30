@@ -3277,6 +3277,8 @@ class LauncherSettings(unittest.TestCase):
                         self.assertIsInstance(svc.gamewin.end_watch, window.EndWatch)
                         continue
                     self.assertIsNone(svc.gamewin.end_watch)
+                    if mode == "live":     # T1243's own look during the game finds the browser by its profile: not this test's
+                        svc.gamewin.watch.find = lambda: None
                     svc.mono = Mono()
                     svc.start_reading()
                     l1_turns(svc, svc.mono.t + 30)

@@ -44,7 +44,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-68
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-44
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-23 open §7)
-7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
+7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-11
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
 10. [Telemetry](#10-telemetry): TM-1 to TM-30
@@ -171,7 +171,8 @@ not raise old alerts or let an old notice clear a newer timer. *Who:* Claude's d
 only a window it opened itself, or, at the RSI Launcher's exit, the dashboard's own window found by its
 profile folder, whoever opened it (TL-13; a close is the `WM_CLOSE` request Alt+F4 makes, never an
 end). One exception, stage LW's: after a quit from the game's menu it also asks the RSI Launcher's
-main window to close, the same way, once per quit, with `window.close_launcher_after_quit` (TM-24). The actions list's child ends itself at its own time limit. *Why:* a
+main window to close, the same way, once per quit, with `window.close_launcher_after_quit` (TM-24). A third message closes nothing: it shows the dashboard's
+own window again when it was minimized during the game (WN-11). The actions list's child ends itself at its own time limit. *Why:* a
 test can then check the rule bluntly. *Who:* Claude's design; the child's own limit is review T018's
 decision, which the actions list's design recorded as not yet seen by the lead. *Source:* BUILD-HISTORY §8;
 `design/actions/ACTIONS.md` §13.
@@ -2206,6 +2207,22 @@ counted failed sign-in at the next start: not a lockout, but on Dec 5 such sign-
 profiles locked the user's account (T345). *Who:* the user's yes to plan T627's question U1 ("Yes,
 after the icons", Dec 11, about 2:06 PM); built by T647. *Turned down:* leaving the profile as it
 was (U1's other option). *Source:* `.claude/scbot/notes/T627/PLAN.md` §3.4 and §9 (git-ignored).
+
+**WN-11. A window minimized during the game comes back by itself (Dec 29).** On Dec 29 the dashboard's
+window vanished in the middle of a session. The service's log and the recording showed that it had not
+crashed, so it was minimized or covered, and nothing said which. The user, asked what it should do when it is
+minimized while the game runs: "Come back by itself", that is: "After about 5 seconds it returns to the
+side monitor without taking the keyboard or mouse away from the game. If you minimize it again within a
+minute, it stays down for that session. It also records when it was minimized or covered, and by which
+program." So, while the game runs, the service looks at the window every 2 s, writes each change to its log
+and to the recording with the program's file name alone (never a window's title), and shows a minimized
+window again once, not activated (`CLAUDE.md`, "The window during the game"). A covered window is never
+moved, and a cover under 5 s is not said. `window.restore_during_game`, on by default, switches the coming
+back off; the record stays. *Claude's additions:* covered means that another program lies over at least
+three of five points of the window; and the window stays minimized when the display it would return to
+is gone or is the one the game is on, because a window shown again comes above the others and would hide the
+game (a PC with one display). *Who:* the user's answer of Dec 29, 6:38 PM; built by T1243. *Not proven
+yet:* on the real window and the side monitor.
 
 ## 8. The rig reference
 

@@ -1253,12 +1253,16 @@ class NothingEndsAProcess(unittest.TestCase):
     each of the RSI Launcher's processes that can only wait for its end (`winutil.open_to_wait`,
     `OpenProcess` with SYNCHRONIZE and nothing else, called from `window.EndWatch` alone; never to the
     game); otherwise it uses `GetCurrentProcess()`, this process's own pseudo-handle. Its messages to
-    other programs are two, both `WM_CLOSE`, the request Alt+F4 (or a click on a window's X) makes:
+    other programs' windows are three. Two are `WM_CLOSE`, the request Alt+F4 (or a click on a window's X) makes:
     posted by `winutil.close_windows` to the visible windows of the dashboard's browser (`window.GameWindow`:
     at the game's exit the browser the service started itself, stage 4; at the RSI Launcher's exit, since
     plan T452, the browser running from the dashboard's profile folder, whoever started it), and by
     `winutil.close_launcher_window` to the RSI Launcher's main window, once, after a game quit read in
     the log, with `window.close_launcher_after_quit` (`window.LauncherWatch`, stage LW).
+    The third and last (T1243, the user's word of Dec 29, 2026: the window should "come back by itself") is
+    `winutil.bring_back`'s ShowWindowAsync with SW_SHOWNOACTIVATE, to the dashboard's own window and no
+    other, when it was minimized during the game (`window.WindowWatch`): it shows the window where it
+    was and, by that word, does not activate it, so the game keeps the focus.
     Each is called from one place. The window decides, and nothing waits
     for it. No other way of sending a window or a thread a message is used."""
 
@@ -1336,7 +1340,9 @@ class NothingEndsAProcess(unittest.TestCase):
     # The calls that take the focus or raise a window (T176; the last four since review T635 F2:
     # ShowWindow with SW_RESTORE or SW_SHOW activates the window). They stand only inside
     # `winutil.show_window`, SC Guide's launcher's, which nothing in scdash names. `\bShowWindow`
-    # also catches ShowWindowAsync, and not STARTUPINFO's `wShowWindow` field (the terminal's).
+    # also catches ShowWindowAsync, which stands only inside `winutil.bring_back` (T1243: with the word that
+    # does not activate, `test_the_window_comes_back_without_the_focus`), and not STARTUPINFO's
+    # `wShowWindow` field (the terminal's).
     FOCUS = re.compile(r"SetForegroundWindow|\bShowWindow|BringWindowToTop|SetActiveWindow|SwitchToThisWindow")
 
     FORBIDDEN = re.compile(r"os\.kill|killpg|TerminateProcess|NtSuspend|SuspendThread|\.terminate\(|\.kill\(|"
@@ -1381,6 +1387,39 @@ class NothingEndsAProcess(unittest.TestCase):
                     seen.append("%s:%d" % (f.name, getattr(node, "lineno", 0)))
         self.assertEqual(seen, [])
 
+    def bring_back_lines(self):
+        """T1243: the line numbers of `winutil.bring_back`'s body, the one place ShowWindowAsync may stand. No
+        other of the `FOCUS` calls is let through there."""
+        import ast
+        tree = ast.parse((lib.DASHBOARD / "scdash" / "winutil.py").read_text(encoding="utf-8"))
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "bring_back")
+        return set(range(fn.lineno, fn.end_lineno + 1))
+
+    def test_the_window_comes_back_without_the_focus(self):
+        """T1243: scdash names ShowWindowAsync once, in `winutil.bring_back`, and that function calls it once, with
+        the window it was given and `_SW_SHOWNOACTIVATE`, which is 4 (shown at its last size and place, not
+        activated; 9, SW_RESTORE, and 1, SW_SHOWNORMAL, take the focus from the game)."""
+        import ast
+        named, words = [], []
+        for f in self.files():
+            tree = ast.parse(f.read_text(encoding="utf-8"), f.name)
+            named += [(f.name, n.lineno) for n in ast.walk(tree)
+                      if (isinstance(n, ast.Attribute) and n.attr.startswith("ShowWindowAsync"))
+                      or (isinstance(n, ast.Name) and n.id.startswith("ShowWindowAsync"))
+                      or (isinstance(n, ast.Constant) and n.value == "ShowWindowAsync")]
+            words += [ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n, ast.Assign)
+                      and any(getattr(t, "id", None) == "_SW_SHOWNOACTIVATE" for t in n.targets)]
+            if f.name == "winutil.py":
+                fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "bring_back")
+        self.assertEqual([n for n, _ in named], ["winutil.py"], named)
+        self.assertIn(named[0][1], self.bring_back_lines())
+        self.assertEqual(words, [4])
+        held = [t.id for n in ast.walk(fn) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Attribute)
+                and n.value.attr == "ShowWindowAsync" for t in n.targets]
+        self.assertEqual(held, ["show"])
+        calls = [ast.unparse(n) for n in ast.walk(fn) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "show"]
+        self.assertEqual(calls, ["show(hwnd, _SW_SHOWNOACTIVATE)"])
+
     def trade_kill_lines(self):
         """Review T951 F-b (M27): the one `proc.kill()` the scan lets through, pinned by function and count:
         `tradedesk.run_child` makes exactly one call to a `kill` attribute, `proc.kill()` (the trade reader's
@@ -1417,6 +1456,7 @@ class NothingEndsAProcess(unittest.TestCase):
     def test_no_process_is_ever_signalled(self):
         hits = []
         allowed = self.show_window_lines()
+        back = self.bring_back_lines()
         trade_kill = self.trade_kill_lines()
         sdk_kill = self.sdk_kill_lines()
         for f in self.files():
@@ -1424,6 +1464,8 @@ class NothingEndsAProcess(unittest.TestCase):
                 code = line.split("#", 1)[0]
                 if f.name == "winutil.py" and i in allowed:
                     code = self.FOCUS.sub("", code)     # show_window's calls, and their signature lines
+                if f.name == "winutil.py" and i in back:
+                    code = code.replace("ShowWindowAsync", "")     # T1243: the dashboard's own window, not activated
                 if f.name == "tradedesk.py" and i in trade_kill and code.strip() == "proc.kill()":
                     continue                            # plan T943 R-S2: the trade reader's child it started, at its limit
                 if f.name == "telemetry_sdk.py" and i in sdk_kill and code.strip() == "proc.kill()":
@@ -1494,7 +1536,8 @@ class NothingEndsAProcess(unittest.TestCase):
         """Stage LW: `close_windows` is used only where it was before (the service's close of the
         window it opened, `GameWindow._close`) and, since plan T1194, by `window.close_profile`, which
         only `scdash.py close` uses here (Setup's, never the service's); `close_launcher_window` only
-        by the watch after a quit (`LauncherWatch._watch_loop`): any other name of one of them, a
+        by the watch after a quit (`LauncherWatch._watch_loop`); and T1243's `bring_back`, which shows the
+        dashboard's own window again, only by the watch during the game (`WindowWatch._bring_back`): any other name of one of them, a
         second caller (inside one of the closers included), an import under another name, or a
         mention outside a function, fails here."""
         import ast
@@ -1532,7 +1575,7 @@ class NothingEndsAProcess(unittest.TestCase):
                 if isinstance(node.value, str):
                     self.note(node.value)
 
-        TARGETS = ("close_windows", "close_launcher_window", "close_profile")
+        TARGETS = ("close_windows", "close_launcher_window", "close_profile", "bring_back")
         found = []
         for f in self.files():
             tree = ast.parse(f.read_text(encoding="utf-8"), f.name)
@@ -1544,7 +1587,8 @@ class NothingEndsAProcess(unittest.TestCase):
             v = Users(f.name)
             v.visit(tree)
             found += v.found
-        self.assertEqual(sorted(found), [("close_launcher_window", "window.py", "LauncherWatch._watch_loop"),
+        self.assertEqual(sorted(found), [("bring_back", "window.py", "WindowWatch._bring_back"),
+                                         ("close_launcher_window", "window.py", "LauncherWatch._watch_loop"),
                                          ("close_profile", "scdash.py", "cmd_close"),
                                          ("close_windows", "window.py", "GameWindow._close"),
                                          ("close_windows", "window.py", "close_profile")])

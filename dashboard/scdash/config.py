@@ -161,6 +161,13 @@ def bare_file_name(value):
     return ok, value
 
 
+# T1243 (DECISIONS WN-11, the user's word of Dec 29, 2026: "Come back by itself"): while the game runs, a
+# dashboard window that was minimized is shown again after about 5 s, without the focus
+# (window.WindowWatch). True, the code's default, or false: then it is only said, in the log and in the
+# session's recording, that it was minimized or covered, and by which program. A value that is not true
+# or false is true, with a note.
+DEFAULTS["window"]["restore_during_game"] = True
+
 # Stage LW: after a game quit read live in the log, the service asks the
 # RSI Launcher's main window to close, once, when it is the foreground window (window.LauncherWatch,
 # winutil.close_launcher_window). True or false; false, the code's default, posts nothing (the watch

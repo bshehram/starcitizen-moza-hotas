@@ -876,6 +876,7 @@ player usually changes:
 | `window.close_after_game_minutes` | `5` | Closes the window the service opened this long after the game exits; 0 never. |
 | `window.close_with_launcher` | `false` | Also closes it when the RSI Launcher exits, whoever opened it. |
 | `window.close_launcher_after_quit` | `false` | Asks the launcher's window to close after you quit the game. |
+| `window.restore_during_game` | `true` | Brings the dashboard's window back when it was minimized while the game runs. |
 | `window.browser`, `window.profile` | `null` | The window's browser and its profile folder ([The window](#the-window)). |
 | `theme.base`, `theme.appearance` | `"0,0,255"`, `"dark"` | The colors (above; also in the pop-up). |
 | `page.orientation` | `"auto"` | The layout (above; also in the pop-up). |
@@ -1096,6 +1097,9 @@ with what it decided last.
   `close_with_launcher` closes the dashboard's window); with the launcher's default it hides to the
   tray. Every quit closes it, a quit meant to relaunch too. It is the one message the service ever
   sends to a window that is not the dashboard's. `false` (the default) sends nothing.
+- `"restore_during_game"`: `true` (the default) brings the dashboard's window back to its screen about 5
+  seconds after it was minimized while the game runs, without taking the keyboard or mouse from the game,
+  unless you minimize it again within a minute or its screen is the one the game is on; `false` leaves it.
 
 ## Optional: the telemetry stream
 
