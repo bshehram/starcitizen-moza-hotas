@@ -1606,7 +1606,7 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
 | Salvation | - | yes | - | - | yes | - | 6 SCU | - |
-| Galaxy | not checked | turrets only | yes | - | - | collar, said not to work | 792 SCU | yes |
+| Galaxy | not checked | turrets only | yes | - | - | no | 792 SCU | yes |
 
 **On every ship:** the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
 Cargo figures are the Wiki API's `cargo_capacity` **[ref]**.
@@ -1630,9 +1630,11 @@ Per-ship notes:
   2026-12-07. Whether the pilot seat owns the faces on the crewed Liberator is still open
   (`reference/ISSUES.md` items 14, 22).
 - **Galaxy - cargo and docking.** 792 SCU is the sum of the grids in the game's files with the Cargo module fitted, lift included
-  **[game]**, and SC CargoDeck's figure **[ref, 2026-12-31]**; the wiki says 720 **[ref]**, and the bare ship has 64. It has a docking
-  collar **[game]**, which the wiki says does not work as of 4.10.3 **[ref]**; it is a size 5 ship **[game]**. Not flown yet: whether it answers the
-  VTOL switch, and which seat owns its shield faces and guns.
+  **[game]**, and SC CargoDeck's figure **[ref, 2026-12-31]**; the wiki says 720 **[ref]**, and the bare ship has 64. It cannot dock at a station: the docking tubes ask for the tag
+  `Station_Dock_Large`, which the Liberator has and the Galaxy does not **[game, build 5.0.205.51942]**. With the module fitted it should carry a Golem in the
+  rear hangar (about 18 m long, 14.5 clear, 10 high **[game]**) and an Ursa Medivac and a Dragonfly through the cargo lift, all at once
+  **[inferred from the measures]**; the bare ship has no lift **[game]**. Not flown yet: whether it answers the VTOL switch, which seat owns its
+  shield faces and guns (its pilot's dashboard has a turret switch **[game]**), and which hangar size it is given.
 - **M80 - guns.** Split the weapon groups in the MFD (S5 pair = group 1, S4 pair = group 2) so trigger
   stage 1 / stage 2 mean something - see the Weapons note in §4. CIG's DefenseCon 2956 Q&A says the S5
   pair deploys from the hull when powered on **[ref]**, so there is nothing to bind for that.
