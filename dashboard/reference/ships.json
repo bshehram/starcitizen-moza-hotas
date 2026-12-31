@@ -2,9 +2,9 @@
   "_meta": {
     "build": "5.0.205.51942",
     "change": "13486822",
-    "generated": "2026-12-27",
+    "generated": "2026-12-31",
     "generator": "e00980174782",
-    "inputs": "ac4d6324e318",
+    "inputs": "fd77cddd6b9c",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in ships.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",
@@ -22,7 +22,7 @@
     "operator_modes_means": "`operator_modes` (ships only): the name of the pilot's seat's OperatorModeAvailabilityParams record, a key of the table's top-level `operator_records`; `pilot_seat` the seat item it was read from (on the loadout's pilot port, else the item named for the pilot; null when no seat is named for the pilot and every seat not named for a turret carries that record). Each record in `operator_records`: `SCM` and `NAV` are its `masterModes` array: per master mode, the operator mode the seat starts in (`default`) and the ones it allows (`modes`), in the game's order. `by_master` is the record's second array, `operatorModeByMasterMode`, in the same shape: its NAV list differs (it adds GUN and MSL and lacks FLT on every pilot seat of the fleet). Which of the two the game uses is not in the files [verify]; the dashboard's operator rule shows '?' where they disagree. Names: GUN Combat, MSL Missile, SCN Scanning, MINE Mining, SALV Salvage, QTM QuantumNavigation, FLT Flight, TUR Turret. Missing: no seat found for the pilot in the default loadout, or a ground vehicle.",
     "counts": {
       "ships": 1111,
-      "fleet": 6,
+      "fleet": 7,
       "operator_modes": 1016,
       "operator_records": 15,
       "fit": 1010,
@@ -35,7 +35,8 @@
     "hand_keys": [
       "AEGS_Avenger_Titan",
       "CRUS_Intrepid",
-      "ORIG_135c"
+      "ORIG_135c",
+      "RSI_Galaxy"
     ]
   },
   "fleet": {
@@ -44,6 +45,7 @@
     "DRAK_Golem_OX": {"name": "Drake Golem OX", "src": "user", "note": "Light cargo runs.", "job": "cargo"},
     "DRAK_Golem_Teach": {"name": "Drake Golem Teach's Special", "src": "user", "note": "Mining, flown alone from its one seat; the Golem with Teach's Ship Shop's own power plant, quantum drive and shield, and the Golem's Pitman laser (two module slots).", "job": "mining"},
     "ORIG_m80": {"name": "Origin M80", "src": "user", "job": "combat"},
+    "RSI_Galaxy": {"name": "RSI Galaxy", "src": "user", "note": "On trial in several roles, with its Cargo module: hauling, and a smaller mothership; pledged 2026-12-31.", "job": null},
     "RSI_Salvation": {"name": "RSI Salvation", "src": "user", "note": "Salvage, flown alone from its one seat; back in the fleet since 2026-12-13 (bought in game).", "job": "salvage"}
   },
   "ships": {
@@ -1022,7 +1024,7 @@
     "RSI_Constellation_Taurus_GS_PU_AI_CRIM": {"name": "RSI Constellation Mk IV Taurus", "kind": "ship", "src": "game", "career": "Transporter", "cargo_how": "loadout", "cargo_scu": 6, "crew": 4, "fit": {"guns": [{"size": 5, "n": 4}], "racks": [{"size": 5, "n": 4}], "shields": [{"size": 3, "n": 1}], "turrets": {"guns": [{"size": 3, "n": 2}], "racks": [], "unlisted": 0}}, "maker": "Roberts Space Industries", "maker_code": "RSI", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "RSI_Constellation_GS_Pilot_SCItem_SeatDashboard", "role": "Medium Freight", "variant": "npc or special"},
     "RSI_Constellation_Taurus_GS_Unmanned_Salvage": {"name": "RSI Constellation Mk IV Taurus", "kind": "ship", "src": "game", "career": "Transporter", "cargo_how": "loadout", "cargo_scu": 6, "crew": 4, "fit": {"guns": [{"size": 5, "n": 4}], "racks": [{"size": 5, "n": 4}], "shields": [{"size": 3, "n": 1}], "turrets": {"guns": [{"size": 3, "n": 2}], "racks": [], "unlisted": 0}}, "maker": "Roberts Space Industries", "maker_code": "RSI", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "RSI_Constellation_GS_Pilot_SCItem_SeatDashboard", "role": "Medium Freight", "variant": "npc or special"},
     "RSI_Constellation_Taurus_GS_Unmanned_Template": {"name": "RSI Constellation Mk IV Taurus", "kind": "ship", "src": "game", "career": "Transporter", "cargo_how": "loadout", "cargo_scu": 6, "crew": 4, "fit": {"guns": [{"size": 5, "n": 4}], "racks": [{"size": 5, "n": 4}], "shields": [{"size": 3, "n": 1}], "turrets": {"guns": [{"size": 3, "n": 2}], "racks": [], "unlisted": 0}}, "maker": "Roberts Space Industries", "maker_code": "RSI", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "RSI_Constellation_GS_Pilot_SCItem_SeatDashboard", "role": "Medium Freight", "variant": "npc or special"},
-    "RSI_Galaxy": {"name": "RSI Galaxy", "kind": "ship", "src": "game", "career": "Multi-Role", "cargo_how": "loadout", "cargo_scu": 64, "crew": 6, "fit": {"guns": [], "racks": [{"size": 5, "n": 4}], "shields": [{"size": 3, "n": 2}], "turrets": {"guns": [{"size": 5, "n": 6}], "racks": [], "unlisted": 0}}, "maker": "Roberts Space Industries", "maker_code": "RSI", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "RSI_Galaxy_Pilot_SeatDashboard", "role": "Modular"},
+    "RSI_Galaxy": {"name": "RSI Galaxy", "kind": "ship", "src": "game", "career": "Multi-Role", "cargo_how": "loadout", "cargo_scu": 792, "crew": 6, "fit": {"guns": [], "racks": [{"size": 5, "n": 4}], "shields": [{"size": 3, "n": 2}], "turrets": {"guns": [{"size": 5, "n": 6}], "racks": [], "unlisted": 0}}, "maker": "Roberts Space Industries", "maker_code": "RSI", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "RSI_Galaxy_Pilot_SeatDashboard", "role": "Modular"},
     "RSI_Galaxy_AI_Template": {"name": "RSI Galaxy", "kind": "ship", "src": "game", "career": "Multi-Role", "cargo_how": "loadout", "cargo_scu": 64, "crew": 6, "fit": {"guns": [], "racks": [{"size": 5, "n": 4}], "shields": [{"size": 3, "n": 2}], "turrets": {"guns": [{"size": 5, "n": 6}], "racks": [], "unlisted": 0}}, "maker": "Roberts Space Industries", "maker_code": "RSI", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "RSI_Galaxy_Pilot_SeatDashboard", "role": "Modular", "variant": "npc or special"},
     "RSI_Galaxy_PU_AI_CIV": {"name": "RSI Galaxy", "kind": "ship", "src": "game", "career": "Multi-Role", "cargo_how": "loadout", "cargo_scu": 64, "crew": 6, "fit": {"guns": [], "racks": [{"size": 5, "n": 4}], "shields": [{"size": 3, "n": 2}], "turrets": {"guns": [{"size": 5, "n": 6}], "racks": [], "unlisted": 0}}, "maker": "Roberts Space Industries", "maker_code": "RSI", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "RSI_Galaxy_Pilot_SeatDashboard", "role": "Modular", "variant": "npc or special"},
     "RSI_Galaxy_PU_AI_CRIM": {"name": "RSI Galaxy", "kind": "ship", "src": "game", "career": "Multi-Role", "cargo_how": "loadout", "cargo_scu": 64, "crew": 6, "fit": {"guns": [], "racks": [{"size": 5, "n": 4}], "shields": [{"size": 3, "n": 2}], "turrets": {"guns": [{"size": 5, "n": 6}], "racks": [], "unlisted": 0}}, "maker": "Roberts Space Industries", "maker_code": "RSI", "operator_modes": "OperatorModeAvailability_CombatSeat", "pilot_seat": "RSI_Galaxy_Pilot_SeatDashboard", "role": "Modular", "variant": "npc or special"},

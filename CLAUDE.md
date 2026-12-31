@@ -676,8 +676,8 @@ Open or waiting on the user (the item has the detail):
 - **Item 14:** shield faces work in the Corsair; whether the pilot seat owns them on the crewed
   Liberator, Perseus and Ironclad Assault is open. Also asked, not answered: which seat the Corsair
   test was flown from (the docs take it to be the pilot's). The Corsair, Perseus and Ironclad
-  Assault left the fleet on 2026-12-07: the Liberator is the one ship left to settle the pilot-seat
-  question on, and the other two wait for a ship that uses them.
+  Assault left the fleet on 2026-12-07: the Liberator, and since 2026-12-31 the Galaxy (S3 *Quadrant* too), are left to settle the
+  pilot-seat question on, and the other two wait for a ship that uses them.
 - **Item 15:** the Golem OX tractor distance on the MHG lower hat in Salvage mode is a trial. Since
   2026-12-29 the box moves while the hat is held (`activationMode="all"`, the user's word): loaded and
   accepted that day, not tried. Open: whether it moves the box at all, and how fast.
@@ -1532,8 +1532,10 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 
 ## 11. Fleet - what each ship uses
 
-The profile is tuned for this fleet. Current lineup **2026-12-27** (six ships): the six of
-2026-12-13 again. The **Aegis Avenger Titan** and the **Crusader Intrepid**, both pledged with store credit on 2026-12-26 to try as
+The profile is tuned for this fleet. Current lineup **2026-12-31** (seven ships): the six of
+2026-12-13 and the **RSI Galaxy** with its **Cargo module**, both pledged with store credit that day (the user's word and their
+hangar screenshots **[seen]**), to try in several roles: hauling, and a smaller mothership that carries a vehicle and a small ship.
+The lineup of **2026-12-27** (six ships): the six of 2026-12-13 again. The **Aegis Avenger Titan** and the **Crusader Intrepid**, both pledged with store credit on 2026-12-26 to try as
 the small ship with a bed and a LAMP for the guild jobs on Nyx I, are melted (the user's word of 2026-12-27); both are in the list
 of ships that left, at the end of §11.1. The Titan was the user's first ship and was in the fleet before, until 2026-11-22. The **Origin 135c** of 2026-12-22 is melted (the user's word of 2026-12-26; the day was not said): its
 LAMP gave no picture, and otherwise they were fine with it. The **Mirai Pulse**, a one-seat gravlev bike pledged with store credit on 2026-12-24 as the ride to the guild
@@ -1584,6 +1586,7 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **Drake Golem OX** | Light cargo runs. | Golem airframe with a cargo grid, a deployable turret and a *salvage* controller instead of the mining arm **[game]**; the turret carries a tractor beam **[ref]**. **VTOL**. |
 | **Anvil C8R Pisces Rescue** | Medical and courier - the fleet's flying med bed. | Single seat. **T3** med bed, 2x S1 gimballed guns, 2x S1 missile racks, 1x S1 shield (*Bubble*), no VTOL thrusters, no cargo grid (~0.8 SCU internal storage), quantum drive **[ref]**. |
 | **RSI Salvation** | Salvage. Back in the fleet since 2026-12-13 (bought in game). | Single seat. Two salvage arms plus a disintegration field, 2x S1 guns, 2x S1 shields, no missile racks, no VTOL **[game]**. Two Abrade scraper modules since 2026-12-13 (bought **[seen]**, fitted by the user's word). |
+| **RSI Galaxy** | On trial in several roles: hauling, and a smaller mothership. Pledged 2026-12-31 with its Cargo module, a pledge item of its own. | Crew of 6, and **no fixed guns**: three remote turrets with 2x S5 each, 4x S5 missile racks (8x S2 each), 2x **S3** shields (*Quadrant*), 60 x 110 x 25 m **[game, build 5.0.205.51942]**. The pilot has the missiles alone by CIG's Q&A of May 2026; the wiki says the turrets answer the pilot when he flies alone **[ref, not settled]**. One module slot. Cargo grids: 64 SCU in the rear hangar, 512 in the Cargo module, 216 on its lift (7.5 x 15 x 3.75 m) **[game]**. The Cargo module has two tractor-beam consoles **[game]**. |
 
 ### 11.1 How the controls line up
 
@@ -1603,6 +1606,7 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
 | Salvation | - | yes | - | - | yes | - | 6 SCU | - |
+| Galaxy | not checked | turrets only | yes | - | - | collar, said not to work | 792 SCU | yes |
 
 **On every ship:** the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
 Cargo figures are the Wiki API's `cargo_capacity` **[ref]**.
@@ -1620,11 +1624,15 @@ Per-ship notes:
   garage, M80 on the top rear pad), and on 2026-11-21 that the C8R Pisces rides inside too - not an
   open question. The Golem Teach's Special has the Golem's hull **[game]**, so it fits where the
   Golem did **[verify]**.
-- **Shield faces.** In the fleet of 2026-12-07 only the Liberator carries S3 *Quadrant* shields
+- **Shield faces.** The Galaxy (since 2026-12-31) has S3 *Quadrant* shields **[game]**. In the fleet of 2026-12-07 only the Liberator carries S3 *Quadrant* shields
   **[ref]**; their faces are on the MTQ "WPN" hat since 2026-11-26. The raises and the reset work in
   the Corsair (the user, 2026-11-28, from a seat taken to be the pilot's), which left the fleet on
   2026-12-07. Whether the pilot seat owns the faces on the crewed Liberator is still open
   (`reference/ISSUES.md` items 14, 22).
+- **Galaxy - cargo and docking.** 792 SCU is the sum of the grids in the game's files with the Cargo module fitted, lift included
+  **[game]**, and SC CargoDeck's figure **[ref, 2026-12-31]**; the wiki says 720 **[ref]**, and the bare ship has 64. It has a docking
+  collar **[game]**, which the wiki says does not work as of 4.10.3 **[ref]**; it is a size 5 ship **[game]**. Not flown yet: whether it answers the
+  VTOL switch, and which seat owns its shield faces and guns.
 - **M80 - guns.** Split the weapon groups in the MFD (S5 pair = group 1, S4 pair = group 2) so trigger
   stage 1 / stage 2 mean something - see the Weapons note in §4. CIG's DefenseCon 2956 Q&A says the S5
   pair deploys from the hull when powered on **[ref]**, so there is nothing to bind for that.
