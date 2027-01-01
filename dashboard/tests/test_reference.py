@@ -809,7 +809,7 @@ class Ships(unittest.TestCase):
         text = (ROOT / 'CLAUDE.md').read_text(encoding='utf-8')
         sec = text[text.index('## 11. Fleet'):text.index('### 11.1')]
         names = {fold(n) for n in re.findall(r'^\| \*\*(.+?)\*\* \|', sec, re.M)}
-        self.assertEqual(len(names), 9)            # the fleet of 2026-12-31: the six of 2026-12-13, the RSI Galaxy, the Dragonfly and the Ursa Medivac
+        self.assertEqual(len(names), 10)           # the fleet of 2027-01-01: the six of 2026-12-13, the Dragonfly, the Ursa Medivac, the Clipper and the Pulse
         self.assertEqual(names, {fold(f['name']) for f in self.fleet.values()})
         for cls in self.fleet:
             self.assertIn(cls, self.ships)
@@ -819,7 +819,7 @@ class Ships(unittest.TestCase):
         self.assertEqual({c: j for c, j in jobs.items() if j},
                          {'DRAK_Golem_Teach': 'mining', 'DRAK_Golem_OX': 'cargo', 'ORIG_m80': 'combat',
                           'RSI_Salvation': 'salvage'})
-        self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces', 'RSI_Galaxy', 'DRAK_Dragonfly', 'RSI_Ursa_Medivac'})
+        self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces', 'DRAK_Clipper', 'MRAI_Pulse', 'DRAK_Dragonfly', 'RSI_Ursa_Medivac'})
         self.assertNotIn('DRAK_Golem', jobs, "the Teach's Special is its own class, not the plain Golem")
         for f in self.fleet.values():
             self.assertEqual(f['src'], 'user')
@@ -889,6 +889,7 @@ class Ships(unittest.TestCase):
         'CRUS_Spirit_C1': ('OperatorModeAvailability_CombatSeat', 'CRUS_Spirit_Seat_Pilot'),  # [game, build 5.0.205.33738]
         'ORIG_135c': ('OperatorModeAvailability_CombatSeat', 'ORIG_100i_SCItem_Seat_Pilot'),  # [game, build 5.0.205.33738]
         'RSI_Galaxy': ('OperatorModeAvailability_CombatSeat', 'RSI_Galaxy_Pilot_SeatDashboard'),  # [game, build 5.0.205.51942]
+        'DRAK_Clipper': ('OperatorModeAvailability_CombatSeat', 'DRAK_Clipper_Pilot_Seat'),  # [game, build 5.0.205.51942]
         'DRAK_Dragonfly': ('OperatorModeAvailability_CombatSeat_Nomissiles', 'DRAK_Dragonfly_SCItem_Seat_Pilot'),  # [game, build 5.0.205.51942]
         'MRAI_Pulse': ('OperatorModeAvailability_GravLev', 'MRAI_Pulse_Seat_Pilot'),  # [game, build 5.0.205.51942]
         'ARGO_MOLE': ('OperatorModeAvailability_MiningSeat', 'ARGO_MOLE_SCItem_Seat'),

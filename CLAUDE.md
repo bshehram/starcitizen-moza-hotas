@@ -679,8 +679,8 @@ Open or waiting on the user (the item has the detail):
 - **Item 14:** shield faces work in the Corsair; whether the pilot seat owns them on the crewed
   Liberator, Perseus and Ironclad Assault is open. Also asked, not answered: which seat the Corsair
   test was flown from (the docs take it to be the pilot's). The Corsair, Perseus and Ironclad
-  Assault left the fleet on 2026-12-07: the Liberator, and since 2026-12-31 the Galaxy (S3 *Quadrant* too), are left to settle the
-  pilot-seat question on, and the other two wait for a ship that uses them.
+  Assault left the fleet on 2026-12-07, and the Galaxy (S3 *Quadrant* too) came and went with the faces untried (2026-12-31 to
+  2027-01-01): the Liberator is left to settle the pilot-seat question on, and the others wait for a ship that uses them.
 - **Item 15:** the Golem OX tractor distance on the MHG lower hat in Salvage mode is a trial. Since
   2026-12-29 the box moves while the hat is held (`activationMode="all"`, the user's word): loaded and
   accepted that day, not tried. Open: whether it moves the box at all, and how fast.
@@ -1535,16 +1535,20 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 
 ## 11. Fleet - what each ship uses
 
-The profile is tuned for this fleet. Current lineup **2026-12-31**: seven ships, a bike and a ground vehicle. The **Drake Dragonfly**
+The profile is tuned for this fleet. Current lineup **2027-01-01**: seven ships, two bikes and a ground vehicle. The **Drake Clipper**
+(3,619,728 aUEC) and a **Mirai Pulse** (the plain one; 175,959) were bought in game that day at New Deal, Lorville, at 1:06 and 1:05 PM
+(`Game.log`) **[seen]**. The **RSI Galaxy** and its **Cargo module** are melted (the user's word of that day): too big, too slow and a lot
+of unused space for one player; it is in the list of ships that left, at the end of §11.1.
+The lineup of **2026-12-31** (seven ships, a bike and a ground vehicle): the **Drake Dragonfly**
 (the Black; 325,584 aUEC) and the **RSI Ursa Medivac** (118,503) were bought in game that evening at New Deal, Lorville (`Game.log`)
 **[seen]**, to ride aboard the Galaxy (the user's word). The seven ships: the six of
-2026-12-13 and the **RSI Galaxy** with its **Cargo module**, both pledged with store credit that day (the user's word and their
+2026-12-13 and the Galaxy with its Cargo module, both pledged with store credit that day (the user's word and their
 hangar screenshots **[seen]**), to try in several roles: hauling, and a smaller mothership that carries a vehicle and a small ship.
 The lineup of **2026-12-27** (six ships): the six of 2026-12-13 again. The **Aegis Avenger Titan** and the **Crusader Intrepid**, both pledged with store credit on 2026-12-26 to try as
 the small ship with a bed and a LAMP for the guild jobs on Nyx I, are melted (the user's word of 2026-12-27); both are in the list
 of ships that left, at the end of §11.1. The Titan was the user's first ship and was in the fleet before, until 2026-11-22. The **Origin 135c** of 2026-12-22 is melted (the user's word of 2026-12-26; the day was not said): its
 LAMP gave no picture, and otherwise they were fine with it. The **Mirai Pulse**, a one-seat gravlev bike pledged with store credit on 2026-12-24 as the ride to the guild
-sites on Nyx I, was tried that day, not liked, and melted by 2026-12-26 (the user's word); both are in the list of ships that
+sites on Nyx I, was tried that day, not liked, and melted by 2026-12-26 (the user's word; one is back since 2027-01-01, bought in game); both are in the list of ships that
 left, at the end of §11.1. The lineup of **2026-12-22** (seven ships): the six of 2026-12-13
 and the **Origin 135c**, pledged on 2026-12-22 for the guild jobs on Nyx I: chosen for its size (the
 landing patches there barely took the C8R Pisces) and for a bed to log out in (the user's word). The lineup of **2026-12-21** (six ships): the six of
@@ -1591,9 +1595,10 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **Drake Golem OX** | Light cargo runs. | Golem airframe with a cargo grid, a deployable turret and a *salvage* controller instead of the mining arm **[game]**; the turret carries a tractor beam **[ref]**. **VTOL**. |
 | **Anvil C8R Pisces Rescue** | Medical and courier - the fleet's flying med bed. | Single seat. **T3** med bed, 2x S1 gimballed guns, 2x S1 missile racks, 1x S1 shield (*Bubble*), no VTOL thrusters, no cargo grid (~0.8 SCU internal storage), quantum drive **[ref]**. |
 | **RSI Salvation** | Salvage. Back in the fleet since 2026-12-13 (bought in game). | Single seat. Two salvage arms plus a disintegration field, 2x S1 guns, 2x S1 shields, no missile racks, no VTOL **[game]**. Two Abrade scraper modules since 2026-12-13 (bought **[seen]**, fitted by the user's word). |
-| **RSI Galaxy** | On trial in several roles: hauling, and a smaller mothership. Pledged 2026-12-31 with its Cargo module, a pledge item of its own. | Crew of 6, and **no fixed guns**: three remote turrets with 2x S5 each, 4x S5 missile racks (8x S2 each), 2x **S3** shields (*Quadrant*), 60 x 110 x 25 m **[game, build 5.0.205.51942]**. The pilot fires all six S5 guns, **confirmed in the ship by the user on 2026-12-31**. One module slot. Cargo grids: 64 SCU in the rear hangar, 512 in the Cargo module, 216 on its lift (7.5 x 15 x 3.75 m) **[game]**. The Cargo module has two tractor-beam consoles **[game]**. |
-| **Drake Dragonfly** | The bike for trips on land, aboard the Galaxy. Bought in game 2026-12-31. | An open gravlev bike the game files as a ship: 2x S1 guns, no missiles, no shield, no cargo; 2.4 x 6.6 x 1.9 m **[game, build 5.0.205.51942]**. Not ridden yet: what of the rig reaches it is not checked. |
-| **RSI Ursa Medivac** | The Galaxy's med bed. A ground vehicle, bought in game 2026-12-31 (in the fleet before, until 2026-12-07). | Driver and gunner, a turret with 2x S1 guns, a size 0 shield, 6 x 8.75 x 3.5 m **[game, build 5.0.205.51942]**; a **T3** med bed **[ref]**. Driven on the **Xbox controller**: the rig is deliberately inert in it (§4 *Cleared game defaults and old bindings*). |
+| **Drake Clipper** | Bought in game 2027-01-01; its job in the fleet was not said yet. First flown that day, from Levski toward Covalex Complex U3QN17 on Nyx I **[seen]**. | Single seat. 4x S3 guns on gimbals, 8x S3 missile racks (3x S3, 4x S2 and 12x S1 missiles), 2x S1 shields (*Bubble*), no VTOL thrusters, a 12 SCU cargo grid, a **T3** med bed, a bed, and an **item fabricator** aboard; 18 x 26.5 x 21 m **[game, build 5.0.205.51942]**. |
+| **Mirai Pulse** | A gravlev bike, the second beside the Dragonfly. Bought in game 2027-01-01 (pledged once before, 2026-12-24 to 12-26). | One seat, 1x S2 gun on a gimbal, no missiles, no shield, no cargo, no quantum drive; its seat has the guns and scanning modes alone; 1.5 x 3.5 x 2.5 m **[game, build 5.0.205.51942]**. What of the rig reaches it is not checked. |
+| **Drake Dragonfly** | A bike for trips on land. Bought in game 2026-12-31, to ride aboard the Galaxy, which has left. | An open gravlev bike the game files as a ship: 2x S1 guns, no missiles, no shield, no cargo; 2.4 x 6.6 x 1.9 m **[game, build 5.0.205.51942]**. Not ridden yet: what of the rig reaches it is not checked. |
+| **RSI Ursa Medivac** | A med bed on wheels. A ground vehicle, bought in game 2026-12-31 for the Galaxy, which has left (in the fleet before, until 2026-12-07). | Driver and gunner, a turret with 2x S1 guns, a size 0 shield, 6 x 8.75 x 3.5 m **[game, build 5.0.205.51942]**; a **T3** med bed **[ref]**. Driven on the **Xbox controller**: the rig is deliberately inert in it (§4 *Cleared game defaults and old bindings*). |
 
 ### 11.1 How the controls line up
 
@@ -1613,12 +1618,13 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
 | Salvation | - | yes | - | - | yes | - | 6 SCU | - |
-| Galaxy | by the files (note) | yes (the turrets' six S5) | yes | - | - | no | 792 SCU | yes |
+| Clipper | - | yes | yes | - | - | - | 12 SCU | - |
+| Pulse | - | yes | - | - | - | - | - | - |
 | Dragonfly | - | yes | - | - | - | - | - | - |
 
 The Ursa Medivac is left out of this table: it is driven on the Xbox controller.
 
-**On every ship** (what of it reaches the Dragonfly is not checked): the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
+**On every ship** (what of it reaches the two bikes is not checked): the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
 Cargo figures are the Wiki API's `cargo_capacity` **[ref]**.
 
 Per-ship notes:
@@ -1634,20 +1640,14 @@ Per-ship notes:
   garage, M80 on the top rear pad), and on 2026-11-21 that the C8R Pisces rides inside too - not an
   open question. The Golem Teach's Special has the Golem's hull **[game]**, so it fits where the
   Golem did **[verify]**.
-- **Shield faces.** The Galaxy (since 2026-12-31) has S3 *Quadrant* shields **[game]**. In the fleet of 2026-12-07 only the Liberator carries S3 *Quadrant* shields
+- **Shield faces.** Only the Liberator in today's fleet carries S3 *Quadrant* shields
   **[ref]**; their faces are on the MTQ "WPN" hat since 2026-11-26. The raises and the reset work in
   the Corsair (the user, 2026-11-28, from a seat taken to be the pilot's), which left the fleet on
   2026-12-07. Whether the pilot seat owns the faces on the crewed Liberator is still open
   (`reference/ISSUES.md` items 14, 22).
-- **Galaxy - cargo and docking.** 792 SCU is the sum of the grids in the game's files with the Cargo module fitted, lift included
-  **[game]**, and SC CargoDeck's figure **[ref, 2026-12-31]**; the wiki says 720 **[ref]**, and the bare ship has 64. It cannot dock at a station: the docking tubes ask for the tag
-  `Station_Dock_Large`, which the Liberator has and the Galaxy does not **[game, build 5.0.205.51942]**. With the module fitted it should carry a Golem in the
-  rear hangar (about 18 m long, 14.5 clear, 10 high **[game]**) and an Ursa Medivac and a Dragonfly through the cargo lift, all at once
-  **[inferred from the measures]**; the bare ship has no lift **[game]**. On its first flight, 2026-12-31, it was given a **Large hangar** at Levski and
-  at Lorville **[seen, log]**. It can land in one but cannot move once inside: at Lorville *Autoland* (MTQ "AP") could not turn it the right way, and it stuck
-  sideways and killed the user (their report of 2027-01-01; the recording shows the ship turn 42° after the press with the stick's twist at center **[seen]**). It has six VTOL thrusters **[game]**, but the telemetry sends no VTOL reading for it, and the switch thrown at lift-off
-  that evening changed nothing the recording shows **[seen]**: whether it answers the VTOL switch is for the user to say. Still open too: whether the pilot's
-  seat owns its shield faces.
+- **Clipper - not checked yet.** The telemetry sends no VTOL reading for it **[seen, 2027-01-01]**, which fits the files. It cannot dock at a
+  station: it lacks the docking tubes' tag, which only the Liberator has **[game]**. Whether its LAMP gives a picture is for the user to say
+  (its cockpit record allows it **[game]**, which shows nothing: the Origin 135c below).
 - **M80 - guns.** Split the weapon groups in the MFD (S5 pair = group 1, S4 pair = group 2) so trigger
   stage 1 / stage 2 mean something - see the Weapons note in §4. CIG's DefenseCon 2956 Q&A says the S5
   pair deploys from the hull when powered on **[ref]**, so there is nothing to bind for that.
@@ -1676,11 +1676,18 @@ Per-ship notes:
   user's word), in place of the stock ones (said to be Hart **[verify]**).
 
 **The ships that left the fleet,** on 2026-12-07, (the MOLE and the Prospector) on 2026-12-10, (the C1
-Spirit) on 2026-12-21, (the Pulse and the 135c) by 2026-12-26 and (the Titan and the Intrepid) by 2026-12-27, kept for the evidence flown in them and for when one comes back. Their rows of both tables above, with every
+Spirit) on 2026-12-21, (the Pulse and the 135c) by 2026-12-26, (the Titan and the Intrepid) by 2026-12-27 and (the Galaxy) by 2027-01-01, kept for the evidence flown in them and for when one comes back. Their rows of both tables above, with every
 **[game]** and **[ref]** fact read for them, are in this file's git history (commit `95989ba`; the MOLE's,
 commit `451396d`; the Prospector's, commit `7ea496a`; the C1 Spirit's, commit `03df92f`; the Pulse's, commit `da24764`; the 135c's, commit `b3ce69d`;
-the Titan's and the Intrepid's, commit `14274a8`).
+the Titan's and the Intrepid's, commit `14274a8`; the Galaxy's, commit `5b054aa`).
 
+- **RSI Galaxy (hauling and a smaller mothership, on trial; pledged 2026-12-31 with its Cargo module, melted by 2027-01-01).** Flown
+  twice, 2026-12-31 and 2027-01-01. The verdict (the user's word): too big, too slow, a lot of unused space and seating for one player; the
+  Liberator is preferred. Liked: **the pilot fires all six S5 turret guns**, confirmed in the ship. It is given a **Large hangar** (Levski,
+  Lorville **[seen, log]**), can land in one but not turn inside it: *Autoland* (MTQ "AP") stuck it sideways at Lorville (their report). It
+  cannot dock at a station: the docking tubes ask for the tag `Station_Dock_Large`, which the Liberator has and it does not **[game]**.
+  Never settled: whether it answers the VTOL switch (six VTOL thrusters **[game]**, no VTOL reading in the telemetry **[seen]**), and
+  whether the pilot's seat owns its shield faces.
 - **Argo MOLE (mining, crew of 4; in the fleet 2026-12-09 to 12-10, melted on 2026-12-11).** Its pilot
   cannot fire any of its three lasers: each sits in a turret cab with its own seat **[game]**, and the
   pilot does not fire them, by CIG's Q&A of 2019 **[ref]** and as the user found in play on 2026-12-09
@@ -1699,7 +1706,7 @@ the Titan's and the Intrepid's, commit `14274a8`).
   Intercepted Supply Run in Pyro, on the evening of 2026-12-20: three ships came at once, and it was lost
   before the cargo; the user found it too slow and wants the Liberator, the C8R Pisces and the M80 for these
   runs (their report). Whether it answers the VTOL switch, and which seat fires its guns, was not checked.
-- **Mirai Pulse (a gravlev bike; pledged 2026-12-24, melted by 2026-12-26).** Tried once, at Levski, and not liked (the
+- **Mirai Pulse (a gravlev bike; pledged 2026-12-24, melted by 2026-12-26; another one bought in game on 2027-01-01, in the tables above).** Tried once, at Levski, and not liked (the
   user's word); it was never ridden at a site, and what of the rig reaches it was not checked.
 - **Origin 135c (guild jobs on Nyx I; pledged 2026-12-22, melted by 2026-12-26).** Flown on 2026-12-22 only. Its bed
   log-out held, but its LAMP gave no picture, from MTQ A4 or the Stream Deck (the user's word), though the recording shows
