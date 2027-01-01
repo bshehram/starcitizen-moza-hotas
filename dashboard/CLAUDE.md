@@ -661,7 +661,9 @@ None of these blocked a commit. Grouped by the part they are in.
   whole run OK), and
   `test_page_browser.PickerInTheBrowser.test_the_catalog_is_fetched_when_a_home_shows_and_after_another_revision`
   (its 20 s wait for `#layer .vfail`: once in a whole-suite run at -j 4 on 2026-12-07 beside another
-  build's browser tests, T455; the class 25 of 25 alone right after), and
+  build's browser tests, T455; the class 25 of 25 alone right after)
+  `PickerInTheBrowser.test_use_in_the_chooser_closes_it_once_the_message_carries_the_pick` ("Failed to fetch" in its
+  setUp: once in the whole run at -j 10 of 2027-01-01; the class 28 of 28 alone right after), and
   `test_telemetry_sdk.Check.test_a_run_that_lasted_a_minute_clears_the_exits_and_a_shorter_one_does_not`
   ("restarting" not seen in its 3 s, `lasts=60.0`: in a whole-suite run and again beside 5 other test files on
   2026-12-23, T1135; the file 3 of 3 alone). And, fixed by T444 (2026-12-08):
