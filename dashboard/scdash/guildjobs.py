@@ -50,7 +50,7 @@ def clean(data):
     sites = {k: s for k, s in ((k, _site(v)) for k, v in data["sites"].items()) if s}
     halls = [{"name": h["name"], "say": _text(h.get("say"))} for h in data.get("halls") or () if isinstance(h, dict) and _text(h.get("name"))] \
         if isinstance(data.get("halls", []), list) else []
-    return {"fire_s": fire, "late_s": late, "halls": halls, "opening": _opening(data.get("opening")), "tip": _text(data.get("tip")),
+    return {"fire_s": fire, "late_s": late, "halls": halls, "way_in": _opening(data.get("way_in")), "opening": _opening(data.get("opening")), "tip": _text(data.get("tip")),
             "drop": _text(data.get("drop")), "standing": _text(data.get("standing")), "jobs": jobs, "by_match": by_match, "sites": sites}
 
 
@@ -76,6 +76,7 @@ def _texts(x):
 
 
 def _opening(x):
+    """A block of the highlights: `opening`, or `way_in`, which has no `turrets` (T1256)."""
     if not isinstance(x, dict) or not _text(x.get("title")) or not _texts(x.get("lines")):
         return None
     t = x.get("turrets")
@@ -93,12 +94,17 @@ def _board(x):
     return dict(out, why={k: v for k, v in why.items() if out.get(k) and _text(v)})
 
 
+def _words(x):
+    """What a job with words of its own calls the groups of WAYS, or None: then the page's own (T1256)."""
+    return {k: x[k] for k in WAYS} if isinstance(x, dict) and all(_text(x.get(k)) for k in WAYS) else None
+
+
 def _job(x):
     if not isinstance(x, dict) or not all(_text(x.get(k)) for k in ("id", "name")) or x.get("take") not in TAKES \
             or not _texts(x.get("match")) or not _texts(x.get("how", [])) or not isinstance(x.get("steps", []), list):
         return None
     out = {"id": x["id"], "name": x["name"], "take": x["take"], "how": x.get("how", []), "board": None, "steps": [],
-           "regional": x.get("regional") is True,
+           "regional": x.get("regional") is True, "on_foot": x.get("on_foot") is True, "words": _words(x.get("words")),
            "at": {k: b for k, b in ((k, _board(v)) for k, v in x["at"].items() if isinstance(v, dict)) if b} if isinstance(x.get("at"), dict) else {}}
     for k in ("prize", "what", "runs", "why"):
         if x.get(k) is not None and _text(x[k]) is None:
@@ -129,12 +135,12 @@ def _site(x):
 
 
 def make(ref):
-    """(bytes, rev) of `GET /api/guild`: the opening, the line of the jobs for standing and every job, less the record
+    """(bytes, rev) of `GET /api/guild`: the way in, the opening, the line of the jobs for standing and every job, less the record
     names. TableError with no table."""
     table = ref.guild_jobs()
     if table is None:
         raise TableError("guild_jobs.json is missing or cannot be used")
-    return encode({k: table[k] for k in ("halls", "opening", "standing", "jobs")})
+    return encode({k: table[k] for k in ("halls", "way_in", "opening", "standing", "jobs")})
 
 
 # ------------------------------------------------------------------------------ the sites of a job
@@ -278,6 +284,7 @@ def _job_out(table, job, c, on, named, missing=None):
         lead = {"level": "stop", "say": "Drop this job", "why": missing["say"]}
     return {"contract": cid, "id": job and job["id"], "name": job["name"] if job else title, "take": take,
             "prize": job and job["prize"], "why": why, "step": step and step["kind"],
+            "words": job and job["words"], "on_foot": bool(job and job["on_foot"]),
             "rule": rule, "plan": plan, "missing": missing, "lead": lead, "sites": [r for r, _ in rows]}
 
 
@@ -293,7 +300,7 @@ def _hall(ctx, sites, table, held):
         own, away = j["at"].get(s.name), j["regional"] and s.name != best
         return dict(own or (not away and j["board"]) or none, leave="Not from here: take it at " + best if away and not own else None)
     return {"name": s.name,
-            "jobs": [{"id": j["id"], "name": j["name"], "prize": j["prize"], "what": j["what"], **board(j)}
+            "jobs": [{"id": j["id"], "name": j["name"], "prize": j["prize"], "what": j["what"], "words": j["words"], **board(j)}
                      for j in table["jobs"] if j["take"] == "yes" and j["id"] not in held],
             "leave": list(dict.fromkeys(j["name"] for j in table["jobs"] if j["take"] == "leave")), "tip": table["tip"]}
 

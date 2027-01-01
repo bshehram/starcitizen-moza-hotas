@@ -6762,15 +6762,15 @@ GUILD_TAKES = ('yes', 'ok', 'leave')                        # worth taking; for 
 GUILD_KINDS = ('terminal', 'target', 'generators', 'indoors')       # what a step is, and what a site is rated for
 GUILD_SIZES = ('XS', 'S', 'M', 'L', 'XL')
 GUILD_VERDICTS = {'go': 'green', 'harder': 'yellow', 'ground': 'red'}   # a board's groups, by what each name in one is rated
-GUILD_KEYS = ('fire_s', 'late_s', 'fire_from', 'halls', 'opening', 'tip', 'drop', 'standing', 'jobs', 'sites')
-GUILD_JOB_KEYS = ('id', 'name', 'match', 'take', 'prize', 'what', 'runs', 'how', 'board', 'at', 'regional', 'steps', 'why')
+GUILD_KEYS = ('fire_s', 'late_s', 'fire_from', 'halls', 'way_in', 'opening', 'tip', 'drop', 'standing', 'jobs', 'sites')
+GUILD_JOB_KEYS = ('id', 'name', 'match', 'take', 'prize', 'what', 'runs', 'how', 'board', 'at', 'words', 'on_foot', 'regional', 'steps', 'why')
 # the most characters of each text, so that a glance is enough and the page's lines hold it
-GUILD_BOUNDS = {'title': 40, 'line': 90, 'do': 18, 'reach': 18, 'tip': 90, 'standing': 72, 'name': 40, 'prize': 40,
-                'runs': 28, 'what': 90, 'why': 90, 'how': 60, 'board': 60, 'say': 60, 'rule': 60, 'plan': 72, 'note': 90}
+GUILD_BOUNDS = {'title': 48, 'word': 14, 'line': 90, 'do': 18, 'reach': 18, 'tip': 90, 'standing': 72, 'name': 40, 'prize': 40,
+                'runs': 28, 'what': 90, 'why': 90, 'how': 60, 'board': 60, 'say': 60, 'rule': 92, 'plan': 72, 'note': 90}
 # the most opening lines, lines on how a job goes, plan lines a step, and names in one list at the board
 GUILD_LINES, GUILD_HOW, GUILD_PLAN, GUILD_NAMES = 4, 2, 2, 9
 GUILD_WOODS = ('forest', 'swamp')
-GUILD_CLEAR = ('desert', 'grass')                           # where a size 6 can be done from the ship
+GUILD_CLEAR = ('desert', 'grass')                           # open ground: a size 6 can be done from the ship, a machine seen from the stand
 GUILD_FEW, GUILD_MOST = 3, 10                               # the most guard spots outdoors at an easy terminal; at a size 6 done from the ship
 GUILD_LOOKUP = (
     "sites.<place> is keyed by the place id of locations.json: every hostile site of Nyx I with a name. `size`, `turrets` "
@@ -6778,18 +6778,19 @@ GUILD_LOOKUP = (
     "the game's; the game shows a turret as FOS-M<size>. `rate` is ours, by what a job's step is there: green and yellow are by air (the turrets "
     "from the ship, then land and go in on foot), red is better gone in for on the ground. terminal: green XS or S with no turret, or with one size 1, at "
     "most 3 `open` and no forest or swamp (`land`), yellow XS or S with nothing over size 3, red the rest; "
-    "target and generators: green nothing over size 3, yellow that in a forest or a swamp with a size 3, or a size 6 in desert "
-    "or grass with at most 10 `open`, red any other size 6 and a size 8; indoors (on foot): green nothing over size 1 and at most 3 `open`, yellow no size 8 and at "
+    "target: green nothing over size 3, yellow that in a forest or a swamp with a size 3, or a size 6 in desert "
+    "or grass with at most 10 `open`, red any other size 6 and a size 8; generators (with a size 3 or more on foot, the machine shot from outside with a rifle): green nothing "
+    "over size 1, or one generator and no size 8 in desert or grass, yellow one generator and no size 8 elsewhere, red the rest: give the job back; indoors (on foot): green nothing over size 1 and at most 3 `open`, yellow no size 8 and at "
     "most 10, red the rest; null: the size is not known. `notes.<kind>`: a word on the site for that step. All other "
     "words are guild_jobs.hand.json's: `jobs` in the order to look at them, `match` the contract names of contracts.json, "
     "`take` yes, ok (for standing) or leave (`why`), `how` the whole job in two lines, `board` how the first site "
     "is gone in for, by the names on offer: `go` (by air), `harder` (by air too) and `ground` are a phrase or the names of sites, rated green, yellow "
-    "and red for the first step, `why` the reason of each; `steps` in their order, each for the `sizes` it goes to, `red` said in place of the `rule` at a site rated red. "
+    "and red for the first step, `why` the reason of each, and `words` what those three are called at a job with words of its own; `on_foot`: that job is gone in for on foot, so the page draws no clock of the turrets; `steps` in their order, each for the `sizes` it goes to, `red` said in place of the `rule` at a site rated red. "
     "`standing`: the jobs that pay standing. "
     "`halls`: the guild halls to fly to, the best first, each with what to `say` of it; a job's `board` is for the first, `at` "
     "holds another hall's own, and `regional` says that its sites lie in the region of the hall it is taken at. "
     "`fire_s`, `late_s`: seconds from \"Entering Private Property\" to the first hit, the earliest and the latest seen "
-    "(`_meta.fire_from`). `opening`: how a site with turrets is opened, `opening.turrets` per size what to `do` with it and its `reach`; `tip`: on a bad "
+    "(`_meta.fire_from`). `way_in`: the way in by ship, bike and on foot; `opening`: how a site with turrets is opened from the air, `opening.turrets` per size what to `do` with it and its `reach`; `tip`: on a bad "
     "draw at the board; `drop`: said in place of the plan at a held job's site rated red. `_meta.left_out`: notes left out because the site has changed.")
 
 
@@ -6803,7 +6804,10 @@ def rate_site(kind, site):
     the turrets' sizes, the site's size and the guard spots in the open. Green and yellow are by air, red is for the ground, where
     turrets hold their fire (told). A size 6 is yellow only over open land with few guards, as done that day at Diablo's Quarters:
     among trees it shoots through them and the user's shots stop at them (told; a shield gone in 30 s that day). At a terminal
-    the men count, because the user lands there."""
+    the men count, because the user lands there.
+    Generators have a rule of their own since Jan 1, 2027 (T1255, T1256): with a size 3 or more about, the user walks in, where no
+    turret counts [game], and shoots the machine with a rifle from outside. So one machine is what it takes, and open ground is the
+    better for the line to it; several machines, or a size 8, and the job is given back: red."""
     turrets, top = site['turrets'], max(site['turrets'], default=0)
     if kind == 'terminal':
         if site['size'] is None:
@@ -6811,7 +6815,13 @@ def rate_site(kind, site):
         if top > 3 or site['size'] not in ('XS', 'S'):
             return 'red'
         return 'green' if not turrets or turrets == [1] and site['open'] <= GUILD_FEW and site.get('land') not in GUILD_WOODS else 'yellow'
-    if kind in ('target', 'generators'):
+    if kind == 'generators':
+        if top <= 1:
+            return 'green'
+        if top > 6 or site['generators'] != 1:
+            return 'red'
+        return 'green' if site.get('land') in GUILD_CLEAR else 'yellow'
+    if kind == 'target':
         if top > 3:
             return 'yellow' if top <= 6 and site.get('land') in GUILD_CLEAR and site['open'] <= GUILD_MOST else 'red'
         return 'yellow' if top > 1 and site.get('land') in GUILD_WOODS else 'green'
@@ -6892,11 +6902,13 @@ def check_guild_hand(hand, contracts, by_name, halls):
             flown.append(v['name'])
             if v['name'] not in halls:
                 bad('halls[%d]' % i, '%r is not the name of a guild hall of %s', v['name'], GUILD_BODY)
-    if keys('opening', hand['opening'], ('title', 'lines', 'turrets'), ('title', 'lines', 'turrets')):
-        text('opening.title', hand['opening']['title'], 'title')
-        for i, v in enumerate(listed('opening.lines', hand['opening']['lines'], GUILD_LINES)):
-            text('opening.lines[%d]' % i, v, 'line')
-        for k, v in hand['opening']['turrets'].items():
+    for block, parts in (('way_in', ('title', 'lines')), ('opening', ('title', 'lines', 'turrets'))):
+        if not keys(block, hand[block], parts, parts):
+            continue
+        text(block + '.title', hand[block]['title'], 'title')
+        for i, v in enumerate(listed(block + '.lines', hand[block]['lines'], GUILD_LINES)):
+            text('%s.lines[%d]' % (block, i), v, 'line')
+        for k, v in hand[block].get('turrets', {}).items():
             if keys('opening.turrets[%s]' % k, v, ('do', 'reach'), ('do', 'reach')):
                 for part in ('do', 'reach'):
                     text('opening.turrets[%s].%s' % (k, part), v[part], part)
@@ -6948,8 +6960,12 @@ def check_guild_hand(hand, contracts, by_name, halls):
                     text('%s.%s' % (here, k), step[k], 'rule')
             for j, v in enumerate(listed(here + '.plan', step['plan'], GUILD_PLAN)):
                 text('%s.plan[%d]' % (here, j), v, 'plan')
-        if job.get('regional') not in (None, True):
-            bad(at + '.regional', '%r is not true', job['regional'])
+        for k in ('regional', 'on_foot'):
+            if job.get(k) not in (None, True):
+                bad('%s.%s' % (at, k), '%r is not true', job[k])
+        if 'words' in job and keys(at + '.words', job['words'], tuple(GUILD_VERDICTS), tuple(GUILD_VERDICTS)):
+            for k in GUILD_VERDICTS:
+                text('%s.words.%s' % (at, k), job['words'][k], 'word')
         boards = [('board', job['board'])] if 'board' in job else []
         if 'at' in job and keys(at + '.at', job['at'], tuple(flown[1:])):
             boards += [('at[%s]' % k, v) for k, v in job['at'].items()]
@@ -6998,7 +7014,7 @@ def build_guild_jobs(records, hand, contracts):
             by_name[name]['notes'] = v['notes']
         else:
             left[name] = 'written for %s, now %s' % (v['is'], now)
-    doc = {k: hand[k] for k in ('fire_s', 'late_s', 'halls', 'opening', 'tip', 'drop', 'standing', 'jobs')}
+    doc = {k: hand[k] for k in ('fire_s', 'late_s', 'halls', 'way_in', 'opening', 'tip', 'drop', 'standing', 'jobs')}
     doc['sites'] = sort_map(sites)
     return doc, left
 

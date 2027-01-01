@@ -2140,13 +2140,15 @@
        (gjWhole), in Contracts with nothing held: in play only whole and beside every row of the tracker's. Else they are a
        layer of the tables' kind ("guild", gjHome) behind the button in that view's head.
      - **The verdict** is one grammar in all three (gjRate): a shape and a word, never a color alone. A site's says how to go in,
-       from the ship ("By air", harder or not) or on the ground (T1142); "Leave" is a job's.
+       from the ship ("By air", harder or not) or on the ground (T1142); "Leave" is a job's. A job can have words of its own for
+       the three (gjWords, T1256): Generator Strike's say whether to take the site.
+     - **A job gone in for on foot** (`on_foot`, T1256) has no clock of the turrets: they do not see a man.
      - **A target the server never made** (T1138, a job's `missing`): the panel's first line under its head (gjWord), the message's words.
      - **Time rebuilds nothing.** The block's data holds what stands still. The clock's line (gjClock), as tall in every state, and
        the light are written live from `gjNow` and `gjShown`.
      - **What gives way** (GJ_CUT): the readings first, but on foot the card's record line and the plan's lines go for Vitals (freeFit). */
   const GJ_ICON = { green: "ok", yellow: "warn", red: "stop" }, GJ_WORD = { green: "By air", yellow: "By air, harder", red: "On the ground" }, GJ_LEAVE = "Leave";
-  const GJ_CUT = Object.freeze({ room: 9.5, track: 7.9, standing: 7.8, hallJob: 7.7, plan: 7.2, open: 7.1, leave: 7.05, sizes: 7.04, whole: 7, site: 6.95, record: 6.85, panel: 6.75, hall: 6.6 });
+  const GJ_CUT = Object.freeze({ room: 9.5, track: 7.9, standing: 7.8, hallJob: 7.7, plan: 7.2, open: 7.1, leave: 7.05, sizes: 7.04, way: 7.02, whole: 7, site: 6.95, record: 6.85, panel: 6.75, hall: 6.6 });
   const GJ_WAIT = "Wait";              // the verdict while the service waits for a target that was not made (a job's `missing`, soft)
   const GJ_LINES = 3, GJ_JOBS = 3, GJ_SITES = 4, GJ_LIST = 40;   // the plan's lines drawn at most; what is read of a message, at most
   const GJ_SECONDS = 60;               // the seconds count to here, then the words alone
@@ -2177,6 +2179,9 @@
     const names = (v) => { const xs = gjTexts(v, GJ_LIST); return xs.length ? xs : null; };
     return roObj(x) ? { go: pkStr(x.go) || names(x.go), harder: pkStr(x.harder) || names(x.harder), ground: pkStr(x.ground) || names(x.ground), leave: pkStr(x.leave), why: roObj(x.why) ? x.why : {} } : null;
   }
+  function gjWords(x) {                // what each rating is called at this job: its own three words (by the groups of its board), or the page's
+    return roObj(x) && pkStr(x.go) && pkStr(x.harder) && pkStr(x.ground) ? { green: x.go, yellow: x.harder, red: x.ground } : GJ_WORD;
+  }
   function gjHear(b) {
     gjNow = null;
     gjIdle = !!b && roObj(b.view) && b.view.rule === "no_game";
@@ -2185,14 +2190,14 @@
     const rows = (xs) => (Array.isArray(xs) ? xs.filter(roObj) : []), c = roObj(g.clock) ? g.clock : {}, l = roObj(g.hall) && pkStr(g.hall.name) ? g.hall : null;
     const secs = (x) => (num(x) && x >= 1 && x <= 30 ? Math.round(x) : null), fire = secs(c.fire_s) || secs(g.fire_s);
     const jobs = rows(g.jobs).slice(0, GJ_JOBS).map((j) => ({
-      contract: pkStr(j.contract), name: pkStr(j.name), take: ["yes", "ok", "leave"].includes(j.take) ? j.take : null, prize: pkStr(j.prize), why: pkStr(j.why),
+      contract: pkStr(j.contract), name: pkStr(j.name), take: ["yes", "ok", "leave"].includes(j.take) ? j.take : null, prize: pkStr(j.prize), why: pkStr(j.why), rates: gjWords(j.words), foot: j.on_foot === true,
       rule: pkStr(j.rule), plan: gjTexts(j.plan, GJ_LINES), missing: gjMissing(j.missing), lead: gjLead(j.lead), sites: rows(j.sites).map(gjSite).filter(Boolean).slice(0, GJ_SITES) })).filter((j) => j.sites.length);
     const where = roObj(b.strip) && roObj(b.strip.where) ? b.strip.where.text : null;     // the log can go on naming a hall the user left
     gjNow = {
       jobs: jobs, more: num(g.more) && g.more > 0 ? Math.floor(g.more) : 0, fire: fire, day: dayClock(g.daylight),
       clock: num(c.in_ms) && Math.abs(c.in_ms) < 8e15 && fire ? c.in_ms : null,
       hall: l && l.name === where ? { name: l.name, leave: gjTexts(l.leave, GJ_LIST), tip: pkStr(l.tip),
-        jobs: rows(l.jobs).filter((j) => pkStr(j.name)).slice(0, 12).map((j) => ({ name: j.name, prize: pkStr(j.prize), what: pkStr(j.what), board: gjBoard(j) })) } : null,
+        jobs: rows(l.jobs).filter((j) => pkStr(j.name)).slice(0, 12).map((j) => ({ name: j.name, prize: pkStr(j.prize), what: pkStr(j.what), board: gjBoard(j), rates: gjWords(j.words) })) } : null,
     };
   }
 
@@ -2213,10 +2218,11 @@
   }
   function gjVerdict(j, s) {           // the largest words of the panel, and the turrets beside them
     const leave = j.take === "leave", wait = j.take === "wait", harder = !leave && !wait && !!j.take && s.rate === "yellow";
+    const w = j.rates, [word, beside] = w.yellow.split(", ");               // "By air, harder": the large word, and what stands beside it
     const big = leave ? gjRate("gj__big", "red", GJ_LEAVE) : wait ? gjRate("gj__big", "yellow", GJ_WAIT) : !j.take || (!s.rate && !s.turrets) ? null
-      : s.rate === "red" ? gjRate("gj__big gj__big--two", "red", "On\u00a0the ground") : gjRate("gj__big", s.rate, harder ? GJ_WORD.green : null);
+      : s.rate === "red" ? gjRate("gj__big gj__big--two", "red", w.red.replace("On the", "On\u00a0the")) : gjRate("gj__big", s.rate, harder ? word : w[s.rate]);
     return h("div", "gj__v" + ((s.turrets || []).length > 2 ? " gj__v--many" : ""), big,
-             h("div", "", leave ? h("p", "gj__this is-red", "this job") : harder ? h("p", "gj__this is-yellow", "harder") : null, gjTip(h("p", "gj__t" + (s.turrets ? "" : " is-q"), gjTur(s.turrets)))));
+             h("div", "", leave ? h("p", "gj__this is-red", "this job") : harder && beside ? h("p", "gj__this is-yellow", beside) : null, gjTip(h("p", "gj__t" + (s.turrets ? "" : " is-q"), gjTur(s.turrets)))));
   }
   /* Since when turrets can shoot: one line, as tall in every state, written on the tick. A site with none says so. */
   function gjClock(s) {
@@ -2254,7 +2260,7 @@
     box.dataset.moreScope = "";
     rows.forEach((r, i) => {
       const lit = live ? h("span", "gj__lit") : null;
-      box.appendChild(fresh(countRow(h("div", "gj__row", r.take === "leave" ? gjRate("", "red", GJ_LEAVE) : r.take && r.turrets ? gjRate("", r.rate) : h("p", "gj__rate"),
+      box.appendChild(fresh(countRow(h("div", "gj__row", r.take === "leave" ? gjRate("", "red", GJ_LEAVE) : r.take && r.turrets ? gjRate("", r.rate, r.rates[r.rate]) : h("p", "gj__rate"),
         gjTip(h("p", "gj__rn", r.name, r.job ? h("i", "", " · " + r.job) : null)), gjTip(h("p", "gj__rt", gjTur(r.turrets))), lit), GJ_CUT.site), GJ_CUT.site));
       if (live) live.push((now) => {
         const p = gjShown[from + i], c = gjDay();
@@ -2266,7 +2272,7 @@
   }
 
   // ---- the panel with a job held. Its drawing is this one function and the style sheet's "the job's panel"
-  /* d: { job, prize, take ("wait": its target is not made yet), still (then no clock of the turrets, till it runs), rule, plan, words (gjWord's), sites (the first is the one at hand), more, day: the light's trust (or null) and the daylight's buttons, null in a jump, travel } */
+  /* d: { job, prize, take ("wait": its target is not made yet), still (then no clock of the turrets, till it runs; at a job on foot never one), rates (gjWords), rule, plan, words (gjWord's), sites (the first is the one at hand), more, day: the light's trust (or null) and the daylight's buttons, null in a jump, travel } */
   function gjPanel(d, live) {
     const s = d.sites[0], rest = d.sites.slice(1), words = d.words.map(gjWord);
     if (d.travel) {                    // in a jump: a line a site, no clock and no plan yet
@@ -2288,8 +2294,8 @@
   }
 
   // ---- the board's names by verdict, each a shape and a word, then the names and the reason as one text
-  function gjGroups(g, how) {
-    const rows = g ? [["green", g.go, g.why.go], ["yellow", g.harder, g.why.harder], ["red", g.ground, g.why.ground], ["red", g.leave, null, GJ_LEAVE]].filter(([, x]) => x) : [];
+  function gjGroups(g, rates, how) {
+    const rows = g ? [["green", g.go, g.why.go, rates.green], ["yellow", g.harder, g.why.harder, rates.yellow], ["red", g.ground, g.why.ground, rates.red], ["red", g.leave, null, GJ_LEAVE]].filter(([, x]) => x) : [];
     const why = (s) => (pkStr(s) ? h("span", "gj__for", s) : null);
     return h("dl", "gj__groups", rows.map(([r, x, w, word]) => [h("dt", "", gjRate("", r, word)), h("dd", "gj__say", typeof x === "string" ? x : x.join(", "), why(w))]), how && how.length ? [h("dt", "gj__how", "How"), h("dd", "gj__pl", how.map((x) => cut(h("p", "", x), GJ_CUT.plan)))] : null);
   }
@@ -2300,7 +2306,7 @@
        */
     const at = d.own ? GJ_CUT.hall : GJ_CUT.hallJob;
     const s = h("section", "", h("div", "day__h", h("h2", "cap", "At this board, in this order"), gjButton()),
-      h("ol", "gj__jobs", d.jobs.map((j, i) => { const n = h("li", "gj__job", h("div", "gj__jh", h("h3", "gj__jn", j.name), gjPrize(j.prize), j.what ? h("p", "gj__what", j.what) : null), gjGroups(j.board)); return !i ? n : d.own ? countRow(n, at) : fresh(countRow(n, at), at); })),
+      h("ol", "gj__jobs", d.jobs.map((j, i) => { const n = h("li", "gj__job", h("div", "gj__jh", h("h3", "gj__jn", j.name), gjPrize(j.prize), j.what ? h("p", "gj__what", j.what) : null), gjGroups(j.board, j.rates)); return !i ? n : d.own ? countRow(n, at) : fresh(countRow(n, at), at); })),
       moreLine("p", "day__more", "below", 0),
       d.leave.length ? cut(gjLeave(d.leave), at + 0.05) : null, d.tip ? cut(h("p", "gj__foot", icon("clock"), h("span", "", d.tip)), at + 0.07) : null);
     s.dataset.moreScope = "";
@@ -2310,11 +2316,11 @@
   // ---- the highlights: one screen of the whole strategy (GET /api/guild); the long guide is SC Guide's
   function gjModel(a) {                // the route's answer, clean, or null
     if (!roObj(a) || !Array.isArray(a.jobs)) return null;
-    const o = roObj(a.opening) ? a.opening : {}, t = roObj(o.turrets) ? o.turrets : {};
+    const o = roObj(a.opening) ? a.opening : {}, w = roObj(a.way_in) ? a.way_in : {}, t = roObj(o.turrets) ? o.turrets : {};
     const jobs = a.jobs.filter((j) => roObj(j) && pkStr(j.name)).slice(0, GJ_LIST);
-    return { rev: pkStr(a.rev), halls: (Array.isArray(a.halls) ? a.halls : []).filter((x) => roObj(x) && pkStr(x.name)).slice(0, 2).map((x) => ({ name: x.name, say: pkStr(x.say) })), title: pkStr(o.title), lines: gjTexts(o.lines, 8), standing: pkStr(a.standing),
+    return { rev: pkStr(a.rev), halls: (Array.isArray(a.halls) ? a.halls : []).filter((x) => roObj(x) && pkStr(x.name)).slice(0, 2).map((x) => ({ name: x.name, say: pkStr(x.say) })), way: { title: pkStr(w.title), lines: gjTexts(w.lines, 8), sizes: [] }, title: pkStr(o.title), lines: gjTexts(o.lines, 8), standing: pkStr(a.standing),
              sizes: Object.keys(t).filter((k) => /^\d{1,2}$/.test(k) && roObj(t[k]) && pkStr(t[k].do)).sort((x, y) => x - y).slice(0, 8).map((k) => ({ name: "FOS-M" + k, order: t[k].do, reach: pkStr(t[k].reach) })),
-             jobs: jobs.filter((j) => j.take === "yes").map((j) => ({ name: j.name, prize: pkStr(j.prize), runs: pkStr(j.runs), board: gjBoard(j.board), how: gjTexts(j.how, 4) })),
+             jobs: jobs.filter((j) => j.take === "yes").map((j) => ({ name: j.name, prize: pkStr(j.prize), runs: pkStr(j.runs), board: gjBoard(j.board), rates: gjWords(j.words), how: gjTexts(j.how, 4) })),
              leave: Array.from(new Set(jobs.filter((j) => j.take === "leave").map((j) => j.name))) };
   }
   function gjEnsure() {                // fetched when first drawn, once a page: a new service loads the page again
@@ -2324,6 +2330,11 @@
       renderView(payload && roObj(payload.board) ? payload.board : null);
     });
   }
+  function gjWay(g, lines, block) {    // the way in, and the opening by air: a title, a card a size of turret where it has them, its lines; the levels they go at (null: with the block)
+    return g.title && (g.lines.length || g.sizes.length) ? cut(h("section", "gj__open", h("h2", "cap", g.title),
+      g.sizes.length ? h("div", "gj__sizes", g.sizes.map((t) => { const bad = t.order === GJ_WORD.red; return h("div", "gj__size" + (bad ? " is-red" : ""), h("p", "gj__sn", t.name), h("p", "gj__sd", bad ? icon("stop") : null, t.order), t.reach ? h("p", "gj__sr", t.reach) : null); })) : null,
+      h("ol", "gj__steps", g.lines.map((x) => (lines ? cut(h("li", "", x), lines) : h("li", "", x))))), block) : null;
+  }
   function gjWhole(d, close) {
     const head = h("div", "day__h", h("h2", "gj__title", "Guild jobs on Nyx I"), h("p", "gj__s", "The highlights"), close || null), g = gw.cat;
     if (d.state !== "held" || !g) {
@@ -2332,10 +2343,8 @@
     }
     return h("section", "", head,
       g.halls.length ? h("dl", "gj__to", g.halls.map((x, i) => [h("dt", "", i ? "Dark there" : "Fly to"), h("dd", "", h("b", "", x.name), x.say ? h("span", "", x.say) : null)])) : null,
-      g.title && (g.lines.length || g.sizes.length) ? cut(h("section", "gj__open", h("h2", "cap", g.title),
-        h("div", "gj__sizes", g.sizes.map((t) => { const bad = t.order === GJ_WORD.red; return h("div", "gj__size" + (bad ? " is-red" : ""), h("p", "gj__sn", t.name), h("p", "gj__sd", bad ? icon("stop") : null, t.order), t.reach ? h("p", "gj__sr", t.reach) : null); })),
-        h("ol", "gj__steps", g.lines.map((x) => cut(h("li", "", x), GJ_CUT.open)))), GJ_CUT.sizes) : null,
-      h("ol", "gj__jobs", g.jobs.map((j) => h("li", "gj__job", h("div", "gj__jh", h("h3", "gj__jn", j.name), j.prize ? h("p", "gj__prize", h("b", "", j.prize)) : null, j.runs ? h("p", "gj__what", j.runs) : null), gjGroups(j.board, j.how)))),
+      gjWay(g.way, null, GJ_CUT.way), gjWay(g, GJ_CUT.open, GJ_CUT.sizes),
+      h("ol", "gj__jobs", g.jobs.map((j) => h("li", "gj__job", h("div", "gj__jh", h("h3", "gj__jn", j.name), j.prize ? h("p", "gj__prize", h("b", "", j.prize)) : null, j.runs ? h("p", "gj__what", j.runs) : null), gjGroups(j.board, j.rates, j.how)))),
       g.standing ? cut(h("p", "gj__foot", h("span", "cap", "For standing"), h("span", "", g.standing)), GJ_CUT.standing) : null, g.leave.length ? cut(gjLeave(g.leave), GJ_CUT.leave) : null,
       h("p", "gj__foot gj__full", icon("doc"), h("span", "", "The full guide is in SC Guide: Plans, ", h("b", "", "Mercenary Guild strategy"))));
   }
@@ -2354,9 +2363,9 @@
       const sites = own.sites.map((s) => [s, own, null]).concat(jobs.filter((j) => j !== own).map((j) => [j.sites[0], j, j.name]));
       gjShown = sites.map(([s]) => s);
       const leave = own.take === "leave", wait = !!own.missing && !own.missing.firm, main = name === "combat" ? out[at("main")] : null;
-      const d = { travel: !inJob, job: own.name, prize: own.prize, take: wait ? "wait" : own.take, still: wait && !gjNow.clock, rule: wait ? null : leave ? own.why : own.rule, plan: wait ? [] : own.plan, more: gjNow.more,
+      const d = { travel: !inJob, job: own.name, prize: own.prize, take: wait ? "wait" : own.take, still: own.foot || (wait && !gjNow.clock), rates: own.rates, rule: wait ? null : leave ? own.why : own.rule, plan: wait ? [] : own.plan, more: gjNow.more,
                   words: [own].concat(jobs.filter((j) => j !== own)).filter((j) => j.missing).map((j) => Object.assign({ job: j === own ? null : j.name }, j.missing)),
-                  sites: sites.map(([s, j, title], i) => ({ name: s.name, sub: s.sub, rate: s.rate, turrets: s.turrets, open: s.open, note: wait && !i ? null : s.note, take: j.take, job: title })),
+                  sites: sites.map(([s, j, title], i) => ({ name: s.name, sub: s.sub, rate: s.rate, turrets: s.turrets, open: s.open, note: wait && !i ? null : s.note, take: j.take, rates: j.rates, job: title })),
                   day: inJob ? { trust: clock && clock.trust, ask: here ? here.ask : [], away: !here || !here.rows.length || here.rows[0].why !== "here" } : null };
       if (main && main.data && main.data.brief) out[at("main")] = Object.assign({}, main, { data: Object.assign({}, main.data, { brief: null }) });   // it says less than the panel
       const card = own.lead ? out.findIndex((b) => b.data && (b.key === "main" ? roObj(b.data.contract) || roObj(b.data.c) : false)) : -1;

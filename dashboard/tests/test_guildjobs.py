@@ -50,8 +50,12 @@ def site(size, turrets, open=5, generators=0, rate=GREEN, **kw):
 NONE = {"go": None, "harder": None, "ground": None, "why": {}, "leave": None}         # a job's names at a hall that has none
 
 
+WORDS = {"go": "Take it", "harder": "Take it, trees", "ground": "Give back"}           # a job's own for its groups (T1256)
+
+
 TABLE = {
     "_meta": {"build": "x"}, "fire_s": 9, "late_s": 17, "tip": "A bad site: drop it.", "drop": "Dropping costs nothing.",
+    "way_in": {"title": "The way in", "lines": ["The bike to the notice.", "On foot from there."]},
     "opening": {"title": "Opening a site with turrets", "lines": ["Stop at Entering Private Property."], "turrets": {"8": {"do": "On the ground", "reach": "2,916 m"}}},
     "standing": "For standing: Put a Stop to.",
     "jobs": [
@@ -59,7 +63,7 @@ TABLE = {
             steps=[("terminal", ["S"]), ("target", ["L", "XL"])], how=["Small first.", "Then large."],
             board={"go": "Nearly any small site", "harder": ["Ratbag's Mine"], "ground": "A target with an M8", "why": {"harder": "Two M1"}}),
         job("generator-strike", "Generator Strike", ["CB_MG_R_Hockrow_Sabotage_Generators_Single_H"], prize="Stoic Suppressor2",
-            steps=[("generators", ["L", "XL"])], board={"harder": "Diablo's", "ground": ["Killjoy Habs"]}),
+            steps=[("generators", ["L", "XL"])], board={"harder": "Diablo's", "ground": ["Killjoy Habs"]}, words=WORDS, on_foot=True),
         job("crash-the-party", "Crash the Party", ["CB_MG_R_Eckhart_MultiKillHVT_M"], prize="Demeco LMG", steps=[("target", ["M"])]),
         job("track-down", "Track Down", ["CB_MG_L_Eckhart_Locate-KillHVT_E"], "ok", [("terminal", ["S"]), ("target", ["XS", "S", "M"])]),
         job("put-a-stop", "Put a Stop to", ["CB_MG_R_Eckhart_KillHVT_M"], "ok", [("target", ["M"])]),
@@ -73,6 +77,16 @@ TABLE = {
         "moraine-dig-site-of-loyalty-ix": site("S", [1, 3]), "spinebreak-farm": site("S", [1], 8, 4),
         "killjoy-habs": site("L", [3, 6, 3], 30, 1, notes={"generators": "One, 135 m northwest"}),
         "diablo-s-quarters": site("L", [1, 8], rate={"target": "red"}, notes={"target": "Its target stands on the roof"})}}
+
+
+def flown(doc):
+    """`doc`, the real table or hand file, with the three jobs whose prizes are owned as they stood while they were worth a flight
+    (T1256; samples/guild/jobs_flown.json): the job with a terminal and a target, the one with two sites, one for standing."""
+    old = json.loads((lib.TESTS / "samples" / "guild" / "jobs_flown.json").read_text(encoding="utf-8"))["jobs"]
+    doc = copy.deepcopy(doc)
+    rest = [j for j in doc["jobs"] if j["id"] not in {o["id"] for o in old}]
+    n = sum(j["take"] == "yes" for j in rest)
+    return dict(doc, jobs=rest[:n] + old + rest[n:])
 
 
 def ref_of(table):
@@ -177,7 +191,7 @@ class TheSitesOfAJob(unittest.TestCase):
         self.assertEqual(got, {
             "jobs": [{"contract": "e0000001-0000-4000-8000-000000000001", "id": "crash-the-party", "name": "Crash the Party",
                       "take": "yes", "prize": "Demeco LMG", "why": None, "step": "target", "rule": "Rule of target",
-                      "plan": ["target 1", "target 2", "target 3", "target 4"], "missing": None, "lead": None,
+                      "plan": ["target 1", "target 2", "target 3", "target 4"], "missing": None, "lead": None, "words": None, "on_foot": False,
                       "sites": [{"place": place, "name": name, "sub": "Last County · Forest", "at": False, "rate": "green",
                                  "turrets": [["FOS-M3", 1], ["FOS-M1", 1]], "generators": 0, "open": n, "note": None,
                                  **lit(place, utc("23T20:13:39"))}
@@ -521,17 +535,18 @@ class AtAHall(unittest.TestCase):
         self.assertEqual(got, {"jobs": [], "more": 0, "fire_s": 9, "clock": None, "daylight": None, "hall": {
             "name": "Covalex Center W9IG05",
             "jobs": [{"id": "chase-down", "name": "Chase Down", "prize": "EE16 16x scope", "what": "What it is.",
-                      "go": "Nearly any small site", "harder": ["Ratbag's Mine"], "ground": "A target with an M8", "why": {"harder": "Two M1"}, "leave": None},
+                      "go": "Nearly any small site", "harder": ["Ratbag's Mine"], "ground": "A target with an M8", "why": {"harder": "Two M1"}, "leave": None, "words": None},
                      {"id": "generator-strike", "name": "Generator Strike", "prize": "Stoic Suppressor2", "what": "What it is.",
-                      **dict(NONE, harder="Diablo's", ground=["Killjoy Habs"])},
+                      **dict(NONE, harder="Diablo's", ground=["Killjoy Habs"]), "words": WORDS},
                      {"id": "crash-the-party", "name": "Crash the Party", "prize": "Demeco LMG", "what": "What it is.",
-                      **NONE}],
+                      **NONE, "words": None}],
             "leave": ["Crash the Party", "Ferret Out"], "tip": "A bad site: drop it."}})
         log.take(101, JOBS[0], "CB_MG_R_Hockrow_Sabotage_Generators_Single_H", "Generator Strike", "killjoy-habs")
         got = log.guild(102)
         self.assertEqual([j["id"] for j in got["hall"]["jobs"]], ["chase-down", "crash-the-party"])
         s = got["jobs"][0]["sites"][0]
         self.assertEqual((s["generators"], s["note"], s["rate"]), (1, "One, 135 m northwest", "green"))
+        self.assertEqual((got["jobs"][0]["words"], got["jobs"][0]["on_foot"]), (WORDS, True))
 
     def test_not_in_a_ship_and_not_at_another_site(self):
         log = Log()
@@ -580,6 +595,9 @@ class TheTable(unittest.TestCase):
         table["jobs"][3]["steps"][0]["plan"] = "one line"
         table["jobs"][5]["board"] = {"go": 3}
         table["opening"]["turrets"]["6"] = "Leave"
+        table["way_in"]["lines"] = "one line"
+        table["jobs"][6]["words"] = {"go": "Take it", "harder": ""}
+        table["jobs"][6]["on_foot"] = "yes"
         table["jobs"].append("x")
         table["jobs"].append(job("late", "Late", ["CB_MG_R_Eckhart_KillHVT_M"]))              # a record name that is taken
         table["sites"]["killjoy-habs"]["turrets"] = 3
@@ -590,6 +608,8 @@ class TheTable(unittest.TestCase):
         self.assertEqual(ref.loaded, ["guild_jobs"])
         self.assertEqual([j["id"] for j in got["jobs"]], ["crash-the-party", "put-a-stop", "crash-the-party-2", "ferret-out"])
         self.assertEqual(got["opening"]["turrets"], TABLE["opening"]["turrets"])
+        self.assertIsNone(got["way_in"])
+        self.assertEqual([(j["words"], j["on_foot"]) for j in got["jobs"]], [(None, False)] * 4, "words of its own are three texts, or the page's")
         self.assertEqual(guildjobs.job_for(got, "CB_MG_R_Eckhart_KillHVT_M")["id"], "put-a-stop")
         self.assertIsNone(guildjobs.job_for(got, "Crash the Party"))
         self.assertEqual(sorted(set(TABLE["sites"]) - set(got["sites"])), ["killjoy-habs"])
@@ -601,6 +621,53 @@ class TheTable(unittest.TestCase):
             got = board.build(state, None, None, utc("23T20:24:00"), True, td.PST)
         self.assertEqual((got["guild"], got["problems"]), (None, ["guild: KeyError"]))
         self.assertIsNotNone(got["daylight"])
+
+
+class TheRealTable(unittest.TestCase):
+    """The jobs held, by `reference/guild_jobs.json` itself (T1256)."""
+    REAL = RefData()
+    STRIKE = "CB_MG_G_Hockrow_Sabotage_Generators_Single_H"
+
+    def held(self, record, place):
+        log = Log(ref=self.REAL)
+        log.take(20, JOBS[0], record, "A job", place)
+        return log.guild(100)["jobs"][0]
+
+    def test_a_generator_strike_at_each_of_its_eighteen_sites(self):
+        table = self.REAL.guild_jobs()
+        job, sites = guildjobs.job_for(table, self.STRIKE), {k: s for k, s in table["sites"].items() if s["size"] in ("L", "XL") and s["generators"]}
+        rates = {"diablo-s-quarters": "green", "razor-s-edge-habs": "green", "slinger-s-quarters": "yellow", "killjoy-habs": "yellow", "liberated-habs-leonard": "yellow"}
+        self.assertEqual((len(sites), set(rates) - set(sites)), (18, set()))
+        for place in sites:
+            with self.subTest(place=place):
+                got, rate = self.held(self.STRIKE, place), rates.get(place, "red")
+                step, note = job["steps"][0], got["sites"][0]["note"]
+                self.assertEqual((got["take"], got["sites"][0]["rate"], got["words"], got["on_foot"], got["lead"]), ("yes", rate, job["words"], True, None))
+                self.assertEqual((got["rule"], got["plan"]), (step["rule"], step["plan"]) if rate != "red" else (step["red"], [table["drop"]]))
+                if rate == "red":
+                    self.assertIsNone(note)
+                else:
+                    self.assertRegex(note, r"^Machine \d+ m .* Stand \d+ m ")
+
+    def test_the_jobs_that_are_done(self):
+        """Owned: each says so and plans no flight, at a site of any kind and whatever the log says of its target."""
+        for record, place, why in (("CB_MG_G_Eckhart_Locate-KillHVT_H", "biter-s-quarters", "Owned since Dec 31."),
+                                   ("CB_MG_G_Eckhart_Locate-KillHVT_H", "liberated-fort-goring", "Owned since Dec 31."),
+                                   ("CB_MG_R_Eckhart_MultiKillHVT_M", "strongsteel-stash", "Owned since Dec 24."),
+                                   ("CB_MG_L_Hockrow_Sabotage_Generators_Single_E", "biter-s-quarters", "Owned since Dec 26.")):
+            with self.subTest(record=record, place=place):
+                got = self.held(record, place)
+                self.assertEqual((got["take"], got["why"], got["rule"], got["plan"], got["step"], got["lead"]), ("leave", why, None, [], None, None))
+                self.assertIsNotNone(got["sites"][0]["turrets"], "what shoots there is still said")
+                self.assertEqual((got["sites"][0]["rate"], got["sites"][0]["note"]), (None, None))
+
+    def test_at_the_best_hall(self):
+        log = Log(ref=self.REAL)
+        log.on_foot_at(30, "location_ht_a_logistics_m_hubremote_001 (Covalex Complex U3QN17)")
+        hall = log.guild(100)["hall"]
+        self.assertEqual([j["id"] for j in hall["jobs"]], ["generator-strike", "clear-the-board"])
+        self.assertEqual(hall["leave"][:3], ["Chase Down", "Crash the Party", "Generator Demolition Contract"])
+        self.assertEqual((hall["jobs"][0]["go"], len(hall["jobs"][0]["harder"]), hall["jobs"][0]["words"]["ground"]), (["Diablo's Quarters", "Razor's Edge Habs"], 3, "Give back"))
 
 
 class InTheService(unittest.TestCase):
@@ -625,11 +692,12 @@ class InTheService(unittest.TestCase):
         status, (data, kind, _) = route(None)
         doc = json.loads(data)
         self.assertEqual((status, kind), (200, "application/json; charset=utf-8"))
-        self.assertEqual(sorted(doc), ["halls", "jobs", "opening", "rev", "standing"])
-        self.assertEqual((doc["opening"], doc["standing"]), (TABLE["opening"], TABLE["standing"]))
+        self.assertEqual(sorted(doc), ["halls", "jobs", "opening", "rev", "standing", "way_in"])
+        self.assertEqual((doc["way_in"], doc["opening"], doc["standing"]), (dict(TABLE["way_in"], turrets={}), TABLE["opening"], TABLE["standing"]))
         self.assertEqual([j["id"] for j in doc["jobs"]], [j["id"] for j in TABLE["jobs"]])
         want = {k: v for k, v in TABLE["jobs"][0].items() if k != "match"}
-        self.assertEqual(doc["jobs"][0], dict(want, why=None, regional=False, at={}))
+        self.assertEqual(doc["jobs"][0], dict(want, why=None, regional=False, at={}, words=None, on_foot=False))
+        self.assertEqual([(j["words"], j["on_foot"]) for j in doc["jobs"][1:3]], [(WORDS, True), (None, False)])
         self.assertEqual(doc["jobs"][1]["board"], {"go": None, "harder": "Diablo's", "ground": ["Killjoy Habs"], "why": {}})
         self.assertEqual([j["how"] for j in doc["jobs"][:2]], [["Small first.", "Then large."], []])
         self.assertEqual(guildjobs.make(ref_of(TABLE)), (data, doc["rev"]))
