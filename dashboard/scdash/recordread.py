@@ -114,7 +114,7 @@ LOG_FIELDS.update({k: () for k in CONTRACT_KINDS + ALERT_KINDS})
 # a fixed list or a small number, read from the event and from the state just before and just after it
 # was applied (`_FactReader`); never an id, a title, a handle, an amount or a place.
 #   `new` on an accept: the number of active contracts rose by one (a re-accept raises nothing).
-#   On an end line (the HUD notice, `<EndMission>`, the MissionEnded push): `ends`, the active count fell
+#   On an end line (the HUD notice, `<EndMission>`, the MissionEnded push, the player-left line): `ends`, the active count fell
 #   by one on this line; `end`, the contract's end word after it (views.END_WORDS's, else "other");
 #   and on the line that ended it, `lines`, the families of end line that came for that contract in the
 #   whole log (END_FAMILY's words, in order of their first line; grouped in memory by mission id).
@@ -129,7 +129,8 @@ LOG_FIELDS.update({k: () for k in CONTRACT_KINDS + ALERT_KINDS})
 #   reason word (REASONS, else "other").
 OBJECTIVE_KINDS = ("objective_new", "objective_complete", "objective_failed", "objective_withdrawn")
 END_FAMILY = {"contract_complete": "notice", "contract_failed": "notice", "contract_withdrawn": "notice",
-              "mission_ended": "end_mission", "mission_ended_push": "push"}
+              "mission_ended": "end_mission", "mission_ended_push": "push",
+              "mission_left": "left"}
 END_WORD = {"complete": "Complete", "failed": "Failed", "abandoned": "Abandoned", "withdrawn": "Withdrawn"}
 PUSH_STATES = {"MISSION_OBJECTIVE_STATE_COMPLETED": "completed", "MISSION_OBJECTIVE_STATE_INPROGRESS": "in progress",
                "MISSION_STATE_COMPLETED": "completed"}

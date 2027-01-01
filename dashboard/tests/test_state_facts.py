@@ -25,6 +25,7 @@ MID = "a0000001-0000-4000-8000-000000000001"
 OTHER = "b0000002-0000-4000-8000-000000000002"
 OBJ = "pickup_a0000011-0000-4000-8000-000000000011_0"
 TITLE = "Example Courier Run"
+ME = "900000000003"
 NOWHERE = "00000000-0000-0000-0000-000000000000"
 GOLD = "e0000101-0000-4000-8000-000000000101"
 IRON = "e0000102-0000-4000-8000-000000000102"
@@ -64,6 +65,16 @@ def push(s, state, mid=MID, oid=OBJ, flags="ShowInLog|ShowProgress|"):
 def ended_push(s, state="MISSION_STATE_COMPLETED", mid=MID):
     return ("%s [Notice] <MissionEnded> Received MissionEnded push message for: mission_id %s - mission_state %s "
             "[Team_GameServices][Missions]" % (stamp(s), mid, state))
+
+
+def character(s=3):
+    return ("%s [Notice] <AccountLoginCharacterStatus_Character> Character: createdAt 1 - updatedAt 2 - geid %s - accountId <n> "
+            "- name <handle> - state STATE_CURRENT [Team_GameServices][Login]" % (stamp(s), ME))
+
+
+def player_left(s, mid=MID, player=ME):
+    return ("%s [Notice] <PlayerLeft> Received PlayerLeft push message for: mission_id %s - player_id %s "
+            "[Team_GameServices][Missions]" % (stamp(s), mid, player))
 
 
 def end_mission(s, mid=MID, how="Complete", reason="Mission Ended"):
@@ -335,6 +346,41 @@ class OneEndInAnyOrder(unittest.TestCase):
         st = read(accept(5), end_mission(300, how="Abandon", reason="Player left"), ended_push(301))
         c = contract(st)
         self.assertEqual((c["status"], c["ended"]), ("abandoned", T0 + 300))
+
+
+class TheUserLeftAMission(unittest.TestCase):
+    """`<PlayerLeft>`: a job left behind with the server gets no other line, and stayed held (Dec 31, 2026)."""
+
+    def ended(self, st):
+        c = contract(st)
+        return c["status"], c["ended"], sum(t.startswith("Contract abandoned") for t in feed_texts(st))
+
+    def test_it_ends_the_contract_and_says_so_once(self):
+        st = read(character(), accept(5), player_left(300))
+        self.assertEqual(self.ended(st), ("abandoned", T0 + 300, 1))
+        self.assertNotIn(ME, json.dumps([st.to_dict(), build_summary(st, True)]))
+
+    def test_a_dropped_job_is_said_once_in_either_order(self):
+        drop = end_mission(300, how="Abandon", reason="Player left")
+        for lines in ((player_left(300), drop), (drop, player_left(300))):
+            st = read(character(), accept(5), *lines)
+            self.assertEqual(self.ended(st), ("abandoned", T0 + 300, 1))
+            self.assertEqual(contract(st)["end_reason"], "Player left")
+
+    def test_what_it_does_not_end(self):
+        self.assertEqual(contract(read(character(), accept(5), player_left(300, player="900000000099")))["status"], "active")
+        self.assertEqual(contract(read(accept(5), player_left(300)))["status"], "active")   # no id read
+        self.assertEqual(contract(read(character(), accept(5), end_mission(300), player_left(301)))["status"], "complete")
+        self.assertIsNone(contract(read(character(), player_left(300))))
+
+    def test_the_same_job_taken_again_is_held(self):
+        again = MID[:-1] + ("0" if MID[-1] != "0" else "1")
+        st = read(character(), accept(5), player_left(300), accept(400, mid=again))
+        self.assertEqual((contract(st)["status"], contract(st, again)["status"]), ("abandoned", "active"))
+
+    def test_another_shape_is_unreadable(self):
+        st = read(character(), accept(5), player_left(300).replace("player_id", "player"))
+        self.assertEqual((st.session["unreadable"], contract(st)["status"]), (1, "active"))
 
 
 class Worked(unittest.TestCase):

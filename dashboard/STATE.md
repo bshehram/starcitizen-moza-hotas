@@ -2204,7 +2204,9 @@ that id while it is active (its state, its done time, the touch; the contract's 
 is not worked out again, as the "Contract Complete" notice does not: ruling L5; no feed line);
 `MISSION_STATE_COMPLETED` ends the contract as complete unless an end line ended it already (its
 feed line as `<EndMission>`'s for a completion; a later `<EndMission>` then keeps its `end_reason`
-and says nothing again); **any other state word only adds 1 to `unknown_states`** (top level, a word
+and says nothing again); `mission_left` (`<PlayerLeft>`: the user's own player id, compared and never output) ends an
+active contract as abandoned, one dropped (its `<EndMission>` follows and says nothing again) as well as one left behind
+with the server, which gets no other line; **any other state word only adds 1 to `unknown_states`** (top level, a word
 to a count, at most 20 words, a word cut to 64 characters) and ends nothing. Contracts gain
 `pushes` (`{"in_progress", "completed"}`: distinct objective ids, at most 64 each) and `worked_t`:
 the event time of the last objective notice on it (new, complete, failed, withdrawn) or completed

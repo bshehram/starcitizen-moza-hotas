@@ -6883,10 +6883,10 @@ right since [seen, the game closed]):
   bool, a word of a fixed list or a small number, never an id, a title, a handle, an amount or a place:
   - `contract_accepted`: `new` (the number of active contracts rose by one; a re-accept raises nothing).
   - The end lines (`contract_complete`, `contract_failed`, `contract_withdrawn`, `mission_ended`,
-    `mission_ended_push`): `ends` (the active count fell by one on this line), `end` (the contract's end
+    `mission_ended_push`, `mission_left`): `ends` (the active count fell by one on this line), `end` (the contract's end
     word after it, `END_WORD`, views.END_WORDS's, else "other"), and on the line that ended it `lines`
     (the families of end line that came for that contract in the whole log: "notice", "end_mission",
-    "push", grouped in memory by mission id, which is never written). The push also has `state`.
+    "push", "left", grouped in memory by mission id, which is never written). The push also has `state`.
   - The objective notices: `cargo` (the contract's view is "cargo"); `objective_complete` also `up` (it
     completed an objective still open: a push may have done it first).
   - `objective_upserted`: `state` ("completed", "in progress", else "other"), `notice` ("open": a notice

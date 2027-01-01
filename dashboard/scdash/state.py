@@ -2654,6 +2654,16 @@ class State:
             return None
         return MAJOR, "Contract ended: %s" % (c["title"] or c["internal"] or "a contract from an earlier launch")
 
+    def _on_mission_left(self, ev):
+        """The user is out of a mission: dropped, or left behind with the server, where no <EndMission> line comes (Dec 31,
+        2026: a job left at 6:37 PM was shown as held until the quit at 7:24). A job that comes back is accepted anew, with
+        an id of its own [seen]. Another player's leaving, or a player id not read, ends nothing."""
+        c = self.contracts.get(ev.mission_id)
+        if c is None or ev.player_id != self.me["player_id"] or c["status"] not in (None, "active") or c["ended"] is not None:
+            return None
+        c["status"], c["ended"], c["_ended_by"] = "abandoned", ev.t, "left"      # a later <EndMission> says nothing again
+        return MAJOR, "Contract abandoned: %s" % (c["title"] or c["internal"] or "a contract from an earlier launch")
+
     def _objective_words(self, c, text, player):
         """An objective as the state keeps it. In a contract that names a player in its objectives
         (`player`, law.player_contract: "beacon" or "bounty"), one of a known shape is worded
@@ -2733,8 +2743,8 @@ class State:
         c = self.contracts.get(ev.mission_id) or self._contract(ev.mission_id, None, ev.t)
         kind = ev.completion.strip().lower()
         status = END_STATUS.get(kind, kind or "ended")
-        if status == "complete" and c.get("_ended_by") == "push":
-            # Stage FW4: its MissionEnded push ended it first (status, time and any feed line);
+        if (status, c.get("_ended_by")) in (("complete", "push"), ("abandoned", "left")):
+            # Stage FW4: its MissionEnded push (or its player-left line) ended it first (status, time and any feed line);
             # this line keeps its reason and announces nothing again.
             c["end_reason"] = ev.reason
             return None

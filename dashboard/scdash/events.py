@@ -343,6 +343,14 @@ class MissionEndedPush(Event):      # `<MissionEnded> ... mission_id <id> - miss
     state: str                      # as printed: MISSION_STATE_COMPLETED [seen]
 
 
+# The same service's line for a player who is no longer in a mission: a job dropped (its <EndMission> line follows at
+# once) or left behind with the server (nothing follows) [seen: 16 and 7 of 23 lines, Nov 29 to Dec 31, 2026].
+@_event("mission_left")
+class MissionLeft(Event):           # `<PlayerLeft> ... mission_id <id> - player_id <n>`
+    mission_id: str
+    player_id: str                  # who left: compared with the user's own (as VehicleDestroyed's killer_id), never output
+
+
 @_event("mission_marker")
 class MissionMarker(Event):         # `<CLocalMissionPhaseMarker::CreateMarker> ... missionId [..], generator name [..], contract [..]`
     mission_id: str
@@ -674,7 +682,7 @@ EVENT_TYPES = {cls.kind: cls for cls in [
     InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, PlanetSeen, SiteLoaded, TownZone, EntityNamed, ShipRetrieved, SeatLeft,
     VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, BodyReceived, ItemDrawn, ItemHead,
     ItemStowed, MissionEnded,
-    ObjectiveUpserted, MissionEndedPush, CargoDeck, HostileTerritory, MissionMarker,
+    ObjectiveUpserted, MissionEndedPush, MissionLeft, CargoDeck, HostileTerritory, MissionMarker,
     ShopBuy, ShopSell, ShopResult, CommoditySell, CommodityBuy, RefinerySell, RefineryResult, Rental, ShopOffer,
     KioskShip, KioskItem, KioskLocation,
     FabricatorOpened, StorageCount, GadgetPlaced, Screenshot, Notice, ContractAccepted,
@@ -1189,6 +1197,8 @@ OBJECTIVE_PUSH_RE = re.compile(
     r"objective_id (\S{1,200}) - state ([A-Z0-9_]{1,80})\b(?: - created ([01])\b)?(?: - .{0,300}?\bflags=(\S{0,800}))?")
 MISSION_PUSH_RE = re.compile(
     r"^Received MissionEnded push message for: mission_id ([0-9A-Fa-f-]{1,40}) - mission_state ([A-Z0-9_]{1,80})\b")
+PLAYER_LEFT_RE = re.compile(
+    r"^Received PlayerLeft push message for: mission_id ([0-9A-Fa-f-]{1,40}) - player_id (\d{1,20})\b")
 MAX_FLAGS = 8               # flag words kept from one line (the most seen is 5)
 MAX_FLAG = 40               # characters of one flag word (the longest seen is 30)
 
@@ -1206,6 +1216,13 @@ def _h_mission_push(rec, base):
     if not m:
         raise ValueError("mission push of another shape")       # unreadable, counted
     return MissionEndedPush(*base, m.group(1), m.group(2))
+
+
+def _h_player_left(rec, base):
+    m = PLAYER_LEFT_RE.match(rec.text)
+    if not m:
+        raise ValueError("player-left push of another shape")   # unreadable, counted
+    return MissionLeft(*base, m.group(1), m.group(2))
 
 
 # A run of gap characters, its first character in group 1 (`_marker_name`, T416).
@@ -1888,6 +1905,7 @@ TAG_HANDLERS = {
     "EndMission": _h_end_mission,
     "ObjectiveUpserted": _h_objective_push,         # stage FW4
     "MissionEnded": _h_mission_push,                # stage FW4: the push, not <EndMission>
+    "PlayerLeft": _h_player_left,
     "CLocalMissionPhaseMarker::CreateMarker": _h_marker,
     "CEntityComponentShopUIProvider::SendShopBuyRequest": _shop(ShopBuy),
     "CEntityComponentShopUIProvider::SendShopSellRequest": _shop(ShopSell),

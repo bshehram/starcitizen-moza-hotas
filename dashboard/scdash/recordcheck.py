@@ -1773,8 +1773,9 @@ def m13(ctx):
 K_MS = 5000                          # "within 5 s"
 K_REWARD_MS = 60_000                 # check K5's noted line: a reward line this soon after
 MANIFEST_ROWS = 16                   # views.MAX_MANIFEST_STOPS: past it the rows can hide a done stop
-END_LINES = {"notice": "the notice", "end_mission": "the <EndMission> line", "push": "the push"}
-END_KINDS = ("contract_complete", "contract_failed", "contract_withdrawn", "mission_ended", "mission_ended_push")
+END_LINES = {"notice": "the notice", "end_mission": "the <EndMission> line", "push": "the push", "left": "the player-left line"}
+END_KINDS = ("contract_complete", "contract_failed", "contract_withdrawn", "mission_ended", "mission_ended_push",
+             "mission_left")
 ABOVE_BOUGHT = ("no_game", "menu", "downed", "travel", "leg", "sell", "contracts", "contract", "ship", "operator",
                 "sold_here", "refinery_here")    # rules.RULES above `bought` (check K6)
 
