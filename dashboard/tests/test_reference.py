@@ -809,7 +809,7 @@ class Ships(unittest.TestCase):
         text = (ROOT / 'CLAUDE.md').read_text(encoding='utf-8')
         sec = text[text.index('## 11. Fleet'):text.index('### 11.1')]
         names = {fold(n) for n in re.findall(r'^\| \*\*(.+?)\*\* \|', sec, re.M)}
-        self.assertEqual(len(names), 7)            # the fleet of 2026-12-31: the six of 2026-12-13 and the RSI Galaxy
+        self.assertEqual(len(names), 9)            # the fleet of 2026-12-31: the six of 2026-12-13, the RSI Galaxy, the Dragonfly and the Ursa Medivac
         self.assertEqual(names, {fold(f['name']) for f in self.fleet.values()})
         for cls in self.fleet:
             self.assertIn(cls, self.ships)
@@ -819,7 +819,7 @@ class Ships(unittest.TestCase):
         self.assertEqual({c: j for c, j in jobs.items() if j},
                          {'DRAK_Golem_Teach': 'mining', 'DRAK_Golem_OX': 'cargo', 'ORIG_m80': 'combat',
                           'RSI_Salvation': 'salvage'})
-        self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces', 'RSI_Galaxy'})
+        self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces', 'RSI_Galaxy', 'DRAK_Dragonfly', 'RSI_Ursa_Medivac'})
         self.assertNotIn('DRAK_Golem', jobs, "the Teach's Special is its own class, not the plain Golem")
         for f in self.fleet.values():
             self.assertEqual(f['src'], 'user')
@@ -859,6 +859,9 @@ class Ships(unittest.TestCase):
             'by_master': {'SCM': {'default': 'GUN', 'modes': ['GUN', 'MSL', 'SCN', 'MINE', 'SALV']},
                           'NAV': {'default': 'QTM', 'modes': ['GUN', 'MSL', 'SCN', 'MINE', 'QTM', 'SALV']}}},
         'OperatorModeAvailability_CombatSeat': COMBAT,
+        'OperatorModeAvailability_CombatSeat_Nomissiles': {     # the Dragonfly's [game, build 5.0.205.51942]
+            'SCM': {'default': 'GUN', 'modes': ['GUN', 'SCN']}, 'NAV': {'default': 'QTM', 'modes': ['FLT', 'SCN', 'QTM']},
+            'by_master': {'SCM': {'default': 'GUN', 'modes': ['GUN', 'SCN']}, 'NAV': {'default': 'QTM', 'modes': ['GUN', 'SCN', 'QTM']}}},
         # The MOLE's pilot seat (T564), and the Prospector's (T571): the Golem's record without its missile mode
         # [game: the record's arrays differ from the Golem's only in the Missile entry, read 2026-12-09].
         'OperatorModeAvailability_MiningSeat': {
@@ -869,7 +872,7 @@ class Ships(unittest.TestCase):
     }
     # Each fleet ship's (record, seat item), and those of the ships that left the fleet on 2026-12-07 and of the
     # MOLE and the Prospector, both turned down by 2026-12-10 (root CLAUDE.md §11), whose records stay checked. The Ironclad Assault's pilot-named seat item sits on
-    # hardpoint_seat_remote_turret_left (fix round T252, review T235 item 2); the Ursa, which left too, is a
+    # hardpoint_seat_remote_turret_left (fix round T252, review T235 item 2); the Ursa, back since 2026-12-31, is a
     # ground vehicle and has none. The Teach's Special has the Golem's seat and record [game].
     SEATS = {
         'DRAK_Golem_Teach': ('OperatorModeAvailability_DRAK_Golem_MiningSeat', 'DRAK_Golem_SCItem_Seat_Pilot'),
@@ -886,6 +889,7 @@ class Ships(unittest.TestCase):
         'CRUS_Spirit_C1': ('OperatorModeAvailability_CombatSeat', 'CRUS_Spirit_Seat_Pilot'),  # [game, build 5.0.205.33738]
         'ORIG_135c': ('OperatorModeAvailability_CombatSeat', 'ORIG_100i_SCItem_Seat_Pilot'),  # [game, build 5.0.205.33738]
         'RSI_Galaxy': ('OperatorModeAvailability_CombatSeat', 'RSI_Galaxy_Pilot_SeatDashboard'),  # [game, build 5.0.205.51942]
+        'DRAK_Dragonfly': ('OperatorModeAvailability_CombatSeat_Nomissiles', 'DRAK_Dragonfly_SCItem_Seat_Pilot'),  # [game, build 5.0.205.51942]
         'MRAI_Pulse': ('OperatorModeAvailability_GravLev', 'MRAI_Pulse_Seat_Pilot'),  # [game, build 5.0.205.51942]
         'ARGO_MOLE': ('OperatorModeAvailability_MiningSeat', 'ARGO_MOLE_SCItem_Seat'),
         'MISC_Prospector': ('OperatorModeAvailability_MiningSeat', 'MISC_Prospector_SCItem_Seat'),
@@ -902,7 +906,7 @@ class Ships(unittest.TestCase):
                 self.assertEqual(got, self.SEATS.get(cls, (None, None)))
                 if got[0] is not None:
                     self.assertEqual(recs[got[0]], self.RECORDS[got[0]])
-        self.assertLessEqual(set(self.fleet), set(self.SEATS))
+        self.assertLessEqual(set(self.fleet) - {'RSI_Ursa_Medivac'}, set(self.SEATS))
 
     def test_a_seat_named_for_the_pilot_off_the_pilot_port(self):
         """Fix round T252 (review T235 item 2): with no pilot port, the seat item named for the pilot [game]."""

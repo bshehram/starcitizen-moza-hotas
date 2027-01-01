@@ -1532,7 +1532,9 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 
 ## 11. Fleet - what each ship uses
 
-The profile is tuned for this fleet. Current lineup **2026-12-31** (seven ships): the six of
+The profile is tuned for this fleet. Current lineup **2026-12-31**: seven ships, a bike and a ground vehicle. The **Drake Dragonfly**
+(the Black; 325,584 aUEC) and the **RSI Ursa Medivac** (118,503) were bought in game that evening at New Deal, Lorville (`Game.log`)
+**[seen]**, to ride aboard the Galaxy (the user's word). The seven ships: the six of
 2026-12-13 and the **RSI Galaxy** with its **Cargo module**, both pledged with store credit that day (the user's word and their
 hangar screenshots **[seen]**), to try in several roles: hauling, and a smaller mothership that carries a vehicle and a small ship.
 The lineup of **2026-12-27** (six ships): the six of 2026-12-13 again. The **Aegis Avenger Titan** and the **Crusader Intrepid**, both pledged with store credit on 2026-12-26 to try as
@@ -1563,7 +1565,7 @@ place of the plain Golem), the **Drake Golem OX** and the **Anvil C8R Pisces Res
 **The three were bought in game on 2026-12-07:** the Golem Teach's Special seen bought in `Game.log` (Teach's Ship Shop, Levski), the Golem OX and the C8R Pisces by the user's report.
 
 Left the fleet on 2026-12-07: the RSI Perseus, Drake Ironclad Assault, Drake Corsair, Gatac Hyūn, RSI
-Salvation (back since 2026-12-13, with its own note in §11.1) and RSI Ursa Medivac (what the rig did
+Salvation (back since 2026-12-13, with its own note in §11.1) and RSI Ursa Medivac (back since 2026-12-31) (what the rig did
 on the others is at the end of §11.1). Earlier lineups:
 2026-11-23 (eleven ships), after a last melt-and-rebuy on the final IAE 2956 sale day: the F8C
 Lightning left; the **Gatac Hyūn** and the four 2956 Best in Show ships joined - **Perseus, Ironclad
@@ -1587,6 +1589,8 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **Anvil C8R Pisces Rescue** | Medical and courier - the fleet's flying med bed. | Single seat. **T3** med bed, 2x S1 gimballed guns, 2x S1 missile racks, 1x S1 shield (*Bubble*), no VTOL thrusters, no cargo grid (~0.8 SCU internal storage), quantum drive **[ref]**. |
 | **RSI Salvation** | Salvage. Back in the fleet since 2026-12-13 (bought in game). | Single seat. Two salvage arms plus a disintegration field, 2x S1 guns, 2x S1 shields, no missile racks, no VTOL **[game]**. Two Abrade scraper modules since 2026-12-13 (bought **[seen]**, fitted by the user's word). |
 | **RSI Galaxy** | On trial in several roles: hauling, and a smaller mothership. Pledged 2026-12-31 with its Cargo module, a pledge item of its own. | Crew of 6, and **no fixed guns**: three remote turrets with 2x S5 each, 4x S5 missile racks (8x S2 each), 2x **S3** shields (*Quadrant*), 60 x 110 x 25 m **[game, build 5.0.205.51942]**. The pilot fires all six S5 guns, **confirmed in the ship by the user on 2026-12-31**. One module slot. Cargo grids: 64 SCU in the rear hangar, 512 in the Cargo module, 216 on its lift (7.5 x 15 x 3.75 m) **[game]**. The Cargo module has two tractor-beam consoles **[game]**. |
+| **Drake Dragonfly** | The bike for trips on land, aboard the Galaxy. Bought in game 2026-12-31. | An open gravlev bike the game files as a ship: 2x S1 guns, no missiles, no shield, no cargo; 2.4 x 6.6 x 1.9 m **[game, build 5.0.205.51942]**. Not ridden yet: what of the rig reaches it is not checked. |
+| **RSI Ursa Medivac** | The Galaxy's med bed. A ground vehicle, bought in game 2026-12-31 (in the fleet before, until 2026-12-07). | Driver and gunner, a turret with 2x S1 guns, a size 0 shield, 6 x 8.75 x 3.5 m **[game, build 5.0.205.51942]**; a **T3** med bed **[ref]**. Driven on the **Xbox controller**: the rig is deliberately inert in it (§4 *Cleared game defaults and old bindings*). |
 
 ### 11.1 How the controls line up
 
@@ -1606,9 +1610,12 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
 | Salvation | - | yes | - | - | yes | - | 6 SCU | - |
-| Galaxy | not checked | yes (the turrets' six S5) | yes | - | - | no | 792 SCU | yes |
+| Galaxy | by the files (note) | yes (the turrets' six S5) | yes | - | - | no | 792 SCU | yes |
+| Dragonfly | - | yes | - | - | - | - | - | - |
 
-**On every ship:** the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
+The Ursa Medivac is left out of this table: it is driven on the Xbox controller.
+
+**On every ship** (what of it reaches the Dragonfly is not checked): the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
 Cargo figures are the Wiki API's `cargo_capacity` **[ref]**.
 
 Per-ship notes:
@@ -1633,8 +1640,10 @@ Per-ship notes:
   **[game]**, and SC CargoDeck's figure **[ref, 2026-12-31]**; the wiki says 720 **[ref]**, and the bare ship has 64. It cannot dock at a station: the docking tubes ask for the tag
   `Station_Dock_Large`, which the Liberator has and the Galaxy does not **[game, build 5.0.205.51942]**. With the module fitted it should carry a Golem in the
   rear hangar (about 18 m long, 14.5 clear, 10 high **[game]**) and an Ursa Medivac and a Dragonfly through the cargo lift, all at once
-  **[inferred from the measures]**; the bare ship has no lift **[game]**. Still open: whether it answers the VTOL switch, whether the pilot's seat owns its
-  shield faces, and which hangar size it is given.
+  **[inferred from the measures]**; the bare ship has no lift **[game]**. On its first flight, 2026-12-31, it was given a **Large hangar** at Levski and
+  at Lorville **[seen, log]**. It has six VTOL thrusters **[game]**, but the telemetry sends no VTOL reading for it, and the switch thrown at lift-off
+  that evening changed nothing the recording shows **[seen]**: whether it answers the VTOL switch is for the user to say. Still open too: whether the pilot's
+  seat owns its shield faces.
 - **M80 - guns.** Split the weapon groups in the MFD (S5 pair = group 1, S4 pair = group 2) so trigger
   stage 1 / stage 2 mean something - see the Weapons note in §4. CIG's DefenseCon 2956 Q&A says the S5
   pair deploys from the hull when powered on **[ref]**, so there is nothing to bind for that.
@@ -1707,8 +1716,8 @@ the Titan's and the Intrepid's, commit `14274a8`).
 - **Hyūn (mining + salvage in one seat).** Knob detents 4 and 5 both applied, with the rocker center
   as the tool-mode press in both (`reference/ISSUES.md` item 19); never flown with the rig. Its stock
   Arbor MH1 laser has one module slot **[ref]**.
-- **Ursa Medivac (ground vehicle).** Driven on the Xbox controller. The ground-vehicle clears in §4
-  stay: they keep the rig inert in any ground vehicle.
+- **Ursa Medivac (ground vehicle).** Back in the fleet since 2026-12-31 (the tables above); the ground-vehicle clears in §4
+  keep the rig inert in it.
 
 ---
 
