@@ -145,14 +145,16 @@ at `LIVE\user\client\0\controls\mappings`.
   of 2026-12-24:** the hand mining tool, mining on RT, gathering on LT (the laser power stays on the
   mouse wheel: the game refuses it on the pad). The rest of the controller stays stock.
 - **The MOZA rig is primary, the Stream Deck is secondary** (my word of 2026-12-19). My Stream Deck + XL
-  (the XL until 2026-12-27) runs CIG's StarDeck on its stock layout, with Game Telemetry Actions on, and takes the keyboard's
-  place for what the rig doesn't carry. Something the rig has no room for goes to the deck before the
+  (the XL until 2026-12-27) runs CIG's StarDeck on its stock layout, with Game Telemetry Actions on, and takes the
+  keyboard's place for what the rig doesn't carry. Two pages of our own, for the power pips and the camera, go beside
+  StarDeck's (my word of 2027-01-01; `deck/CLAUDE.md` says where they stand). Something the rig has no room for goes to the deck before the
   keyboard; nothing moves off the rig because the deck has it too.
 - **One-shot rig buttons fire on the press** (my word of 2026-12-18): a toggle or a cycle step on the rig gets
   `activationMode="press"`, not a stock `tap` (which fires only on a release within 0.25 s) or `smart_toggle`. Holds
   I chose stay holds, such as the jettison on MTQ A1, and so do actions that need the hold (boost, the zoom dial).
   LAMP on MTQ A4 is the exception since 2026-12-19: it is on the game's own tap, so that the Stream Deck's LAMP key
-  works too. StarDeck's own settings stay as installed; a clash with the deck is fixed on the rig's side.
+  works too. StarDeck's own settings stay as installed, and its pages too but for what `deck/layout.json` adds; a
+  clash with the deck is fixed on the rig's side.
 - **The dashboard runs in portrait.** I use it on the 15.6" side monitor turned upright, a
   1080x1920 page, so every dashboard design, measurement and capture is made for portrait first,
   and landscape is kept working (`dashboard/DECISIONS.md` PG-9).
