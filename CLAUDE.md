@@ -1586,7 +1586,7 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **Drake Golem OX** | Light cargo runs. | Golem airframe with a cargo grid, a deployable turret and a *salvage* controller instead of the mining arm **[game]**; the turret carries a tractor beam **[ref]**. **VTOL**. |
 | **Anvil C8R Pisces Rescue** | Medical and courier - the fleet's flying med bed. | Single seat. **T3** med bed, 2x S1 gimballed guns, 2x S1 missile racks, 1x S1 shield (*Bubble*), no VTOL thrusters, no cargo grid (~0.8 SCU internal storage), quantum drive **[ref]**. |
 | **RSI Salvation** | Salvage. Back in the fleet since 2026-12-13 (bought in game). | Single seat. Two salvage arms plus a disintegration field, 2x S1 guns, 2x S1 shields, no missile racks, no VTOL **[game]**. Two Abrade scraper modules since 2026-12-13 (bought **[seen]**, fitted by the user's word). |
-| **RSI Galaxy** | On trial in several roles: hauling, and a smaller mothership. Pledged 2026-12-31 with its Cargo module, a pledge item of its own. | Crew of 6, and **no fixed guns**: three remote turrets with 2x S5 each, 4x S5 missile racks (8x S2 each), 2x **S3** shields (*Quadrant*), 60 x 110 x 25 m **[game, build 5.0.205.51942]**. The pilot has the missiles alone by CIG's Q&A of May 2026; the wiki says the turrets answer the pilot when he flies alone **[ref, not settled]**. One module slot. Cargo grids: 64 SCU in the rear hangar, 512 in the Cargo module, 216 on its lift (7.5 x 15 x 3.75 m) **[game]**. The Cargo module has two tractor-beam consoles **[game]**. |
+| **RSI Galaxy** | On trial in several roles: hauling, and a smaller mothership. Pledged 2026-12-31 with its Cargo module, a pledge item of its own. | Crew of 6, and **no fixed guns**: three remote turrets with 2x S5 each, 4x S5 missile racks (8x S2 each), 2x **S3** shields (*Quadrant*), 60 x 110 x 25 m **[game, build 5.0.205.51942]**. The pilot fires all six S5 guns, **confirmed in the ship by the user on 2026-12-31**. One module slot. Cargo grids: 64 SCU in the rear hangar, 512 in the Cargo module, 216 on its lift (7.5 x 15 x 3.75 m) **[game]**. The Cargo module has two tractor-beam consoles **[game]**. |
 
 ### 11.1 How the controls line up
 
@@ -1606,7 +1606,7 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
 | Salvation | - | yes | - | - | yes | - | 6 SCU | - |
-| Galaxy | not checked | turrets only | yes | - | - | no | 792 SCU | yes |
+| Galaxy | not checked | yes (the turrets' six S5) | yes | - | - | no | 792 SCU | yes |
 
 **On every ship:** the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
 Cargo figures are the Wiki API's `cargo_capacity` **[ref]**.
@@ -1633,8 +1633,8 @@ Per-ship notes:
   **[game]**, and SC CargoDeck's figure **[ref, 2026-12-31]**; the wiki says 720 **[ref]**, and the bare ship has 64. It cannot dock at a station: the docking tubes ask for the tag
   `Station_Dock_Large`, which the Liberator has and the Galaxy does not **[game, build 5.0.205.51942]**. With the module fitted it should carry a Golem in the
   rear hangar (about 18 m long, 14.5 clear, 10 high **[game]**) and an Ursa Medivac and a Dragonfly through the cargo lift, all at once
-  **[inferred from the measures]**; the bare ship has no lift **[game]**. Not flown yet: whether it answers the VTOL switch, which seat owns its
-  shield faces and guns (its pilot's dashboard has a turret switch **[game]**), and which hangar size it is given.
+  **[inferred from the measures]**; the bare ship has no lift **[game]**. Still open: whether it answers the VTOL switch, whether the pilot's seat owns its
+  shield faces, and which hangar size it is given.
 - **M80 - guns.** Split the weapon groups in the MFD (S5 pair = group 1, S4 pair = group 2) so trigger
   stage 1 / stage 2 mean something - see the Weapons note in §4. CIG's DefenseCon 2956 Q&A says the S5
   pair deploys from the hull when powered on **[ref]**, so there is nothing to bind for that.
