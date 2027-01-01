@@ -1,0 +1,31 @@
+# sckeys: SC Keys, a Stream Deck plugin that holds and taps keyboard keys for Star Citizen.
+# The program can press a real key only when it is built with the feature `real-keys`, which
+# package.py turns on and nothing else does: a plain `cargo build`, `cargo run` or `cargo test`
+# makes a program with no call to SendInput in it.
+[package]
+name = "sckeys"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+license = "MIT"
+description = "A Stream Deck plugin that holds and taps keyboard keys for Star Citizen."
+
+[features]
+real-keys = ["dep:windows-sys"]
+
+[dependencies]
+serde_json = "1"
+tungstenite = "0.30"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# A panic has to unwind, so that everything held is released (K-R4): never set panic = "abort".
+[profile.release]
+codegen-units = 1

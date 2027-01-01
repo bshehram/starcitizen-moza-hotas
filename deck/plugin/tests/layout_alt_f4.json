@@ -1,0 +1,32 @@
+{
+  "pages": [
+    {
+      "name": "Bad",
+      "keys": {
+        "0,0": {
+          "stroke": {
+            "label": "GOOD",
+            "press": {
+              "hold": [],
+              "key": "f5",
+              "mode": "tap"
+            }
+          }
+        },
+        "1,0": {
+          "stroke": {
+            "label": "BAD",
+            "press": {
+              "hold": [
+                "f4",
+                "lalt"
+              ],
+              "key": "np_add",
+              "mode": "tap"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

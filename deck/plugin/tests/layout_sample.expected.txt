@@ -1,0 +1,510 @@
+Ship Power / key 1,1 / WPN + / down for 80 ms
+  0 down f5
+  60 up f5
+Ship Power / key 1,1 / WPN + / down for 600 ms
+  0 down f5
+  60 up f5
+  200 down f5
+  260 up f5
+  400 down f5
+  460 up f5
+  600 down f5
+  660 up f5
+Ship Power / key 1,2 / WPN - / down for 80 ms
+  0 down lalt
+  40 down f5
+  100 up f5
+  350 up lalt
+Ship Power / key 1,2 / WPN - / down for 600 ms
+  0 down lalt
+  40 down f5
+  100 up f5
+  200 down f5
+  260 up f5
+  400 down f5
+  460 up f5
+  600 down f5
+  660 up f5
+  910 up lalt
+Ship Power / key 2,1 / THR + / down for 80 ms
+  0 down f6
+  60 up f6
+Ship Power / key 2,1 / THR + / down for 600 ms
+  0 down f6
+  60 up f6
+  200 down f6
+  260 up f6
+  400 down f6
+  460 up f6
+  600 down f6
+  660 up f6
+Ship Power / key 2,2 / THR - / down for 80 ms
+  0 down lalt
+  40 down f6
+  100 up f6
+  350 up lalt
+Ship Power / key 2,2 / THR - / down for 600 ms
+  0 down lalt
+  40 down f6
+  100 up f6
+  200 down f6
+  260 up f6
+  400 down f6
+  460 up f6
+  600 down f6
+  660 up f6
+  910 up lalt
+Ship Power / key 3,1 / SHLD + / down for 80 ms
+  0 down f7
+  60 up f7
+Ship Power / key 3,1 / SHLD + / down for 600 ms
+  0 down f7
+  60 up f7
+  200 down f7
+  260 up f7
+  400 down f7
+  460 up f7
+  600 down f7
+  660 up f7
+Ship Power / key 3,2 / SHLD - / down for 80 ms
+  0 down lalt
+  40 down f7
+  100 up f7
+  350 up lalt
+Ship Power / key 3,2 / SHLD - / down for 600 ms
+  0 down lalt
+  40 down f7
+  100 up f7
+  200 down f7
+  260 up f7
+  400 down f7
+  460 up f7
+  600 down f7
+  660 up f7
+  910 up lalt
+Ship Power / key 5,1 / WPN MAX / down for 80 ms
+  0 down f5
+  80 up f5
+Ship Power / key 5,1 / WPN MAX / down for 600 ms
+  0 down f5
+  600 up f5
+Ship Power / key 5,2 / WPN MIN / down for 80 ms
+  0 down lalt
+  40 down f5
+  100 up f5
+  350 up lalt
+Ship Power / key 5,2 / WPN MIN / down for 600 ms
+  0 down lalt
+  40 down f5
+  600 up f5
+  600 up lalt
+Ship Power / key 6,1 / THR MAX / down for 80 ms
+  0 down f6
+  80 up f6
+Ship Power / key 6,1 / THR MAX / down for 600 ms
+  0 down f6
+  600 up f6
+Ship Power / key 6,2 / THR MIN / down for 80 ms
+  0 down lalt
+  40 down f6
+  100 up f6
+  350 up lalt
+Ship Power / key 6,2 / THR MIN / down for 600 ms
+  0 down lalt
+  40 down f6
+  600 up f6
+  600 up lalt
+Ship Power / key 7,1 / SHLD MAX / down for 80 ms
+  0 down f7
+  80 up f7
+Ship Power / key 7,1 / SHLD MAX / down for 600 ms
+  0 down f7
+  600 up f7
+Ship Power / key 7,2 / SHLD MIN / down for 80 ms
+  0 down lalt
+  40 down f7
+  100 up f7
+  350 up lalt
+Ship Power / key 7,2 / SHLD MIN / down for 600 ms
+  0 down lalt
+  40 down f7
+  600 up f7
+  600 up lalt
+Ship Power / key 8,1 / RESET / down for 80 ms
+  0 down f8
+  60 up f8
+Ship Power / dial 0,0 / WEAPONS / left, 1 tick
+  0 down lalt
+  40 down f5
+  100 up f5
+  350 up lalt
+Ship Power / dial 0,0 / WEAPONS / left, 3 ticks
+  0 down lalt
+  40 down f5
+  100 up f5
+  150 down f5
+  210 up f5
+  260 down f5
+  320 up f5
+  570 up lalt
+Ship Power / dial 0,0 / WEAPONS / right, 1 tick
+  0 down f5
+  60 up f5
+Ship Power / dial 0,0 / WEAPONS / right, 3 ticks
+  0 down f5
+  60 up f5
+  110 down f5
+  170 up f5
+  220 down f5
+  280 up f5
+Ship Power / dial 0,0 / WEAPONS / push
+  0 down p
+  60 up p
+Ship Power / dial 1,0 / THRUSTERS / left, 1 tick
+  0 down lalt
+  40 down f6
+  100 up f6
+  350 up lalt
+Ship Power / dial 1,0 / THRUSTERS / left, 3 ticks
+  0 down lalt
+  40 down f6
+  100 up f6
+  150 down f6
+  210 up f6
+  260 down f6
+  320 up f6
+  570 up lalt
+Ship Power / dial 1,0 / THRUSTERS / right, 1 tick
+  0 down f6
+  60 up f6
+Ship Power / dial 1,0 / THRUSTERS / right, 3 ticks
+  0 down f6
+  60 up f6
+  110 down f6
+  170 up f6
+  220 down f6
+  280 up f6
+Ship Power / dial 1,0 / THRUSTERS / push
+  0 down i
+  60 up i
+Ship Power / dial 2,0 / SHIELDS / left, 1 tick
+  0 down lalt
+  40 down f7
+  100 up f7
+  350 up lalt
+Ship Power / dial 2,0 / SHIELDS / left, 3 ticks
+  0 down lalt
+  40 down f7
+  100 up f7
+  150 down f7
+  210 up f7
+  260 down f7
+  320 up f7
+  570 up lalt
+Ship Power / dial 2,0 / SHIELDS / right, 1 tick
+  0 down f7
+  60 up f7
+Ship Power / dial 2,0 / SHIELDS / right, 3 ticks
+  0 down f7
+  60 up f7
+  110 down f7
+  170 up f7
+  220 down f7
+  280 up f7
+Ship Power / dial 2,0 / SHIELDS / push
+  0 down o
+  60 up o
+Ship Power / dial 4,0 / CAM ZOOM / left, 1 tick
+  0 down f4
+  40 down np_subtract
+  100 up np_subtract
+  350 up f4
+Ship Power / dial 4,0 / CAM ZOOM / left, 3 ticks
+  0 down f4
+  40 down np_subtract
+  100 up np_subtract
+  150 down np_subtract
+  210 up np_subtract
+  260 down np_subtract
+  320 up np_subtract
+  570 up f4
+Ship Power / dial 4,0 / CAM ZOOM / right, 1 tick
+  0 down f4
+  40 down np_add
+  100 up np_add
+  350 up f4
+Ship Power / dial 4,0 / CAM ZOOM / right, 3 ticks
+  0 down f4
+  40 down np_add
+  100 up np_add
+  150 down np_add
+  210 up np_add
+  260 down np_add
+  320 up np_add
+  570 up f4
+Ship Power / dial 4,0 / CAM ZOOM / push
+  0 down f4
+  40 down np_multiply
+  100 up np_multiply
+  350 up f4
+Ship Camera / key 1,1 / CAM - / down for 80 ms
+  0 down f4
+  40 down np_subtract
+  100 up np_subtract
+  350 up f4
+Ship Camera / key 1,1 / CAM - / down for 600 ms
+  0 down f4
+  40 down np_subtract
+  100 up np_subtract
+  150 down np_subtract
+  210 up np_subtract
+  300 down np_subtract
+  360 up np_subtract
+  450 down np_subtract
+  510 up np_subtract
+  600 down np_subtract
+  660 up np_subtract
+  910 up f4
+Ship Camera / key 1,2 / VIEW 1 / down for 80 ms
+  0 down f4
+  40 down np_1
+  100 up np_1
+  350 up f4
+Ship Camera / key 1,2 / VIEW 1 / down for 600 ms
+  0 down f4
+  40 down np_1
+  600 up np_1
+  600 up f4
+Ship Camera / key 1,3 / CLEAR / down for 80 ms
+  0 down f4
+  40 down np_0
+  100 up np_0
+  350 up f4
+Ship Camera / key 1,3 / CLEAR / down for 600 ms
+  0 down f4
+  40 down np_0
+  600 up np_0
+  600 up f4
+Ship Camera / key 2,1 / CAM + / down for 80 ms
+  0 down f4
+  40 down np_add
+  100 up np_add
+  350 up f4
+Ship Camera / key 2,1 / CAM + / down for 600 ms
+  0 down f4
+  40 down np_add
+  100 up np_add
+  150 down np_add
+  210 up np_add
+  300 down np_add
+  360 up np_add
+  450 down np_add
+  510 up np_add
+  600 down np_add
+  660 up np_add
+  910 up f4
+Ship Camera / key 2,2 / VIEW 2 / down for 80 ms
+  0 down f4
+  40 down np_2
+  100 up np_2
+  350 up f4
+Ship Camera / key 2,2 / VIEW 2 / down for 600 ms
+  0 down f4
+  40 down np_2
+  600 up np_2
+  600 up f4
+Ship Camera / key 3,1 / RESET / down for 80 ms
+  0 down f4
+  40 down np_multiply
+  100 up np_multiply
+  350 up f4
+Ship Camera / key 3,2 / VIEW 3 / down for 80 ms
+  0 down f4
+  40 down np_3
+  100 up np_3
+  350 up f4
+Ship Camera / key 3,2 / VIEW 3 / down for 600 ms
+  0 down f4
+  40 down np_3
+  600 up np_3
+  600 up f4
+Ship Camera / key 5,1 / Z + / down for 80 ms
+  0 down f4
+  40 down pgup
+  100 up pgup
+  350 up f4
+Ship Camera / key 5,1 / Z + / down for 600 ms
+  0 down f4
+  40 down pgup
+  600 up pgup
+  600 up f4
+Ship Camera / key 5,2 / X - / down for 80 ms
+  0 down f4
+  40 down left
+  100 up left
+  350 up f4
+Ship Camera / key 5,2 / X - / down for 600 ms
+  0 down f4
+  40 down left
+  600 up left
+  600 up f4
+Ship Camera / key 5,3 / Z - / down for 80 ms
+  0 down f4
+  40 down pgdn
+  100 up pgdn
+  350 up f4
+Ship Camera / key 5,3 / Z - / down for 600 ms
+  0 down f4
+  40 down pgdn
+  600 up pgdn
+  600 up f4
+Ship Camera / key 6,1 / Y + / down for 80 ms
+  0 down f4
+  40 down up
+  100 up up
+  350 up f4
+Ship Camera / key 6,1 / Y + / down for 600 ms
+  0 down f4
+  40 down up
+  600 up up
+  600 up f4
+Ship Camera / key 6,3 / Y - / down for 80 ms
+  0 down f4
+  40 down down
+  100 up down
+  350 up f4
+Ship Camera / key 6,3 / Y - / down for 600 ms
+  0 down f4
+  40 down down
+  600 up down
+  600 up f4
+Ship Camera / key 7,2 / X + / down for 80 ms
+  0 down f4
+  40 down right
+  100 up right
+  350 up f4
+Ship Camera / key 7,2 / X + / down for 600 ms
+  0 down f4
+  40 down right
+  600 up right
+  600 up f4
+Ship Camera / key 8,1 / VIEW / down for 80 ms
+  0 down f4
+  60 up f4
+Ship Camera / dial 0,0 / OFFSET X / left, 1 tick
+  0 down f4
+  40 down left
+  100 up left
+  350 up f4
+Ship Camera / dial 0,0 / OFFSET X / left, 3 ticks
+  0 down f4
+  40 down left
+  100 up left
+  150 down left
+  210 up left
+  260 down left
+  320 up left
+  570 up f4
+Ship Camera / dial 0,0 / OFFSET X / right, 1 tick
+  0 down f4
+  40 down right
+  100 up right
+  350 up f4
+Ship Camera / dial 0,0 / OFFSET X / right, 3 ticks
+  0 down f4
+  40 down right
+  100 up right
+  150 down right
+  210 up right
+  260 down right
+  320 up right
+  570 up f4
+Ship Camera / dial 1,0 / OFFSET Y / left, 1 tick
+  0 down f4
+  40 down down
+  100 up down
+  350 up f4
+Ship Camera / dial 1,0 / OFFSET Y / left, 3 ticks
+  0 down f4
+  40 down down
+  100 up down
+  150 down down
+  210 up down
+  260 down down
+  320 up down
+  570 up f4
+Ship Camera / dial 1,0 / OFFSET Y / right, 1 tick
+  0 down f4
+  40 down up
+  100 up up
+  350 up f4
+Ship Camera / dial 1,0 / OFFSET Y / right, 3 ticks
+  0 down f4
+  40 down up
+  100 up up
+  150 down up
+  210 up up
+  260 down up
+  320 up up
+  570 up f4
+Ship Camera / dial 2,0 / OFFSET Z / left, 1 tick
+  0 down f4
+  40 down pgdn
+  100 up pgdn
+  350 up f4
+Ship Camera / dial 2,0 / OFFSET Z / left, 3 ticks
+  0 down f4
+  40 down pgdn
+  100 up pgdn
+  150 down pgdn
+  210 up pgdn
+  260 down pgdn
+  320 up pgdn
+  570 up f4
+Ship Camera / dial 2,0 / OFFSET Z / right, 1 tick
+  0 down f4
+  40 down pgup
+  100 up pgup
+  350 up f4
+Ship Camera / dial 2,0 / OFFSET Z / right, 3 ticks
+  0 down f4
+  40 down pgup
+  100 up pgup
+  150 down pgup
+  210 up pgup
+  260 down pgup
+  320 up pgup
+  570 up f4
+Ship Camera / dial 4,0 / CAM ZOOM / left, 1 tick
+  0 down f4
+  40 down np_subtract
+  100 up np_subtract
+  350 up f4
+Ship Camera / dial 4,0 / CAM ZOOM / left, 3 ticks
+  0 down f4
+  40 down np_subtract
+  100 up np_subtract
+  150 down np_subtract
+  210 up np_subtract
+  260 down np_subtract
+  320 up np_subtract
+  570 up f4
+Ship Camera / dial 4,0 / CAM ZOOM / right, 1 tick
+  0 down f4
+  40 down np_add
+  100 up np_add
+  350 up f4
+Ship Camera / dial 4,0 / CAM ZOOM / right, 3 ticks
+  0 down f4
+  40 down np_add
+  100 up np_add
+  150 down np_add
+  210 up np_add
+  260 down np_add
+  320 up np_add
+  570 up f4
+Ship Camera / dial 4,0 / CAM ZOOM / push
+  0 down f4
+  40 down np_multiply
+  100 up np_multiply
+  350 up f4

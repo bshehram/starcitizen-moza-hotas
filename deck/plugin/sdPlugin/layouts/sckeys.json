@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/layout.json",
+  "id": "com.scmoza.sckeys.strip",
+  "controller": "Encoder",
+  "items": [
+    {
+      "key": "picture",
+      "type": "pixmap",
+      "rect": [0, 0, 200, 100],
+      "zOrder": 0,
+      "value": ""
+    },
+    {
+      "key": "name",
+      "type": "text",
+      "rect": [0, 20, 200, 32],
+      "zOrder": 1,
+      "alignment": "center",
+      "font": { "size": 24, "weight": 600 },
+      "value": ""
+    },
+    {
+      "key": "hint",
+      "type": "text",
+      "rect": [0, 58, 200, 22],
+      "zOrder": 1,
+      "alignment": "center",
+      "color": "#9AA4AE",
+      "font": { "size": 14, "weight": 400 },
+      "value": ""
+    }
+  ]
+}

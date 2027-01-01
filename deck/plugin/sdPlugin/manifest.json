@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "com.scmoza.sckeys",
+  "Name": "SC Keys",
+  "Version": "0.1.0.0",
+  "Author": "starcitizen-moza-hotas",
+  "Description": "Holds and taps keyboard keys for Star Citizen: the camera's F4 with the numpad, and the power pips.",
+  "Category": "SC Keys",
+  "CategoryIcon": "imgs/category",
+  "Icon": "imgs/plugin",
+  "CodePath": "sckeys.exe",
+  "CodePathWin": "sckeys.exe",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Actions": [
+    {
+      "UUID": "com.scmoza.sckeys.stroke",
+      "Name": "SC Keys",
+      "Tooltip": "Holds some keys and taps or holds one more, in Star Citizen only.",
+      "Icon": "imgs/action",
+      "Controllers": ["Keypad", "Encoder"],
+      "Encoder": {
+        "layout": "layouts/sckeys.json",
+        "Icon": "imgs/key",
+        "TriggerDescription": {
+          "Rotate": "Left and right strokes",
+          "Push": "Push stroke"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/key",
+          "TitleAlignment": "middle"
+        }
+      ],
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "SupportedInKeyLogicActions": false
+    }
+  ]
+}
