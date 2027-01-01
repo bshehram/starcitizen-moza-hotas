@@ -1641,7 +1641,8 @@ Per-ship notes:
   `Station_Dock_Large`, which the Liberator has and the Galaxy does not **[game, build 5.0.205.51942]**. With the module fitted it should carry a Golem in the
   rear hangar (about 18 m long, 14.5 clear, 10 high **[game]**) and an Ursa Medivac and a Dragonfly through the cargo lift, all at once
   **[inferred from the measures]**; the bare ship has no lift **[game]**. On its first flight, 2026-12-31, it was given a **Large hangar** at Levski and
-  at Lorville **[seen, log]**. It has six VTOL thrusters **[game]**, but the telemetry sends no VTOL reading for it, and the switch thrown at lift-off
+  at Lorville **[seen, log]**. It can land in one but cannot move once inside: at Lorville *Autoland* (MTQ "AP") could not turn it the right way, and it stuck
+  sideways and killed the user (their report of 2027-01-01; the recording shows the ship turn 42° after the press with the stick's twist at center **[seen]**). It has six VTOL thrusters **[game]**, but the telemetry sends no VTOL reading for it, and the switch thrown at lift-off
   that evening changed nothing the recording shows **[seen]**: whether it answers the VTOL switch is for the user to say. Still open too: whether the pilot's
   seat owns its shield faces.
 - **M80 - guns.** Split the weapon groups in the MFD (S5 pair = group 1, S4 pair = group 2) so trigger
