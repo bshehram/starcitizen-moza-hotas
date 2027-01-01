@@ -1,0 +1,1 @@
+{"properties":{"field_id":{"type":"string"},"label_text":{"maxLength":32,"type":"string"}},"required":["field_id"],"type":"object"}

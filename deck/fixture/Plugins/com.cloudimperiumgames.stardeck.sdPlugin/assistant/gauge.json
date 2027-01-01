@@ -1,0 +1,1 @@
+{"properties":{"field_id":{"oneOf":[{"const":"speed"},{"const":"g_current"},{"const":"pwr_plants"},{"const":"pwr_coolers"},{"const":"pwr_life_support"},{"const":"pwr_sensors"}],"type":"string"},"label_text":{"maxLength":32,"type":"string"},"see_through":{"type":"boolean"}},"required":["field_id"],"type":"object"}

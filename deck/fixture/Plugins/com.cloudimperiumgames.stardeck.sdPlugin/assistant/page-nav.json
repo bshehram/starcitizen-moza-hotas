@@ -1,0 +1,1 @@
+{"properties":{"nav_arrow":{"type":"boolean"},"nav_color":{"anyOf":[{"enum":["role:accent","role:mode"]},{"pattern":"^#[0-9a-f]{6}$"}],"type":"string"},"nav_label":{"maxLength":8,"type":"string"},"nav_page":{"maximum":64,"minimum":1,"type":"integer"},"see_through":{"type":"boolean"}},"type":"object"}
