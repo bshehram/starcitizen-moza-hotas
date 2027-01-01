@@ -818,8 +818,8 @@ class Ships(unittest.TestCase):
         jobs = {cls: f['job'] for cls, f in self.fleet.items()}
         self.assertEqual({c: j for c, j in jobs.items() if j},
                          {'DRAK_Golem_Teach': 'mining', 'DRAK_Golem_OX': 'cargo', 'ORIG_m80': 'combat',
-                          'RSI_Salvation': 'salvage'})
-        self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces', 'DRAK_Clipper', 'MRAI_Pulse', 'DRAK_Dragonfly', 'RSI_Ursa_Medivac'})
+                          'DRAK_Clipper': 'combat', 'RSI_Salvation': 'salvage'})
+        self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces', 'MRAI_Pulse', 'DRAK_Dragonfly', 'RSI_Ursa_Medivac'})
         self.assertNotIn('DRAK_Golem', jobs, "the Teach's Special is its own class, not the plain Golem")
         for f in self.fleet.values():
             self.assertEqual(f['src'], 'user')

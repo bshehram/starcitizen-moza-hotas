@@ -4,7 +4,7 @@
     "change": "13486822",
     "generated": "2027-01-01",
     "generator": "e00980174782",
-    "inputs": "a957b93259ac",
+    "inputs": "6762298b660b",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in ships.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",
@@ -42,11 +42,11 @@
   "fleet": {
     "ANVL_C8R_Pisces": {"name": "Anvil C8R Pisces Rescue", "src": "user", "note": "Medical and courier.", "job": null},
     "ANVL_Liberator": {"name": "Anvil Liberator", "src": "user", "note": "Mothership and home base; carries the others.", "job": null},
-    "DRAK_Clipper": {"name": "Drake Clipper", "src": "user", "note": "One seat, a med bed, an item fabricator and 12 SCU aboard; bought in game 2027-01-01, its job not said yet.", "job": null},
+    "DRAK_Clipper": {"name": "Drake Clipper", "src": "user", "note": "The guild missions on Nyx I, with the Pulse inside: one seat, a med bed, an item fabricator and 12 SCU aboard; bought in game 2027-01-01.", "job": "combat"},
     "DRAK_Dragonfly": {"name": "Drake Dragonfly", "src": "user", "note": "A bike for trips on land; bought in game 2026-12-31.", "job": null},
     "DRAK_Golem_OX": {"name": "Drake Golem OX", "src": "user", "note": "Light cargo runs.", "job": "cargo"},
     "DRAK_Golem_Teach": {"name": "Drake Golem Teach's Special", "src": "user", "note": "Mining, flown alone from its one seat; the Golem with Teach's Ship Shop's own power plant, quantum drive and shield, and the Golem's Pitman laser (two module slots).", "job": "mining"},
-    "MRAI_Pulse": {"name": "Mirai Pulse", "src": "user", "note": "A gravlev bike, the second beside the Dragonfly; bought in game 2027-01-01.", "job": null},
+    "MRAI_Pulse": {"name": "Mirai Pulse", "src": "user", "note": "The gravlev bike carried in the Clipper, for the Nyx I missions; bought in game 2027-01-01.", "job": null},
     "ORIG_m80": {"name": "Origin M80", "src": "user", "job": "combat"},
     "RSI_Salvation": {"name": "RSI Salvation", "src": "user", "note": "Salvage, flown alone from its one seat; back in the fleet since 2026-12-13 (bought in game).", "job": "salvage"},
     "RSI_Ursa_Medivac": {"name": "RSI Ursa Medivac", "src": "user", "note": "Ground vehicle, driven on the Xbox controller: a med bed on wheels; bought in game 2026-12-31.", "job": null}
