@@ -2,7 +2,8 @@
 
     python deck/layout.py check     what would be written, one line a cell; writes nothing
     python deck/layout.py apply     backs the profile up, then writes deck/layout.json into it
-    python deck/layout.py undo      puts the newest backup back, whole
+    python deck/layout.py undo      puts the newest backup back, whole: one step back, whatever that step was
+    python deck/layout.py remove    takes our pages, keys and dials out, and leaves everything else as it is now
 
 Exit codes: 0 the profile matches (or the work is done), 10 `check` found something to write, 2 refused and nothing
 written, 1 the work failed and the profile is as it was (or the message says what to run).
@@ -10,7 +11,7 @@ written, 1 the work failed and the profile is as it was (or the message says wha
 `--profiles-dir <folder>` works on another `ProfilesV3` folder, such as a copy, and `--plugins-dir` names the plugins
 folder when it is not beside it. Without them: the Stream Deck app's own folders under %APPDATA%.
 
-The profile is the user's own data. So `apply` and `undo` refuse while the game runs, and on the app's own folder while
+The profile is the user's own data. So `apply`, `undo` and `remove` refuse while the game runs, and on the app's own folder while
 the app runs (it rewrites these files); a cell this tool did not make is never written over; and the changed profile is
 built as a whole beside the old one, checked, and only then moved into its place.
 
@@ -315,6 +316,18 @@ def misfit(rule, value):
     return None
 
 
+def rewritten(raw, content, what):
+    """The new bytes of a file, or None when it already says the same. What it held must come out as the very bytes it
+    was, so that the cells this tool did not make keep theirs: else the app writes its files in a new way."""
+    if raw is not None:
+        if json.loads(raw.decode("utf-8")) == content:
+            return None
+        if as_the_app_writes(json.loads(raw.decode("utf-8"))) != raw:
+            raise Refusal("%s is not written the way this tool knows, so it could not leave the rest of it as it is"
+                          % what)
+    return as_the_app_writes(content)
+
+
 class Plan:
     """What `apply` would do: `cells` (one line each), `files` (path in the profile to bytes),
     `folders` (to make when they are not there), `added` (the names of the new pages) and `notes`."""
@@ -371,15 +384,10 @@ class Plan:
         return self.now.pages[at]
 
     def write(self, path, raw, content, what):
-        """Note a file to write, unless it already says the same. What it held must come out as the very bytes it
-        was, so that the cells the layout does not name keep theirs: else the app writes its files in a new way."""
-        if raw is not None:
-            if json.loads(raw.decode("utf-8")) == content:
-                return
-            if as_the_app_writes(json.loads(raw.decode("utf-8"))) != raw:
-                raise Refusal("%s is not written the way this tool knows, so it could not leave the rest of it as it "
-                              "is" % what)
-        self.files[path] = as_the_app_writes(content)
+        """Note a file to write, unless it already says the same."""
+        written = rewritten(raw, content, what)
+        if written is not None:
+            self.files[path] = written
 
     def fill(self, entry, kind, page):
         """Put one page's keys or dials in; returns the cells that are not ours to write (L-R4)."""
@@ -485,6 +493,50 @@ class Plan:
         raise Refusal("the Ship page has no StarDeck %s to take the shape from" % kind)
 
 
+class Removal:
+    """What `remove` would do: `files` (path in the profile to bytes), `gone` (paths to delete), `cells` (how many keys
+    and dials go from pages that stay) and `pages` (the names of the pages that go)."""
+
+    def __init__(self, profile_dir, layout):
+        now = Profile(profile_dir)
+        ours = {page_id(page["name"]) for page in layout["pages"] if page["add"]}
+        # By their ids, so that a cell an earlier layout wrote goes too, and one the user has moved since.
+        names = {page["name"] for page in layout["pages"]} | {page.content.get("Name") for page in now.pages}
+        made = {action_id(name, kind, "%d,%d" % (x, y)) for name in names for kind, (columns, rows) in SIZE.items()
+                for x in range(columns) for y in range(rows)}
+        self.files, self.gone, self.cells, self.pages, foreign = {}, [], 0, [], []
+        for page in now.pages:
+            name, added = page.content.get("Name"), page.folder.lower() in ours
+            left, taken = copy.deepcopy(page), []
+            for kind in CONTROLLER:
+                cells = left.cells(kind)
+                mine = [cell for cell, there in cells.items() if there and there.get("ActionID") in made]
+                taken += [cells.pop(cell) for cell in mine]
+                foreign += ["%s / %s %s (%s)" % (name, kind, cell, there.get("Name"))
+                            for cell, there in cells.items() if added and there]
+            if added:
+                self.pages.append(name)
+                self.gone.append("Profiles/" + page.folder)
+            elif taken:
+                self.cells += len(taken)
+                path = "Profiles/%s/" % page.folder
+                self.files[path + "manifest.json"] = rewritten(page.raw, left.content, name)
+                still = json.dumps(left.content)
+                self.gone += [path + picture for picture in
+                              sorted(set(re.findall(r'"(Images/[A-Za-z0-9_.-]+)"', json.dumps(taken))))
+                              if picture not in still and (Path(profile_dir) / path / picture).is_file()]
+        if foreign:
+            raise Refusal("a page this tool made holds something it did not: move it to another page first, or take "
+                          "it off\n  " + "\n  ".join(foreign))
+        if self.pages:
+            top = copy.deepcopy(now.top)
+            top["Pages"]["Pages"] = [listed for listed in now.order if listed.lower() not in ours]
+            for name in ("Current", "Default"):              # the page shown now, and the one shown first
+                if str(top["Pages"].get(name)).lower() in ours:
+                    top["Pages"][name] = top["Pages"]["Pages"][0]
+            self.files["manifest.json"] = rewritten(now.raw, top, "the profile's manifest")
+
+
 # ---------------------------------------------------------------- what runs, and whose folder it is
 
 def running_programs():
@@ -506,7 +558,8 @@ def app_folder():
 
 def is_the_apps(folder):
     """Whether a folder lies in the app's own, however it is spelled: compared as folders on the disk, after links
-    are followed, never as text. Where that cannot be told, the answer is yes."""
+    are followed, never as text. Where that cannot be told, the answer is yes. The app's profiles folder counts for
+    itself too: it may be a link to a place outside the app's folder."""
     app = app_folder()
     if app is None:
         return True
@@ -514,7 +567,8 @@ def is_the_apps(folder):
         return False
     try:
         real = Path(folder).resolve(strict=True)
-        return any(os.path.samefile(above, app) for above in (real, *real.parents))
+        places = [place for place in (app, app / "ProfilesV3") if place.exists()]
+        return any(os.path.samefile(above, place) for above in (real, *real.parents) for place in places)
     except OSError:
         return True
 
@@ -573,9 +627,9 @@ def keep_copy(profiles_dir, profile_dir, wanted, root):
     return folder, record
 
 
-def newest_backup(profiles_dir, root):
+def newest_backup(profiles_dir, root, out):
     """The newest whole backup of this profiles folder. One taken from another folder, such as a test's copy, is
-    never put into this one."""
+    never put into this one. One whose record cannot be read is passed over, and named."""
     here, found = os.path.normcase(str(Path(profiles_dir).resolve())), []
     for path in root.glob("*/backup.json"):
         try:
@@ -583,7 +637,7 @@ def newest_backup(profiles_dir, root):
             if os.path.normcase(record["profiles_dir"]) == here:
                 found.append((record["taken_ns"], path.parent, record))
         except (Refusal, KeyError, TypeError):
-            continue
+            out("note: the record of the backup %s cannot be read, so it is passed over" % shown(path.parent))
     if not found:
         raise Refusal("there is no backup of this profiles folder in %s" % shown(root))
     _, folder, record = max(found, key=lambda f: f[:2])
@@ -601,7 +655,7 @@ def move(source, target):
     raise held
 
 
-def put_in_place(target, source, expected, last_look, files=(), folders=()):
+def put_in_place(target, source, expected, last_look, files=(), folders=(), gone=()):
     """Build the whole profile beside the old one, check it, then swap the two folders (L-R7). Until the swap the
     old profile is untouched; the swap is two renames, and when the second fails the first is taken back."""
     beside = target.parent.resolve().parent
@@ -612,6 +666,8 @@ def put_in_place(target, source, expected, last_look, files=(), folders=()):
         if old.exists() and target.exists():
             shutil.rmtree(old)                 # an earlier run's, left after its swap was done
         shutil.copytree(source, new, copy_function=copy_flushed)
+        for path in gone:
+            shutil.rmtree(new / path) if (new / path).is_dir() else (new / path).unlink()
         for path in folders:
             (new / path).mkdir(exist_ok=True)
         for path, written in dict(files).items():
@@ -642,7 +698,7 @@ def shown(path):
     return path.relative_to(HERE.parent).as_posix() if path.is_relative_to(HERE.parent) else path.name
 
 
-# ---------------------------------------------------------------- the three commands
+# ---------------------------------------------------------------- the four commands
 
 def check(profiles_dir, plugins_dir, layout, out):
     plan = Plan(find_profile(profiles_dir, layout["profile"]), layout, plugins_dir)
@@ -687,12 +743,36 @@ def apply(profiles_dir, plugins_dir, layout, programs, data, out):
     return MATCHES
 
 
+def remove(profiles_dir, layout, programs, data, out):
+    profile_dir = find_profile(profiles_dir, layout["profile"])
+    refuse_while_running(profiles_dir, programs)
+    if not Removal(profile_dir, layout).files:
+        out("The profile holds nothing of ours: nothing written, no backup taken.")
+        return MATCHES
+    backup, record = keep_copy(profiles_dir, profile_dir, layout["profile"], data / "backup")
+    out("Backup: %s (%d files, each checked)" % (shown(backup), sum(v != "folder" for v in record["tree"].values())))
+    plan = Removal(backup / "profile", layout)
+    expected = {path: what for path, what in record["tree"].items()
+                if not any(path == gone or path.startswith(gone + "/") for gone in plan.gone)}
+    expected.update({path: hashlib.sha256(written).hexdigest() for path, written in plan.files.items()})
+
+    def last_look():
+        refuse_while_running(profiles_dir, programs)
+        if tree(profile_dir) != record["tree"]:
+            raise Failure("something else changed the profile meanwhile")
+
+    put_in_place(profile_dir, backup / "profile", expected, last_look, plan.files, gone=plan.gone)
+    out("Taken out: %s%d keys and dials on the other pages. Everything else is as it was."
+        % ("the pages %s, and " % " and ".join(plan.pages) if plan.pages else "", plan.cells))
+    return MATCHES
+
+
 def undo(profiles_dir, programs, data, out):
     """Needs no layout file: a backup's record says all it needs."""
     if not Path(profiles_dir).is_dir():
         raise Refusal("there is no such profiles folder")
     refuse_while_running(profiles_dir, programs)
-    backup, record = newest_backup(profiles_dir, data / "backup")
+    backup, record = newest_backup(profiles_dir, data / "backup", out)
     target = Path(profiles_dir) / record["profile"]
     refuse_a_link([target])
     if tree(backup / "profile") != record["tree"]:
@@ -721,7 +801,7 @@ def undo(profiles_dir, programs, data, out):
 
 def main(argv=None, programs=running_programs, data=DATA_DIR, layout_file=LAYOUT_FILE, out=print):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("check", "apply", "undo"))
+    parser.add_argument("command", choices=("check", "apply", "undo", "remove"))
     parser.add_argument("--profiles-dir", type=Path, help="another ProfilesV3 folder (default: the app's own)")
     parser.add_argument("--plugins-dir", type=Path, help="the Plugins folder (default: beside the profiles folder)")
     given = parser.parse_args(argv)
@@ -735,6 +815,8 @@ def main(argv=None, programs=running_programs, data=DATA_DIR, layout_file=LAYOUT
         layout = load_layout(layout_file)
         if given.command == "check":
             return check(profiles, plugins, layout, out)
+        if given.command == "remove":
+            return remove(profiles, layout, programs, data, out)
         return apply(profiles, plugins, layout, programs, data, out)
     except Refusal as e:
         out("Refused, nothing written: %s" % e)

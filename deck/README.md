@@ -4,7 +4,7 @@
 camera zoom (which needs **F4 held** with the numpad) and none for the power pips. This folder adds both, as two pages
 beside StarDeck's own, made to look like them.
 
-**Where it stands (January 1, 2027):** built and tested on my PC, not yet on my deck.
+**Where it stands (January 1, 2027):** on my deck, not yet tried in the game.
 
 It is made for one device, my **Stream Deck + XL** (36 keys, 6 dials), and for StarDeck 1.0's profile for it, "StarDeck
 Plus XL". Another Stream Deck has another grid, so its layout would have to be written first.
@@ -42,8 +42,8 @@ Radar, life support and coolers can't be turned up or down: the game has no comm
 | **X, Y, Z** with **+** and **−** | Move the point the camera looks at, while held. Also on dials 1 to 3 |
 | **VIEW** | Cockpit, outside, in turn |
 
-**If a key shows a warning mark,** nothing was pressed: the game was not the window in front, or Alt or F4 was down on
-your keyboard. And while you hold **MIN** or **−**, don't press F4 on the keyboard: together they are Alt + F4, which closes
+**If a key shows a warning mark,** it was not pressed, or was let go early: the game was not the window in front, or Alt
+or F4 was down on your keyboard. And while you hold **MIN** or **−**, don't press F4 on the keyboard: together they are Alt + F4, which closes
 the game.
 
 Changing to mining, salvage or scanning, or getting up, takes the deck off these pages, because StarDeck turns its
@@ -71,10 +71,11 @@ From the repo's root folder:
 4. `python deck/layout.py apply` backs up your whole StarDeck profile, then adds the pages.
 5. Start the Stream Deck app again.
 
-**To take it out:** quit the app, run `python deck/layout.py undo`, which puts the profile back as it was before the last
-`apply` (changes you made in the app since then are lost with it), and delete the plugin's folder.
+**To take it out:** quit the app, run `python deck/layout.py remove`, and delete the plugin's folder. Only our pages and keys
+go; whatever else you changed in the app stays. `python deck/layout.py undo` is one step back instead: the whole profile as it
+was before the last `apply` or `remove`.
 
-`apply` and `undo` refuse to run while the app or the game is open, and never write over a key you put there yourself. The
+`apply`, `undo` and `remove` refuse to run while the app or the game is open, and never write over a key you put there yourself. The
 backups stay in `deck/data/`, on your PC only.
 
 Everything else here: [the front page](../README.md).

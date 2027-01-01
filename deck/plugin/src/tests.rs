@@ -323,6 +323,41 @@ fn k_r4_the_deck_keys_release_ends_a_repeat() {
     assert_eq!(sim.lines(), want);
 }
 
+/// The repeat that fell due behind another key's stroke goes with the finger, too.
+#[test]
+fn k_r4_the_deck_keys_release_drops_its_repeat_that_waits() {
+    let mode = Mode::Tap {
+        repeat_ms: Some(200),
+    };
+    let got = lines([
+        (0, press("pip", stroke(&[], "f5", mode))),
+        (190, press("view", view_1())),
+        (300, let_go("pip")),
+        (900, let_go("view")),
+    ]);
+    let want = [
+        "0 down f5",
+        "60 up f5",
+        "190 down f4",
+        "230 down np_1",
+        "900 up np_1",
+        "900 up f4",
+    ];
+    assert_eq!(got, want);
+}
+
+/// A release that was never told: the key going down again is the end of the first press.
+#[test]
+fn k_r4_a_second_press_of_a_key_ends_the_first() {
+    let got = lines([
+        (0, press("max", pip_max())),
+        (500, press("max", pip_max())),
+        (700, let_go("max")),
+    ]);
+    let want = ["0 down f5", "500 up f5", "550 down f5", "700 up f5"];
+    assert_eq!(got, want);
+}
+
 #[test]
 fn k_r4_a_page_change_ends_the_hold_and_drops_what_waits() {
     for stroke in [view_1(), cam_plus(), pip_max()] {

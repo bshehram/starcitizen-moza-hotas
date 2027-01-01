@@ -275,13 +275,21 @@ class Requirements(Case):
         ways = [False, real, real.upper(), real.lower(), real + "\\", real.replace("\\", "/"), real + "\\.",
                 real + "\\..\\ProfilesV3", os.path.relpath(real), "\\\\?\\" + real, str(link / "ProfilesV3")]
         for way in ways:
-            for command in ("apply", "undo"):
+            for command in ("apply", "undo", "remove"):
                 with self.subTest(way=way, command=command):
                     self.refused(command, "app is running", at=way, running=["streamdeck.exe"])
         self.assertEqual(self.run_it("check", at=False, running=["streamdeck.exe"])[0], 10)
         self.assertEqual(self.run_it("apply", at=False)[0], 0)
         self.assertEqual(self.run_it("undo", at=False)[0], 0)
         self.assertEqual(layout.tree(self.profiles), self.before)
+
+    def test_LR2_the_app_runs_its_profiles_folder_is_a_link_to_another_place(self):
+        home = self.appdata / "Elgato" / "StreamDeck"
+        junction(home / "ProfilesV3", self.profiles)
+        shutil.copytree(FIXTURE / "Plugins", home / "Plugins")
+        for command in ("apply", "undo", "remove"):
+            self.refused(command, "app is running", at=False, running=["streamdeck.exe"])
+            self.refused(command, "app is running", running=["streamdeck.exe"])
 
     def test_LR2_the_app_runs_a_copy_elsewhere_may_be_written(self):
         self.assertEqual(self.run_it("apply", running=["streamdeck.exe"])[0], 0)
@@ -365,6 +373,77 @@ class Requirements(Case):
         self.profile.rename(self.profiles / (str(uuid.uuid4()).upper() + ".sdProfile"))
         self.look()
         self.refused("undo", "installed anew")
+
+    def test_LR3_a_backup_with_a_damaged_record_is_passed_over_and_named(self):
+        self.applied()
+        first, = (self.data / "backup").iterdir()
+        later = first.with_name(first.name + "-later")
+        shutil.copytree(first, later)
+        (later / "backup.json").write_bytes(b"{")
+        code, text = self.run_it("undo")
+        self.assertEqual(code, 0, text)
+        self.assertIn(later.name + " cannot be read, so it is passed over", text)
+        self.assertEqual(layout.tree(self.profiles), self.before)
+
+    def test_LR3_undo_looks_again_right_before_the_swap(self):
+        for late in ("the app starts", "the profile changes"):
+            with self.subTest(late):
+                self.use(self.appdata / "Elgato" / "StreamDeck")
+                self.assertEqual(self.run_it("apply", at=False)[0], 0)
+                self.look()
+                asked = []
+
+                def programs():
+                    asked.append(1)
+                    if len(asked) == 2 and late == "the profile changes":
+                        (self.profile / "late").write_bytes(b"x")
+                    return {"streamdeck.exe"} if len(asked) == 2 and late == "the app starts" else set()
+                code, text = self.run_it("undo", at=False, running=programs)
+                self.assertEqual((code, len(asked)), (2 if late == "the app starts" else 1, 2), text)
+                (self.profile / "late").unlink(missing_ok=True)
+                self.assertEqual(layout.tree(self.profiles), self.before)
+                shutil.rmtree(self.profiles)
+                shutil.rmtree(self.data)
+
+    def test_remove_takes_all_of_ours_out_after_any_number_of_applies(self):
+        self.applied()
+        names = copy.deepcopy(self.names)
+        names["pages"][2]["keys"]["7,0"] = {"stroke": {"label": "NEW",
+                                                       "press": {"hold": [], "key": "p", "mode": "tap"}}}
+        self.assertEqual(self.run_it("apply", names=names)[0], 0)
+        code, text = self.run_it("remove")          # with the layout that no longer names the last cell
+        self.assertEqual(code, 0, text)
+        self.assertIn("the pages Ship Power and Ship Camera", text)
+        self.assertEqual(layout.tree(self.profiles), self.before)
+        self.beside()
+        self.assertIn("nothing written", self.run_it("remove")[1])
+        self.assertEqual(self.run_it("undo")[0], 0)                      # one step back: ours are there again
+        self.assertEqual(self.run_it("check", names=names)[0], 0)
+
+    def test_remove_keeps_what_the_user_did_since(self):
+        theirs = dict(self.cells("Ship", "key")["0,0"], ActionID="0b0c7c0e-0000-4000-8000-000000000001")
+        self.change("Ship", "key", "5,0", theirs)
+        want = layout.tree(self.profiles)
+        self.change("Ship", "key", "5,0", None)
+        self.applied()
+        self.change("Ship", "key", "5,0", theirs)
+        ours = self.cells("Ship", "key")["3,0"]
+        self.change("Ship", "key", "6,0", ours)                           # moved by hand: still ours
+        self.change("Ship", "key", "3,0", None)
+        top = self.top()
+        top["Pages"]["Current"] = layout.page_id("Ship Camera")
+        (self.profile / "manifest.json").write_bytes(layout.as_the_app_writes(top))
+        code, text = self.run_it("remove")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(layout.tree(self.profiles), want)
+
+    def test_remove_refuses_while_running_and_over_a_key_of_someone_else(self):
+        self.applied()
+        self.look()
+        self.refused("remove", "Star Citizen is running", running={"starcitizen.exe"})
+        theirs = dict(self.cells("Ship", "key")["0,0"], ActionID="0b0c7c0e-0000-4000-8000-000000000001")
+        self.change("Ship Power", "key", "8,2", theirs)
+        self.refused("remove", "Ship Power / key 8,2")
 
     def test_LR4_a_cell_of_someone_else_stops_everything(self):
         theirs = self.cells("Ship", "key")["8,0"]

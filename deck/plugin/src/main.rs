@@ -243,3 +243,7 @@ fn talk<S: Sender, F: Front, K: KeyState>(
     let _ = link.stream.shutdown(Shutdown::Both);
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../tests/program/talk.rs"]
+mod tests;

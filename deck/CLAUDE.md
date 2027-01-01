@@ -5,15 +5,17 @@ plugin their keys belong to. The user's page is [`README.md`](README.md). Asked 
 (the CAM page with the zoom on dial 5, pips on keys and dials, a plugin of our own, key look A); plan T1249, git-ignored:
 `.claude/scbot/notes/T1249/PLAN.md` (the grids in its section 5, what only a press can prove in section 9).
 
-**Where it stands (2027-01-01):** built, tested on invented data; **not installed**, so nothing of it is seen on the deck or in
-the game. What is open is at the end.
+**Where it stands (2027-01-01):** built, reviewed (T1254) and **installed on the user's deck at 11:55 AM**: after the app's start the
+profile still held every cell as written (`check` exit 0, 11 pages), and the app's log has the plugin connected and ready **[seen]**.
+**Not pressed yet,** on the deck or in the game. What is open is at the end.
 
 ## Rules
 
 - **The MOZA rig is primary, the deck secondary** (the user, root [`../CLAUDE.md`](../CLAUDE.md)); nothing moves off the rig for it, and
   `MOZA.xml` is not touched.
-- **Ask the user before every `apply`, `undo` or plugin install on the real deck:** the Stream Deck app has to be closed and
-  started again, with the game closed.
+- **Ask the user before every `apply`, `undo`, `remove` or plugin install on the real deck:** the Stream Deck app has to be closed and
+  started again, with the game closed. The app has no quit switch: it was asked to close through Windows' Restart Manager
+  (`.claude/scbot/notes/T1249/sd_quit.py`), and started again through Explorer with `--runinbk`, as at sign-in.
 - **Never StarDeck's own folder, its settings or the user's other profiles.** A clash with a StarDeck key is fixed on the rig's side
   (the LAMP story, `../reference/ISSUES.md` item 42).
 - **No picture of CIG's here.** StarDeck's cells are copied from the user's own profile at apply time and never stored in
@@ -24,7 +26,7 @@ the game. What is open is at the end.
 
 ## `layout.py` and `layout.json`
 
-`python deck/layout.py check | apply | undo`; exit 0 matches or done, 10 `check` found something to write, 2 refused and
+`python deck/layout.py check | apply | undo | remove`; exit 0 matches or done, 10 `check` found something to write, 2 refused and
 nothing written, 1 failed. `--profiles-dir` with `--plugins-dir` works on a copy of the app's folders.
 
 - **A cell is one of three:** `stroke` (our plugin, its settings as written), `copy` (one of the user's own StarDeck cells, as it is
@@ -37,9 +39,13 @@ nothing written, 1 failed. `--profiles-dir` with `--plugins-dir` works on a copy
 - **Requirements L-R1 to L-R8** (plan section 6), each with a test of its name. `apply` builds the changed profile as a whole
   beside the old one, checks it, then swaps the folders with two renames. A run killed between the two leaves the
   profile missing until `undo`.
-- **`undo` takes the newest backup** and keeps the profile it replaces in `deck/data/undone/`. An older one is copied by hand.
-- **A cell taken out of `layout.json`** stays on the deck until it is cleared in the app; `check` names it.
-- Tests: `python deck/test_layout.py` (41, about 12 s, on `fixture/`, an invented profile).
+- **`remove` takes out everything of ours** and nothing else: the two pages, and by their ids every cell this tool ever wrote, one
+  an older layout named or the user moved included. It refuses when someone else's key sits on our pages. This is the way out;
+  `undo` is one step back, so after a second `apply` it gives back a profile that still has our pages.
+- **`undo` takes the newest backup** (passing over one with a damaged record, by name) and keeps the profile it replaces in `deck/data/undone/`. An older one is copied by hand.
+- **A cell taken out of `layout.json`** stays on the deck until it is cleared in the app or by `remove`; `check` names it. One of our keys
+  dragged to another place by hand is written again in its old place by the next `apply`, and then stands twice.
+- Tests: `python deck/test_layout.py` (47, about 15 s, on `fixture/`, an invented profile).
 
 ## `plugin/`: SC Keys
 
@@ -55,8 +61,8 @@ K-R12 (plan section 4.2), each with a test of its name.
   next start, which lets go of every key of its table that reads down, or until the user taps it.
 - **The real sender is behind the cargo feature `real-keys`,** which only `package.py` turns on: a plain build or a test has no
   `SendInput` in it.
-- **Settings are strict:** one unknown name refuses the whole cell, and the key shows Elgato's alert mark. The mark always means
-  that nothing was sent.
+- **Settings are strict:** one unknown name refuses the whole cell, and the key shows Elgato's alert mark. The mark means
+  that nothing was sent, or that a hold was ended early.
 - **The modes:** `tap` (60 ms; `repeat_ms` while the deck key is held) and `through` (down as long as the deck key is, so the
   game's own tap and hold both work: a quick MAX is one pip). F4 stays down at least 350 ms, past the game's 0.25 s tap, so it
   does not cycle the camera; a dial's spin shares one hold. Limits: 10 s for a stroke with F4 and for repeats, 30 s for a
@@ -64,7 +70,7 @@ K-R12 (plan section 4.2), each with a test of its name.
 - **It shows no state, because it knows none:** the game sends no pip level. The on / off switches and lamps on PIPS are StarDeck's.
 - **Only weapons, thrusters and shields can be moved.** Radar, life support, coolers and the rest have no action, no telemetry command
   and nothing in CIG's SDK **[game, CIG source, build 5.0.205.51942]**.
-- Tests: `cargo test --locked --manifest-path deck/plugin/Cargo.toml` (42). `sckeys --dry --plan deck/layout.json` prints every key of
+- Tests: `cargo test --locked --manifest-path deck/plugin/Cargo.toml` (45). `sckeys --dry --plan deck/layout.json` prints every key of
   the layout with its times and presses nothing. After a wanted change of the timing, `SCKEYS_WRITE=1` with `--test plan`
   writes the expected file again.
 - Crates, from crates.io: `tungstenite`, `serde_json`, `windows-sys` (MIT or Apache-2.0), and what they bring. CIG's code was read,
@@ -75,6 +81,6 @@ K-R12 (plan section 4.2), each with a test of its name.
 ## Open
 
 What a first press has to show (plan section 9): that keys sent this way reach the game and a held F4 does not cycle the camera;
-that the app keeps our pages as written (`check` exits 0 after a restart) and "Go to Page" opens 10 and 11; that
+that "Go to Page" opens 10 and 11; that
 StarDeck's tabs lead back; that numpad digits arrive as digits; that pips move and MAX holds. To look at on the deck: HOLD cut at the
 key's top edge, the small text from the seat, the SHIP tab lit beside PIPS or CAM.
