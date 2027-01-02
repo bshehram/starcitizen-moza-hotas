@@ -107,7 +107,7 @@ batch. The full round below is for risky code.
   holds an unfinished `service.py`, run the service from an export of `main` in a scratch folder
   (`scdash.py start --data <repo>/dashboard/data --live <LIVE>` from there, which starts it
   directly); it holds the data folder's lock, so the task's relaunch every five minutes should exit
-  at once (the life cycle in `../dashboard/AGENTS.md`, step 2) **[verify: not tried]**. Since T452
+  at once (the life cycle in `../../dashboard/notes/service.md`, step 2) **[verify: not tried]**. Since T452
   such an instance, with the default profile, also finds the user's dashboard window by that profile
   folder and asks it to close at the RSI Launcher's exit, though it never opened it (DECISIONS TL-13,
   plan case 22): so unreviewed code is not run that way while that window is open.
@@ -116,7 +116,7 @@ batch. The full round below is for risky code.
   data. **Not while the user plays** (the PC lost power under that load). The routine: for a
   change, the test files it touches; the whole suite, `python
   dashboard/tests/run_parallel.py`, once at the end of a batch (1,913 tests in
-  363 s at `-j 8` on 2026-12-01; `../dashboard/AGENTS.md`, "Running", has the rest). SC Guide's
+  363 s at `-j 8` on 2026-12-01; `../../dashboard/notes/running.md` has the rest). SC Guide's
   tests are `python -m unittest discover -s tools -p "test_guide*.py"` (the app's browser tests
   among them skip while the game runs).
 - **Browser tests and the guard** (T347, plan T350; the user, 2026-12-05: fix first, then
@@ -125,7 +125,7 @@ batch. The full round below is for risky code.
   a fresh profile checks whether the Windows password is blank by trying a sign-in with an empty one
   (129 failed logons, T345). Since the fix, proven on 2026-12-05 (T350 stage P), browser tests run
   by default; any value of `SCDASH_BROWSER_TESTS` but empty and `1` switches them off, and a report
-  says when that was used (`../dashboard/AGENTS.md`, "Running", has the rest).
+  says when that was used (`../../dashboard/notes/running.md` has the rest).
   - Every headless browser, in a test, a capture script or a tool, starts through
     `../tools/headless.py` (or `test_page_browser.Edge`, which does), never through a command line
     of your own. The helper prepares the profile so the browser tries no sign-in, and starts
