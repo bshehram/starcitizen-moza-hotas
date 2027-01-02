@@ -52,7 +52,7 @@ USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_t
 # another model by name, but an Agent call
 # cannot show whose request it carries, so role_mismatch refuses any other model for a crew role
 # either way: that member then runs as the general-purpose type with the model named in the call
-# (prompts/CLAUDE.md, *The crew model*). The aliases are the Agent tool's own model choices
+# (prompts/AGENTS.md, *The crew model*). The aliases are the Agent tool's own model choices
 # [seen 2026-12-04: sonnet, opus, haiku, fable]. `check` holds the model: line of each sub-agent
 # definition, the source in prompts/agents/ and the installed copy, to this table (model_line),
 # since 2026-11-29: before, a definition could name one model and this table another, as one did

@@ -23,10 +23,10 @@ page is [`README.md`](README.md). The design and every fact behind it is T702's
   values on the base **[seen]**, and the first `pull` (2:47 PM) brought the file into the repo.
 - **Safe to publish:** every setting is a number, a boolean or a list of numbers, and the top-level
   fields are the twelve `cockpit_preset.py` allows, each of the shape today's file has (its fence,
-  which `pull` and `install` run, `../tools/CLAUDE.md`). Never put Cockpit's other files here:
+  which `pull` and `install` run, `../tools/AGENTS.md`). Never put Cockpit's other files here:
   `DeviceParameter\AB6\<base id>.json`, `lastLoadPresets.json`, `DeviceConfiguration\*.json`, the
   journal and the logs hold the base's hardware id or a path under the user's profile.
-- **A `.preset` file is not a control profile,** so the game does not list it (root `CLAUDE.md`,
+- **A `.preset` file is not a control profile,** so the game does not list it (root `AGENTS.md`,
   *Folder layout*). `.gitattributes` here keeps it LF on a Windows checkout (`core.autocrlf` is true
   in this repo; Cockpit writes LF), or the repo's copy would never equal Cockpit's.
 
@@ -47,7 +47,7 @@ preset's values back **[inferred]**), and nothing here does it: `check --base` o
 
 | Direction | Routine | State |
 | --- | --- | --- |
-| **Cockpit -> repo** (the normal one) | Move the sliders in Cockpit (the game closed); wait for auto-save; `python tools/cockpit_preset.py pull`; `python tools/cockpit_preset.py check --base`; update the table below and root `CLAUDE.md` §1.1; commit. | Every step seen working on 2026-12-13 (the first pull at 2:47 PM). |
+| **Cockpit -> repo** (the normal one) | Move the sliders in Cockpit (the game closed); wait for auto-save; `python tools/cockpit_preset.py pull`; `python tools/cockpit_preset.py check --base`; update the table below and root `AGENTS.md` §1.1; commit. | Every step seen working on 2026-12-13 (the first pull at 2:47 PM). |
 | **Repo -> Cockpit, this PC** (undo a change, or put a version back) | 1. Quit Cockpit from its **tray icon** (closing the window only hides it). 2. `python tools/cockpit_preset.py install --yes`: refuses while `MOZA Cockpit.exe` or `cockpit-native.exe` runs, keeps a dated backup of Cockpit's file under `%LOCALAPPDATA%\scbot-cockpit\backup\<yyyymmdd-hhmmss>\`, then copies the repo's file over it byte for byte. 3. Start Cockpit: with *Load last preset on startup* on, it applies the last loaded preset to the base. 4. `check --base`. If the base did not follow: Cockpit's Preset Library, choose the preset, **Load Now**. | **Run once, 2026-12-13, 3:33 PM, with the user's OK: passed [seen].** The user quit Cockpit from the tray; `install` backed up and found Cockpit's file already the repo's, byte for byte; Cockpit restarted; `check --base` at 3:33 PM: 346 OK, 0 BASE-DIFF (the two `DynamicConditionForceEnable` lines now agree: Cockpit's start applied the whole preset), exit 0. Not yet seen: a changed file taken in behind Cockpit's back (the index's `date` no longer matching) |
 | **Repo -> Cockpit, a fresh install** (the library has no such preset; `install` refuses and says so) | Cockpit's Preset Library import (its code has an import with "Preset import successful"), then **Load** onto the AB6; then `check --base`. | **Trial, not yet run.** Not known: where the import button is, and what it does with a uuid already in the library. |
 
@@ -90,7 +90,7 @@ expected.
 
 The fourteen settings of T702's §4, with the values of the tracked file. `tools/test_cockpit_preset.py`
 fails when a value here differs from the file's: after a `pull` that moves one, change it here and in
-root `CLAUDE.md` §1.1. "Default" in the reasons is MOZA's AB6 idle preset.
+root `AGENTS.md` §1.1. "Default" in the reasons is MOZA's AB6 idle preset.
 
 | Setting (Cockpit's label) | Parameter | Value | Why |
 | --- | --- | --- | --- |
@@ -113,5 +113,5 @@ root `CLAUDE.md` §1.1. "Default" in the reasons is MOZA's AB6 idle preset.
 
 `python tools/cockpit_preset.py check [--base]` (writes nothing), `pull`, `install --yes` (run once, passed, 2026-12-13).
 Statuses, exit codes and the rules are in the script's docstring and in
-[`../tools/CLAUDE.md`](../tools/CLAUDE.md). Tests: `python tools/test_cockpit_preset.py` on the
+[`../tools/AGENTS.md`](../tools/AGENTS.md). Tests: `python tools/test_cockpit_preset.py` on the
 invented `tools/cockpit_preset_fixture/` (no real id: keep it that way).

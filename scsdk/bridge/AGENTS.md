@@ -2,10 +2,10 @@
 
 The bridge of plan T1000 (`.claude/scbot/notes/T1000/PLAN.md`, git-ignored): 7.3 the lines, 7.4 the
 supervisor, 7.6 R-S1 to R-S11, 7.7 the tests. Built as stage S2 (T1007, Dec 18 2026). The human
-page is [`README.md`](README.md); the SDK folder's notes are [`../CLAUDE.md`](../CLAUDE.md).
+page is [`README.md`](README.md); the SDK folder's notes are [`../AGENTS.md`](../AGENTS.md).
 **Both services read the game through it and nothing else** since stage S7 (Dec 19 2026): the
 dashboard's `telemetry_sdk.SdkReader` runs `run` with `--fields text`, the force feedback service's the
-same reader with `--fields none` (`../../dashboard/CLAUDE.md`, "How the stream reaches the page").
+same reader with `--fields none` (`../../dashboard/AGENTS.md`, "How the stream reaches the page").
 
 **`gap` is not loss.** A frame's `sequence` rises by 1 for each frame the game builds (CIG's proto,
 `FrameHeader.sequence`), and the stream sends one about every 50 ms, so `gap` (the step from the frame
@@ -77,7 +77,7 @@ frame come with a later one is not known.
 `cargo test --release --locked`, the programs into `../bin/`, `../bin/build.json` last. By hand:
 `cargo test --release --locked` here, with `CARGO_TARGET_DIR` outside the repo (the tool's default is
 `<temp>/scsdk-bridge-target`; never let cargo write `target/` under the repo) and `protoc` on PATH.
-That needs paths of plain ASCII: with any other letter in one, only the tool builds (`../CLAUDE.md`, "The plain folder").
+That needs paths of plain ASCII: with any other letter in one, only the tool builds (`../AGENTS.md`, "The plain folder").
 Never while the game runs. No test opens anything but loopback ports of CIG's mock.
 
 Tests (31, about 13 s when built): in `src/` 12 unit tests (`sha256` among them) (`wire`: R-S5 `altitude` absent then

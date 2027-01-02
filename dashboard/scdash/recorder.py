@@ -1,7 +1,7 @@
 """The session recorder's writer: one JSON-lines file per run of the game under data/record/.
 
 The design is T220's (`.claude/scbot/notes/T220/DESIGN.md`, git-ignored, §4.2 to §4.8 and §5); the
-docs are dashboard/CLAUDE.md, "The session recorder". This module is its first stage (R1): the
+docs are dashboard/AGENTS.md, "The session recorder". This module is its first stage (R1): the
 `Recorder`, its file, its index, its bounds and its rotation. The rig reader (`riginput.py`) and the
 service (`service.py`) are what call it.
 

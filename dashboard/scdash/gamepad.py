@@ -1,5 +1,5 @@
-r"""T630: the Xbox controller on the Preflight view (dashboard/CLAUDE.md, "The preflight's gamepad row";
-DECISIONS VW-57). The user plays on foot and in ground vehicles on an Xbox controller (root CLAUDE.md
+r"""T630: the Xbox controller on the Preflight view (dashboard/AGENTS.md, "The preflight's gamepad row";
+DECISIONS VW-57). The user plays on foot and in ground vehicles on an Xbox controller (root AGENTS.md
 §1); since Dec 11 it has a battery and is either on its USB cable or paired over Bluetooth. The row
 says which, or that it is not found. It is a notice, never a failure: the preflight's verdict is the
 joysticks' alone (VW-4).

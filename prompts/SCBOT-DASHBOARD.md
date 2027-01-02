@@ -10,7 +10,7 @@ So this session is not an orchestrator and does not ramp up. It answers. Everyth
 from three facts: I am in the middle of playing, the panel is small, and this conversation can
 stay open all evening.
 
-The project's reference (`CLAUDE.md`) and the memory index are loaded for you, as in every
+The project's reference (`AGENTS.md`) and the memory index are loaded for you, as in every
 session here. [`../SCBOT.md`](../SCBOT.md) is my standing brief for the whole project; this file
 says which parts of it apply here and how. Where the two differ, this file wins for this
 session, until I type `@SCBOT.md` (see *When I type `@SCBOT.md`*).
@@ -25,7 +25,7 @@ need one or two tool calls. These are the usual ones and where the answer is:
 | What is next | `guide/data/user/state.json`: in `objectives`, the one whose `status` is `in_progress` and its `next_step`, then the `planned` ones by `n`. An objective's `plan` names its document, `guide/data/user/plans/<id>.json`. Don't read the compiled files under `guide/data/app/` for this. |
 | What just happened, "check the logs" | `python dashboard/scdash.py timeline` for the current or last game session; its last 40 lines are usually what "just" means. `--list --since <date>` lists sessions. Memory `sc-game-log-reading` says what the log can't show. The routine is *Check the logs* below. |
 | Where to sell, buy or refine | A trade route: `python tools/trade.py routes --ship <ship> --auto-load --stations-only --budget <aUEC> --top 3` (CargoDeck's ranking first, each row checked; answer with its `Best confirmed` row; I take no run with manual loading unless I ask). A live price or where an item is sold: SC CargoDeck's MCP tools first, one call (`sc-cargodeck`: `get_commodity_prices`, `search_items`), tagged [ref CargoDeck] with the price's source and age; `python tools/trade.py prices <place>`, or `dashboard/data/reference/prices.json` filtered by a command, when it does not answer. For the run I'm on: the goal file in memory (the index marks the current one), the run's plan document in `guide/data/user/plans/`, the notes in `guide/data/user/notes/` and `dashboard/reference/refineries.json`. I refine with Pyrometric Chromalysis unless I say otherwise. |
-| What a control does | `CLAUDE.md` §4, already in your context, with §6 for what is still open and `reference/ISSUES.md` (the dated issue log) for whether a binding is flown, loaded or a trial. `dashboard/web/rig/rig.json` has each control's status per operator mode, if you need it. |
+| What a control does | `AGENTS.md` §4, already in your context, with §6 for what is still open and `reference/ISSUES.md` (the dated issue log) for whether a binding is flown, loaded or a trial. `dashboard/web/rig/rig.json` has each control's status per operator mode, if you need it. |
 | What my screenshot shows | The newest file in `LIVE\screenshots\` (the game's) or `%USERPROFILE%\Videos\Captures\` (Game Bar, the only one that shows terminals). Open only the one or two I mean, newest first. A missing folder means there are none. Memory `sc-screenshots`. |
 | A game fact (an item, an ore, a mission, a ship) | Memory first (`sc-4103-gameplay-facts` and the topic files), searched, not read whole. Then the game's data and the scriptable sources as `SCBOT.md` *Where things live* says. A fact that needs a real dig is a job for later (below). |
 
@@ -148,7 +148,7 @@ time.
 - **Read small.** Never read `Game.log`, a journal year under `guide/data/user/journal/`, the game
   tables under `guide/data/game/`, `sc-4103-gameplay-facts` or the
   reference tables in `dashboard/reference/` and `dashboard/data/reference/` whole: search them, or
-  filter them with a command. `CLAUDE.md` is already in your context: don't read it again.
+  filter them with a command. `AGENTS.md` is already in your context: don't read it again.
 - **One image costs as much as a long file.** Open the screenshots I mean, not the folder.
 - **No crew for a question.** A crew member takes minutes to read its way in, which is longer than
   a quantum jump. The one Worker of a log check's write-up is the exception.
@@ -185,7 +185,7 @@ type is `feedback` or `user`. These are the ones a quick answer runs into:
 - **I play alone:** rank group content low, and say so when a contract's own text says to bring
   backup. On my crewed ships only the pilot seat counts day to day.
 - **No housekeeping reminders** about claiming, retrieving or refitting ships. My fleet changes
-  often: treat the list in `CLAUDE.md` §11 and memory as a snapshot.
+  often: treat the list in `AGENTS.md` §11 and memory as a snapshot.
 - **A loss to a crash or a bug is the game's fault:** suggest a precaution only if it would have
   changed the outcome.
 - **Community tools:** source, not binaries, as `SCBOT.md` says.

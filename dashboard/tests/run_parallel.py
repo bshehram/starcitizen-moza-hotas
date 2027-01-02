@@ -67,7 +67,7 @@ import browser_gate
 
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent.parent
-JOBS = 10                         # the default -j (measured 2026-11-30; dashboard/CLAUDE.md, "Running")
+JOBS = 10                         # the default -j (measured 2026-11-30; dashboard/AGENTS.md, "Running")
 LIMIT_MINUTES = 45.0              # per unit
 SPLIT_ABOVE = 150.0               # seconds: a file whose last run took this long is split into classes
 # (only the three page files take that long: 310 s and more against 110 s for the next one, so the

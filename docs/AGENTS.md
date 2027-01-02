@@ -7,7 +7,7 @@ Working notes for whoever edits this folder. The human's side is [`README.md`](R
 `<name>/manifest.webmanifest`, `.gitattributes`, `.nojekyll`. By hand here: `README.md` and this file. The icons were drawn
 once (below). `tools/test_pages.py` fails when one of the made files is not current, and when anything else lies in this folder.
 
-**No `.xml` here,** nor anywhere under the repo: the game lists every profile file it finds (root `CLAUDE.md`, *Folder layout*).
+**No `.xml` here,** nor anywhere under the repo: the game lists every profile file it finds (root `AGENTS.md`, *Folder layout*).
 
 **A build is due** after a change to a marked part of `dashboard/web/app.js` or `style.css` (`// [alone: <part>]` to
 `// [alone: end]`), to `dashboard/web/alone/`, to `tools/alone/`, to the default color (`scdash/theme.py`) or to a table a page

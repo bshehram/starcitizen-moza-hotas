@@ -2,7 +2,7 @@
 R-K8, R-D2; stage C2).
 
 Each step is an existing command, run as a child process with this Python from the project root and
-unchanged (STEPS, in the order of root CLAUDE.md section 7 and plan 4.8):
+unchanged (STEPS, in the order of root AGENTS.md section 7 and plan 4.8):
    1 tools/gamedata.py check             reported only: a binding problem does not stop the knowledge base
    2 tools/gamedata.py catalog
    3 dashboard/reference/build_reference.py   stops by design when its hand-entered counts no longer

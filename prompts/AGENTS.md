@@ -12,7 +12,7 @@ checklist, and *Questions waiting for the user* the crew's open questions.
 
 | File | Read by | Notes |
 | --- | --- | --- |
-| [`SCBOT-ARCHITECT.md`](SCBOT-ARCHITECT.md), [`SCBOT-DESIGNER.md`](SCBOT-DESIGNER.md), [`SCBOT-WORKER.md`](SCBOT-WORKER.md), [`SCBOT-REVIEWER.md`](SCBOT-REVIEWER.md) | Claude: a crew member of that role, or a lead the user starts with `@prompts/<file>` | Claude docs, like [`../SCBOT.md`](../SCBOT.md): they may link to `CLAUDE.md` files and to each other. Written in the user's voice. |
+| [`SCBOT-ARCHITECT.md`](SCBOT-ARCHITECT.md), [`SCBOT-DESIGNER.md`](SCBOT-DESIGNER.md), [`SCBOT-WORKER.md`](SCBOT-WORKER.md), [`SCBOT-REVIEWER.md`](SCBOT-REVIEWER.md) | Claude: a crew member of that role, or a lead the user starts with `@prompts/<file>` | Claude docs, like [`../SCBOT.md`](../SCBOT.md): they may link to `AGENTS.md` files and to each other. Written in the user's voice. |
 | [`SCBOT-DASHBOARD.md`](SCBOT-DASHBOARD.md) | Claude: the session the dashboard's terminal panel starts, with the file appended to its system prompt (`terminal.brief`) | A Claude doc in the user's voice, read fresh at each start. Not a crew role. Nothing is typed, so the guard knows that session by `SCBOT_SESSION_KIND=dashboard` in its environment, which the panel sets, and labels it DASH (DASH-N from 2026-11-30, T105, to 2026-12-09; see *Labels* below). |
 | [`SCBOT-README.md`](SCBOT-README.md), [`README.md`](README.md) | The user | Human docs: they follow the README rule and link only to README files. They name the Claude docs without linking to them. |
 | [`agents/scbot-architect.md`](agents/scbot-architect.md), [`agents/scbot-designer.md`](agents/scbot-designer.md), [`agents/scbot-worker.md`](agents/scbot-worker.md), [`agents/scbot-reviewer.md`](agents/scbot-reviewer.md) | Claude Code, once installed | Sub-agent definitions. Sources only: the installed copies are in `.claude/agents/`. |
@@ -132,7 +132,7 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   Designer's fence against the implementation, the Reviewer's fence against any edit in the
   repo, the report's length) in the brief by hand. It is stated in `../SCBOT.md` (*Which
   model*, *How I work*, *Running a crew*, *Until the guard is installed*), the four role
-  prompts, the four definitions (frontmatter and description), the guide, root `../CLAUDE.md`
+  prompts, the four definitions (frontmatter and description), the guide, root `../AGENTS.md`
   (*Crew prompts*) and `CREW_ROLES` in `../tools/scbot.py`: change them together. `python
   tools/scbot.py check` fails when a definition's `model:` line, source or installed copy,
   differs from `CREW_ROLES` (since 2026-11-29), and when a type of `CREW_ROLES` has no
@@ -303,7 +303,7 @@ role prompts.
   holds an unfinished `service.py`, run the service from an export of `main` in a scratch folder
   (`scdash.py start --data <repo>/dashboard/data --live <LIVE>` from there, which starts it
   directly); it holds the data folder's lock, so the task's relaunch every five minutes should exit
-  at once (the life cycle in `../dashboard/CLAUDE.md`, step 2) **[verify: not tried]**. Since T452
+  at once (the life cycle in `../dashboard/AGENTS.md`, step 2) **[verify: not tried]**. Since T452
   such an instance, with the default profile, also finds the user's dashboard window by that profile
   folder and asks it to close at the RSI Launcher's exit, though it never opened it (DECISIONS TL-13,
   plan case 22): so unreviewed code is not run that way while that window is open.
@@ -312,7 +312,7 @@ role prompts.
   data. It may run while the user plays (*While the game runs* below). The routine
   (the user, 2026-11-30): for a small change, the test files it touches; the whole suite, `python
   dashboard/tests/run_parallel.py`, before any stage or fix round goes onto `main` (1,913 tests in
-  363 s at `-j 8` on 2026-12-01; `../dashboard/CLAUDE.md`, "Running", has the rest). SC Guide's
+  363 s at `-j 8` on 2026-12-01; `../dashboard/AGENTS.md`, "Running", has the rest). SC Guide's
   tests are `python -m unittest discover -s tools -p "test_guide*.py"` (the app's browser tests
   among them skip while the game runs).
 - **Browser tests and the guard** (T347, plan T350; the user, 2026-12-05: fix first, then
@@ -321,7 +321,7 @@ role prompts.
   a fresh profile checks whether the Windows password is blank by trying a sign-in with an empty one
   (129 failed logons, T345). Since the fix, proven on 2026-12-05 (T350 stage P), browser tests run
   by default; any value of `SCDASH_BROWSER_TESTS` but empty and `1` switches them off, and a report
-  says when that was used (`../dashboard/CLAUDE.md`, "Running", has the rest).
+  says when that was used (`../dashboard/AGENTS.md`, "Running", has the rest).
   - Every headless browser, in a test, a capture script or a tool, starts through
     `../tools/headless.py` (or `test_page_browser.Edge`, which does), never through a command line
     of your own. The helper prepares the profile so the browser tries no sign-in, and starts
@@ -387,7 +387,7 @@ role prompts.
   the work keeps its decisions (the dashboard's in `../dashboard/DECISIONS.md`). A rule from the
   docs is not a fact until someone has seen it: the joystick-order check was built on one, raised a
   false alarm with the user in the pilot seat, and was corrected the same hour.
-- **A Read of any file under a `dashboard/` folder loads that folder's `dashboard/CLAUDE.md` into the
+- **A Read of any file under a `dashboard/` folder loads that folder's `dashboard/AGENTS.md` into the
   reader's context (about 40k tokens), once per folder** (Dec 7-8: TR2's first Worker lost a fifth of
   its budget to a Read of a mockup file in the main checkout, and stopped at its line with the stage
   half done; TR2 then took five Workers). Briefs say: read in the worktree only, the main checkout's
@@ -428,7 +428,7 @@ role prompts.
 The crew's open questions, moved here on 2026-12-02 with their numbers kept. Each goes to the user with AskUserQuestion when it is asked, the
 recommendation first; an answered one goes into the place its answer changes, and out of this list.
 The dashboard's open questions are in `../dashboard/DECISIONS.md` §13 (none since 2026-12-02), the
-bindings' in the root `../CLAUDE.md` §6.
+bindings' in the root `../AGENTS.md` §6.
 
 Questions 1 and 2 were answered on 2026-12-02 (about 4:32 PM, through AskUserQuestion, each the
 recommended option): reviews to the Architect by default, a pass that is mostly running things
@@ -473,7 +473,7 @@ with the user* above), so a line here counts as seen working only where it says 
     the trigger and the summary and decides nothing. `SessionStart` then runs with source
     `compact`, and its output is added to the compacted context. Hook context is capped at
     10,000 characters (`hooks`, `context-window`).
-  - After a compaction the root `CLAUDE.md` and the memory index are loaded again, and up to
+  - After a compaction the root `AGENTS.md` and the memory index are loaded again, and up to
     five recently changed files are read again, one over 5,000 tokens as a path only
     (`context-window`). So `SCBOT.md` does not come back by itself.
   - Settings files are watched, and most edits reach a running session, hooks included

@@ -2588,7 +2588,7 @@ class ThemeFlag(WiringCase):
         r = h.cli("start", *self.inst.args("--base", "#FF0000"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         try:
-            # `start` returns before the first read has sent a state (CLAUDE.md, "Stage 3 in the
+            # `start` returns before the first read has sent a state (AGENTS.md, "Stage 3 in the
             # service"): the first one is waited for (failed once under load in T141's run, 2026-12-01).
             self.assertEqual(h.first_state(self.inst.port)["service"]["theme"]["base"], RED)
             st = h.cli("status", "--data", self.inst.data)

@@ -1373,7 +1373,7 @@ def u1(ctx):
         flying = any(ctx.reading("power_engines", m) is True and ctx.reading("landed", m) is False
                      for m in [m0] + [c for n in ("power_engines", "landed") for c, _ in changes(ctx.rec.tel.get(n), m0, m1)])
         if not opened and pilot and words and all(w == "DEPLOYED" for w in words) and flying and cls not in gone:
-            tail = "Whether %s has VTOL is the fleet table's fact (root CLAUDE.md §11)" % cls
+            tail = "Whether %s has VTOL is the fleet table's fact (root AGENTS.md §11)" % cls
             if rows:
                 vs.append({"verdict": "differed"})
                 ev.append("%s %s: vtol read DEPLOYED through %.1f min as pilot, powered and off the ground; the page drew "
@@ -1440,7 +1440,7 @@ def _capture_item(ctx, presses, text, ask):
 # item 35). It fires on the press since the load of 6:33:27 PM on 2026-12-08 (Game.log's
 # `MOZA.xml loaded` at 2026-12-09T02:33:27.184Z [seen]). Before that load the key held it on the stock
 # tap, which fires only on a release inside 0.25 s, beside Request Cargo Loading on a 0.25 s hold (root
-# CLAUDE.md §2.3): a press of 0.25 s or longer then was the cargo request, and one with no release
+# AGENTS.md §2.3): a press of 0.25 s or longer then was the cargo request, and one with no release
 # recorded cannot be told. The load is a moment of the PC's clock, as Game.log's times are, so it is
 # compared with the press's wall time (`rec.wall`), not the recording's own clock.
 ALT_ON_PRESS_MS = 1796783607184      # 2026-12-09T02:33:27.184Z, the load

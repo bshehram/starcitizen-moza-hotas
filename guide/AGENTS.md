@@ -3,7 +3,7 @@
 SC Guide, the game's knowledge base with the user's own record. The human-facing page is
 [`README.md`](README.md), which links only to other README files (the repo's docs convention).
 
-- **Where the working notes are:** [`../tools/CLAUDE.md`](../tools/CLAUDE.md), in the entries for
+- **Where the working notes are:** [`../tools/AGENTS.md`](../tools/AGENTS.md), in the entries for
   `guide/app/` (the app's rules and its tests), `guide.py` with `scguide/` (the pipeline: game tables,
   store, compile, patch day) and `guide_window.py` (the window, the shortcuts, the icon).
 - **`app/` is tracked, `data/` never is.** `guide/data/` holds tables made from CIG's files, community
@@ -22,7 +22,7 @@ SC Guide, the game's knowledge base with the user's own record. The human-facing
     entry marked `ref`, `seen` or `user` is left out, with `ships.json`'s fleet. It then checks the built guide
     for all three and each page's whole text for personal values: a hit stops the run and nothing is installed.
   - **Then by eye:** open each picture at full size and read it, and run the repo scan of
-    [`../dashboard/screenshots/CLAUDE.md`](../dashboard/screenshots/CLAUDE.md), *The privacy procedure*.
+    [`../dashboard/screenshots/AGENTS.md`](../dashboard/screenshots/AGENTS.md), *The privacy procedure*.
   - They name their patch in the caption: after a big patch take them again, and change the captions here and
     on the front page. A picture shows "?" for the day of the last session, as it does for anybody without a
     record.

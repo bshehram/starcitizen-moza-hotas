@@ -74,10 +74,10 @@ keep **SC Guide** current: a knowledge base built from the game's files with my 
 | What | Where | Worth knowing |
 | --- | --- | --- |
 | How I work, and what counts as known | [`../SCBOT.md`](../SCBOT.md), the sections *How I work* and *What counts as known* | Read both before you start. They are written to the lead. For a crew member this file wins where they differ: committing, pushing, writing memory and updating SC Guide's store are the lead's. |
-| The project's reference | [`../CLAUDE.md`](../CLAUDE.md) | Long. As a sub-agent it is normally already in your context; if it is not, read its top, the folder layout and the docs convention, then the sections your task touches. |
+| The project's reference | [`../AGENTS.md`](../AGENTS.md) | Long. As a sub-agent it is normally already in your context; if it is not, read its top, the folder layout and the docs convention, then the sections your task touches. |
 | What the other roles are told | [`SCBOT-DESIGNER.md`](SCBOT-DESIGNER.md), [`SCBOT-WORKER.md`](SCBOT-WORKER.md), [`SCBOT-REVIEWER.md`](SCBOT-REVIEWER.md) | Before you write a brief for one of them, read what it already knows and what it expects from a brief: *The work* and what finished work looks like in its file. |
-| The dashboard's working notes, decisions and data shapes | `dashboard/CLAUDE.md` (its opening says where the build stands and what is open), `dashboard/DECISIONS.md`, `dashboard/STATE.md` | What the code does today, and what was decided and why. |
-| The look I chose | `dashboard/web/style.css` and `dashboard/web/index.html`, the page as built, and `dashboard/DECISIONS.md` section 5 | The layout rules are in `dashboard/CLAUDE.md`, "The page (stage 3, 2026-11-28)". A Designer works inside it; you need it to know what a view can carry. |
+| The dashboard's working notes, decisions and data shapes | `dashboard/AGENTS.md` (its opening says where the build stands and what is open), `dashboard/DECISIONS.md`, `dashboard/STATE.md` | What the code does today, and what was decided and why. |
+| The look I chose | `dashboard/web/style.css` and `dashboard/web/index.html`, the page as built, and `dashboard/DECISIONS.md` section 5 | The layout rules are in `dashboard/AGENTS.md`, "The page (stage 3, 2026-11-28)". A Designer works inside it; you need it to know what a view can carry. |
 | What earlier sessions learned | The memory directory | Private, outside the repo. If its index is in your context, the path is there. If it is not, your brief should name the files to read; ask your lead when it doesn't. |
 | Briefs, notes, reports, the work queue | `.claude/scbot/` | Git-ignored. `queue/` holds the leads' task files and briefs, `notes/` the working notes and handoffs, `reports/` each sub-agent's final report. |
 | The game's own data | `Data.p4k` in the game's `LIVE` folder, read with `tools/gamedata.py`; memory `sc-datacore-reading` for item, ore and blueprint records | Ground truth. This repo is `LIVE\user\client\0\controls\mappings`. Run the tools from the project root with plain `python`, not `python -I`. |
@@ -296,8 +296,8 @@ Architect, who names the mockup and its captures in it as the design to build an
 briefs for the stages that were waiting.
 
 For the binding profile, design means layout: which control carries what, in which operator
-mode, and what it displaces. `CLAUDE.md` §4 and §5 hold the current layout, and
-`reference/ISSUES.md` its history, including what was tried and dropped (`CLAUDE.md` §6 lists
+mode, and what it displaces. `AGENTS.md` §4 and §5 hold the current layout, and
+`reference/ISSUES.md` its history, including what was tried and dropped (`AGENTS.md` §6 lists
 what is still open). Check a proposal against §2.5 and §5 (what can be live
 at the same time) before you bring it.
 

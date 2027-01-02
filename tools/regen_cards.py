@@ -41,12 +41,12 @@ PRINTING
 EDITING
   The AB6 / MHG_* / MTQ_* tables below are the lookup tables - a hand-kept VIEW of
   the bindings; source of truth is MOZA.xml. When a binding changes, edit the
-  matching row here (and MOZA.xml / CLAUDE.md), then re-run. Labels here are
+  matching row here (and MOZA.xml / AGENTS.md), then re-run. Labels here are
   deliberately terser than MOZA.xml to fit the 40% columns; the row's 'Screen' and
   'Where' fields carry the screen's fuller wording, and 'Actions' / 'VariantActions'
   the MOZA.xml actions the wording is about (the run stops when the profile binds
   others). A status (flown, unverified, trial) goes in STATUS, with the whole
-  sentences of CLAUDE.md or reference/ISSUES.md it rests on.
+  sentences of AGENTS.md or reference/ISSUES.md it rests on.
 
 CROP RECTANGLES (x0, y0, x1, y1 in source-PNG pixels) - re-verify if MOZA ships new device
 art (sources: AB6 890x691, MHG 1037x822, MTQ 1049x820). The cards' six crops are in
@@ -353,12 +353,12 @@ def new_card(cfg, browser):
 
 # ================================================================ the card tables
 # One dict per printed row. The card prints Label, Primary, Hint and Variants (V(tag, text, color));
-# Header rows are column headings. The card wording is deliberately terse (vs MOZA.xml / CLAUDE.md)
+# Header rows are column headings. The card wording is deliberately terse (vs MOZA.xml / AGENTS.md)
 # so it fits the narrow 40%-width columns - same bindings, shorter wording.
 # The screen (dashboard/web/rig/rig.json) has room for whole words, so each row also carries:
 #   'Screen'          the primary function in full words (searchable: "spacing" finds beam spacing)
 #   'Where'           where the control is, in words ("Right hat up"), for every row
-#   'Group'           the physical control the row is part of ("right hat", "COM hat"), as CLAUDE.md
+#   'Group'           the physical control the row is part of ("right hat", "COM hat"), as AGENTS.md
 #                     section 3 names them: a hat's five rows share one
 #   'ScreenVariants'  {mode: full wording} for each card variant, keyed by MODES' 'Mode'
 #   'Actions'         the MOZA.xml actions the primary wording describes ([] for an unbound row), and
@@ -669,8 +669,8 @@ CARDS = [
 ]
 
 # The operator modes: the card's variant tags and the MTQ mode knob detent that sets each (`Set` is the
-# MOZA.xml action; the generator reads its input from the profile, CLAUDE.md section 3.3 numbers the
-# detents 1-5). Flight and Quantum operator modes are not on the knob (CLAUDE.md section 4).
+# MOZA.xml action; the generator reads its input from the profile, AGENTS.md section 3.3 numbers the
+# detents 1-5). Flight and Quantum operator modes are not on the knob (AGENTS.md section 4).
 MODES = [
     {'Mode': 'combat', 'Tag': None, 'Name': 'Combat', 'Operator': 'Guns', 'Set': 'v_set_guns_mode', 'Detent': 1},
     {'Mode': 'missile', 'Tag': 'Msl:', 'Name': 'Missile', 'Operator': 'Missile', 'Set': 'v_set_missile_mode', 'Detent': 2},
@@ -681,20 +681,20 @@ MODES = [
 
 # The page's mode filters (the live views' `view.mode`, dashboard/STATE.md: flight, mining or salvage)
 # -> the rig's modes each filter covers, the filter's own mode first. Flight is the guns mode ("Guns
-# mode covers combat-flight", CLAUDE.md section 4, the knob note) together with the two other modes a
+# mode covers combat-flight", AGENTS.md section 4, the knob note) together with the two other modes a
 # pilot flies in, missile and scan. A row is live under a filter when it is live in any of the filter's
 # modes; when that is not the first one, the page names the mode on the row.
 LIVE_MODES = {'flight': ['combat', 'missile', 'scan'], 'mining': ['mining'], 'salvage': ['salvage']}
 
 # In which operator modes each actionmap of MOZA.xml is live. Every mode is in Live, in Unknown (the
 # docs do not say, or contradict each other) or else dead (the docs say the map is off there). Why =
-# the whole sentences this rests on, each with In = where it sits (for root CLAUDE.md a section or a
+# the whole sentences this rests on, each with In = where it sits (for root AGENTS.md a section or a
 # section's heading; for File 'reference/ISSUES.md', the issue log, 'reference/ISSUES.md item N'; for
 # MOZA.xml a phrase of the comment it is in). test_rig.py checks that each occurs exactly once in its
-# file (in CLAUDE.md and ISSUES.md together) and sits there, ignoring ** and `. Note = why a cell is
+# file (in AGENTS.md and ISSUES.md together) and sits there, ignoring ** and `. Note = why a cell is
 # unknown.
 # The generator refuses a profile binding in a map that is not listed here.
-_C = 'CLAUDE.md'
+_C = 'AGENTS.md'
 _X = 'MOZA.xml'
 _ALWAYS = {'File': _C, 'In': '§5', 'Text': ("Always-active maps (power, defensive, movement, view, and seat_general) are "
                                            "deliberately not reused this way - that's why the AB6-wing power panel, the "
@@ -792,8 +792,8 @@ MAPS = {
 # unverified (bound, not yet confirmed in a ship; a binding changed since the last load is unverified
 # too, and its quote says it is not loaded yet), trial (the docs call it a trial). When =
 # the date or build of the confirmation where the docs give it. Quote = the whole sentences of root
-# CLAUDE.md or of its issue log reference/ISSUES.md it rests on, each with In = where it sits ('§4
-# Mining' in CLAUDE.md, 'reference/ISSUES.md item 24' in the log); test_rig.py checks that each occurs
+# AGENTS.md or of its issue log reference/ISSUES.md it rests on, each with In = where it sits ('§4
+# Mining' in AGENTS.md, 'reference/ISSUES.md item 24' in the log); test_rig.py checks that each occurs
 # exactly once in the two files together, in that place, and (coarsely) that one of them says what
 # the status says. It cannot check that a sentence
 # means what the status claims: read the quote when you change either. A function with no entry has
@@ -1081,7 +1081,7 @@ CARD_ART = [
 
 # The screen's diagram views, in the page's order (js1 then js2). Box = the crop out of File, in source
 # pixels, before the art is trimmed to what is drawn. Buttons = the numbers whose discs the crop holds
-# (read off the manufacturer art, CLAUDE.md section 3); every disc in a view is one of them, and a
+# (read off the manufacturer art, AGENTS.md section 3); every disc in a view is one of them, and a
 # disc is in one view only (the generator checks both). A button row goes to the view whose Buttons
 # hold all of its numbers. Axes = the axis rows listed with this view: {card label: [(word, box in
 # source pixels holding that word as the art writes it: "Dial"; "X" and "Y")], or None where no view's
@@ -1569,7 +1569,7 @@ def rig_doc(images, pin=True):
             continue
         on_input.setdefault(inp, []).append({'map': amap, 'action': action, 'label': e['label'],
                                              'activation': act_mode or e['activation'] or None})
-    # Stock joystick bindings the profile leaves in place (they land on js1, CLAUDE.md section 2.5), in
+    # Stock joystick bindings the profile leaves in place (they land on js1, AGENTS.md section 2.5), in
     # the maps above: the trigger's "fire the selected weapon preset" is the one there is.
     for (amap, action), e in sorted(cat.items()):
         if amap in MAPS and e['joystick'] and (amap, action) not in named \
@@ -1860,7 +1860,7 @@ def rig_doc(images, pin=True):
                   'activation modes and stock joystick bindings).',
         'catalog': 'reference/' + catalog_path().name,
         'doc': 'Every field is described in dashboard/RIG.md.',
-        'status': {'flown': ('Confirmed in a ship: root CLAUDE.md or its issue log, reference/ISSUES.md, says it '
+        'status': {'flown': ('Confirmed in a ship: root AGENTS.md or its issue log, reference/ISSUES.md, says it '
                              'worked in flight (status_when: when, where it says).'),
                    'unverified': ('Bound in MOZA.xml, but not yet confirmed in a ship (the docs say so); the quote '
                                   'says whether the game has loaded it yet.'),

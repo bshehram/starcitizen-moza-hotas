@@ -1046,7 +1046,7 @@ class MarginRun(StandIn):
 
     def test_p9_the_mv4_table(self):
         """Each of routes, sell, margins answered (A), failed (F) or not run (-): the run is kept, or fails and
-        leaves the good desk.json (plan T998 M-V4; the table is in dashboard/CLAUDE.md)."""
+        leaves the good desk.json (plan T998 M-V4; the table is in dashboard/AGENTS.md)."""
         r_ok, r_fail, r_unknown = {"exit": 0, "out": "routes.json"}, {"exit": 3}, {"exit": 2}
         s_ok, s_fail = {"exit": 0, "out": "sell.json"}, {"exit": 1}
         m_ok, m_fail, m_four = {"exit": 0, "out": "margins.json"}, {"exit": 3}, {"exit": 4, "out": "margins.json"}

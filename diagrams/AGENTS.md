@@ -8,8 +8,8 @@ editing or relying on these files.
 
 - **These PNGs are source art — treat them as read-only.** They are MOZA's own diagrams, and
   they are the **input layer** for the reference cards. Deleting or cropping them breaks card
-  regeneration. See [`../cards/CLAUDE.md`](../cards/CLAUDE.md) and
-  [`../tools/CLAUDE.md`](../tools/CLAUDE.md).
+  regeneration. See [`../cards/AGENTS.md`](../cards/AGENTS.md) and
+  [`../tools/AGENTS.md`](../tools/AGENTS.md).
 - **Button numbers are baked into the art.** Never hand-place or relabel a number anywhere; the
   card generator only recolors and crops these images. The numbers you see are MOZA's own.
 - **Crop rectangles** that carve each sub-view out of these PNGs live in `../tools/regen_cards.py`:
@@ -17,11 +17,11 @@ editing or relying on these files.
   (the throttle panel cut into keypad, dials and levers), and `DISCS` / `FINGERPRINTS` where each
   button's number disc sits and the names as they were read by eye. Only re-verify them if MOZA
   ships new device art with a different layout — then update the crops, read the disc names again
-  (`--sheets`, see [`../tools/CLAUDE.md`](../tools/CLAUDE.md)) and rebuild the cards.
+  (`--sheets`, see [`../tools/AGENTS.md`](../tools/AGENTS.md)) and rebuild the cards.
 
 ## Where the detail lives
 
 - Full physical-control → button-index tables: [`README.md`](README.md) here, and the master
-  copy in [`../CLAUDE.md` §3](../CLAUDE.md).
-- Hardware setup, device GUIDs, and the `js1`/`js2` instance-swap caveat: [`../CLAUDE.md` §1](../CLAUDE.md).
-- How these images become cards: [`../CLAUDE.md` §8](../CLAUDE.md) and [`../tools/CLAUDE.md`](../tools/CLAUDE.md).
+  copy in [`../AGENTS.md` §3](../AGENTS.md).
+- Hardware setup, device GUIDs, and the `js1`/`js2` instance-swap caveat: [`../AGENTS.md` §1](../AGENTS.md).
+- How these images become cards: [`../AGENTS.md` §8](../AGENTS.md) and [`../tools/AGENTS.md`](../tools/AGENTS.md).

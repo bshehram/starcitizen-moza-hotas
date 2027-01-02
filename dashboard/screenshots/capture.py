@@ -17,7 +17,7 @@ Claude panel, where a shot shows it, runs the tests' stand-in in its `screen` mo
 shows it (`ffb`), is a folder of the shot's own with the invented settings of `ffb.screens.json` and a
 status this script writes as the service does: the real one is never read, written or started.
 
-Every shot is checked before anything is written for it (README.md and CLAUDE.md in this folder):
+Every shot is checked before anything is written for it (README.md and AGENTS.md in this folder):
 the view the rules chose (from `/api/state`), the image's size, its chunks (IHDR, PLTE, IDAT and IEND
 only, after the re-encode to 256 colors), its budget, and the page's text (every visible text, every
 `title`, the terminal's rows) against the personal values `tests/test_privacy.py` learns from the local

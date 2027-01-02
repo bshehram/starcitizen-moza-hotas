@@ -638,7 +638,7 @@ def device_of(inp):
     """The device type a profile's input names by its prefix: 'js' (js<N>_), 'gp' (gp<N>_), 'kb'
     (kb<N>_) or 'mo' (mo<N>_), in lower case, <N> one or more digits, the input stripped first; None
     for anything else (empty, no prefix, an upper-case one). An action has one slot per device type
-    (root CLAUDE.md §2.5), and a rebind fills the slot its prefix names (plan T790 §5.2)."""
+    (root AGENTS.md §2.5), and a rebind fills the slot its prefix names (plan T790 §5.2)."""
     m = DEVICE_PREFIX.match((inp or '').strip())
     return m.group(1) if m else None
 
@@ -858,7 +858,7 @@ def cmd_check(args):
     print('Game:    Star Citizen Alpha %s (%s)' % (info['short'], info['long']))
     print('Mapping: %s' % args.mapping)
     print('')
-    # One slot per device type (root CLAUDE.md §2.5): a MULTI-BIND is two or more rebinds of one device
+    # One slot per device type (root AGENTS.md §2.5): a MULTI-BIND is two or more rebinds of one device
     # type, one line per such group, by the rule slot_state() uses (plan T790 §5.2).
     multi = []
     for key, rebinds in bindings.items():

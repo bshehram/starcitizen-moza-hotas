@@ -3,7 +3,7 @@
 This is my standing brief for a new Claude Code session in this folder. It says what we work on
 here, how to get up to speed, how I like to work, and what you can do without asking.
 
-It doesn't repeat what you already have. [`CLAUDE.md`](CLAUDE.md) is loaded for you and is the
+It doesn't repeat what you already have. [`AGENTS.md`](AGENTS.md) is loaded for you and is the
 full reference for my control bindings. The memory directory holds what earlier sessions learned,
 and its index is loaded too. This file states each preference briefly, and memory keeps the
 detail, the dates and the exceptions, so a shorter statement here is not a disagreement. Where
@@ -92,18 +92,18 @@ at `LIVE\user\client\0\controls\mappings`.
 
 | What | Where | Worth knowing |
 | --- | --- | --- |
-| Bindings, hardware, device settings, and every binding decision with its reason | `CLAUDE.md` | Already in your context. §4 is the binding table, §6 the list of what is still open (a trial, unflown, waiting on me), §10 the validation workflow, §11 the fleet. The dated issue log itself is `reference/ISSUES.md`: read the item §6 names. |
+| Bindings, hardware, device settings, and every binding decision with its reason | `AGENTS.md` | Already in your context. §4 is the binding table, §6 the list of what is still open (a trial, unflown, waiting on me), §10 the validation workflow, §11 the fleet. The dated issue log itself is `reference/ISSUES.md`: read the item §6 names. |
 | My preferences, goals, game facts and methods | The memory directory (its path is in your system prompt) | Only the index, `MEMORY.md`, is loaded. The topic files hold the detail and the reasons. |
-| The current plan, my progress, and everything about my game | SC Guide: the app in `guide/app/` (tracked), all data in `guide/data/` (git-ignored, on this PC only): my store in `guide/data/user/`, the game tables in `guide/data/game/live/` | `tools/CLAUDE.md` has the tool (`guide.py`) and the store's shapes; *SC Guide* below has the routine. I open it with the "SC Guide" shortcut (`python tools/guide_window.py open`). The page it replaced is archived in `guide/data/archive/`, and nothing reads it. |
+| The current plan, my progress, and everything about my game | SC Guide: the app in `guide/app/` (tracked), all data in `guide/data/` (git-ignored, on this PC only): my store in `guide/data/user/`, the game tables in `guide/data/game/live/` | `tools/AGENTS.md` has the tool (`guide.py`) and the store's shapes; *SC Guide* below has the routine. I open it with the "SC Guide" shortcut (`python tools/guide_window.py open`). The page it replaced is archived in `guide/data/archive/`, and nothing reads it. |
 | Recent changes to the repo | `git log` | The commit messages say what changed and why. |
 | What I did in game | `LIVE\Game.log` for the current or last launch, `LIVE\logbackups\` for earlier ones | Times inside the logs are UTC. Backup file names and screenshot names use my local time, Pacific. If `StarCitizen.exe` is running, `Game.log` is a session in progress. Memory `sc-game-log-reading` lists the useful markers and what the log can't show. |
 | My screenshots | `LIVE\screenshots\` (the game's own) and `%USERPROFILE%\Videos\Captures\` (Game Bar) | The game blacks out its own shots of terminals, so terminal screens come from Game Bar. Memory `sc-screenshots`. |
 | The game's data | `LIVE\Data.p4k`, read with `tools/gamedata.py` | Ground truth for actions, labels and stock bindings. `Game2.dcb` inside it holds the item, ore and blueprint records; memory `sc-datacore-reading` says how to read it. Run these with plain `python`: `python -I` hides the folder that holds the `zstandard` package. |
-| The installed build | `LIVE\build_manifest.id` | Compare it with the build `CLAUDE.md` names to see whether a patch has landed. |
+| The installed build | `LIVE\build_manifest.id` | Compare it with the build `AGENTS.md` names to see whether a patch has landed. |
 | The bindings the game holds | `LIVE\user\client\0\Profiles\default\actionmaps.xml` | Rewritten when I load the profile and quit, so while the game runs it shows my previous session. `tools/validate_actionmaps.py` compares it with `MOZA.xml`. |
-| The side-screen dashboard | `dashboard/`: `README.md` for me, `CLAUDE.md` for Claude and for where the build stands, `DECISIONS.md` for what was decided and why; its play data in `dashboard/data/` (git-ignored) | `python dashboard/scdash.py status` says whether the live service runs (the logon task starts it at sign-in). `data/sessions/` holds one record per played session; `data/plan.json` is its copy of the plan, written by `python tools/guide.py build`, never by hand. |
+| The side-screen dashboard | `dashboard/`: `README.md` for me, `AGENTS.md` for Claude and for where the build stands, `DECISIONS.md` for what was decided and why; its play data in `dashboard/data/` (git-ignored) | `python dashboard/scdash.py status` says whether the live service runs (the logon task starts it at sign-in). `data/sessions/` holds one record per played session; `data/plan.json` is its copy of the plan, written by `python tools/guide.py build`, never by hand. |
 | Community data: missions, recipes, prices, ship stats | Memory `sc-community-tools` | Says which sources can be scripted and which forbid it. |
-| The crew's role prompts | [`prompts/SCBOT-ARCHITECT.md`](prompts/SCBOT-ARCHITECT.md), [`prompts/SCBOT-DESIGNER.md`](prompts/SCBOT-DESIGNER.md), [`prompts/SCBOT-WORKER.md`](prompts/SCBOT-WORKER.md), [`prompts/SCBOT-REVIEWER.md`](prompts/SCBOT-REVIEWER.md) | What each crew member is told. `prompts/SCBOT-DASHBOARD.md` is the brief the dashboard's terminal session starts with. `prompts/CLAUDE.md` has the working notes for the setup, and `prompts/SCBOT-README.md` is my own guide to it. |
+| The crew's role prompts | [`prompts/SCBOT-ARCHITECT.md`](prompts/SCBOT-ARCHITECT.md), [`prompts/SCBOT-DESIGNER.md`](prompts/SCBOT-DESIGNER.md), [`prompts/SCBOT-WORKER.md`](prompts/SCBOT-WORKER.md), [`prompts/SCBOT-REVIEWER.md`](prompts/SCBOT-REVIEWER.md) | What each crew member is told. `prompts/SCBOT-DASHBOARD.md` is the brief the dashboard's terminal session starts with. `prompts/AGENTS.md` has the working notes for the setup, and `prompts/SCBOT-README.md` is my own guide to it. |
 | Crew briefs, notes, reports and the work queue | `.claude/scbot/` | Git-ignored. `python tools/scbot.py status` and `python tools/scbot.py queue list` read it. |
 
 ## How I work
@@ -147,7 +147,7 @@ at `LIVE\user\client\0\controls\mappings`.
 - **The MOZA rig is primary, the Stream Deck is secondary** (my word of 2026-12-19). My Stream Deck + XL
   (the XL until 2026-12-27) runs CIG's StarDeck on its stock layout, with Game Telemetry Actions on, and takes the
   keyboard's place for what the rig doesn't carry. Two pages of our own, for the power pips and the camera, go beside
-  StarDeck's (my word of 2027-01-01; `deck/CLAUDE.md` says where they stand). Something the rig has no room for goes to the deck before the
+  StarDeck's (my word of 2027-01-01; `deck/AGENTS.md` says where they stand). Something the rig has no room for goes to the deck before the
   keyboard; nothing moves off the rig because the deck has it too.
 - **One-shot rig buttons fire on the press** (my word of 2026-12-18): a toggle or a cycle step on the rig gets
   `activationMode="press"`, not a stock `tap` (which fires only on a release within 0.25 s) or `smart_toggle`. Holds
@@ -213,7 +213,7 @@ at `LIVE\user\client\0\controls\mappings`.
   routine's thrift is about review rounds and small changes, not about this. (Seen: a session
   answered my question about the AB6's boot self-test from one look at a parameter list.)
 - **The repo is public; memory is not.** Account details and PC details
-  beyond what the bindings need (the rig and its USB wiring are already in `CLAUDE.md`) stay in
+  beyond what the bindings need (the rig and its USB wiring are already in `AGENTS.md`) stay in
   memory. Keep my name, email and machine details out of web requests as well. My GitHub username is
   my real name, so my name or that username in my own public repos (a copyright line, credits) is
   fine (my word of 2026-12-17); nothing else of mine goes in: no email, in-game handle, account or
@@ -401,7 +401,7 @@ the stages that were waiting, and only then does a Worker build the view.
 about to publish for my name, handles, ids, addresses and profile paths, and it has to exit
 non-zero on any hit, so that a commit chained after it stops: a scan that printed its hits and
 still exited zero let a commit through twice. The copy this project uses is a local helper that
-is not tracked. `prompts/CLAUDE.md`, *How a crew build is run*, says where it is, and has the
+is not tracked. `prompts/AGENTS.md`, *How a crew build is run*, says where it is, and has the
 details and traps of a build: the export command for a frozen copy, snapshots of unfinished
 work to a work-in-progress branch, and worktrees given by path, because the harness's own
 worktree isolation refuses this repo. Crew members work side by side only on files that don't
@@ -586,7 +586,7 @@ Guide store, and your own crew's unfinished files sit in that tree too.
   `git commit -m "..." -- <paths>` after `git add -- <paths>` for new files. Never
   `git add -A` or `git commit -a` here: they take a crew member's unfinished files, or the
   dashboard session's. A path commit takes the whole file too: before committing a file that
-  someone else also edits (`tools/CLAUDE.md`, `SCBOT.md`, `prompts/`), look at `git diff --
+  someone else also edits (`tools/AGENTS.md`, `SCBOT.md`, `prompts/`), look at `git diff --
   <file>` and stage only the hunks of the change you are committing. On 2026-11-30 a path
   commit took another crew's unreviewed lines into `main` this way. Never stash, reset,
   rebase or check out over files while agents are running in the tree. If a push is refused
@@ -625,19 +625,19 @@ in the same turn (*SC Guide* below); memory gets only what is your own working k
   after the journal's last `session` entry are what I told the dashboard's Claude in play, each
   counted as told by me.
 
-**Changing a binding.** `CLAUDE.md` §10.3 has the workflow. The change is done when all of this
+**Changing a binding.** `AGENTS.md` §10.3 has the workflow. The change is done when all of this
 is true:
 
 - the action sits in its true actionmap with a single `<rebind>`, because the game keeps one
   joystick input per action;
 - anything else on the same input is either in a map that isn't live at the same time or shares
-  the input on purpose, like the door pairs (`CLAUDE.md` §2.3, §2.5, §5);
+  the input on purpose, like the door pairs (`AGENTS.md` §2.3, §2.5, §5);
 - `python tools/gamedata.py check` passes;
 - everything that describes the binding agrees: the XML comment, the card rows in
-  `tools/regen_cards.py` and the regenerated cards, `CLAUDE.md` (the §4 table, §5 if the reuse
+  `tools/regen_cards.py` and the regenerated cards, `AGENTS.md` (the §4 table, §5 if the reuse
   changed, §6's open list if something is left open), a dated item in `reference/ISSUES.md`, the
   binding counts wherever they are quoted, `reference/README.md` (what is flown and what is not),
-  `reference/MOZA_BINDINGS.html`, any folder README or `CLAUDE.md` that mentions it, and the
+  `reference/MOZA_BINDINGS.html`, any folder README or `AGENTS.md` that mentions it, and the
   store's controls note (`guide/data/user/notes/controls.json`), when it says something the change
   makes untrue;
 - it is committed and pushed, and you've told me it is written but not loaded.
@@ -645,7 +645,7 @@ is true:
 Two steps follow later and depend on me. After I load it in game and quit, run
 `python tools/validate_actionmaps.py`. A binding removed from the file lingers in the game until
 I clear it in the Keybindings menu, or you take it out of the saved profile with my OK
-(`CLAUDE.md` §2.5). After I fly it, record what I report and take out the "unverified" notes it
+(`AGENTS.md` §2.5). After I fly it, record what I report and take out the "unverified" notes it
 settles.
 
 **Plans: routes, mining, refining, crafting.** Work from the game's own records first and the
@@ -657,7 +657,7 @@ document in the store (`guide/data/user/plans/<id>.json`), with its objective in
 **Trade prices and routes** (since 2026-12-16; SC CargoDeck first since 2026-12-17, my word). Run it
 yourself, no crew member needed. **SC CargoDeck's own MCP server is the primary source**:
 `sc-cargodeck`, read-only, no login, in every session started in this folder, the dashboard's
-included (`prompts/CLAUDE.md` says how it is registered). Its `find_trade_routes` takes the ship,
+included (`prompts/AGENTS.md` says how it is registered). Its `find_trade_routes` takes the ship,
 `budget`, `auto_load_only` and `stations_only` and counts fees and fuel; `get_commodity_prices`
 gives each terminal's price with its source (UEX or a player scan) and time; its other tools answer
 stations, ships, where items are sold, blueprints and mining. Label its figures [ref CargoDeck] with
@@ -685,7 +685,7 @@ except that a CargoDeck scan at most 72 h old, newer than the other sources and 
 newest price leads, flagged `one scan` (my answer of 2026-12-17). Say when a route rests on one scan.
 Say that the travel times are estimates, CargoDeck's much shorter than the reader's and neither
 timed in flight, and that the kiosk has the last word on stock. Never sc-trade.tools' token
-endpoints, its MCP or a browser on its pages: its route finder is what it sells (`tools/CLAUDE.md` has
+endpoints, its MCP or a browser on its pages: its route finder is what it sells (`tools/AGENTS.md` has
 the rules and why).
 
 **SC Guide.** It is the one place I look to see what I'm doing next, and to look anything up. I only
@@ -709,7 +709,7 @@ read it: you write everything. After every session I report:
 Keep it factual and concise: no quotes of what I said and no narration of my choices; state the fact
 or the decision. Memory gets what is your own working knowledge (my preferences, how-tos, where a
 project stands), not a second copy of my game state: for fleet, money, lots, standing, blueprints and
-goals it points to the store. The shapes of every store file are in `tools/CLAUDE.md` (`scguide/user.py`).
+goals it points to the store. The shapes of every store file are in `tools/AGENTS.md` (`scguide/user.py`).
 
 **A new game patch.** With the game closed, `python tools/guide.py patch` runs the whole day in
 order, one line per step, and stops at the first step that fails with that step's own message
@@ -718,7 +718,7 @@ check`, `catalog`), the dashboard's game tables (`dashboard/reference/build_refe
 `tools/guide_catalog.py dashboard` and `blueprints`, then `site_places.py --check`), the Guide's
 game tables and what the patch changed (`guide.py kb build`, `kb diff`), then `guide.py build` and
 `check`, and last the pages that stand alone (`tools/pages.py build`; commit `docs/`). `python tools/guide.py patch --online` follows for the community layers (UEX prices,
-SCMDB's pay estimates). `CLAUDE.md` §7 lists the version stamps to update and says what each step
+SCMDB's pay estimates). `AGENTS.md` §7 lists the version stamps to update and says what each step
 writes; the tracked files the run changed are listed at its end for you to read and commit. Tell me
 what the patch changed for me: the Guide's Changes section has "touches you".
 
@@ -743,11 +743,11 @@ store, not from this conversation. So keep them current as you go instead of at 
   `python tools/guide.py check` exits 0.
 - **Anything only I can do**, such as flying a test, loading the profile or making a decision, is
   written where the next session will find it: for bindings an item in `reference/ISSUES.md` and
-  a line in `CLAUDE.md` §6's open list, the objective's `next_step` or an `ask` block in its plan document for gameplay.
+  a line in `AGENTS.md` §6's open list, the objective's `next_step` or an `ask` block in its plan document for gameplay.
 - **What was tried and didn't work** is written down with the reason, so the next session
   doesn't try it again. `reference/ISSUES.md` is where that goes for bindings.
 - **Crew work in flight** has its handoff note in the task's notes folder, its lines in the work
-  queue, and for the dashboard build the opening of `dashboard/CLAUDE.md`. Your state file
+  queue, and for the dashboard build the opening of `dashboard/AGENTS.md`. Your state file
   names each one.
 
 This file holds standing preferences and routines; current state doesn't belong in it. When I

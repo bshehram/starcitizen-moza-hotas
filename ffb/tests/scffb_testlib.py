@@ -43,7 +43,7 @@ from scffb import base, effects, governor, limits, model, settings  # noqa: E402
 
 # THE PINS OF THE USER'S TWO CAPS: the tests' one copy of them, in percent of full torque, written out
 # here so that a changed constant fails a test (test_fence, test_moza_effects). A new cap changes this
-# line with the code's numbers (ffb/CLAUDE.md, "Changing the two caps") and no other test: what a test
+# line with the code's numbers (ffb/AGENTS.md, "Changing the two caps") and no other test: what a test
 # expects at the shipped caps it works out from these, and a test of a rule, or one whose figures were
 # worked out by hand at other caps, runs at those (`at_caps`).
 CAP, SIZE = 30.0, 20.0                  # limits.HARD_CAP_PCT and limits.SIZE_PCT (Dec 19, 2026, 11:37 AM)

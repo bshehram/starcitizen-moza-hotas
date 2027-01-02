@@ -1,4 +1,4 @@
-"""The trade desk in the dashboard's service (plan T943 stage TD2; dashboard/CLAUDE.md, "The trade desk").
+"""The trade desk in the dashboard's service (plan T943 stage TD2; dashboard/AGENTS.md, "The trade desk").
 
 A press on Cargo posts `POST /api/trade/ask`; the service checks its switch and that no run is under way,
 answers at once, and `Desk.ask` starts the trade reader, `tools/trade.py`, as a child process on a worker
@@ -1092,7 +1092,7 @@ class Desk:
         written. When none answered the run fails and the answer in hand (and desk.json) stays; its reason is the
         first failed child's, in that order. A `sell` with no ship, or after a `routes` that ended on exit 2, is
         the ship-less one and walks its starts as `routes` does (M-V9); `for.start_how` and `for.place` are then
-        the start of its last try. The table of cases is in dashboard/CLAUDE.md, "The trade desk"."""
+        the start of its last try. The table of cases is in dashboard/AGENTS.md, "The trade desk"."""
         t0, asked = self._mono(), _iso_local(self._wall())
         requests, exits, step_how, reason, answer = 0, [], None, None, None
         ran, sell, margins, m_sent, m_exits = [], None, None, [], []

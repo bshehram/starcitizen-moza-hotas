@@ -577,7 +577,7 @@ class Docs(unittest.TestCase):
         self.assertEqual((pages.DOCS / ".nojekyll").read_bytes(), b"")
         files = [p for p in pages.DOCS.rglob("*") if p.is_file()]
         self.assertEqual(sorted(p.relative_to(pages.DOCS).as_posix() for p in files),
-                         sorted([".gitattributes", ".nojekyll", "CLAUDE.md", "README.md", "icon-192.png", "icon-512.png", "index.html", "sw.js"] + ["%s/%s" % (n, f) for n in pages.SECTIONS for f in ("index.html", "manifest.webmanifest")]))
+                         sorted([".gitattributes", ".nojekyll", "AGENTS.md", "README.md", "icon-192.png", "icon-512.png", "index.html", "sw.js"] + ["%s/%s" % (n, f) for n in pages.SECTIONS for f in ("index.html", "manifest.webmanifest")]))
         self.assertEqual([p.name for p in files if p.suffix.lower() == ".xml"], [], "the game lists a profile file wherever it finds one")
         self.assertEqual([p.name for p in files if p.suffix != ".png" and b"\r" in p.read_bytes()], [])
 

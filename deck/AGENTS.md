@@ -11,7 +11,7 @@ profile still held every cell as written (`check` exit 0, 11 pages), and the app
 
 ## Rules
 
-- **The MOZA rig is primary, the deck secondary** (the user, root [`../CLAUDE.md`](../CLAUDE.md)); nothing moves off the rig for it, and
+- **The MOZA rig is primary, the deck secondary** (the user, root [`../AGENTS.md`](../AGENTS.md)); nothing moves off the rig for it, and
   `MOZA.xml` is not touched.
 - **Ask the user before every `apply`, `undo`, `remove` or plugin install on the real deck:** the Stream Deck app has to be closed and
   started again, with the game closed. The app has no quit switch: it was asked to close through Windows' Restart Manager

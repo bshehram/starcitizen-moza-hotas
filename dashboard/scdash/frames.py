@@ -981,7 +981,7 @@ SEARCH_JOBS = ("missing mining team", "crew hasn't checked in", "missing persons
 OP_ACTIVITY = {"MINING": ACT_MINING, "MINE": ACT_MINING, "FRACTURE": ACT_MINING, "EXTRACT": ACT_MINING,
                "SALV": ACT_SALVAGE, "SALVAGE": ACT_SALVAGE, "SCN": ACT_SCAN}
 COMBAT_OPS = ("GUN", "MSL")
-JUMP_BUTTON = ("MTQ", 9)                 # the "FD" key: Jump Drive - Request Jump (root CLAUDE.md, section 4)
+JUMP_BUTTON = ("MTQ", 9)                 # the "FD" key: Jump Drive - Request Jump (root AGENTS.md, section 4)
 FIRE_BUTTONS = (("AB6", 1), ("AB6", 6), ("AB6", 2))      # guns group 1, group 2, launch missiles
 FLY_BUTTONS = (("AB6", 25), ("AB6", 26), ("AB6", 27), ("AB6", 28), ("AB6", 29), ("MTQ", 65))   # strafes, reverse, boost
 FLY_AXES = (("AB6", "X"), ("AB6", "Y"), ("AB6", "RZ"), ("MTQ", "RX"), ("MTQ", "RY"))         # stick, twist, throttle

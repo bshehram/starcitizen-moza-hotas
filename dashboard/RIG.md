@@ -2,8 +2,8 @@
 
 The schema of `web/rig/rig.json` and the images beside it, for whoever builds the page's "Rig
 reference" section or changes the generator. How to regenerate the files, and what to do after a
-change, is in root [`../CLAUDE.md`](../CLAUDE.md) §8.3 and §8.5; how the service serves them is in
-[`STATE.md`](STATE.md) and [`CLAUDE.md`](CLAUDE.md) ("The rig files"). The last section describes
+change, is in root [`../AGENTS.md`](../AGENTS.md) §8.3 and §8.5; how the service serves them is in
+[`STATE.md`](STATE.md) and [`AGENTS.md`](AGENTS.md) ("The rig files"). The last section describes
 `data/rig/actions.json`, the game's actions marked bound or not, which `tools/gamedata.py actions`
 writes into the service's data folder.
 
@@ -19,7 +19,7 @@ endings, about 90 KB.
 
 **How the files are written.** The generator makes every file in memory and checks it all first. A
 run a check refuses (the card tables and `MOZA.xml` disagree, a disc's name no longer matches the
-one read by eye, and the rest of the list in root `CLAUDE.md` §8.2) writes nothing. Then each file
+one read by eye, and the rest of the list in root `AGENTS.md` §8.2) writes nothing. Then each file
 goes through a temporary file in the folder and is renamed into place, retried for about two seconds
 while a reader (the dashboard's service, a browser) holds the old one. A file that already holds the
 same thing is left alone: `rig.json` when its bytes are the same, a PNG when `png_facts()` is the
@@ -39,7 +39,7 @@ names the source.
 | --- | --- | --- | --- |
 | `_meta` | object | Provenance, hashes, the status key, counts (below). | Generator. |
 | `modes` | list | The five operator modes, in the order a filter lists them. | `MODES` in the script; the knob from `MOZA.xml`. |
-| `live_modes` | object | The page's mode filters, by `view.mode` of the live views (`flight`, `mining`, `salvage`) -> the list of mode ids the filter covers, the filter's own mode first: `flight` = `["combat", "missile", "scan"]`, `mining` = `["mining"]`, `salvage` = `["salvage"]`. Every mode is under one filter. | `LIVE_MODES`: flight is the guns mode ("Guns mode covers combat-flight", root `CLAUDE.md` §4) and the two other modes a pilot flies in. |
+| `live_modes` | object | The page's mode filters, by `view.mode` of the live views (`flight`, `mining`, `salvage`) -> the list of mode ids the filter covers, the filter's own mode first: `flight` = `["combat", "missile", "scan"]`, `mining` = `["mining"]`, `salvage` = `["salvage"]`. Every mode is under one filter. | `LIVE_MODES`: flight is the guns mode ("Guns mode covers combat-flight", root `AGENTS.md` §4) and the two other modes a pilot flies in. |
 | `maps` | object | Per actionmap of `MOZA.xml`: in which modes it is live, dead or not known, why, and a note on every unknown cell. | `MAPS`, each list resting on quoted whole sentences. |
 | `devices` | list | `js1` (stick), `js2` (throttle). | `CARDS`. |
 | `views` | list | The eight image views, in page order (js1 then js2). | `VIEWS`; sizes, hashes and disc sizes measured. |
@@ -67,16 +67,16 @@ names the source.
 | `tag` | string or null | The printed card's tag for it (`Msl:`, `Mine:`, `Salv:`); null for combat (untagged on the card) and scan (no card tag). |
 | `knob` | object | The MTQ mode knob detent that sets the mode: `{device, button, detent, row}`, e.g. Mining = js2 button 20, detent 4, row `js2-20`. Button from `MOZA.xml` (`v_set_<mode>_mode`), detent checked against the card row's hint. |
 
-Flight and Quantum operator modes are not on the knob (root `CLAUDE.md` §4) and not modes here.
+Flight and Quantum operator modes are not on the knob (root `AGENTS.md` §4) and not modes here.
 
 ## `maps.<actionmap>`
 
 `{live: [mode], dead: [mode], unknown: [mode], why: [{file, ref, text}], note?}`. Every mode is in
 exactly one list. `dead` = the docs say the map is off there; `unknown` = the docs do not say, or
-contradict each other. `why` quotes whole sentences of root `CLAUDE.md`, of its issue log `reference/ISSUES.md` (`file`
+contradict each other. `why` quotes whole sentences of root `AGENTS.md`, of its issue log `reference/ISSUES.md` (`file`
 is then that path) or of `MOZA.xml`'s comments the lists rest on, `ref` = where each sits ("§4
 Targeting", "reference/ISSUES.md item 20"; for `MOZA.xml` a phrase of its comment). The test
-checks that each occurs exactly once in its file (in `CLAUDE.md` and `ISSUES.md` together), in
+checks that each occurs exactly once in its file (in `AGENTS.md` and `ISSUES.md` together), in
 that place, as whole sentences. `note` (string or absent) is present on every map with an unknown cell and says why it is
 unknown. Unknown today: `spaceship_hud` (star map), `spaceship_docking`, `spaceship_radar` (ping),
 `turret_movement` (taken to be live only inside a turret, a state the data does not have)
@@ -109,7 +109,7 @@ targeting maps in missile and scan mode (the docs conflict).
 | `buttons` | list of int | Every number drawn in the view, ascending. Each has exactly one disc in the image, and the image has no other disc. |
 | `disc_min` | int | The smallest disc's shorter side, in pixels. |
 | `digit_min` | int | The shortest digit height inside a disc, in pixels (7 to 9). |
-| `scale_18` | number | `18 / disc_min`: the smallest scale at which every disc is at least 18 px across. A fact of the art: since 2026-12-01 (T144) the page reads it for nothing, and its diagram's floor is the gaps between the numbers it draws over the discs, each at least 30 px (`dashboard/CLAUDE.md`, "The layout"). |
+| `scale_18` | number | `18 / disc_min`: the smallest scale at which every disc is at least 18 px across. A fact of the art: since 2026-12-01 (T144) the page reads it for nothing, and its diagram's floor is the gaps between the numbers it draws over the discs, each at least 30 px (`dashboard/AGENTS.md`, "The layout"). |
 | `notes` | list of string | The card footer's sentences about this view, in card order; may be empty. Each is whole sentences, without the tag key. |
 | `rows` | list of string | The ids of the rows on this view, in card order. |
 
@@ -156,10 +156,10 @@ whole throttle panel: the cards' `cards/*.svg` hold it.
 | `drawn` | bool | A view's image shows the control: true for every button row, and for the axis rows whose name the art writes inside a crop (RY, RX, Dial, Slider, X / Y). False for the stick's X, Y and RZ and the throttle's Z / RZ (MOZA draws the grip twist RZ, under the front grip, outside every crop; the others nowhere). | `VIEWS`. |
 | `text` | string | The primary function in whole words for the screen ("Cycle sub-targets forward"), worded after the game's label of the action it names. No status word. | Table (`Screen`), whose `Actions` must be the actions `MOZA.xml` binds there. |
 | `where` | string | Where the control is, in words, for every row ("Right hat up", "Trigger second stage", "Rocker press", "Keypad A1"). | Table (`Where`). |
-| `group` | string | The physical control the row belongs to, as root `CLAUDE.md` §3 names it ("right hat", "COM hat", "upper encoder", "keypad", "trigger"). Rows of one control share it; 33 groups. | Table (`Group`). |
+| `group` | string | The physical control the row belongs to, as root `AGENTS.md` §3 names it ("right hat", "COM hat", "upper encoder", "keypad", "trigger"). Rows of one control share it; 33 groups. | Table (`Group`). |
 | `unbound` | `true` or absent | Nothing is bound to the control. Absent = bound. An unbound row has no status and is "none" in every mode. | Table, checked against `MOZA.xml`. |
-| `status` | string or absent | The primary function's status: `flown`, `unverified` or `trial` (`_meta.status` says what each means). Absent = the docs record neither a flight report nor a doubt about how that binding behaves (doubts about which physical control carries a number, and about the game defaults the profile clears, are not statuses). On a row with `jobs`, the more doubtful of its jobs' statuses (flown < absent < unverified < trial). | `STATUS` in the script, each entry quoting whole sentences of root `CLAUDE.md`. |
-| `status_ref` | string or absent | Where the status's sentences sit: places in root `CLAUDE.md` ("§4 Mining; §11.1") or items of its issue log ("reference/ISSUES.md item 24"); present with `status`, except on a row whose jobs carry their own (read the jobs'). | The quotes' places in `STATUS`. |
+| `status` | string or absent | The primary function's status: `flown`, `unverified` or `trial` (`_meta.status` says what each means). Absent = the docs record neither a flight report nor a doubt about how that binding behaves (doubts about which physical control carries a number, and about the game defaults the profile clears, are not statuses). On a row with `jobs`, the more doubtful of its jobs' statuses (flown < absent < unverified < trial). | `STATUS` in the script, each entry quoting whole sentences of root `AGENTS.md`. |
+| `status_ref` | string or absent | Where the status's sentences sit: places in root `AGENTS.md` ("§4 Mining; §11.1") or items of its issue log ("reference/ISSUES.md item 24"); present with `status`, except on a row whose jobs carry their own (read the jobs'). | The quotes' places in `STATUS`. |
 | `status_when` | string or absent | When a `flown` confirmation was made, where the docs say: a date ("2026-11-26") or a month and build ("June 2026, Alpha 4.8"). Absent = the docs give no date (one exception, toggle A's two rows: "Status values" below). So a page can say how old a confirmation is. | `STATUS` (`When`), checked to sit beside a quote. |
 | `jobs` | list or absent | Only where a tap and a hold on one press do different things (no row since 2026-12-08, when the ALT and AP keys, js2 8 and 10, became one action each on the press: root `reference/ISSUES.md` item 35; until then those two): `[{press: "tap" or "hold", text, actions: [action], modes: {mode: "live" / "none" / "unknown"}, status?, status_ref?, status_when?}]`. | Table (`Jobs`), checked against the actions' activation modes. |
 | `variants` | list or absent | The other operator modes' jobs on the same press: `[{mode, text, card, status?, status_ref?, status_when?}]`, in card order. `text` is the screen wording ("Salvage beam spacing wider (step)"), `card` the printed one ("gap +"). | Table (`ScreenVariants`, `Variants`, `VariantActions`), `STATUS`. |
@@ -203,7 +203,7 @@ scan 62 / 0 / 18 / 16; mining 61 / 7 / 25 / 3; salvage 62 / 15 / 16 / 3. Under t
 
 | Status | Rows | Variants | Meaning |
 | --- | --- | --- | --- |
-| `flown` | 20 | 3 | Confirmed in a ship: root `CLAUDE.md` says it worked in flight. |
+| `flown` | 20 | 3 | Confirmed in a ship: root `AGENTS.md` says it worked in flight. |
 | `unverified` | 20 | 7 | Bound, not yet confirmed in a ship. Most are loaded in the game; a binding changed since the last load is unverified too, and its quote says so (none after the load of 6:37 PM on 2026-12-08). |
 | `trial` | 0 | 5 | The docs call the binding a trial. |
 | absent | 56 | 12 | The docs record neither a flight report nor a doubt about the binding. |

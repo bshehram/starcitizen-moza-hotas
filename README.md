@@ -408,7 +408,7 @@ python tools/guide_window.py open   # open it in its own window
 - **Patches move things.** It is checked against Alpha 5.0. A new patch can rename an action or
   change what the game sends.
 - **Claude Code works in this repo.** [`prompts/`](prompts/README.md) holds the prompts my sessions run
-  on, and the `CLAUDE.md` files you will meet in the folders are its working notes: you don't need them.
+  on, and the `AGENTS.md` files you will meet in the folders are its working notes: you don't need them.
 - **Your data stays on your PC.** The game's log and telemetry are read here and kept in folders git
   ignores. Only three things go online, each when you ask for it: trade lookups (commodity, ship and
   place names, never your balance), downloads, and Claude if you switch its panel on. Never post

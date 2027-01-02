@@ -2,7 +2,7 @@
 
 CIG's Star Citizen SDK (`cig-oss/starcitizen-sdk`), pinned for this project: the five files of CIG's
 the repo holds a copy of, the pin, and the bridge program built on CIG's Rust crates (stage S2 of
-plan T1000; its notes are [`bridge/CLAUDE.md`](bridge/CLAUDE.md)). The plan is `.claude/scbot/notes/T1000/PLAN.md` (git-ignored), sections
+plan T1000; its notes are [`bridge/AGENTS.md`](bridge/AGENTS.md)). The plan is `.claude/scbot/notes/T1000/PLAN.md` (git-ignored), sections
 7.2 (the parts and the pin), 7.6 (R-S1 to R-S11), 7.8 (upgrades) and 7.10 (stages). The human page
 is [`README.md`](README.md). The tool is [`../tools/scsdk.py`](../tools/scsdk.py), its tests
 `../tools/test_scsdk.py`, its invented test data `../tools/scsdk_fixture/`.
@@ -10,7 +10,7 @@ is [`README.md`](README.md). The tool is [`../tools/scsdk.py`](../tools/scsdk.py
 **Where it stands (Dec 19 2026, stage S7):** the bridge is the only way the dashboard and the force
 feedback service read the game's telemetry: `../dashboard/scdash/telemetry_sdk.py`'s `SdkReader` runs
 `bin/scbridge.exe`, one for each service, after `check_program` (R-S2) passes; how the stream goes on
-from there is in `../dashboard/CLAUDE.md`, "How the stream reaches the page", and why there is no other
+from there is in `../dashboard/AGENTS.md`, "How the stream reaches the page", and why there is no other
 reader in `../dashboard/DECISIONS.md` TM-30. `check`, `status`, `update` and `build` are built and tested;
 the bridge (`bridge/`) builds from source and its 31 tests pass against CIG's mock (T1007, T1010); its
 commands are `run`, `facts`, `layout`, `dump` and `version` (`bridge/README.md`). On LIVE it read a whole
@@ -30,7 +30,7 @@ every fresh checkout that runs them and to every `update`.
 | `fields.toml` | CIG's, from `crates/sc-field-catalog/` | byte for byte |
 | `sdk_manifest.json` | ours | written by `update` (`render_manifest`: two-space JSON in its own key order, LF) |
 | `.gitattributes` | ours | `proto/** -text`, `fields.toml -text`, `*-CIG.txt -text`: git never converts their line endings (`core.autocrlf` is on here) |
-| `README.md`, `CLAUDE.md` | ours | the docs convention: the README links only to README files |
+| `README.md`, `AGENTS.md` | ours | the docs convention: the README links only to README files |
 | `bridge/` | ours, stage S2 | `Cargo.toml`, `Cargo.lock` (committed), `build.rs`, `src/` (with `profile.rs` adapted from CIG's StarDeck `game_install.rs`, opening with CIG's SPDX lines and a list of changes), `tests/` |
 | `bin/` | built, git-ignored (`.gitignore`: `scsdk/bin/`) | `scbridge.exe`, `scbridge-mock.exe`, `build.json` |
 

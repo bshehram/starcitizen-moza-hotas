@@ -1,5 +1,5 @@
 """The bench at the caps that ship, and at ceilings the user has had before (40 %, and 20 %, which is
-under `grip`'s own 25): what a change of the two caps must not break in the bench (ffb/CLAUDE.md,
+under `grip`'s own 25): what a change of the two caps must not break in the bench (ffb/AGENTS.md,
 "Changing the two caps"). Every other bench test runs at 40 % (`setUpModule` there), where its figures
 were worked out by hand; here nothing is pinned but the bench's own limits, which no cap moves: a push of
 11 % and a periodic of 7.5 % hands off, `effects` at 4.5 and 2.5. All on the fakes and the simulated

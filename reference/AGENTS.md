@@ -9,8 +9,8 @@ working guidance for editing or relying on these files.
 - **`SC_KEYBINDS_DATABASE_v<version>.md` is generated and patch-specific.** Don't hand-edit it.
   Regenerate with `python tools/gamedata.py catalog` (from the project root) when a new SC patch
   ships; the tool rewrites the versioned file and deletes the old snapshot. See
-  [`../tools/CLAUDE.md`](../tools/CLAUDE.md) and [`../CLAUDE.md` §7](../CLAUDE.md).
-- **After a refresh, update the version stamp** referenced at the top of [`../CLAUDE.md`](../CLAUDE.md)
+  [`../tools/AGENTS.md`](../tools/AGENTS.md) and [`../AGENTS.md` §7](../AGENTS.md).
+- **After a refresh, update the version stamp** referenced at the top of [`../AGENTS.md`](../AGENTS.md)
   (and its folder-layout block) if the version changed.
 - **The catalog is authoritative for names, labels AND actionmaps.** It is built from the game's
   own `defaultProfile.xml`, so each `##` section heading is the real actionmap an action must be
@@ -27,12 +27,12 @@ working guidance for editing or relying on these files.
 - **`MOZA_BINDINGS.html` is hand-authored**, not script-generated. Edit it directly if you change
   bindings, the same way you'd update the cards.
 - **[`ISSUES.md`](ISSUES.md) is the dated issue log** (items 1 to 31 were root
-  [`../CLAUDE.md`](../CLAUDE.md) §6 until 2026-11-30; that section now lists the open items and
-  points here). A Claude doc: it may link to `CLAUDE.md` files. New items go at the end, numbered
+  [`../AGENTS.md`](../AGENTS.md) §6 until 2026-11-30; that section now lists the open items and
+  points here). A Claude doc: it may link to `AGENTS.md` files. New items go at the end, numbered
   on, and an open one also gets a line in root §6. Section numbers inside it are root
-  `CLAUDE.md`'s. Some of its sentences are quoted by `STATUS` in `tools/regen_cards.py`
+  `AGENTS.md`'s. Some of its sentences are quoted by `STATUS` in `tools/regen_cards.py`
   (`'In': 'reference/ISSUES.md item N'`) and checked by `dashboard/tests/test_rig.py`: rewrite a
-  quoted sentence only with its quote, then regenerate (root `CLAUDE.md` §8.3).
+  quoted sentence only with its quote, then regenerate (root `AGENTS.md` §8.3).
 
 - **[`PERFORMANCE.md`](PERFORMANCE.md) is the frame-rate note** (2026-12-11): the measuring tools
   with their commands, how to read a capture, and the owner's rules for this work. It names no part
@@ -42,10 +42,10 @@ working guidance for editing or relying on these files.
 
 ## Where the detail lives
 
-- Catalog generation and why starbinder was dropped: [`../CLAUDE.md` §7](../CLAUDE.md) and
-  [`../tools/CLAUDE.md`](../tools/CLAUDE.md).
-- Reference links (SC wiki, community tools): [`../CLAUDE.md` §9](../CLAUDE.md).
+- Catalog generation and why starbinder was dropped: [`../AGENTS.md` §7](../AGENTS.md) and
+  [`../tools/AGENTS.md`](../tools/AGENTS.md).
+- Reference links (SC wiki, community tools): [`../AGENTS.md` §9](../AGENTS.md).
 
 **`README.md` here holds the public list of what is flown and what is not** (since Dec 25, 2026; it was the front page's *Status*).
-Change it with root `CLAUDE.md` §4 or §6: a binding confirmed in a ship moves up, a new or moved one goes to *Not confirmed yet*,
+Change it with root `AGENTS.md` §4 or §6: a binding confirmed in a ship moves up, a new or moved one goes to *Not confirmed yet*,
 and the counts in *The profile in short* follow.

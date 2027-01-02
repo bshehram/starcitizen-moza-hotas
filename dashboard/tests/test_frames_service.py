@@ -1,4 +1,4 @@
-"""T619 stage F3: the frame capture in the service (dashboard/CLAUDE.md, "The frame capture").
+"""T619 stage F3: the frame capture in the service (dashboard/AGENTS.md, "The frame capture").
 
 The switch `frames.enabled` (off in the code), the worker that starts a `FrameCapture` when the game
 appears, stamps the place, ends the run when the game is gone, when switched off and at the stop, and

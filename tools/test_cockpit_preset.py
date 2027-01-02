@@ -29,7 +29,7 @@ FIXTURE = HERE / "cockpit_preset_fixture"
 UUID = "{11111111-2222-4333-8444-555555555555}"
 BASE_ID = "aabbccddeeff001122334455"
 TRACKED = ROOT / "cockpit" / "MOZA_AB6_Star_Citizen.preset"
-DOC = ROOT / "cockpit" / "CLAUDE.md"
+DOC = ROOT / "cockpit" / "AGENTS.md"
 CURVE = "Main_VariablePointCurve_AileronPositiveBack"
 
 _spec = importlib.util.spec_from_file_location("cockpit_preset_under_test", TOOL)

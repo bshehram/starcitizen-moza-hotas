@@ -15,7 +15,7 @@ Three fields say less than they seem to (T179's check of two summaries against t
 - `profile_loaded` is the profile file named by a `... MOZA.xml loaded. Enjoy!` line, or null
   when the session has no such line. Null means no load line was seen, not that no profile was
   loaded: on 2026-11-28 the game's saved profile shows MOZA.xml loaded in the 12:28 PM or the
-  1:25 PM session, and neither log has the line (root CLAUDE.md §10.3) [seen].
+  1:25 PM session, and neither log has the line (root AGENTS.md §10.3) [seen].
 - A `trade` row's `scu` is unverified unless `scu_verified` is true: a commodity sale's line
   prints a bare `quantity[8]` with no unit [seen], read as SCU as other tools read it [ref:
   SC-Game-log-Parser]. The evidence points both ways: the box data beside it fitted that reading

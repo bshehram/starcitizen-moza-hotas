@@ -590,7 +590,7 @@ def first_state(port, seconds=FIRST_STATE_SECONDS):
 
     An instance answers its health check, and `start` and `Instance.spawn` return, before its first
     read of the log has sent a state. Until then /api/state answers 503 "no state yet", which `state`
-    gives as None (dashboard/CLAUDE.md, "`start` returns before the first read is done"). How long
+    gives as None (dashboard/AGENTS.md, "`start` returns before the first read is done"). How long
     that lasts is the start-up's own work (the catalogs, the log's read) at below-normal priority:
     it grows with the service and with the PC's load, and it has outgrown a test's next line again
     and again (test_cli in T014, test_replay, test_wiring's ThemeFlag in T141, T616 and T618). So a

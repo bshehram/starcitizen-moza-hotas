@@ -28,7 +28,7 @@ there is a force feedback part, each by its path.
 
 **The readings never enter the state.** The model goes to `board.build` beside the state; it is
 never in `State`, `to_dict()`, `state.json` or a session summary, so it cannot move the
-session's last-event time or event count (dashboard/CLAUDE.md, "Interfaces from stage 1").
+session's last-event time or event count (dashboard/AGENTS.md, "Interfaces from stage 1").
 
 How things are known: what the two recordings of 2026-11-27 show is marked [seen 2026-11-27,
 recordings] (the Golem, the pilot's seat, one quantum jump). Leaving a seat is in
@@ -96,7 +96,7 @@ LOCOMOTION = ("ON_FOOT", "EVA", "SEATED")
 VEHICLE_TYPES = ("SPACESHIP", "GROUND", "GRAVLEV", "BOAT")
 GEAR = {"RETRACTED": "up", "DEPLOYED": "down", "RETRACTING": "moving", "DEPLOYING": "moving"}
 VTOL = {"RETRACTED": "in", "DEPLOYED": "out", "RETRACTING": "moving", "DEPLOYING": "moving"}
-# The power lamps: the master power rocker and the AB6 right wing's three toggles (root CLAUDE.md
+# The power lamps: the master power rocker and the AB6 right wing's three toggles (root AGENTS.md
 # §4), which have no light of their own. The shield lamp needs both the generators and the
 # emitters (they read off together in NAV mode [seen 2026-11-27, recordings]).
 POWER = (("main", ("power_powerplants",)), ("weapons", ("power_weapons",)),
@@ -237,7 +237,7 @@ MASTER_FIELD = ("master_mode",)
 # band draws it on its own (Pwr's lamps, BAND: so MAIN, `power_powerplants`, which the user has not
 # compared with the cockpit, keeps the ring), and none goes into telemetry_readings.VERIFIED:
 # `warn_qdrv` is drawn nowhere else, and the SHD lamp going off in NAV is still an open check of
-# stage 5's (dashboard/CLAUDE.md, "Only the user can check"). It means the rule was checked in a
+# stage 5's (dashboard/AGENTS.md, "Only the user can check"). It means the rule was checked in a
 # ship, not that every word it gives is right: the cases above that no recording has (a
 # quantum-drive fault, a ship without a quantum drive) are as accepted as before. It covers every
 # ship and class, though only the Golem was flown. 5.0's own reading (MASTER_FIELD) is not

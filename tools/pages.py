@@ -15,7 +15,7 @@ page's script may use), the section's own script after them, alone.css after the
 **Beside the pages** it makes docs/index.html out of front.html (the front page: every section by its name and its LINE), a
 docs/<name>/manifest.webmanifest each (the page on a home screen) and docs/sw.js out of sw.js (the pages when there is no
 network). The last two are for a web host: host.js asks for them on `https:` alone. sw.js holds the hash of all the pages, which
-is how an open tab learns of a new version. The two icons (docs/icon-192.png, icon-512.png) were drawn once: docs/CLAUDE.md.
+is how an open tab learns of a new version. The two icons (docs/icon-192.png, icon-512.png) were drawn once: docs/AGENTS.md.
 
 **What stops a build** (`Refused`: nothing is written, exit 1, each fault with its file and line):
 - a name the page's script uses, that app.js declares at its top level and this script does not declare where it is used

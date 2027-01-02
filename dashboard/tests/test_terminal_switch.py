@@ -1,5 +1,5 @@
 """Stage S4-A: the Claude terminal's switch, the service's side (status's Terminal line is in
-test_cli.py; the idle cost is a measurement written down in dashboard/CLAUDE.md, not a test).
+test_cli.py; the idle cost is a measurement written down in dashboard/AGENTS.md, not a test).
 
 `terminal.enabled` is live: written by `POST /api/settings` ("on" / "off" on the wire, true / false in
 the file), read back through the live look, and a gate in front of the terminal's parts, which every
@@ -11,7 +11,7 @@ test writes, a free port and a private folder under the run's temporary SCDASH_P
 key is got the way a window gets it (`test_service_helpers.window_cookie`). The rules alone run with
 a made-up Session (test_terminal_service's FakeSession) and a stream of their own.
 
-Which test fails with each rule taken out is in dashboard/CLAUDE.md, "Stage S4-A"."""
+Which test fails with each rule taken out is in dashboard/AGENTS.md, "Stage S4-A"."""
 import json
 import os
 import re

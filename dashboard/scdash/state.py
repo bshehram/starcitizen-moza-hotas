@@ -1033,7 +1033,7 @@ class State:
 
         - Either one missing is a failure, the red alert. When the AB6 is missing, the keyboard or
           the MTQ takes the first slot and the stick does not work [seen: 12 launches in
-          logbackups with the AB6 missing, root CLAUDE.md §1].
+          logbackups with the AB6 missing, root AGENTS.md §1].
         - Both present in another order is a pass, with a note. On 2026-11-27 (the 12:57 PM
           launch) the lines listed the keyboard, the MTQ, then the AB6, and the user, in the
           Golem, reported that both the AB6 and the MTQ worked [the user's report]. Why the order
@@ -1065,7 +1065,7 @@ class State:
                               "order": order, "missing": []}
         else:
             places = ", ".join("%s is joystick %d" % (w["label"], at + 1) for w, at in zip(expected, where))
-            # "which has worked" is the user's rig's (root CLAUDE.md §1); another list is told the
+            # "which has worked" is the user's rig's (root AGENTS.md §1); another list is told the
             # order only (review T210 S2)
             worked = ", which has worked" if config.is_default_joysticks(expected) else ""
             self.preflight = {"ok": True, "order": order, "missing": [],

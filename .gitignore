@@ -24,7 +24,7 @@ dashboard/data/
 # public); its app frame under guide/app/ is tracked (plan T854, U3)
 guide/data/
 
-# The force-feedback service's own data: status, settings, logs, bench records (ffb/CLAUDE.md, plan T693)
+# The force-feedback service's own data: status, settings, logs, bench records (ffb/AGENTS.md, plan T693)
 ffb/data/
 
 # MOZA's SDK writes its own log, devsdk.log (devsdk.log.1 and on after 10 MB), into the working folder (stage M1, plan T693)

@@ -7837,7 +7837,7 @@ def main(argv=None):
                   'that tap or hold job\'s); [] for an unbound control. `status`: flown (confirmed in a ship), '
                   'unverified (bound, not yet confirmed in a ship), trial (the docs call it a trial); no status '
                   'means the docs raise no doubt. Source: the card tables in tools/regen_cards.py, the rig '
-                  'reference and CLAUDE.md sections 4 to 6; the selection is in controls.hand.json.',
+                  'reference and AGENTS.md sections 4 to 6; the selection is in controls.hand.json.',
         'cards': 'tools/regen_cards.py', 'rig': 'dashboard/web/rig/rig.json',
         'counts': {'modes': len(ctl_modes)}}), 'modes': ctl_modes}
 

@@ -5,7 +5,7 @@ is invented and written to a temporary folder; no test reads MOZA.xml or the gam
 
 Each case runs the validator as the dashboard's item 28 runs it (`dashboard/scdash/recordread.py`,
 `run_validator`): a child process, its exit code and its output, the counts read by `parse_validator`.
-The rule of 2026-12-08 (root CLAUDE.md §2.5 and §10.3, reference/ISSUES.md item 35) is what the
+The rule of 2026-12-08 (root AGENTS.md §2.5 and §10.3, reference/ISSUES.md item 35) is what the
 classes hold: a clear the game holds counts as the clear whatever activationMode or multiTap it keeps
 (listed apart, as information), while a clear the game did not take, and a binding whose mode differs,
 stay INPUT-DIFF. The tests of the new rule (`ClearHeldWithALeftoverMode`, the mixed counts) fail on

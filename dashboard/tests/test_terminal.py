@@ -23,7 +23,7 @@ process handle) `exit_code` in both places; rule 5 (the console never closed on 
 thread) `TheReaderThread`. Also: the quiet wait after the program's end, `exit_code` (in 6 of 8
 runs: the last line is lost only when the console host is slow to draw it). The review's (T040)
 mutations are caught by `NothingTypedOrShownIsLogged`, `TheTree`, `StartFaults`, `Resizing` and
-`ComposeBrief`; two of them are equivalent (dashboard/CLAUDE.md, "Stage 4b-A")."""
+`ComposeBrief`; two of them are equivalent (dashboard/AGENTS.md, "Stage 4b-A")."""
 import json
 import logging
 import os

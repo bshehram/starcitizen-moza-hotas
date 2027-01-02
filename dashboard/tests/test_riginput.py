@@ -1,5 +1,5 @@
 """Stage M2: the rig's own buttons (`scdash/riginput.py`) and the operator rule
-(`scdash/operatormode.py`), alone, without a service (dashboard/CLAUDE.md,
+(`scdash/operatormode.py`), alone, without a service (dashboard/AGENTS.md,
 "The rig's inputs"). The service's side is tests/test_riginput_service.py.
 
 **No test here reaches the real stick or throttle.** The run sets the tests' fence

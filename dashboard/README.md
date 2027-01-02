@@ -1563,7 +1563,7 @@ The code that came from other open-source projects (CSR; xterm.js for the termin
 matrices behind the base color) is credited, with each license, in
 [`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES). What was decided while the dashboard was built, and
 why, is in `DECISIONS.md` in this folder, and the working notes for changing the code are in this
-folder's `CLAUDE.md`. The plans and designs it was built from are in the repo's history, at the tag
+folder's `AGENTS.md`. The plans and designs it was built from are in the repo's history, at the tag
 `dashboard-build-plans`. How the screenshots in this guide are made, and checked for anything
 personal before they are committed, is in [the screenshots' README](screenshots/README.md).
 

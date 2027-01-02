@@ -37,7 +37,7 @@ MAX_PLACES = 100
 MAX_TRADES = 200
 MAX_LIST = 100                # refinery notices, blueprints, screenshots, deaths, jumps
 
-# Preflight (root CLAUDE.md §1): the devices that must be in the game's `Connected joystick<n>`
+# Preflight (root AGENTS.md §1): the devices that must be in the game's `Connected joystick<n>`
 # lines, in the order the game usually lists them (the game numbers them from 0, so joystick0 is
 # the game's js1). Matched on the device name (case-insensitive) or on the first part of its GUID
 # (USB product and vendor id), either is enough. Since T207 a setting, `joysticks.expected`

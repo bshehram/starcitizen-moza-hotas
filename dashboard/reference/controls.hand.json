@@ -1,6 +1,6 @@
 {
- "_doc": "Which stick and throttle controls each activity view shows, chosen by hand; build_reference.py fills in the wording from the card tables in tools/regen_cards.py (lists AB6, MHG_L, MHG_R on js1; MTQ_L, MTQ_R on js2), so the strip cannot drift from the printed cards. A control is named `<device> <card label>`, as the card prints it. `where` is the physical control, in words from CLAUDE.md section 3. `variant` picks which card wording applies (mining -> 'Mine:', salvage -> 'Salv:', missile -> 'Msl:'); without it the mode's own variant is used, else the primary function. `press` (tap or hold) names one job of a key that does two, when the two have different statuses; the strip then lists the key twice, each row with that job's own words (the card row's `Jobs`, since T221: before, both rows took the key's joint wording). `status` is what CLAUDE.md says about the binding: flown (confirmed in a ship), unverified (bound, not yet confirmed in a ship, loaded or not), trial (the docs call it a trial). No status means the docs raise no doubt. The page does not draw the status (since T221, dashboard/DECISIONS.md VW-10): it is kept for the docs and the tests. tests/test_rig.py fails when a status here differs from the rig reference's own (STATUS in tools/regen_cards.py). tests/test_reference.py fails when a label here no longer exists on the cards.",
- "source": "CLAUDE.md sections 4 to 6 and the card tables in tools/regen_cards.py, read 2026-11-28",
+ "_doc": "Which stick and throttle controls each activity view shows, chosen by hand; build_reference.py fills in the wording from the card tables in tools/regen_cards.py (lists AB6, MHG_L, MHG_R on js1; MTQ_L, MTQ_R on js2), so the strip cannot drift from the printed cards. A control is named `<device> <card label>`, as the card prints it. `where` is the physical control, in words from AGENTS.md section 3. `variant` picks which card wording applies (mining -> 'Mine:', salvage -> 'Salv:', missile -> 'Msl:'); without it the mode's own variant is used, else the primary function. `press` (tap or hold) names one job of a key that does two, when the two have different statuses; the strip then lists the key twice, each row with that job's own words (the card row's `Jobs`, since T221: before, both rows took the key's joint wording). `status` is what AGENTS.md says about the binding: flown (confirmed in a ship), unverified (bound, not yet confirmed in a ship, loaded or not), trial (the docs call it a trial). No status means the docs raise no doubt. The page does not draw the status (since T221, dashboard/DECISIONS.md VW-10): it is kept for the docs and the tests. tests/test_rig.py fails when a status here differs from the rig reference's own (STATUS in tools/regen_cards.py). tests/test_reference.py fails when a label here no longer exists on the cards.",
+ "source": "AGENTS.md sections 4 to 6 and the card tables in tools/regen_cards.py, read 2026-11-28",
  "modes": {
   "combat": {
    "title": "Combat, guns mode",
@@ -8,7 +8,7 @@
    "variant": null,
    "items": [
     {"where": "Trigger", "controls": ["js1 1"]},
-    {"where": "Trigger stage 2", "controls": ["js1 6"], "note": "Group 2 fires only once the guns are split into two groups in the weapons screen (CLAUDE.md section 4, Weapons)."},
+    {"where": "Trigger stage 2", "controls": ["js1 6"], "note": "Group 2 fires only once the guns are split into two groups in the weapons screen (AGENTS.md section 4, Weapons)."},
     {"where": "Left hat up", "controls": ["js1 7"], "status": "flown", "note": "Confirmed in a ship by the dashboard's recordings of 2026-12-08, 2026-12-13 and 2026-12-14: the decoy count dropped by one after each judged press, none failed (reference/ISSUES.md item 36)."},
     {"where": "Left hat down", "controls": ["js1 9"], "status": "flown", "note": "Confirmed in a ship by the dashboard's recordings of 2026-12-13 and 2026-12-14: the noise count dropped by one after each judged press, none failed (reference/ISSUES.md item 36)."},
     {"where": "Left hat right / left", "controls": ["js1 8", "js1 10"]},
@@ -26,12 +26,12 @@
    "variant": "mining",
    "items": [
     {"where": "Trigger", "controls": ["js1 1"]},
-    {"where": "FLAPS lever", "controls": ["js2 Slider"], "status": "flown", "note": "Confirmed in the Golem: rest is the laser's 20 % floor, FULL is 100 % (CLAUDE.md section 3.3)."},
+    {"where": "FLAPS lever", "controls": ["js2 Slider"], "status": "flown", "note": "Confirmed in the Golem: rest is the laser's 20 % floor, FULL is 100 % (AGENTS.md section 3.3)."},
     {"where": "Rocker up / down", "controls": ["js1 22", "js1 23"]},
     {"where": "Rocker press", "controls": ["js1 24"], "status": "flown", "note": "Moved here 2026-11-21. It switched the laser mode on all three ARC-L4 runs of 2026-11-27 in the Golem, by the user's report of 2026-11-28 (reference/ISSUES.md item 18)."},
-    {"where": "Right hat up / right", "controls": ["js1 12", "js1 13"], "status": "flown", "note": "Module slots 1 and 2 work in the Golem: the user used them on all three ARC-L4 runs of 2026-11-27 (their report of 2026-11-28; CLAUDE.md section 4, Mining, and reference/ISSUES.md item 22)."},
-    {"where": "Right hat down", "controls": ["js1 14"], "status": "unverified", "note": "Module slot 3, not tried in a ship. The Golem's laser has 2 module slots, so slot 3 does nothing there (CLAUDE.md section 4, Mining)."},
-    {"where": "Keypad A1 (hold)", "controls": ["js2 1"], "status": "unverified", "note": "Never tried in a ship (CLAUDE.md section 4, Mining)."},
+    {"where": "Right hat up / right", "controls": ["js1 12", "js1 13"], "status": "flown", "note": "Module slots 1 and 2 work in the Golem: the user used them on all three ARC-L4 runs of 2026-11-27 (their report of 2026-11-28; AGENTS.md section 4, Mining, and reference/ISSUES.md item 22)."},
+    {"where": "Right hat down", "controls": ["js1 14"], "status": "unverified", "note": "Module slot 3, not tried in a ship. The Golem's laser has 2 module slots, so slot 3 does nothing there (AGENTS.md section 4, Mining)."},
+    {"where": "Keypad A1 (hold)", "controls": ["js2 1"], "status": "unverified", "note": "Never tried in a ship (AGENTS.md section 4, Mining)."},
     {"where": "Lower hat left", "controls": ["js1 20"]}
    ]
   },
@@ -42,13 +42,13 @@
    "items": [
     {"where": "Trigger", "controls": ["js1 1"]},
     {"where": "Trigger stage 2", "controls": ["js1 6"]},
-    {"where": "SPEEDBRAKE lever", "controls": ["js2 Dial"], "status": "flown", "note": "Confirmed in the Salvation: the lever opens and closes the gap over its full travel (CLAUDE.md section 3.3)."},
+    {"where": "SPEEDBRAKE lever", "controls": ["js2 Dial"], "status": "flown", "note": "Confirmed in the Salvation: the lever opens and closes the gap over its full travel (AGENTS.md section 3.3)."},
     {"where": "Rocker up / down", "controls": ["js1 22", "js1 23"]},
     {"where": "Rocker press", "controls": ["js1 24"], "status": "unverified", "note": "Moved here 2026-11-22 for the Gatac Hyun; not yet tried in a ship (reference/ISSUES.md item 19)."},
-    {"where": "Right hat up", "controls": ["js1 12"], "status": "unverified", "note": "The salvage bank moved to the right hat 2026-11-26; none of it confirmed in a ship yet (CLAUDE.md section 4, Salvage)."},
-    {"where": "Right hat left / right", "controls": ["js1 15", "js1 13"], "status": "unverified", "note": "As above (CLAUDE.md section 4, Salvage)."},
-    {"where": "Right hat down", "controls": ["js1 14"], "status": "unverified", "note": "As above (CLAUDE.md section 4, Salvage)."},
-    {"where": "Keypad A2 / A3", "controls": ["js2 2", "js2 3"], "status": "unverified", "note": "As above (CLAUDE.md section 4, Salvage)."},
+    {"where": "Right hat up", "controls": ["js1 12"], "status": "unverified", "note": "The salvage bank moved to the right hat 2026-11-26; none of it confirmed in a ship yet (AGENTS.md section 4, Salvage)."},
+    {"where": "Right hat left / right", "controls": ["js1 15", "js1 13"], "status": "unverified", "note": "As above (AGENTS.md section 4, Salvage)."},
+    {"where": "Right hat down", "controls": ["js1 14"], "status": "unverified", "note": "As above (AGENTS.md section 4, Salvage)."},
+    {"where": "Keypad A2 / A3", "controls": ["js2 2", "js2 3"], "status": "unverified", "note": "As above (AGENTS.md section 4, Salvage)."},
     {"where": "Left hat left / right", "controls": ["js1 10", "js1 8"]}
    ]
   },
@@ -60,7 +60,7 @@
     {"where": "ALT key", "controls": ["js2 8"], "status": "flown", "note": "Requests landing on the press since 2026-12-08 (a pad, a hangar, or at a station a docking tube for the Liberator); the cargo-loading hold that shared the key is off the rig. Loaded and accepted by the game on 2026-12-08, and confirmed working in a ship that evening, on presses short enough that the old tap may also have fired (reference/ISSUES.md item 35)."},
     {"where": "AP key", "controls": ["js2 10"], "status": "flown", "note": "Autoland on the press since 2026-12-08 (the stock mode needs a 0.25 s hold; as a hold it was confirmed in flight on 2026-11-28); the docking tap that shared the key is off the rig. Loaded and accepted by the game on 2026-12-08, and confirmed in a ship that evening by the user's report (reference/ISSUES.md item 35)."},
     {"where": "Gear lever up / down", "controls": ["js2 29", "js2 30"], "status": "flown", "note": "Both confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10: the gear moved at the next reading after each press, none failed (reference/ISSUES.md item 36)."},
-    {"where": "Toggle A up / down", "controls": ["js2 25", "js2 26"], "status": "flown", "note": "Since 2026-12-01 up also unlocks all ports and down locks them; confirmed in flight by the user on 2026-12-02, doors and ports (reference/ISSUES.md item 32), and in its new map, seat_general, by the recording of 2026-12-19 (reference/ISSUES.md item 41). On the Liberator, opening the garage doors vents that space (CLAUDE.md section 11)."},
+    {"where": "Toggle A up / down", "controls": ["js2 25", "js2 26"], "status": "flown", "note": "Since 2026-12-01 up also unlocks all ports and down locks them; confirmed in flight by the user on 2026-12-02, doors and ports (reference/ISSUES.md item 32), and in its new map, seat_general, by the recording of 2026-12-19 (reference/ISSUES.md item 41). On the Liberator, opening the garage doors vents that space (AGENTS.md section 11)."},
     {"where": "Right Module switch forward / rest", "controls": ["js2 50", "js2 49"], "status": "flown", "note": "VTOL on and off confirmed in a ship by the dashboard's recordings of 2026-12-09, and VTOL off in a kept ship, the Golem Teach's Special, on 2026-12-12 (reference/ISSUES.md item 36)."},
     {"where": "Right Module switch back", "controls": ["js2 51"]},
     {"where": "Top mini-stick press (hold)", "controls": ["js1 29"], "status": "flown", "note": "Confirmed in flight 2026-11-26 (reference/ISSUES.md item 24)."},

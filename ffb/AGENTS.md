@@ -8,7 +8,7 @@ stays the centering; a dead service leaves the stick as it is without one. The h
 `.claude/scbot/notes/T693/PLAN.md` (git-ignored; its header lists each amendment and the lead's
 rulings); the bench's units, steps and results are [`BENCH.md`](BENCH.md). The dashboard's side (the
 band's `FFB` row, the settings part and its window, `POST /api/ffb`) is in
-[`../dashboard/CLAUDE.md`](../dashboard/CLAUDE.md), "Force feedback".
+[`../dashboard/AGENTS.md`](../dashboard/AGENTS.md), "Force feedback".
 
 Labels as everywhere here: `[seen]` read on this PC (with the date), `[told]` the user's word (as
 relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
@@ -252,7 +252,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   felt great", but "super intense" `[told, through the lead]`, which led to the 50 % ceiling.
   A flight at 46.67 % in the session the game started at 5:20 PM on Dec 14 (the user asked to lower
   the force again at about 5:45 PM): its effect log has every event at 46.67 `[seen, T830]`, read
-  below. Flown at 30 % from the evening of Dec 14 to Dec 18 (the reads below; root `CLAUDE.md` section 6,
+  below. Flown at 30 % from the evening of Dec 14 to Dec 18 (the reads below; root `AGENTS.md` section 6,
   item 37). Flown at 10 and again at 30 % on the
   morning of Dec 19. **Not flown at 20 %.** Benched is not flown, and
   no effect is tuned (plan §13.9: each is "at its starting shape" until a flight after its last
@@ -343,7 +343,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 ## The stream: CIG's bridge, its port, and why it is missing (plan T1009 stage S7, Dec 19)
 
 CIG's Star Citizen SDK is the only way to the game's telemetry here, as in the dashboard
-(`../dashboard/CLAUDE.md`, "How the stream reaches the page"; why: `../dashboard/DECISIONS.md` TM-30).
+(`../dashboard/AGENTS.md`, "How the stream reaches the page"; why: `../dashboard/DECISIONS.md` TM-30).
 Nothing in this service connects to the game, decodes its messages or reads its passphrase. Flown on 5.0
 LIVE on Dec 18 with our own reader of then (245 plays, 0 missing, 0 false **[seen]**; the user: "working
 well" **[told]**); on Dec 19 the bridge ran beside that reader for a whole session, 1,983 pairs of
@@ -354,7 +354,7 @@ flown on the bridge alone.
   (`dashboard/scdash/telemetry_sdk.py`: CIG's client, run as `scsdk/bin/scbridge.exe`, which reads the
   passphrase itself), made with the LIVE folder `_live_folder()` gives, `game_running` from `Game`,
   `fields=False` and the port rule's port; `latest()` passes through. The bridge is held in a job object, so
-  it ends with the service however that ends (`../dashboard/CLAUDE.md`, "A bridge never outlives its
+  it ends with the service however that ends (`../dashboard/AGENTS.md`, "A bridge never outlives its
   service"); a job that fails is one `stream: ...` line in the log. With no LIVE folder found no reader is
   made: a `sources.NoFolder` stands in (no process, no thread, no reading, state `no game folder`; until
   T1155 a `NoBridge` with the state `no bridge`, which told nobody what was wrong).
@@ -658,7 +658,7 @@ nothing of them is read from a file, and settings can only lower a strength.
   2. `RAW_CEILING` and `SATURATION_CEILING` in `scffb/moza.py`, literals on purpose (R2's second key).
      `python -m unittest discover -s ffb/tests -p "test_moza_effects.py"` fails with both right numbers.
   3. Everything else follows. Run the whole ffb suite (about 6 minutes; not while the game runs), then
-     the trail here, in BENCH.md's top note, the README, root `CLAUDE.md` and `reference/ISSUES.md` item 37.
+     the trail here, in BENCH.md's top note, the README, root `AGENTS.md` and `reference/ISSUES.md` item 37.
   4. A ceiling over 40 % waits for the bench (`UNITS_CONFIRMED`, above).
   5. Restart the service: `python ffb/scffb.py stop`, then the logon task `scffb`.
 - **An effect's shape and timing** (period, length, gap, threshold): changed in tuning, each change

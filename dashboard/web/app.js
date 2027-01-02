@@ -6618,7 +6618,7 @@
   /* A problem of the list (`_meta.problems`, RIG.md) as the red notice says it:
      the parts of one sentence, the action's name in the terminal's type face. The design words
      `unknown` and `no-row`; the other kinds say what tools/gamedata.py found, and what root
-     CLAUDE.md §2.5 and §10 record the game doing with it. */
+     AGENTS.md §2.5 and §10 record the game doing with it. */
   const ACT_DEV_TYPES = { js: "joystick", gp: "gamepad", kb: "keyboard", mo: "mouse" };   // tools/gamedata.py device_of()
   const ACT_KEY_DEVS = { kb: "keyboard", mouse: "mouse", pad: "controller" };              // an input's `dev` (RIG.md)
   const ACT_MORE = {                   // what a `more` problem counts, by its `of`
@@ -6652,7 +6652,7 @@
         return say(binds, ", but this build of the game has that action in " + (P.where.join(", ") || "another group") +
                    ". The game drops a binding filed in another group: that binding is dead.");
       case "multi-bind": {
-        // one slot per device type (root CLAUDE.md §2.5): the types given two or more inputs, each named
+        // one slot per device type (root AGENTS.md §2.5): the types given two or more inputs, each named
         const types = [];
         for (const x of raw) if (types.indexOf(typeOf(x)) < 0 && raw.filter((y) => typeOf(y) === typeOf(x)).length > 1) types.push(typeOf(x));
         if (!types.length) return say("MOZA.xml gives ", " more than one input (" + one + ").");

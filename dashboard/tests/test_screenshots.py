@@ -1,5 +1,5 @@
 """The screenshots in dashboard/screenshots/ against their manifest, shots.json (no browser, no log,
-a few seconds; screenshots/CLAUDE.md has the rules).
+a few seconds; screenshots/AGENTS.md has the rules).
 
 What is checked: the manifest parses and its ids and files are unique; every file it names is in the
 folder and no other PNG is; each image's size (a crop: the page's width and a height no larger than
@@ -32,7 +32,7 @@ FFB = SHOTS / "ffb.screens.json"
 STANDIN = lib.TESTS / "terminal_standin.py"
 README = lib.DASHBOARD.parent / "README.md"
 GUIDE = lib.DASHBOARD / "README.md"
-TRACKED = ("capture.py", "shots.json", "plan.screens.json", "ffb.screens.json", "terminal-screen.txt", "README.md", "CLAUDE.md")
+TRACKED = ("capture.py", "shots.json", "plan.screens.json", "ffb.screens.json", "terminal-screen.txt", "README.md", "AGENTS.md")
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 CHUNKS = (b"IHDR", b"PLTE", b"IDAT", b"IEND")

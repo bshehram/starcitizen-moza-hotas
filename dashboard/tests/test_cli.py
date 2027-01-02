@@ -456,7 +456,7 @@ class StatusLayout(CliCase):
 
 # ---------------------------------------------------------------------------------- T619 stage F3: status's Frames line
 # T626 (review T625, finding 4; mutation M18): `status` prints its Frames line, one test per state word of
-# dashboard/CLAUDE.md "The frame capture" (off, waiting, starting, capturing, unavailable, failed), each from
+# dashboard/AGENTS.md "The frame capture" (off, waiting, starting, capturing, unavailable, failed), each from
 # a made-up `status.frames` block shaped as `Service._fr_status` makes it, through `cmd_status` itself; and
 # the line of a real instance, whose switch is off by default.
 

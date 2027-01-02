@@ -55,8 +55,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `dashboard/tests/test_actions.py`. Note: with `--mapping` outside the repo, `check` counts the
     repo's own `MOZA.xml` as a `STRAY-PROFILE` and exits 1.
   - `python tools/gamedata.py catalog` — rewrites the catalog in
-    [`../reference/`](../reference/CLAUDE.md) and removes the previous snapshot. After it runs,
-    update the version stamp in [`../CLAUDE.md`](../CLAUDE.md).
+    [`../reference/`](../reference/AGENTS.md) and removes the previous snapshot. After it runs,
+    update the version stamp in [`../AGENTS.md`](../AGENTS.md).
   - Needs `zstandard` on Python < 3.14 (installed with `--user` into the system Python 3.12 on
     2026-11-23). The user has cleared installing packages like this as needed.
   - Finds `Data.p4k` by the one rule of the tools here (*Where the game is*, before `guide.py`'s entry).
@@ -69,7 +69,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - `python tools/gamedata.py actions` (since 2026-11-28) writes the dashboard's list of every
     action, bound or not: `dashboard/data/rig/actions.json`, git-ignored, schema in
     [`../dashboard/RIG.md`](../dashboard/RIG.md), working notes in
-    [`../dashboard/CLAUDE.md`](../dashboard/CLAUDE.md), "The actions list's start-up step".
+    [`../dashboard/AGENTS.md`](../dashboard/AGENTS.md), "The actions list's start-up step".
     `build_actions()` is its pure core (tested on an invented game part,
     `dashboard/tests/samples/actions_game.json`); `--check` writes nothing and exits 10 when the file
     would change; exit codes start at 10 (Python's own are 1 and 2), so that the dashboard's
@@ -94,7 +94,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     - In a git worktree `LIVE` is not the game's folder (the worktree is not inside it): pass
       `--p4k`. The tests read `SCDASH_LIVE` for the same reason.
   - It reads only plain-zstd entries. If CIG ever encrypts those two files it exits with a clear
-    message; a community extractor such as unp4k is the fallback (see [`../CLAUDE.md` §10](../CLAUDE.md)).
+    message; a community extractor such as unp4k is the fallback (see [`../AGENTS.md` §10](../AGENTS.md)).
 - **`validate_actionmaps.py` is the post-load proof.** It diffs [`../MOZA.xml`](../MOZA.xml)
   against the game's normalized export (`…\Profiles\default\actionmaps.xml`). The game **drops**
   wrong-map actions, so a `MISMATCH` — or an unexplained `NOT-IN-EXPORT` on a non-default action —
@@ -109,7 +109,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `NOT-IN-EXPORT` line when a gamepad is one, and an information line counting the export's rebinds
   whose prefix is none of `js`, `gp`, `kb`, `mo` (the guard for the game writing a gamepad rebind back
   in another form). Keyboard and mouse rebinds stay out of it. A clear the game holds counts as the clear whatever `activationMode` it keeps on
-  it (since 2026-12-08, when a load kept the old mode on a clear: root `CLAUDE.md` §2.5), and such
+  it (since 2026-12-08, when a load kept the old mode on a clear: root `AGENTS.md` §2.5), and such
   clears are listed apart, as information. Since T851 (2026-12-15) a slot the profile only clears
   and the export holds empty, the action listed for another slot, counts as the clear too, for the
   joystick slot as for the gamepad's (`slot_result`, fact 5 of the docstring: the gamepad clear of
@@ -128,7 +128,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   2026-12-13; the design is T702's, `.claude/scbot/notes/T702/RECOMMENDED.md` §7, requirements CP-R1
   to CP-R8 in its `briefs/preset.md`). The tracked file is `../cockpit/MOZA_AB6_Star_Citizen.preset`;
   what it is, the three places that must agree, the routines and the traps are in
-  [`../cockpit/CLAUDE.md`](../cockpit/CLAUDE.md). Standard library only.
+  [`../cockpit/AGENTS.md`](../cockpit/AGENTS.md). Standard library only.
   - **`check [--base]` writes nothing anywhere** (`--base` imports `ffb/scffb/moza.py` with
     `sys.dont_write_bytecode` and uses only `MozaBase.open`, `sdk.parameters`, `sdk.read` and
     `close`, on a `MozaBase(reader=True)` since HOLD-A (2026-12-13), which takes no hold, so it reads
@@ -166,17 +166,17 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - Tests: `python tools/test_cockpit_preset.py` (about a second), on the invented
     `cockpit_preset_fixture/` (its `.gitattributes` keeps the bytes as written); no real id in it,
     keep it that way. Two tests read the tracked files: the watched-settings table of
-    `../cockpit/CLAUDE.md` against the tracked preset (14 rows; skipped without the preset), and
+    `../cockpit/AGENTS.md` against the tracked preset (14 rows; skipped without the preset), and
     the preset's LF rule (skipped where git gives no answer, as in an export), and the tracked
     preset passes the fence. `COCKPIT_TOOL` names another copy of the script, for a mutation run: 51
     tests on 2026-12-13 after review T705's fix round, and 37 of 38 hand mutations of the rules
     caught (21 of 22 before the round, and one or more per fix); the one left (the curve
     rule not comparing N) is equivalent, since curves with another N have point lists of another
     length (the script is `.claude/scbot/notes/T704/mutate.py`, git-ignored).
-- **`regen_cards.py` rebuilds [`../cards/`](../cards/CLAUDE.md)** from the art in
-  [`../diagrams/`](../diagrams/CLAUDE.md) plus binding tables embedded in the script. Key rules:
+- **`regen_cards.py` rebuilds [`../cards/`](../cards/AGENTS.md)** from the art in
+  [`../diagrams/`](../diagrams/AGENTS.md) plus binding tables embedded in the script. Key rules:
   - The cards are **not auto-derived from [`../MOZA.xml`](../MOZA.xml)**. When a binding changes,
-    edit the matching row in this script *and* the XML, then re-run. See [`../CLAUDE.md` §8.3](../CLAUDE.md).
+    edit the matching row in this script *and* the XML, then re-run. See [`../AGENTS.md` §8.3](../AGENTS.md).
     The script does read the XML for the dashboard files, its joystick rebinds and clears only
     (`read_profile()`, since plan T790 stage B1: a gamepad rebind is no rig input and does not name
     the action; `test_rig.ReadProfileJoystickOnly`). It makes every file (rig and cards) in
@@ -204,17 +204,17 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `MODES` / `LIVE_MODES` / `MAPS` (which operator modes each actionmap is live in, and which
     modes each of the page's filters covers, with the whole sentences that say so and where they
     sit), `STATUS` (the one hand-kept place for flown / unverified / trial, each quoting root
-    `CLAUDE.md` or its issue log `reference/ISSUES.md`), `READINGS`, `DISCS` and `DISC_FINDER` (the number discs, found by code and named
+    `AGENTS.md` or its issue log `reference/ISSUES.md`), `READINGS`, `DISCS` and `DISC_FINDER` (the number discs, found by code and named
     from rough positions), `FINGERPRINTS` (the names as read by eye), `RIG_ART`.
     `python tools/regen_cards.py --dashboard-only` writes just those files, without the browser.
     `--sheets <folder>` writes contact sheets to read the disc names by eye, `--fingerprints` prints
-    the table to pin them (root `CLAUDE.md` §8.3 and §8.5 say when). `STATUS_WORDS` and
+    the table to pin them (root `AGENTS.md` §8.3 and §8.5 say when). `STATUS_WORDS` and
     `MODE_WORDS` are advisory: the run prints a warning when a quote uses no word of its status or
     mode, and nothing fails. The schema is in [`../dashboard/RIG.md`](../dashboard/RIG.md).
   - `dashboard/tests/test_rig.py` reads the tables with `ast` and **fails when any of those inputs
     (or the rig code) changed and the rig files were not regenerated**; it also checks the card
     tables against `MOZA.xml` (inputs and actions), the printed `cards/*.svg` against the tables,
-    every quoted sentence against root `CLAUDE.md` and `reference/ISSUES.md` (once in the two, in
+    every quoted sentence against root `AGENTS.md` and `reference/ISSUES.md` (once in the two, in
     the place named, as whole sentences),
     the strips' statuses in `dashboard/reference/controls.hand.json` against `STATUS`, the PNGs
     themselves (decoded, hashed, discs found again, names against `FINGERPRINTS`) and the pinned row
@@ -242,7 +242,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     a row without a word. `test_rig.py` reads the catalog with a reader of its own by the same
     rule; its `CatalogRows` tests both.
   - The rounding helpers (`rnd`, `r1`) round half-to-even on purpose, to reproduce the original
-    geometry exactly. Read [`../CLAUDE.md` §8.4](../CLAUDE.md) before changing the render code.
+    geometry exactly. Read [`../AGENTS.md` §8.4](../AGENTS.md) before changing the render code.
 - **`headless.py` is the one place a headless Edge or Chrome is started** (T350, part 2 of T347).
   Why: on 2026-12-05 the dashboard's test browsers, each on a fresh profile folder, tried
   blank-password Windows sign-ins and locked the user's account 13 times. `headless.start` (a browser
@@ -402,7 +402,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     answer: none of the three sends a POST. `--json` gains the key `cargodeck`; `status` prints `CargoDeck's
     route finder: last asked <time>, fresh` (under 5 minutes: used without asking) or `expired`, the patch and
     the answers cached, or `never asked`, and its `--json` has `cd_route_finder` and `figures_one_scan`.
-    Claude's sessions also call `sc-cargodeck` directly (`prompts/CLAUDE.md` says how it is registered), for
+    Claude's sessions also call `sc-cargodeck` directly (`prompts/AGENTS.md` says how it is registered), for
     what the command does not cover. Before the leading scan (R-X) the reader kept UEX's older figure beside a
     fresh CargoDeck scan that no other source backed within 10 % (the one-source rule, R-M5), and so once
     priced a Pyro run lower than CargoDeck did [seen, 2026-12-17, 7:16 AM; plan T938 found it].
@@ -522,7 +522,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     (`.claude/scbot/notes/T945/mutate.py`). No test opens a socket, reads `guide/data/` or depends on the PC's
     clock or zone. Run the whole set and a live `refresh --full` only while `Get-Process StarCitizen`
     finds nothing; single test classes at any time.
-- **`scbot.py` is the SCBOT crew guard** ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md)):
+- **`scbot.py` is the SCBOT crew guard** ([`../prompts/AGENTS.md`](../prompts/AGENTS.md)):
   the script Claude Code's hooks run (`hook`), the work queue (`queue`), and `install` /
   `uninstall` / `check` / `status` / `meter` / `crew` / `close`. Standard library only.
   The hooks call an installed copy under `.claude/scbot/bin/`, so after any edit run
@@ -690,7 +690,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   machine to try it: the sandbox test is the way. The dashboard's
   session (since 2026-11-30) is the one the panel marks with `SCBOT_SESSION_KIND=dashboard` in Claude's environment; such a
   session's start closes every other live dashboard record the way `close --force` does, and a
-  prompt from one closed so opens it again ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md),
+  prompt from one closed so opens it again ([`../prompts/AGENTS.md`](../prompts/AGENTS.md),
   *Labels*). Its tests are the `Dashboard` class (19) and one `check` test in `Install`. Each rule
   was taken out of a copy, by the builder's script and the reviewer's (git-ignored, in
   `.claude/scbot/notes/T105/` and `T128/`), in the fix round of 2026-11-30: 30 of 30 caught, and
@@ -724,7 +724,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `python dashboard/reference/build_reference.py --fetch-pay`, online, for the pay estimates
     (git-ignored `dashboard/data/reference/pay.json`; nothing until SCMDB has the new build's dataset).
     `python tools/guide.py patch` runs them in order (`scguide/patch.py`; the online fetch only with
-    `--online`). The table's caveats and size are in `../dashboard/CLAUDE.md`, "Reference data: what
+    `--online`). The table's caveats and size are in `../dashboard/AGENTS.md`, "Reference data: what
     a reader must know".
   - **`blueprints`** (since 2026-12-10, stage AC1, for the dashboard's Crafting view and blueprint table):
     writes `dashboard/reference/blueprints.json` (tracked: one row per player blueprint, game data
@@ -759,11 +759,11 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
 - **`pages.py` makes the pages that stand alone** (plan T1160, since 2026-12-25): one section of the dashboard as one HTML
   file, `docs/<name>/index.html`, cut from `dashboard/web/app.js` and `style.css` between comment marks (`// [alone: <part>]`,
   `// [alone: end]`), and beside them the front page, a manifest each and the worker for a day without a network
-  ([`../docs/CLAUDE.md`](../docs/CLAUDE.md)). `python tools/pages.py build` after any change to a marked part, to
+  ([`../docs/AGENTS.md`](../docs/AGENTS.md)). `python tools/pages.py build` after any change to a marked part, to
   `dashboard/web/alone/`, to `alone/` or to a table a page shows, and commit `docs/`; `check` writes nothing (exit 10 when it
   would change). A build stops at a name used from outside the marks and at a word that sends or keeps something.
   **A section is one file in `alone/`** (`alone/daylight.py`): its words, the marks it takes and its `data`. The file's
-  opening text and `docs/CLAUDE.md`, *A new page*, have the rest. Tests: `python tools/test_pages.py` and
+  opening text and `docs/AGENTS.md`, *A new page*, have the rest. Tests: `python tools/test_pages.py` and
   `test_pages_<name>.py`, no browser; in one, `python -m unittest discover -s dashboard/tests -p "test_page_alone*.py"`,
   which also fail when a style rule that dresses the section stands outside the marks.
 - **`guide_window.py` opens SC Guide (`guide/app/index.html`) in an Edge app window of its own**
@@ -1005,7 +1005,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     parent is its town, else its region, else the planet, and `locations`' own body link gives way. A new group
     preset or pad size stops the run by name. `tools/test_guide_kb_surface.py` (8 tests, an invented planet).
     Since T1081 each town has `map_name`, `map_site` and `map_guess`: its name on the star map
-    (`../dashboard/CLAUDE.md`, "A town's name on the star map"). `ids.town_name`: a town's page, its links and
+    (`../dashboard/AGENTS.md`, "A town's name on the star map"). `ids.town_name`: a town's page, its links and
     the ground table lead with the map's name, "Burchard's Main Site (Liar's Ford)", so the search finds both.
     The halls' tables have the hall's site first.
   - `mission_extras.py` and `places_extra.py` (K9, T868): what `contracts.json` and `locations.json` lack.
@@ -1147,7 +1147,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   checkout). It writes `summary.json` (with `renames` and "touches you", the store links a change reaches) and
   `report.md` under `guide/data/changes/<from>__<to>/`. `kb build` copies a live table of another build to
   `game/prev/` before writing it. `--channel ptu` writes only `game/ptu/` and `app/ptu/` and builds with no store
-  (R-T1, R-T2). `guide.py patch [--from N] [--online]` runs root `CLAUDE.md` section 7's commands as child processes
+  (R-T1, R-T2). `guide.py patch [--from N] [--online]` runs root `AGENTS.md` section 7's commands as child processes
   in order (steps 4 and 5 are `tools/guide_catalog.py dashboard` and `blueprints`, the last `tools/pages.py build`), one line each, stops at the first failure with its output (step 1, `gamedata.py check`, only
   reported), exits 3 while the game runs, and lists the files git reports changed. `ref fetch uex-items` saves
   UEX's `items_prices_all` (no token needed on 2026-12-15 [ref]; their API page allows use in any project; kept
@@ -1232,7 +1232,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
 
 ## Where the detail lives
 
-- Card generator internals and layout knobs: [`../CLAUDE.md` §8](../CLAUDE.md).
-- Catalog refresh and why the source changed from starbinder to the game files: [`../CLAUDE.md` §7](../CLAUDE.md).
-- Actionmap correctness and the two-step check workflow: [`../CLAUDE.md` §10](../CLAUDE.md).
-- `scsdk.py`, `test_scsdk.py` and `scsdk_fixture/` (Cloud Imperium Games' SDK, pinned: check, status, update, build, clean): [`../scsdk/CLAUDE.md`](../scsdk/CLAUDE.md).
+- Card generator internals and layout knobs: [`../AGENTS.md` §8](../AGENTS.md).
+- Catalog refresh and why the source changed from starbinder to the game files: [`../AGENTS.md` §7](../AGENTS.md).
+- Actionmap correctness and the two-step check workflow: [`../AGENTS.md` §10](../AGENTS.md).
+- `scsdk.py`, `test_scsdk.py` and `scsdk_fixture/` (Cloud Imperium Games' SDK, pinned: check, status, update, build, clean): [`../scsdk/AGENTS.md`](../scsdk/AGENTS.md).

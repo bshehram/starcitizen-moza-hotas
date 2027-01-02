@@ -1,4 +1,4 @@
-"""T630: the Xbox controller on the Preflight view (`scdash/gamepad.py`; dashboard/CLAUDE.md, "The
+"""T630: the Xbox controller on the Preflight view (`scdash/gamepad.py`; dashboard/AGENTS.md, "The
 preflight's gamepad row"; DECISIONS VW-57). The link judged from what Windows shows (USB first, then a
 Bluetooth collection, then any XInput pad, else not found), the row's words, the notice-not-failure
 rule (the verdict, the head, the devices and the alerts are the same with any reading), the service's

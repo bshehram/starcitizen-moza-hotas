@@ -1175,7 +1175,7 @@ FLAG_PAIRS = ((False, False), (True, False), (False, True), (True, True))     # 
 NOT_FORCED = (None, "auto", "", "Portrait", "sideways", 7, True, ["portrait"], {"orientation": "portrait"})
 FOUR_K = [mon(0, 0, 3840, 2160, primary=True, taskbar=48)]            # this PC's main screen, at 100 %
 THIS_PC = FOUR_K + [mon(-1080, 551, 1080, 1920)]                      # and the side monitor, as seen 2026-11-30
-LAND_AT = ["--window-position=952,496", "--window-size=1936,1119"]    # CLAUDE.md's exact command line
+LAND_AT = ["--window-position=952,496", "--window-size=1936,1119"]    # AGENTS.md's exact command line
 PORT_AT = ["--window-position=1372,76", "--window-size=1096,1959"]    # and its --portrait one
 SIDE_AT = ["--window-position=-980,651", "--window-size=880,1720", "--start-fullscreen"]
 

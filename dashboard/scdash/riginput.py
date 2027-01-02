@@ -1,4 +1,4 @@
-"""Stage M2: the rig's own buttons, read only (dashboard/CLAUDE.md,
+"""Stage M2: the rig's own buttons, read only (dashboard/AGENTS.md,
 "The rig's inputs"). The operator rule that turns them into a mode is `scdash/operatormode.py`.
 
 **Not to be switched on yet** (the user, 2026-12-02, about 2 PM): `rig_input.enabled` stays false
@@ -33,7 +33,7 @@ four gaps closed):
 **The thread** makes its backend at each start, on itself (`backend_factory`), so nothing is loaded
 before the game runs.
 
-- **Found by ids only**, never by name or order (root CLAUDE.md §1: the AB6 is VID 346E PID 1002, the
+- **Found by ids only**, never by name or order (root AGENTS.md §1: the AB6 is VID 346E PID 1002, the
   MTQ VID 346E PID 1101).
 - **Rising edges only,** of the MTQ's knob detents 17 to 21 and the AB6's 4 and 24 (`WATCHED`).
 - **A baseline at every (re)acquire, from the device's first state.** The settle window
@@ -114,7 +114,7 @@ from collections import deque
 FENCE_ENV = "SCDASH_TEST_NO_GAME"             # service.GAME_FENCE_ENV (a test holds them equal)
 
 MTQ, AB6 = "mtq", "ab6"
-# (name, (vendor id, product id)) as HID reads them (root CLAUDE.md §1), looked for in this order.
+# (name, (vendor id, product id)) as HID reads them (root AGENTS.md §1), looked for in this order.
 DEVICES = ((MTQ, (0x346E, 0x1101)), (AB6, (0x346E, 0x1002)))
 WATCHED = {MTQ: (17, 18, 19, 20, 21), AB6: (4, 24)}
 

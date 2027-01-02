@@ -5,7 +5,7 @@ read and its slot passes the handle test. Before T416 both tests read the text w
 characters in (words.GAP, T391), so a name written with one was not learned and a shape whose fixed
 words held one was not read: the name was published as written. Now every shape test and the handle
 test read the bare view of the text (gap characters out), and every text that is kept stays as
-written, so the scrubber still sees its gap characters (dashboard/CLAUDE.md, "Interfaces from stage
+written, so the scrubber still sees its gap characters (dashboard/AGENTS.md, "Interfaces from stage
 1"; the design is .claude/scbot/notes/T416/DESIGN.md, revision 2).
 
 The cases are named as the design names them: C1 to C20, each in a test's name; the placements of a

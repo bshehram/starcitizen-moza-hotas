@@ -11,7 +11,7 @@ This replaces all of them, and every other id too:
 - the Windows user name and the PC name -> exampleuser, EXAMPLE-PC;
 - the account id -> 1000001;
 - every GUID -> an invented one, the same one each time (except the all-zero GUID and the
-  joystick product GUIDs, which are public: root CLAUDE.md §1);
+  joystick product GUIDs, which are public: root AGENTS.md §1);
 - every number of 9 digits or more (entity, player, shop, location ids) -> an invented one, the
   same one each time, so the lines still refer to each other;
 - long hex strings (session ids) -> invented ones;

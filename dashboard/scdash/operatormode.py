@@ -54,7 +54,7 @@ baseline).
 
 A press made while another window is in front (stage H2, the user's choice
 "Show unknown", 2026-12-02): whether the game takes the stick's and the throttle's buttons then is
-not known [verify: dashboard/CLAUDE.md, "Only the user can check"], so the mode is unknown, as after
+not known [verify: dashboard/AGENTS.md, "Only the user can check"], so the mode is unknown, as after
 `reset`, until the next press made with the game in front takes the rule's path from unknown: a
 knob detent the seat allows sets a mode again, while the missile toggle (or the rocker center in
 Mining) from unknown stays unknown. The service decides which presses were made outside the game;

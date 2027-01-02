@@ -2,7 +2,7 @@
 
 What was decided while the side-screen dashboard was planned and built, why, when and by whom: one
 entry per decision, grouped by area, each ending with where the rest is (its `*Source:*`). How the
-code works today is in [`CLAUDE.md`][claude], what the page is sent in [`STATE.md`][state], and the
+code works today is in [`AGENTS.md`][claude], what the page is sent in [`STATE.md`][state], and the
 human-facing page is [`README.md`][readme].
 
 The plans the dashboard was built from (`BUILD-HISTORY.md`, `UPDATES.md`, `SURVEY.md`) and the
@@ -17,8 +17,8 @@ dashboard in every activity, SURVEY what each activity leaves in the log, and ea
 `design/` (a path relative to `dashboard/`) a feature's design. This file and its entries are kept
 current; those files are not (BP-15).
 
-A Claude doc (it links to `CLAUDE.md`): a `README.md` may name it but not link to it (the root
-`CLAUDE.md`, "Docs convention").
+A Claude doc (it links to `AGENTS.md`): a `README.md` may name it but not link to it (the root
+`AGENTS.md`, "Docs convention").
 
 **Who decided**, in each entry:
 
@@ -110,7 +110,7 @@ redraw slowly after the game, and it is the user's decision. *Who:* "start at lo
 default and stood (the user turned down "no autostart" in WN-7); the task's form is Claude's design
 from Microsoft's documentation; who registers it was the user's call (WN-7); no priority, kept by the
 user, Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY §6, §15,
-"Questions waiting"; [`CLAUDE.md`][claude], "Stage 4: the logon task".
+"Questions waiting"; [`AGENTS.md`][claude], "Stage 4: the logon task".
 
 **SV-3. `start` goes through the task, and a `stop` stays stopped.** `stop` leaves a marker that a
 background start obeys; `start` removes it. *Why:* the repetition would undo a `stop`, and a copy the
@@ -264,7 +264,7 @@ names and path-likeness; it cannot tell a place name from a handle written in th
 the page's texts and the service's kinds keeping such text out is the emitter's part (stage R3: the
 board's scrubbed words, fixed words in `svc`, and the window's and terminal's marks kept only as
 null, bools, numbers and two fixed words).
-From a recording into a tracked file (`reference/ISSUES.md`, `dashboard/CLAUDE.md`) may go the date
+From a recording into a tracked file (`reference/ISSUES.md`, `dashboard/AGENTS.md`) may go the date
 and local time, the control (button number and name), the reading's words, the verdict and the
 recording's file name; never a path, a window title, a process id or a balance. **Amended Dec 9
 (T539):** a recording may also hold the wallet balance as a whole number and every other number and
@@ -282,7 +282,7 @@ was not seen. Recordings go after
 30 days: settled evidence is copied first. The reader (`scdash.py record`, stage R4) prints a log
 entry's kind and time and a few fixed fields only, never its text (DESIGN §5); a capture's title
 only when it is the game's or the dashboard's. *Who:* T220's design, reviewed by T223 (finding 5).
-*Source:* T220's design §5, §7.4 (git-ignored notes); [`CLAUDE.md`][claude], "The session recorder"
+*Source:* T220's design §5, §7.4 (git-ignored notes); [`AGENTS.md`][claude], "The session recorder"
 and "The session recorder's reader".
 
 **DP-11. A contract's pay may show SCMDB's estimate, local and worded "est." (Dec 5).** The server
@@ -305,7 +305,7 @@ listed twice at one spot counts with the larger share. The catalog is built once
 the tables are read. *Who:* Claude's design (plan T277 round 5b, from what stage P2's build found), open to
 change. *Turned down:* the catalog reading `ores.json` itself (P2 as first built); a catalog rebuilt
 when a file changes under a running service (the table and the cards could then disagree). *Source:*
-[`CLAUDE.md`][claude], "The dashboard without a game plan".
+[`AGENTS.md`][claude], "The dashboard without a game plan".
 
 **DP-13. Prices only through `RefData`'s lookups, each dated by its own row (Dec 5).** No view reads
 the price table any other way, and every price shown carries the date of the row it came from.
@@ -351,7 +351,7 @@ first: the first in full, the next as one line each, the rest as one "+N more" l
 landscape the side is the terminal's, and the mockups showed a full-width alert reads better.
 **Replaced:** a side rail. *Who:* Claude's design; the three alerts, a builder's choice kept by the
 user, Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY §11, "Questions
-waiting"; [`CLAUDE.md`][claude], "The alerts". A drawn alert can be dismissed (PG-20; the
+waiting"; [`AGENTS.md`][claude], "The alerts". A drawn alert can be dismissed (PG-20; the
 page's x, stage DX-P2, `84b3dea`); the next one then takes its place.
 
 **VW-7. Scan readings on Mining and Salvage, from the game's data.** Every reading the current spot
@@ -426,7 +426,7 @@ rings (about 11:58 AM), and the rig reference's marks (about 12:20 PM); the lead
 Combat's marks, the "(trial)" wording and the three fixes, each the builder's recommendation.
 *Turned down:* keeping Cargo's note, reworded; merging the AP key's two rows into one (it would lose
 a status of the data); letting the band's cells take the key's room (it would change every cell's
-look). *Source:* `.claude/scbot/queue/T221.brief.md` (git-ignored); [`CLAUDE.md`][claude], "The
+look). *Source:* `.claude/scbot/queue/T221.brief.md` (git-ignored); [`AGENTS.md`][claude], "The
 ship band and the balance" and "The page (stage 3)".
 
 The seven entries below (VW-11 to VW-17) are answers to the plan for every activity, put to
@@ -503,7 +503,7 @@ room is short. *Who:* the user, Dec 6, about 5:23 PM, as recommended. *Turned do
 to one line (often cut mid-phrase at about 1,000 px). *Source:* UPDATES §6.
 
 The eleven entries below (VW-21 to VW-31) are the dashboard without a game plan (plan T277, in
-git-ignored notes), built in its stages P1 to P5 from Dec 5 to Dec 7 ([`CLAUDE.md`][claude], "The
+git-ignored notes), built in its stages P1 to P5 from Dec 5 to Dec 7 ([`AGENTS.md`][claude], "The
 dashboard without a game plan"). VW-21 to VW-25 are the user's answers to the plan's questions, put
 by the lead through AskUserQuestion on Dec 4: Q1 to Q5 at about 6:20 PM, Q6 and Q7 (from the plan's
 review T280) at about 7:40 PM. VW-26 to VW-31, with DP-12, DP-13 and PG-16 to PG-18, are the plan's
@@ -514,7 +514,7 @@ except VW-30's words "No sell list here", which are the user's.
 run (or its current objective) gives targets and ores are also picked, Mining shows the plan's
 targets, and a switch over the cards shows the picks instead. The choice is kept with the plan's key,
 so a new run starts on the plan again. *Who:* the user, Dec 4 (Q1, the recommendation). *Turned
-down:* the plan first with the picks added; the picks always winning. *Source:* [`CLAUDE.md`][claude],
+down:* the plan first with the picks added; the picks always winning. *Source:* [`AGENTS.md`][claude],
 "The dashboard without a game plan".
 
 **VW-22. A picked ore may carry a lowest quality (Dec 4).** Optional, per ore: Any, 600, 700, 800,
@@ -727,7 +727,7 @@ received. *Turned down:* the counted lines drawn in Combat as on the other views
 the review brief's whole 300-character objective; the tally kept ahead of the records pane at 1920 x
 1080 (T108's promise). *Source:* task T485 and its review T489; the rulings "CB2 part A: the objective
 card's counted lines in Combat" and "CB2 part A, review T489" (`.claude/scbot/notes/UPD3/RULINGS.md`,
-git-ignored); [`CLAUDE.md`][claude], "The page", "Combat's records".
+git-ignored); [`AGENTS.md`][claude], "The page", "Combat's records".
 
 VW-38 and VW-41, with PG-19 and PG-17's widening, are Cargo's one caution and Cargo's look
 (Dec 9).
@@ -826,7 +826,7 @@ in the catalog for what the card already shows). *Built:* Dec 10, from the model
 (`0d9efc7`), the view in part V (`23254b0`), which put `crafting` in `plan.VIEWS`. Tested in a
 browser; not yet seen in a session. *Source:* `design/updates/crafting/CRAFTING.md`; the rulings
 U117 to U129 and `briefs/AC3.brief.md`, "THE DESIGN" (`.claude/scbot/notes/UPD5/`, git-ignored);
-[`CLAUDE.md`][claude], "The page (stage 3)".
+[`AGENTS.md`][claude], "The page (stage 3)".
 
 **VW-45. Now's two new lines and Idle's fleet block (Dec 10).** Now gains the picked blueprints
 and an injury that stands. Each picked blueprint is one line of Now's "Picked" block, at most two
@@ -869,7 +869,7 @@ over moving "+N more" onto the head's line or giving the whole block way): nothi
 changes, and test 11 allows that frame at most 12 px. *Who:* the user, Dec 10, about
 7:36 PM, through the lead's question, as recommended ("Fleet rows 2-3 fold", option a). *Built:* AC3
 part L (`30147ed`): `FLEET_KEEP` 1 and `FLEET_FOLD` 3 in `web/app.js`. *Source:* T594's notes
-(`.claude/scbot/notes/T594/`, git-ignored); [`CLAUDE.md`][claude], "The page (stage 3)".
+(`.claude/scbot/notes/T594/`, git-ignored); [`AGENTS.md`][claude], "The page (stage 3)".
 
 **VW-47. The fleet block's rows: one a class, only the fleet's classes (Dec 10).** The block keeps
 **one row for each class**, by the newest thing seen of any ship of that class in the state or the
@@ -1005,7 +1005,7 @@ view has a row for the Xbox controller: connected by USB cable, over Bluetooth, 
 link not known, or not found. Not found is a quiet row with a dashed gray "Not found", no alert, no
 red, and the verdict, head, joystick rows and strip are the same whatever the row says: the
 preflight fails only on a missing joystick of the list (VW-4), and the pad is only needed off the
-ship (root CLAUDE.md §1). Read live from Windows every `process_check_seconds`, not from `Game.log`,
+ship (root AGENTS.md §1). Read live from Windows every `process_check_seconds`, not from `Game.log`,
 which logs a gamepad's connect but never its link or its going. No battery figure: XInput reports
 none on either link, and Windows' figure stays at 79 % on the pad's regulated lithium cells (VW-5).
 *Who:* the user asked for the row, Dec 11, about 2:08 PM; the notice rule is the brief's (the lead),
@@ -1147,7 +1147,7 @@ reading has changed twice with none [seen]. **A plain `UNLOCKED` on a four-face 
 plain word as `OPEN` only. Portrait keeps its lines in every state [measured on the built page]. *Who:* the user, Dec 19, about 7:45 AM (picture `q3-band-rows.png`,
 "Add both (Recommended)") [told]; LIMIT's hold the plan's, kept by the lead. *Turned down:* the two assists as a third row of MODE's cell (the band taller in
 every state). *Since T1083 (Dec 19):* both lamps show the pilot's switch, not whether the assist acts now, and LIMIT is drawn: the presses of js2 13 and
-js2 16 at 2:14 PM that day showed the stream's `.enabled` follow both ways [seen, the recording]. *Source:* `CLAUDE.md`, "The band's DOORS and IFCS rows".
+js2 16 at 2:14 PM that day showed the stream's `.enabled` follow both ways [seen, the recording]. *Source:* `AGENTS.md`, "The band's DOORS and IFCS rows".
 
 **VW-70. Everything 5.0's telemetry offers, on three pages and in the free lower part of the views (Dec 19; plan T1049).** The user: "i want you to add everything the 5.0
 telemetry now offers" [told]. A page each for the ship, for the user's own body and surroundings, and for the game and its server (Ship, Me, Game), drawn in one grammar and picked by
@@ -1164,7 +1164,7 @@ first leg of a route with a stop the "To ..." line shows whatever the stream nam
 and the file wait for the arrival (the Worker's choices, open to change). A place not met on this server yet, set from Nyx and
 on the ground by the log's route, reads "a site on Nyx I" (3 of 7 targets of that morning had no name until seconds before the arrival).
 *Turned down:* the number on the page; a name from a landing long after the arrival; a name by a number's place in the order of another
-server's numbers (the order is nearly the same, the distances are not). *Source:* `CLAUDE.md`, "A quantum target given as a number (5.0)".
+server's numbers (the order is nearly the same, the distances are not). *Source:* `AGENTS.md`, "A quantum target given as a number (5.0)".
 
 ## 5. The page and its look
 
@@ -1196,7 +1196,7 @@ fit and says how many rows it cut ("+N more", T142, Dec 1). On Now a running cou
 hours away steps back and the next step leads (`FAR_TIMER_HOURS` in `web/app.js`): a builder's choice,
 kept by the user, Dec 2 (OP-4). *Who:* Claude's design; the 3 hours, a builder's, kept by the user,
 Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY §11, "Questions
-waiting"; [`CLAUDE.md`][claude], "The page (stage 3)".
+waiting"; [`AGENTS.md`][claude], "The page (stage 3)".
 
 **PG-6. The status strip keeps its names whole.** Two rows below 1554 px (the gear took 54 px of the
 old 1500 px edge): from 1500 to 1553 px two rows, nothing cut; with the balance shown, two rows
@@ -1205,7 +1205,7 @@ cells are not drawn (T142's choice, [`STATE.md`][state], "`strip`"), kept by the
 *Who:* the user, the two-row rules (Nov 29; Nov 30); the boxes rule, Claude's design; the icons left
 out, a builder's choice kept by the user, Dec 2, about 4:32 PM (the recommendation). *Turned down:*
 one row, long names cut; one row from 1554 px, the place cut. *Source:* BUILD-HISTORY §15;
-[`CLAUDE.md`][claude], "The arrangements" and "Known limits and open points".
+[`AGENTS.md`][claude], "The arrangements" and "Known limits and open points".
 
 **PG-7. The side monitor at 100 % scale.** The layouts were designed for 1920x1080; at 125 % the
 window is 1536x864. *Who:* the user's plan (Nov 29), carried out on Nov 30, when Windows had put it at
@@ -1313,7 +1313,7 @@ stage W2, TY-R15; Claude's design, open to the user's change).
 **PG-16. A kind of card line leaves every card at once (Dec 5).** A picked-ore card's extra lines
 are kinds, SELL, FOUND, CRAFTS, QUALITY and MOST: when room runs short a kind is dropped from every
 card at once, MOST first and SELL last, and put back as one run, so all the cards show the same lines.
-*Who:* Claude's design (plan T277 round 5), open to change. *Source:* [`CLAUDE.md`][claude], "The page",
+*Who:* Claude's design (plan T277 round 5), open to change. *Source:* [`AGENTS.md`][claude], "The page",
 its part on the dashboard without a game plan.
 
 **PG-17. Half cards are for picks only: picked ores, picked goods and picked blueprints (Dec 5; widened Dec 9 and Dec 10).** Only
@@ -1448,11 +1448,11 @@ times) is passed by two Surge on every ore; the user carries four Surge. The Sab
 its -30 % resistance keeps 46 % or more of the power on every ore (the lead's call). The page is unchanged: the
 model sends the same block with other pairs. Which turret's laser the pilot seat fires is not in the records
 [verify]; the line is for the laser the user mines with, turret 1's. *Source:* `reference/mining.hand.json`;
-the root `CLAUDE.md`, section 11; [`STATE.md`][state], "Mining modules".
+the root `AGENTS.md`, section 11; [`STATE.md`][state], "Mining modules".
 
 **PG-24. The MODULES rule follows the Prospector: the Hofstede-S1, one Rieger-C3, then a Surge, fired (Dec 10).**
 On Dec 10 the user pledged a MISC Prospector to replace the MOLE, whose pilot could fire none of its three
-lasers (the user mines only from the pilot seat; root `CLAUDE.md` §11). The Prospector's mining mount takes a
+lasers (the user mines only from the pilot seat; root `AGENTS.md` §11). The Prospector's mining mount takes a
 size-1 head only [game], and every such head but the Helix I and the Impact I has one module slot or none, so
 the pair of PG-23 no longer fits. At about 9:45 AM the user chose the **Hofstede-S1 with one Rieger-C3**
 (T570's recommendation). They then asked about the Helix I, which keeps two slots and has the most power, and
@@ -1472,7 +1472,7 @@ FIRED tag). The Sabir rule is unchanged and names no ore: the S1's -30 % resista
 Prospector is pledged and not yet claimed in game, and the head is chosen and not yet bought (both Dec 10).
 Later that day the user bought both heads and fits the Helix I first (PG-25); this rule was the one the hand
 file kept for a switch back to the Hofstede-S1.
-*Source:* `reference/mining.hand.json`; the root `CLAUDE.md`, section 11; [`STATE.md`][state], "Mining
+*Source:* `reference/mining.hand.json`; the root `AGENTS.md`, section 11; [`STATE.md`][state], "Mining
 modules"; T570's research (`.claude/scbot/notes/T570/NOTES.md`, git-ignored). **Superseded Dec 10 by PG-26.**
 
 **PG-25. The MODULES rule follows the head fitted now: the Helix I first, Rieger-C3 + Focus III, the Hofstede-S1's
@@ -1494,7 +1494,7 @@ that power holds only within 15 m of the rock (its range ends at 45 m) [game], a
 distance; the table assumes full power. PG-24's rule for the Hofstede-S1 (one Rieger-C3, then a Surge, fired)
 was the one `rules` kept for a switch back. The Sabir rule is unchanged and names no ore: both heads have the
 S2's -30 % resistance. The model and the page are unchanged: they read and draw a set of two names as before
-PG-24. *Source:* `reference/mining.hand.json`; the root `CLAUDE.md`, section 11; [`STATE.md`][state], "Mining
+PG-24. *Source:* `reference/mining.hand.json`; the root `AGENTS.md`, section 11; [`STATE.md`][state], "Mining
 modules"; T570's research (`.claude/scbot/notes/T570/NOTES.md`, git-ignored). **Superseded Dec 10 by PG-26**:
 the `laser` + `rules` shape of the hand file stays.
 
@@ -1511,7 +1511,7 @@ fired, 1.89 to 13.95 times. With the default the Pitman reaches the target mass,
 ores (computed, unproven in play: PLAN 4.1). Its +25 % resistance makes the Sabir note show again, on the four
 ores where the laser keeps under a quarter of its power: Lindinium, Quantainium, Riccite and Savrilium (3.45 to
 12.12 times). The hand file keeps PG-25's shape, `laser` and `rules`, so a later head is one rule and one field.
-The model and the page are unchanged. *Source:* `reference/mining.hand.json`; the root `CLAUDE.md`, section 11;
+The model and the page are unchanged. *Source:* `reference/mining.hand.json`; the root `AGENTS.md`, section 11;
 [`STATE.md`][state], "Mining modules". **Its default and rungs superseded Dec 12 by PG-28** (two Rieger-C3).
 
 **PG-27. The Designers' smaller choices behind the built views (Dec 5 to Dec 10; open to change).**
@@ -1536,7 +1536,7 @@ Claude's design, open to the user's change. *Turned down:* on the tracker, a mod
 rows (ruling U73 keeps 8 and the page counts what does not fit), and the leading title as a lead (it took
 three lines and a held row in portrait with the terminal). *Source:* the feature designs, now in the
 repo's history at the tag `dashboard-build-plans` (`design/picks/`, `design/idle/`,
-`design/updates/tracker/`, `design/updates/combat/`); [`CLAUDE.md`][claude], "The page".
+`design/updates/tracker/`, `design/updates/combat/`); [`AGENTS.md`][claude], "The page".
 
 **PG-28. Two Rieger-C3 again, the user's ladder for every ore, and a tool for every rock class (Dec 12).**
 On Dec 12 the user wrote: "my default loadout on golem is 2 x rieger-3's and that worked really really well for
@@ -1666,14 +1666,14 @@ times, the network and the server. In the user's frame (portrait, the terminal o
 frames drop Settings, then Weapons, Assists, Warning lamps and Power, and say so. A weapon has the game's own name; one too
 long for its column ends in an ellipsis, whole in the tooltip. *Who:* one Ship page and the readings both on pages and in
 the views' free space, the user, Dec 19, about 7:45 AM (the dialog); the rest the plan's and the design's (T1049, T1050), open to
-change. *Source:* `CLAUDE.md`, "The status pages".
+change. *Source:* `AGENTS.md`, "The status pages".
 
 **PG-35. The game's readings in the free lower part of seven live views (Dec 19; plan T1049 stage EP3).** In a seat Flight and Doors
 (Combat: Weapons, Warning lamps, Flight, Doors), on foot Vitals and Surroundings. They are the first thing the fit gives up and cost the
 view nothing, with one exception: an empty view's words give up their stretch, since the picture the user chose shows the blocks between
 jobs. Now's notes and other timers keep the foot, the readings above them. A block that went comes back only with 48 px to spare. *Who:* both
 places, pages and free space, the user, Dec 19, about 7:45 AM; the rules the plan's (T1049 5.5) and the lead's, open to change. *Source:*
-`CLAUDE.md`, "The free space of the live views".
+`AGENTS.md`, "The free space of the live views".
 
 **PG-36. Rieger-C3 + Focus III again, the second Rieger-C3 aboard for heavy rocks (Dec 19).** On Dec 19, at about 12:35 PM, after a
 morning of test rocks on Nyx I, the user chose Rieger-C3 + Focus III as the default on the Golem Teach's Special's Pitman in place
@@ -1704,7 +1704,7 @@ reach not proven in play: PLAN T544 4.1]. **Taranite and Hephaestanite have sets
 of them not in the mobiGlas. A family's row, a picked family's card and a held contract say the hall's board and how far the job lies; the
 guild's rank stands beside the company's, its standing beside the job's; a filter "Taken at" (mobiGlas, guild board, notice board). A contract only in the
 mobiGlas says nothing. *Who:* the user, Dec 19, about 12:41 PM (contracts and guild missions, on the dashboard before SC Guide); the wording and
-the places Claude's, open to change. *Source:* `CLAUDE.md`, "Where a contract is taken".
+the places Claude's, open to change. *Source:* `AGENTS.md`, "Where a contract is taken".
 
 **PG-38. Two Rieger-C3 on Taranite, two Focus III on Hephaestanite (Dec 21).** On Dec 21, at about 8:05 AM, after mining both in
 the Golem Teach's Special with PG-36's Rieger-C3 + Focus III, the user: "the golem with reiger+focus is useless for both
@@ -1748,7 +1748,7 @@ halls in a job's view (neither Vitals nor Surroundings had room). *Ours, open to
   the two buttons);
 - under a minute an unsure clock says "under 1 min" too, not "about under 1 min".
 
-Where the panel stands, and what gives way for what: `CLAUDE.md`, "The daylight clock on the page".
+Where the panel stands, and what gives way for what: `AGENTS.md`, "The daylight clock on the page".
 
 **PG-40. The guild jobs: one panel "Job site", the board's list, one screen of highlights (Dec 23; plan T1127).** The user wants the
 strategy of the Mercenary Guild's jobs on the dashboard, and "the dashboard can just have summary or highlights of the strategy" (12:58 PM)
@@ -1839,7 +1839,7 @@ the user picks by. "Scattered trees" (models that stand there) and "trees can gr
 
 *Ours, open to change:* these words; "Local time goes by its sun, highest at noon."; "its place is not known" for a camp with no place; the order that waits while the pointer is in the list, and not for the focus a click left; a press inside the list that
 opens in the order it stands in. The frame keeps its height while the places are read or could not be. *Cut:* only the town, a long job's title and one very long name, whole in their titles. *Gone with this plan:* a press of LAMP no longer counts as "it is dark" ("me pressing lamp was just messing around", the user, Dec 24
-**[told]**), and with it the clock's state "doubtful". How it is built: `CLAUDE.md`, "The Daylight section".
+**[told]**), and with it the clock's state "doubtful". How it is built: `AGENTS.md`, "The Daylight section".
 
 *A local time to look for (Dec 25; T1179's design, T1180):* somebody asked on issue #2 for "another parameter to target a desired local time", and the user said yes to it **[told]**. "Local time" opens all 24
 hours of a day, with midnight, dawn, noon and dusk named; with one picked a line's large figure is how long until it is that hour there, the soonest first, and the hour is framed on its bar. "About now" is as wide as the
@@ -1859,7 +1859,7 @@ browser, on issue #2 of the repo, and the user: "ok go ahead with all four pages
   by itself, once nobody has touched it for a minute.
 
 *Turned down:* the whole page in a "daylight only" mode (it cannot leave the PC, and takes six times the memory), `app.js` whole with a feigned service behind it, a second page written by hand,
-and an Android app (the installed page is one, to its visitor). How it is built: `../docs/CLAUDE.md`, and "The pages that stand alone" in `CLAUDE.md`.
+and an Android app (the installed page is one, to its visitor). How it is built: `../docs/AGENTS.md`, and "The pages that stand alone" in `AGENTS.md`.
 
 ## 6. Settings: color, light look, layout
 
@@ -1993,7 +1993,7 @@ stage F3 lands: the recorder's arrangement (Dec 3), and the user does not have t
 recorder (`record.enabled`, the binding evidence) keeps its own switch and is not in the pop-up. The
 Architect's decision (T619), open to change. Stage F3 added, as the Worker's choices: the wait for
 Game.log's display line before a run starts, the list of runs read (`runs-read.txt`), and the seat read
-as null where neither the stream nor the log says it (dashboard/CLAUDE.md, "The frame capture").
+as null where neither the stream nor the log says it (dashboard/AGENTS.md, "The frame capture").
 In landscape (1920 x 1080) the pop-up, which already scrolled, now holds the new row and its Done button
 below the fold; portrait shows everything. *Who:* the user, Dec 11, about 1:05 PM: "Leave it" (the
 recommendation), over a tighter landscape pop-up drawn by a Designer. **In portrait too (Dec 12):** the stats
@@ -2132,7 +2132,7 @@ window's icon is the dashboard's own: three builders' choices, kept by the user,
 without its own profile the launch goes to the browser already running and the placement is dropped.
 *Who:* Claude's design, from Chromium's source; the three choices, builders', kept by the user, Dec 2,
 about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY §11, §14 item 2,
-"Questions waiting"; [`CLAUDE.md`][claude], "Stage 4: the window".
+"Questions waiting"; [`AGENTS.md`][claude], "Stage 4: the window".
 
 **WN-2. The build did not wait for the side monitor.** Stage 4 was built and tested on the main
 screen at the monitor's pixel size (Claude's idea), then checked again once it was connected. *Who:*
@@ -2205,7 +2205,7 @@ password, and reads it back (`window.seed_for_launch`: `tools/headless.py`'s `se
 `seed_ok`, as for the test browsers and the game plan's window). When it does not hold, nothing is
 started and the reason is said. One place covers both ways the browser starts, `open` (the shortcut
 and the pinned button run it) and the window that opens with the game. It writes two keys in
-`Local State` and an empty `First Run`, nothing else (`CLAUDE.md`, "One way to open the window",
+`Local State` and an empty `First Run`, nothing else (`AGENTS.md`, "One way to open the window",
 step 3). A profile in use is not seeded. Under the tests' fence a browser is never started on the
 user's real default folder (refused, nothing touched), and every other folder, a test's moved
 default included, is seeded (T649, review T648 F1; until then the fenced default was launched
@@ -2224,7 +2224,7 @@ side monitor without taking the keyboard or mouse away from the game. If you min
 minute, it stays down for that session. It also records when it was minimized or covered, and by which
 program." So, while the game runs, the service looks at the window every 2 s, writes each change to its log
 and to the recording with the program's file name alone (never a window's title), and shows a minimized
-window again once, not activated (`CLAUDE.md`, "The window during the game"). A covered window is never
+window again once, not activated (`AGENTS.md`, "The window during the game"). A covered window is never
 moved, and a cover under 5 s is not said. `window.restore_during_game`, on by default, switches the coming
 back off; the record stays. *Claude's additions:* covered means that another program lies over at least
 three of five points of the window; and the window stays minimized when the display it would return to
@@ -2261,7 +2261,7 @@ date beside one, so the exception changes nothing on screen; the data keeps it. 
 data; toggle A undated, T163's builder, kept by the lead, then by the user, Dec 2, about 4:32 PM (the
 recommendation; it was OP-5). *Turned down:* the date shown, with the dials page scrolling in that
 shape (as Grip front does by the rig pass's decision D1) or the layout given room.
-*Source:* BUILD-HISTORY §4 item 18; `design/rig/PASS.md`, "Decisions"; root `CLAUDE.md` §8.5; `.claude/scbot/notes/T163/NOTES.md`
+*Source:* BUILD-HISTORY §4 item 18; `design/rig/PASS.md`, "Decisions"; root `AGENTS.md` §8.5; `.claude/scbot/notes/T163/NOTES.md`
 (git-ignored); review T165, finding 1.
 
 **RG-4. Pages and filter.** Eight pages, one per diagram view, and Find. The filter (All, Flight,
@@ -2375,13 +2375,13 @@ default counts as not bound (Decoupled); the test switch in the environment, nev
 
 **AC-5. Dimmed rail entries at 70 %.** **Replaced:** 55 % (2.6:1 in the light look), then 85 %.
 *Who:* the user, Dec 1, about 7:47 AM, from a sheet of the three. *Source:* BUILD-HISTORY "Where the build
-stands"; [`CLAUDE.md`][claude], the rig reference.
+stands"; [`AGENTS.md`][claude], the rig reference.
 
 **AC-6. No count in Find's bar.** It cut the hint in three of four shapes (review T064); since C2
 the Controls list starts with "N of 96 controls match". Two builders' choices, kept by the user, Dec
 2 (OP-4): no retry after a fetch that ran out of time; hiding the gamepad's groups while one is chosen
 chooses "On foot, ground, menus". *Who:* review T064 for the count; two builders for the rest, kept by
-the user, Dec 2, about 4:32 PM (the recommendation). *Source:* [`CLAUDE.md`][claude]; BUILD-HISTORY
+the user, Dec 2, about 4:32 PM (the recommendation). *Source:* [`AGENTS.md`][claude]; BUILD-HISTORY
 "Questions waiting".
 
 **AC-7. A view, and what its design turned down.** The actions list changes nothing:
@@ -2396,7 +2396,7 @@ rendering for people, and the user asked for the game's files); building it in
 `build_reference.py` (a minute and 520 MB for a list that needs a second); bound and not bound
 interleaved in the game's order (two sections per group show "clearly" which is which, as the user
 asked); suggesting tap / hold shares (`rig.json` does not say which controls are momentary); a
-hand-kept note per action (a second place for what root `CLAUDE.md` §4 and `reference/ISSUES.md`
+hand-kept note per action (a second place for what root `AGENTS.md` §4 and `reference/ISSUES.md`
 say; an idea for later, if the user wants the reasons on the page); waiting until the archive has
 sat unchanged for 60 s before reading it (the before / after check catches the same case from the
 other side; the next thing to add if the launcher turns out to write without moving the file's
@@ -2458,7 +2458,7 @@ figures (Dec 1), kept because tabular ones measured wider (T142); under M3's des
 held (review T187). *Who:* the user, each change (the cells from their flight feedback); the figures,
 Claude's: proportional from T142's measurement, tabular by the lead's decision (Dec 2, 8:57 PM) on
 the condition that every state still fit, which T202 measured. *Source:* BUILD-HISTORY "Where the
-build stands"; [`CLAUDE.md`][claude], "The ship band and the balance" and "Measured (the
+build stands"; [`AGENTS.md`][claude], "The ship band and the balance" and "Measured (the
 band's figures tabular, T202)".
 
 **TM-9. A mode indicator in the band (Dec 2).** The band's first cell, MODE, shows the ship's master
@@ -2473,7 +2473,7 @@ redesign, and AB, asked through the lead; T177's Architect recommended A (Flight
 the lead AB under PG-9. The words' forms, the master rule and the ring's rule are Claude's design.
 *Turned down:* accepting the wrap; A; VTOL under Gear with MODE alone, other pairs of cells, tighter
 cells, and MODE outside the band. *Source:* `design/modes/MODES.md`,
-`design/modes/MODE-CELL.md`; [`CLAUDE.md`][claude], "The ship band and the balance".
+`design/modes/MODE-CELL.md`; [`AGENTS.md`][claude], "The ship band and the balance".
 
 **TM-10. The MODE cell checked in a ship (Dec 3).** The user flew the Golem on Daymar from 7:41 AM
 with the rig's reader on, and reported "when i switched modes the dashboard updated", with the mode
@@ -2495,7 +2495,7 @@ toggle with the knob on Scan or Mining), under investigation in task T216. A spl
 check by the press that set the mode was proposed, not built. While MAIN keeps `verified` false
 that costs nothing on the page (since VW-10 the page draws no ring for it at all); a test fails the day MAIN goes into `VERIFIED` with the toggle not settled (`operatormode.TOGGLE_REPORTED`, review T212). *Who:* the checks, the user's report;
 the flag and its reach, Claude's design (T209, from the lead's brief). *Source:*
-`design/modes/MODES.md` §2, "Checked in a ship"; [`CLAUDE.md`][claude], "Settled since
+`design/modes/MODES.md` §2, "Checked in a ship"; [`AGENTS.md`][claude], "Settled since
 stage 5".
 
 **TM-11. The MODE cell's operator rule follows the seat's lists and the master word, and shows "?"
@@ -2519,7 +2519,7 @@ shows "?", not a guess; built without the in-game test T216 had planned. *Turned
 until seen); waiting for the in-game test before building. *Who:* the words, the user (NAV/QTM, Dec
 3); building without the test, with "?" where the files leave it open, the user (Dec 3, about 11:57
 AM); the worlds, Claude's design (T218), reviewed by T235. *Source:* `design/modes/MODES.md`
-§2, "The operator rule" and "The open points"; [`CLAUDE.md`][claude], "The rig's inputs".
+§2, "The operator rule" and "The open points"; [`AGENTS.md`][claude], "The rig's inputs".
 
 **TM-12. Two unknown forms: the master alone, and the master with "?" (Dec 4).** "SCM" alone means
 nothing has been pressed since the seat entry; "SCM/?" means the operator was known and an event the
@@ -2537,7 +2537,7 @@ with none, the seat item named `_Pilot`, not a co-pilot's (review T235 item 2: t
 Assault's sits on a remote-turret port); with none, one record shared by every seat not named for a
 turret. Otherwise no record. *Why:* the stream marks the pilot's seat, and the lists come from the
 seat item the loadout puts there [game]. *Who:* Claude's (T218, T252), from the game's files.
-*Source:* [`CLAUDE.md`][claude], "Reference data: what a reader must know", the Ships row.
+*Source:* [`AGENTS.md`][claude], "Reference data: what a reader must know", the Ships row.
 
 **TM-14. A seat whose record is not known follows every record (Dec 4, fix round T252).** A seat not
 the pilot's, no seat reported, or a class the table lacks or has no record for: the rule follows
@@ -2565,7 +2565,7 @@ the raw stream, axis values at the poll rate, rows in `service.log` or the summa
 far* (2026-12-04): the writer and the setting (stage R1), the rig reader's part (R2) and the
 service's part (R3), so a `config.json` with the switch on records each run of the game, and the
 reader (`scdash.py record`, R4); the mode design's line holds everywhere but the recording. *Source:* T220's design (git-ignored notes);
-`design/modes/MODES.md` §2; [`CLAUDE.md`][claude], "The session recorder" and "The
+`design/modes/MODES.md` §2; [`AGENTS.md`][claude], "The session recorder" and "The
 session recorder in the service". **Amended Dec 9 (T539):** the recording now also keeps the game's
 state for after the game (every reading as a value, and the closing state in `last.json` and
 `closings.jsonl`: TM-21), so it is the dashboard's memory of the last session; the user confirmed on
@@ -2583,7 +2583,7 @@ it cannot settle reads `seen` or `not yet`. A verdict that rests on a reading no
 master flip and a skipped knob detent are never `differed` (a missed press, the keyboard and a fast
 turn look alike); a ship without VTOL is never `agreed` from the stream, which reads DEPLOYED on an
 unpowered VTOL ship too (T262's rulings, built by T261 and T270). *Source:* T220's design §7.2, §7.3
-(git-ignored notes); [`CLAUDE.md`][claude], "The session recorder's reader".
+(git-ignored notes); [`AGENTS.md`][claude], "The session recorder's reader".
 
 **TM-17. The VTOL row remembers a ship's class for the service's run (Dec 4).** TM-7's row under
 Gear is drawn only for a vehicle whose VTOL the stream has shown other than DEPLOYED (a ship without
@@ -2600,7 +2600,7 @@ leaves DEPLOYED [inferred, T265, from the game's data; the first recorded Libera
 settled it in part on Dec 7: the reading never moves, but reads RETRACTED after a bed respawn, TM-19]. *Who:* the user, Dec 4, about 1:50 PM (T265's option 2), not T265's recommendation. *Turned
 down:* that recommendation, the rule kept as it was with the reason written down; a per-class flag
 from the game's files (forced on, the Liberator's row would read "Out" for ever, and T262 had turned
-down a hand-kept class list). *Source:* T265's notes (git-ignored); [`CLAUDE.md`][claude], "The
+down a hand-kept class list). *Source:* T265's notes (git-ignored); [`AGENTS.md`][claude], "The
 ship band and the balance".
 
 **TM-18. No dashboard alerts from the stream's warning lights (Dec 5).** The stream has ten warning
@@ -2630,7 +2630,7 @@ the user:* a VTOL ship sat in with its VTOL already in, of a class the service h
 in this run, draws no row until its VTOL moves. *Who:* the user, Dec 8, by 6:06 AM: "Yes, change
 it", asked by the lead with T461's finding and that cost; that the settle second's word is not read
 (its first message can be partial, `SETTLE_S`) is Claude's design (T464). *Source:* T461's and
-T464's notes (git-ignored); [`CLAUDE.md`][claude], "The ship band and the balance".
+T464's notes (git-ignored); [`AGENTS.md`][claude], "The ship band and the balance".
 
 **TM-20. A switch into NAV goes to NAV's default: `KEEP_ON_SWITCH` is False (Dec 9).** On a master
 switch the seat takes the new master's default operator mode, not a mode it was in that the new
@@ -2670,7 +2670,7 @@ with its time), and the hand-over: the last known balance stays in the strip's a
 starts, until the live balance arrives. Turned down: variant 1 (a "Last ship" block and a strip cell
 with no game), and the first plan's rule that `last` reaches the page only while no game runs. The
 payload's key is `last`; the idle model's is `last_known` (its `last` was taken by the hello line: the
-lead's ruling, Dec 9). *Source:* [`CLAUDE.md`][claude], "The session recorder" ("The closing state"),
+lead's ruling, Dec 9). *Source:* [`AGENTS.md`][claude], "The session recorder" ("The closing state"),
 "The closing state on the page" and "The closing state's reader".
 
 **TM-22. Checks K1 to K7 judge only what the recording saw whole (Dec 10).** The page's projection
@@ -2691,7 +2691,7 @@ rulings U126, U127). The lead's rulings on review T591, each built in task T596 
   the 48 recordings on this PC on Dec 10); they stay in `--json` and in the checks' log.
 - S4, a small fix the review offered: check K2 judges the tracker's word only when it changes.
 *Who:* the lead, Dec 10, on the Reviewer's findings (task T591); open to change. *Turned down:* none
-recorded. *Source:* [`CLAUDE.md`][claude], "The session recorder's reader" (the K checks).
+recorded. *Source:* [`AGENTS.md`][claude], "The session recorder's reader" (the K checks).
 
 **TM-23. The facts checks K8 to K15 read stay in the checks' log (Dec 10 to 11).** RC2's new facts (the end
 line's reason as "timeout" or "other", the contracts held at an earlier session's end, the seat at a
@@ -2706,7 +2706,7 @@ option (b), ruled when RC2 landed on Dec 11, on the question RC2's Worker sent a
 Dec 10 having built (b) (task T599). *Turned down:* option (a), the
 new facts on RC1's existing log kinds, which changes what `record` prints and `--json` holds for every
 older recording. *Built:* RC2 (`c8685df`, Dec 11); over the 48 recordings on this PC no verdict of K1
-to K7 or the older checks changed. *Source:* [`CLAUDE.md`][claude], "The session recorder's reader";
+to K7 or the older checks changed. *Source:* [`AGENTS.md`][claude], "The session recorder's reader";
 UPDATES §8, §14.
 
 **TM-24. The rest of the mode design's answers (Dec 2).** The band's QT row stays as built, so it
@@ -2716,7 +2716,7 @@ Launcher comes back to the front with the focus on Launch, so a stray spacebar s
 the dashboard closes the launcher's main window the polite way (`WM_CLOSE`, as a click on its X),
 once per quit, with `window.close_launcher_after_quit` (Q6, the user, about 9:01 AM; stage LW). It is
 the deliberate exception to SV-11's rule that the service closes only its own window, exactly as wide
-as `dashboard/CLAUDE.md`, "Closing the RSI Launcher's window after a quit", draws it. In Mining the
+as `dashboard/AGENTS.md`, "Closing the RSI Launcher's window after a quit", draws it. In Mining the
 MODE cell says `MINING`, and the laser's fracture or extract, which rests on an assumed start state,
 is built behind `operatormode.LASER_TRACKING`, off until checked (Q7, the user, by about 12:35 PM,
 from review T166's finding 2). *Turned down:* the master mode only, or nothing until the game sends a
@@ -2812,13 +2812,13 @@ anymore if we dont need to" [told]. *The proof:* both readers side by side over 
 pair the same, 0 different, the bridge there from the first second [seen]; both services have run on the
 bridge alone since 6:29 AM that day. The plan's wait of three more sessions was dropped on the user's word.
 *What the proof corrected:* the bridge's `gap` was taken for lost frames and is not: it counts frames the game
-built and did not send, one being sent about every 50 ms (dashboard/CLAUDE.md, "The frames"), so `status` no
+built and did not send, one being sent about every 50 ms (dashboard/AGENTS.md, "The frames"), so `status` no
 longer prints it. *No fallback:* with no bridge that may run there is no stream, and `status` says why. *What
 stays ours:* the one table from the stream's names to readings, the whitelist model, and the old captures of Nov
 27 (our own `SCDTLM1` format) under `data/telemetry/`, which are the user's: nothing reads or deletes them.
 *Not part of it:* driving the AB6. MOZA's SDK stays the way to the base; CIG's is looked at for force feedback
 only where it has something specific to Star Citizen (the user, Dec 19, about 6:40 AM) [told], and its
-`force_feedback` part is not filled yet (`ffb/CLAUDE.md`). *The way back:* the git tag `own-telemetry-reader`, the
+`force_feedback` part is not filled yet (`ffb/AGENTS.md`). *The way back:* the git tag `own-telemetry-reader`, the
 last commit with our reader. *Who:* the user; the plan's S7 (Architect, T1009; the user's answer Q7 of Dec 18:
 remove the old reader once the SDK path is proven on LIVE). Built in T1043. *Source:* T1009's PLAN.md 4.7.
 
@@ -2826,11 +2826,11 @@ remove the old reader once the SDK path is proven on LIVE). Built in T1043. *Sou
 shard's ids and the shard's name) stay out; the force feedback part, which the game does not fill yet, is counted and no more. Everything moves with the one sample a second the
 band already had, flight instruments included. **A fuel of 0 is an empty tank only while the engines' power is on** (the lead, Dec 19; both tanks): with it off 5.0 reads hydrogen at 0 in every
 frame [seen], so that 0 is "not known" and raises no red and no alert. A weapon is named from the game's own records (`ship_weapons.json`), since the stream sends its class. *Who:* the
-user's word (VW-70); the plan's choices (Architect, T1049), open to change. *Turned down:* a faster road for the instruments. *Source:* `CLAUDE.md`, "The whole frame in the model".
+user's word (VW-70); the plan's choices (Architect, T1049), open to change. *Turned down:* a faster road for the instruments. *Source:* `AGENTS.md`, "The whole frame in the model".
 
 **TM-32. The locks are not shown (Dec 19).** The stream's lock state says one thing per ship and never changes, whatever the locks do, so the page warned of "Unlocked" in amber with every door and
 port locked. Doors open or closed stays, which follows the switch within a second. *Who:* the user ("its not true", 7:40 PM); the lead took the line off the same minute. *Turned down:* showing it without
-the amber: a reading known to be wrong is worse than none. *Source:* `CLAUDE.md`, *Known limits*, "The stream's lock state".
+the amber: a reading known to be wrong is worse than none. *Source:* `AGENTS.md`, *Known limits*, "The stream's lock state".
 
 ## 11. The Claude terminal
 
@@ -2885,7 +2885,7 @@ the user found too large: now a quarter (T108, Nov 30), with a 300 px floor in s
 for the close the RSI Launcher's exit makes: that one is made with the terminal in use too (TL-12,
 Dec 7). *Who:* the user
 asked for 20 to 25 % (Nov 30); Claude chose a quarter and the 300 px floor; the column and the hold,
-Claude's design. *Source:* BUILD-HISTORY §11; [`CLAUDE.md`][claude], "The arrangements".
+Claude's design. *Source:* BUILD-HISTORY §11; [`AGENTS.md`][claude], "The arrangements".
 
 **TL-10. Cleared to be on, with a switch on the page (S4).** The user cleared it once the panel was
 reviewed, provided they had a toggle, and has since used the switch (off in the live settings on Dec
@@ -2897,7 +2897,7 @@ Off; a switch that waits for a restart. *Source:* BUILD-HISTORY §15, "Where the
 `design/settings/S4-terminal-switch.md`, "Decisions".
 
 **TL-11. A quieter start**: no working folder shown and no prompt suggestions (T110). *Who:* the
-user's ask, Nov 30. *Source:* [`CLAUDE.md`][claude], stage 4b-A; the top of BUILD-HISTORY.
+user's ask, Nov 30. *Source:* [`AGENTS.md`][claude], stage 4b-A; the top of BUILD-HISTORY.
 
 **TL-12. The window closes with the RSI Launcher, the terminal in use or not** (T447). When the
 user quits the game and the RSI Launcher exits, the window the service opened is asked to close
@@ -2911,7 +2911,7 @@ Dec 7 at 6:21:22 PM the launcher exited while the terminal counted as in use (a 
 **[seen]**). *Who:* the user, Dec 7 at before 6:28 PM: "Close with the launcher", asked by the lead with
 that finding; that the game's own close keeps the hold is the lead's reading of the answer. Stage
 L1's rule was already theirs (Dec 2: "SC Dashboard should exit when RSI Launcher exits only at
-that time"). *Source:* [`CLAUDE.md`][claude], "Closing with the RSI Launcher";
+that time"). *Source:* [`AGENTS.md`][claude], "Closing with the RSI Launcher";
 `design/modes/MODES.md` §3.
 
 **TL-13. The window closes with the RSI Launcher whoever opened it, and at once** (T452). When the RSI
@@ -2935,7 +2935,7 @@ restarted in play at 7:12 PM owned no window, and at 7:31 PM the launcher's exit
 **[seen]**. *Who:* the user, Dec 7 at about 7:31 PM: "can we please fix this so SC dashboard exits at
 the exact same time we kill the RSI launcher"; that a window opened by hand closes too: the user's
 answer, Dec 7, 2026, by 8:36 PM: "Yes, always close"; the recognition rule, the wait and the end of
-the ride-through, Claude's design (plan T452). *Source:* [`CLAUDE.md`][claude], "Closing with the RSI
+the ride-through, Claude's design (plan T452). *Source:* [`AGENTS.md`][claude], "Closing with the RSI
 Launcher"; `design/modes/MODES.md` §3.
 
 **TL-14. What the terminal switch's design turned down.** The switch restarting the service (a
@@ -3002,7 +3002,7 @@ row 1; memory `subagent-models`; the rules as they stand: `SCBOT.md`, `prompts/`
 Reviewer (`scbot-reviewer`, Opus 5.5), a plan by a second Architect (Fable 5.2), and a Worker no
 longer takes review passes (a mutation run, the confirming run after a fix round); what this entry
 says above about reviews going to the Architect is the record of Nov 28 to Dec 4.
-[`prompts/CLAUDE.md`](../prompts/CLAUDE.md#questions-waiting-for-the-user), "Questions waiting for
+[`prompts/AGENTS.md`](../prompts/AGENTS.md#questions-waiting-for-the-user), "Questions waiting for
 the user", cites BP-5 as the record.
 
 **BP-6. Habits the build learned.** A fix round goes to a fresh builder once the old one is past
@@ -3027,7 +3027,7 @@ Claude's design and the reviews. *Source:* BUILD-HISTORY §13, "How the build is
 **BP-9. A parallel runner and the test routine.** For a small change, the files it touches; the whole
 suite through `tests/run_parallel.py` before any stage or fix round lands (about 4 minutes at -j 10,
 36 serial). *Who:* the user, Nov 30, about 4:26 PM, after asking why the suite took so long. *Source:*
-[`CLAUDE.md`][claude], "Running".
+[`AGENTS.md`][claude], "Running".
 
 **BP-10. Restart the live service without asking**, even with the game or the panel's Claude
 running: read `status` first, tell the user after. *Who:* the user, Dec 1, about 12:50 PM. *Source:*
@@ -3069,10 +3069,10 @@ them again); a fixture copy of every reference table (eleven files to keep in st
 (`BUILD-HISTORY.md`), the plan for every activity (`UPDATES.md`), the survey of what each activity
 leaves in the log (`SURVEY.md`) and the features' designs with their mockups and captures (`design/`,
 192 files) left the tree. They are in the repo's history at the tag `dashboard-build-plans`, which
-this file's head and `dashboard/CLAUDE.md`, "Where the rest is", name. Before they left, each was
+this file's head and `dashboard/AGENTS.md`, "Where the rest is", name. Before they left, each was
 audited section by section against the kept docs: what was still in force and in no kept doc went in
-as an addition, a rule or behavior to [`CLAUDE.md`][claude] or [`STATE.md`][state], a stage's name to
-`CLAUDE.md`'s table of them, a decision to an entry here (SV-13, VW-48 to VW-56, PG-27, ST-12,
+as an addition, a rule or behavior to [`AGENTS.md`][claude] or [`STATE.md`][state], a stage's name to
+`AGENTS.md`'s table of them, a decision to an entry here (SV-13, VW-48 to VW-56, PG-27, ST-12,
 ST-13, AC-7, TM-24 to TM-26, TL-14). No other tracked file cites them now; this file keeps them in
 its `*Source:*` fields, as history. The user's answers of Dec 11, about 8:15 AM, each the
 recommendation, through the lead: the crew's own ids (task ids such as T452, rulings such as U85,
@@ -3129,15 +3129,15 @@ as the next number, OP-6 on (a number is not used twice), in the shape the five 
 *Who* made it, *Recommended* (and whose), *The other way* (and what it costs), *Waits on it* and
 *Source*. It stands by default meanwhile, in force as built, and goes to the user with
 AskUserQuestion when it is asked, the recommendation first; an answered one moves into its group, and
-out of this list. The crew's open questions are in [`prompts/CLAUDE.md`][promptsq], and the bindings'
-in the root `CLAUDE.md` §6.
+out of this list. The crew's open questions are in [`prompts/AGENTS.md`][promptsq], and the bindings'
+in the root `AGENTS.md` §6.
 
 ## Link targets
 
 Every reference link to another doc of the repo is defined here, so a renamed file changes one
 block. The removed plan and design files are named in plain text, never linked (BP-15).
 
-[claude]: CLAUDE.md
+[claude]: AGENTS.md
 [state]: STATE.md
 [readme]: README.md
-[promptsq]: ../prompts/CLAUDE.md#questions-waiting-for-the-user
+[promptsq]: ../prompts/AGENTS.md#questions-waiting-for-the-user

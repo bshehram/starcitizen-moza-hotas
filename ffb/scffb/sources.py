@@ -140,9 +140,9 @@ PROFILE = ("user", "client", "0", "Profiles", "default", "actionmaps.xml")     #
 READ, NO_FILE, UNREADABLE = "read", "no file", "unreadable"     # Bindings.state
 MAX_BUTTON = 128                # riginput reads buttons 1 to 128; a higher bit is not a button
 # riginput's axis names (`AXIS_NAMES`: HID usages X, Y, ..., 0x36 "SL0" Slider, 0x37 "SL1" Dial).
-STICK_AXES = ("X", "Y")         # the AB6: x roll, y pitch (root CLAUDE.md section 1)
+STICK_AXES = ("X", "Y")         # the AB6: x roll, y pitch (root AGENTS.md section 1)
 # The MTQ's FLAPS lever is joy.cpl's "Slider" (js2_slider2) and its SPEEDBRAKE lever joy.cpl's
-# "Dial" (js2_slider1) [seen, root CLAUDE.md section 3.3]; joy.cpl names the HID usages, so Slider
+# "Dial" (js2_slider1) [seen, root AGENTS.md section 3.3]; joy.cpl names the HID usages, so Slider
 # is SL0 and Dial is SL1 [verify: read at the first live run, plan 13.6].
 FLAPS_AXIS, SPEEDBRAKE_AXIS = "SL0", "SL1"
 

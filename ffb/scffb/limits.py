@@ -31,7 +31,7 @@ that patches one sees every user follow it.
 # lets revert the max cap percent to be 40% and the soft cap to now be 30%".
 # 30.0 after that flight (Dec 19, 11:37 AM): "lets adjust the force feel to 30 / 20 instead of 40 / 30
 # percents": moza.RAW_CEILING 9,830, SIZE_PCT 20 (below).
-# How to change this one and SIZE_PCT, and what to run: ffb/CLAUDE.md, "Changing the two caps".
+# How to change this one and SIZE_PCT, and what to run: ffb/AGENTS.md, "Changing the two caps".
 HARD_CAP_PCT = 30.0
 
 # THE SIZE (plan section 13.4), the user's "soft" cap: what every effect asks for at strength and master

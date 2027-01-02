@@ -12,7 +12,7 @@ WHY THIS EXISTS
     1. The game files each ACCEPTED action under its TRUE actionmap, and DROPS an action placed in
        the wrong one.
     2. The game keeps ONE binding per action AND DEVICE TYPE: one joystick input, one gamepad input
-       (root CLAUDE.md §2.5). If a profile lists two of one device, the last wins. The gamepad slot
+       (root AGENTS.md §2.5). If a profile lists two of one device, the last wins. The gamepad slot
        (`gp<N>_`) is read beside the joystick's since plan T790 (2026-12-14), and the keyboard's
        (`kb<N>_`) since 2026-12-19, only on an action MOZA.xml has a keyboard line for; a key the
        user changed in the game, and every mouse rebind, stay out of this tool.
@@ -23,7 +23,7 @@ WHY THIS EXISTS
        (`<rebind input="js1_ " activationMode="delayed_press"/>`). A clear has no input to press,
        so a clear the game holds counts as the clear, whatever mode or multiTap it keeps; the
        ones held with a leftover mode are listed apart, as information.
-    5. A clear can also leave its slot EMPTY in the export (seen 2026-12-15, root CLAUDE.md §2.5,
+    5. A clear can also leave its slot EMPTY in the export (seen 2026-12-15, root AGENTS.md §2.5,
        reference/ISSUES.md item 39): the gamepad clear of tractor_beam_reset_rotation emptied the
        gamepad slot the game held, and the export then listed the action with its joystick input
        alone. An emptied slot equals stock when the action has no stock input on that device (the

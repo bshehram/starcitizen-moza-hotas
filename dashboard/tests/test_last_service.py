@@ -1,5 +1,5 @@
 """Plan T539 §5.8 part 3 (K2-R3, K2-R7): the closing state reaches the page through the service's hint
-`board_hints["last"]` (`Service._last_turn`, `_last_after_build`; dashboard/CLAUDE.md, "The closing state
+`board_hints["last"]` (`Service._last_turn`, `_last_after_build`; dashboard/AGENTS.md, "The closing state
 on the page").
 
 Over a live service in this process with `record.enabled` on (test_recorder_service's `RecCase`: the stream

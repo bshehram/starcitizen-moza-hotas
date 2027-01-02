@@ -1,4 +1,4 @@
-"""Stage R3: the session recorder in the service (dashboard/CLAUDE.md, "The session recorder in the
+"""Stage R3: the session recorder in the service (dashboard/AGENTS.md, "The session recorder in the
 service"; T220's DESIGN.md §4.2, §4.5 to §4.8, §5, §6). The writer alone is test_recorder.py, the rig
 reader's part test_riginput_record.py.
 

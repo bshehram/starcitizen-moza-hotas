@@ -31,7 +31,7 @@ What the Task Scheduler starts runs outside the test run's job object [verify], 
 reach the real scheduler.
 
 What the real scheduler does with this definition (the UTF-16 file, the unquoted paths with spaces,
-no elevation needed) is [ref] until the first real `install` on this PC: see dashboard/CLAUDE.md,
+no elevation needed) is [ref] until the first real `install` on this PC: see dashboard/AGENTS.md,
 "Stage 4: the logon task"."""
 import codecs
 import hashlib

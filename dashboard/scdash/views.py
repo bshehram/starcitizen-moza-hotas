@@ -5612,7 +5612,7 @@ def preflight_view(ctx):
         verdict, kicker = "waiting", "Preflight"
     note = None
     if pf.get("ok") and pf.get("order") == "differs":
-        # "this has worked" is the user's rig's (root CLAUDE.md §1); another list is told the order
+        # "this has worked" is the user's rig's (root AGENTS.md §1); another list is told the order
         # only (review T210 S2)
         note = ("Listed in a different order than usual; this has worked." if moza
                 else "Listed in a different order than in your joysticks list.")

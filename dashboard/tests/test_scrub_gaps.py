@@ -5,7 +5,7 @@ surrogates) or one a page shows as nothing and `clean_text` keeps (Unicode's def
 points, the five zero-width ones among them): 6,284 code points. In a text that holds one, every
 seen name (another player's, a forgotten one, the user's handle) that is a whole word in some
 reading of the text (each run of gap characters read as nothing, or as the edge of the text) is
-hidden, names that overlap together, and nothing else is replaced (dashboard/CLAUDE.md,
+hidden, names that overlap together, and nothing else is replaced (dashboard/AGENTS.md,
 "Interfaces from stage 1").
 
 The cases are named as the design names them: G1 to G9 the classes of gap character, S1 to S14

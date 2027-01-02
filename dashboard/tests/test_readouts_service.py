@@ -1,4 +1,4 @@
-"""Stage 6b-B: the telemetry reader inside the service (dashboard/CLAUDE.md, "Stage 6 in the
+"""Stage 6b-B: the telemetry reader inside the service (dashboard/AGENTS.md, "Stage 6 in the
 service"; the brief's tests 1 to 11). The service runs `readouts.Readouts`, sets its gate each turn
 from the log and the game process, samples it once a turn, and hands the model to `board.build`
 and `board.pick` and nowhere else: not to `state.json`, `status`, the service's log or a summary.

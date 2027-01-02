@@ -73,7 +73,7 @@ the service may change between releases.
 | `proto/sc/game/telemetry/v1/api.proto`, `proto/sc/game/telemetry/v1/types.proto` | Cloud Imperium Games: the layout of the telemetry service, copied byte for byte from the pinned release | the Star Citizen Developer Terms and License, in `LICENSE-CIG.txt` |
 | `fields.toml` | Cloud Imperium Games: their catalog of the telemetry's fields (labels, units, limits), copied byte for byte | the same |
 | `LICENSE-CIG.txt`, `NOTICE-CIG.txt` | Cloud Imperium Games: the license and the notice that come with the SDK, byte for byte | the same |
-| `sdk_manifest.json`, `.gitattributes`, `README.md`, `CLAUDE.md` | this project | MIT, like the rest of the repo |
+| `sdk_manifest.json`, `.gitattributes`, `README.md`, `AGENTS.md` | this project | MIT, like the rest of the repo |
 | `bridge/` | this project, but for `bridge/src/profile.rs`, adapted from CIG's Stream Deck plugin | MIT; that one file under CIG's license |
 
 The MIT license of this repo does **not** cover CIG's files. Their license is source-available, not

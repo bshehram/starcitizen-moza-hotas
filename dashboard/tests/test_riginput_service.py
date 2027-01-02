@@ -1,4 +1,4 @@
-"""Stage M2: the rig's inputs inside the service (dashboard/CLAUDE.md, "The rig's inputs").
+"""Stage M2: the rig's inputs inside the service (dashboard/AGENTS.md, "The rig's inputs").
 The service starts the reader's thread only while the game runs and
 `rig_input.enabled` is true, takes its rising edges each turn into the operator mode
 (`operatormode.Tracker`), each with the foreground window's process id: a press made while another

@@ -805,8 +805,8 @@ class Ships(unittest.TestCase):
         self.assertEqual(self.ships['ANVL_Liberator']['cargo_scu'], 400)
 
     def test_fleet_is_claude_md_section_11(self):
-        """Every ship in the root CLAUDE.md section 11 table is a fleet class here, and no other."""
-        text = (ROOT / 'CLAUDE.md').read_text(encoding='utf-8')
+        """Every ship in the root AGENTS.md section 11 table is a fleet class here, and no other."""
+        text = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
         sec = text[text.index('## 11. Fleet'):text.index('### 11.1')]
         names = {fold(n) for n in re.findall(r'^\| \*\*(.+?)\*\* \|', sec, re.M)}
         self.assertEqual(len(names), 10)           # the fleet of 2027-01-01: the six of 2026-12-13, the Dragonfly, the Ursa Medivac, the Clipper and the Pulse
@@ -871,7 +871,7 @@ class Ships(unittest.TestCase):
                           'NAV': {'default': 'QTM', 'modes': ['GUN', 'SCN', 'MINE', 'QTM']}}},
     }
     # Each fleet ship's (record, seat item), and those of the ships that left the fleet on 2026-12-07 and of the
-    # MOLE and the Prospector, both turned down by 2026-12-10 (root CLAUDE.md §11), whose records stay checked. The Ironclad Assault's pilot-named seat item sits on
+    # MOLE and the Prospector, both turned down by 2026-12-10 (root AGENTS.md §11), whose records stay checked. The Ironclad Assault's pilot-named seat item sits on
     # hardpoint_seat_remote_turret_left (fix round T252, review T235 item 2); the Ursa, back since 2026-12-31, is a
     # ground vehicle and has none. The Teach's Special has the Golem's seat and record [game].
     SEATS = {
@@ -1010,7 +1010,7 @@ def _fit(guns=(), racks=(), shields=(), t_guns=(), t_racks=(), unlisted=0):
             'turrets': {'guns': rows(t_guns), 'racks': rows(t_racks), 'unlisted': unlisted}}
 
 
-# Root CLAUDE.md section 11's rows marked [game] for these four ships, written here by hand from that
+# Root AGENTS.md section 11's rows marked [game] for these four ships, written here by hand from that
 # text (Origin M80: "2x S5 + 2x S4 guns, 4 missile racks, 2x S2 shields"; Drake Golem: "2x S1 guns, 2x S1 missile
 # racks, 1x S1 shield"; RSI Salvation: "2x S1 guns, 2x S1 shields, no missile racks"; Anvil Liberator: "no pilot
 # guns: 4x S4 missile racks, ... 2x S3 shields"). Section 11 gives the M80's racks no size; S4 is the records'.

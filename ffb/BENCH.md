@@ -61,7 +61,7 @@ last setting that passed, unless the user says a released stick may get more.
 | U, E_unit, y / x | 32,008 / 29,672 | 32,768 / 32,936 | 32,106 / 33,020 | under 26,000 |
 
 **From 7:14 PM on Dec 14 the bench was closed:** after the user raised Adaptive Centering to 40 / 20
-(Cockpit, about 7:12 PM; `cockpit/CLAUDE.md`), `scale` failed hands off at 7:13 PM
+(Cockpit, about 7:12 PM; `cockpit/AGENTS.md`), `scale` failed hands off at 7:13 PM
 (`bench-20261214-191335.json`: "E 25226 on x, under 26000"; E y 30,899 x 25,226, share at the cap
 0.440 / 0.449, the stick first moving at 8.0 / 12.0 % against 5.44 / 8.0 % at 20 / 10, returns ~20 ms
 quicker with less overshoot) [seen]. That the base's stronger breakout force enters the torque

@@ -293,7 +293,7 @@ python tools/scbot.py status --session SCBOT
   lead's.
 - The queue does not replace a plan. A plan file says what is to be built (the dashboard's was one,
   until it was built), and a folder's working notes say where the work
-  stands (the dashboard's in `dashboard/CLAUDE.md`). The queue only says who has what right now.
+  stands (the dashboard's in `dashboard/AGENTS.md`). The queue only says who has what right now.
 
 **What needs an entry, and a reviewer.** An edit a lead can make and commit in one go (a few
 lines, one file, checked by a command it runs) needs neither. Neither does a job that writes
@@ -451,12 +451,12 @@ with it, from 75, 85, 95 and 80). `check` fails when either is under 750,000, an
 switches compaction off for this project.
 
 The numbers are also written into the prompts, so a changed default has to be changed there
-too. `prompts/CLAUDE.md` lists the places.
+too. `prompts/AGENTS.md` lists the places.
 
 Two more choices are in the sub-agent definitions. `cacheTtl: 1h` keeps a sub-agent's prompt
 cache for an hour, so one that is resumed after the lead's checks does not pay to re-read its
 whole context. Remove the two lines to go back to five minutes. And a sub-agent starts with
-the repo's root `CLAUDE.md` in its context, which costs about 4 percent of its window. Adding
+the repo's root `AGENTS.md` in its context, which costs about 4 percent of its window. Adding
 `omitClaudeMd: true` to a definition would save that, at the price of the sub-agent not
 knowing the project's layout until it reads it.
 

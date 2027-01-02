@@ -2,7 +2,7 @@
 that Cockpit and the base hold what the repo holds.
 
 WHY THIS EXISTS
-  The AB6 base's force-feedback settings live in three places that must agree (cockpit/CLAUDE.md):
+  The AB6 base's force-feedback settings live in three places that must agree (cockpit/AGENTS.md):
     1. the base itself (its own memory, read here through MOZA's SDK, read-only);
     2. Cockpit's device file, `Documents\\MOZA Cockpit 2.0\\DeviceParameter\\AB6\\<base id>.json`
        (14 of the values, for one base; its name is the base's hardware id, never printed here);
@@ -16,7 +16,7 @@ COMMANDS (from the project root; Python 3.8+, standard library only)
   python tools/cockpit_preset.py check [--base]   compare; writes nothing anywhere
   python tools/cockpit_preset.py pull             Cockpit's preset -> the repo's copy
   python tools/cockpit_preset.py install --yes    the repo's copy -> Cockpit's preset (A TRIAL: see
-                                                  cockpit/CLAUDE.md; Cockpit must be quit first)
+                                                  cockpit/AGENTS.md; Cockpit must be quit first)
   Every command takes --cockpit <folder> (Cockpit's `MOZA Cockpit 2.0` folder; found by itself on
   Windows from the Documents known folder) and --repo-file <path>.
 
@@ -683,7 +683,7 @@ def cmd_install(repo_file, cockpit_given, yes=False, processes=running_processes
     else:
         write_through_temp(where, data)
         out("Installed %s over Cockpit's preset %r (%d bytes)." % (named(repo_file), preset["name"], len(data)))
-    out("Next (a TRIAL routine, cockpit/CLAUDE.md): start MOZA Cockpit; with Load last preset on "
+    out("Next (a TRIAL routine, cockpit/AGENTS.md): start MOZA Cockpit; with Load last preset on "
         "startup on it applies the preset to the base. Then run "
         "`python tools/cockpit_preset.py check --base`. If the base did not follow: Cockpit's Preset "
         "Library, choose the preset, Load Now.")

@@ -1516,7 +1516,7 @@ def replace_if_unchanged(path, data, signature):
             pass
 
 
-# The session recorder in the service (stage R3, T220's DESIGN.md §4.6, §4.7; dashboard/CLAUDE.md, "The
+# The session recorder in the service (stage R3, T220's DESIGN.md §4.6, §4.7; dashboard/AGENTS.md, "The
 # session recorder in the service").
 
 def _cell_text(cell):
@@ -3273,7 +3273,7 @@ class Service:
         why (STATE.md, "The blueprint catalog"; stage AC1)."""
         return self._serve_catalog("blueprints")
 
-    # ------------------------------------------------------------------ the game's stream (stage 6b-B; dashboard/CLAUDE.md, "Stage 6 in the service")
+    # ------------------------------------------------------------------ the game's stream (stage 6b-B; dashboard/AGENTS.md, "Stage 6 in the service")
 
     def _setup_readouts(self, given):
         """The stream's reader (`readouts.Readouts`), made only in a live instance with
@@ -3702,7 +3702,7 @@ class Service:
     # ------------------------------------------------------------------ stage M2: the rig's inputs
 
     def _setup_rig(self, given):
-        """Stage M2 (dashboard/CLAUDE.md, "The rig's inputs"): the reader of
+        """Stage M2 (dashboard/AGENTS.md, "The rig's inputs"): the reader of
         the stick's and the throttle's buttons (`riginput.RigReader`), made only in a live instance with
         `rig_input.enabled` true; a test hands one in (`given`), used whatever the mode and the setting
         say. Made, it reads nothing: its thread starts and stops in `_rig_turn`, only while the game
@@ -3991,7 +3991,7 @@ class Service:
     # ------------------------------------------------------------------ the session recorder (stage R3)
 
     def _setup_record(self):
-        """Stage R3 (T220's DESIGN.md §4.1, §4.2, §4.5 to §4.8, §6; dashboard/CLAUDE.md, "The session
+        """Stage R3 (T220's DESIGN.md §4.1, §4.2, §4.5 to §4.8, §6; dashboard/AGENTS.md, "The session
         recorder in the service"): the switch, `record.enabled`, as `config.record_setting` judged it at
         the start, then as the live look reads it (`_rec_take_switch`). Off (the code's default, a
         refused block, a replay, or switched off): no `Recorder` is made or called, the rig reader gets no
@@ -4207,7 +4207,7 @@ class Service:
     # -- T619 stage F3: the frame capture ----------------------------------------------------------
 
     def _setup_frames(self, source):
-        """T619 stage F3 (dashboard/CLAUDE.md, "The frame capture"): the switch, `frames.enabled`, as
+        """T619 stage F3 (dashboard/AGENTS.md, "The frame capture"): the switch, `frames.enabled`, as
         `config.frames_setting` judged it at the start, then as the live look reads it
         (`_fr_take_switch`). Off (the code's default, a refused block, a replay, or switched off): no
         thread, no `FrameCapture`, nothing read or written under data/frames/. On, in a live instance:
@@ -4858,7 +4858,7 @@ class Service:
 
     def _last_turn(self):
         """Each turn, before the board is judged: the hint `board_hints["last"]`, the closing state's few
-        figures (`closing.glance`'s dict) or None (dashboard/CLAUDE.md, "The closing state on the page").
+        figures (`closing.glance`'s dict) or None (dashboard/AGENTS.md, "The closing state on the page").
         Off (`_rec_on` false: the switch off, a refused block, a replay): None, and nothing is read. Once
         after the start and after each switch-on: last.json read (`lastread.read_last`), a problem other
         than "missing" said once in the log, with no value. While no game runs: a `Recorder.closing()`

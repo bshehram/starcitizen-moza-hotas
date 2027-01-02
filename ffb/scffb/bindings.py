@@ -39,7 +39,7 @@ reads the same.
   action on a third other joystick then comes out `another device`, and one on a doubled id `two devices of
   one id`, so such an id is never in the map.
 
-The game's rules it goes by (root CLAUDE.md section 2.5 [seen]): an action holds one joystick input
+The game's rules it goes by (root AGENTS.md section 2.5 [seen]): an action holds one joystick input
 across all instances, so the last `js<N>_` rebind counts, a clear (`js1_ `) included; a rebind only to
 a keyboard, a mouse or a gamepad leaves the stock joystick input live; a stock input is instance 1's.
 

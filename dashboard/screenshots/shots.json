@@ -1,5 +1,5 @@
 {
- "_about": "The SC Dashboard's screenshots, one entry a shot: read by capture.py, which makes them, and by tests/test_screenshots.py, which checks the images against it. CLAUDE.md in this folder has every field.",
+ "_about": "The SC Dashboard's screenshots, one entry a shot: read by capture.py, which makes them, and by tests/test_screenshots.py, which checks the images against it. AGENTS.md in this folder has every field.",
  "folder_budget_kb": 2600,
  "slots": {
   "mining": "a real session cut while the Mining view shows (the ARC-L4 field in the screens plan)",

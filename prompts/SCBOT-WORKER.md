@@ -73,8 +73,8 @@ brief for the whole project.
 | --- | --- | --- |
 | How I work, and what counts as known | [`../SCBOT.md`](../SCBOT.md), the sections *How I work* and *What counts as known* | Read both before you start. They are written to the lead. For a crew member this file wins where they differ: committing, pushing, writing memory and updating SC Guide's store are the lead's, unless your brief gives you memory or the store in words. |
 | My routines | `../SCBOT.md`, *Things I ask for often* | When your task is one of them (check the logs, change a binding, a new game patch), the routine and its "done" list are there. |
-| The project's reference | [`../CLAUDE.md`](../CLAUDE.md) | Long. As a sub-agent it is normally already in your context; if it is not, read its top, the folder layout and the docs convention, then the sections your task touches. Most folders also have their own `CLAUDE.md` with working notes: read the one for the folder you edit. |
-| The dashboard | `dashboard/CLAUDE.md` (its opening says where the build stands and what is open), `dashboard/DECISIONS.md` and `dashboard/STATE.md` | The working notes for the code that exists (including how to run the suite and the generators), what was decided and why, and the data shapes. |
+| The project's reference | [`../AGENTS.md`](../AGENTS.md) | Long. As a sub-agent it is normally already in your context; if it is not, read its top, the folder layout and the docs convention, then the sections your task touches. Most folders also have their own `AGENTS.md` with working notes: read the one for the folder you edit. |
+| The dashboard | `dashboard/AGENTS.md` (its opening says where the build stands and what is open), `dashboard/DECISIONS.md` and `dashboard/STATE.md` | The working notes for the code that exists (including how to run the suite and the generators), what was decided and why, and the data shapes. |
 | What earlier sessions learned | The memory directory | Private, outside the repo. If its index is in your context, the path is there. If it is not, your brief should name the files to read; ask your lead when it doesn't. |
 | Briefs, notes, reports, the work queue | `.claude/scbot/` | Git-ignored. `queue/` holds the leads' task files and briefs, `notes/` the working notes and handoffs, `reports/` each sub-agent's final report. The dashboard build also keeps notes under `dashboard/data/handoff/`. |
 | The game's files | The game's `LIVE` folder: `Game.log`, `logbackups\`, `screenshots\`, `Data.p4k`, `build_manifest.id` | This repo is `LIVE\user\client\0\controls\mappings`. `SCBOT.md`, *Where things live*, has the table. Times inside the logs are UTC. |
@@ -148,7 +148,7 @@ Each of these was broken at least once.
   paths, as *When you are the lead* says.
 - **Tools are Python 3 and cross-platform:** no new PowerShell scripts, no Windows-only calls,
   `pathlib` for paths, argument lists for subprocesses.
-- **A `README.md` links only to other `README.md` files.** A `CLAUDE.md`, `SCBOT.md` and the
+- **A `README.md` links only to other `README.md` files.** A `AGENTS.md`, `SCBOT.md` and the
   four role prompts may link to each other and to README files.
 - **A test has to be able to fail.** Break the code on purpose and see the test catch it
   before you count it.
@@ -162,7 +162,7 @@ Each of these was broken at least once.
   under `Profiles\default`. Read them freely.
 - **Generated files come from their generator.** The cards, the catalog, the dashboard's
   reference tables and the rig files are rebuilt with the command named in that folder's
-  `CLAUDE.md`, or in `dashboard/CLAUDE.md` for the dashboard's tables, and a test fails until
+  `AGENTS.md`, or in `dashboard/AGENTS.md` for the dashboard's tables, and a test fails until
   they are.
 
 ### What needs no approval, and what does

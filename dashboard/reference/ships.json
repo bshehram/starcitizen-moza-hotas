@@ -3,8 +3,8 @@
     "build": "5.0.205.51942",
     "change": "13486822",
     "generated": "2027-01-01",
-    "generator": "428841685b96",
-    "inputs": "6762298b660b",
+    "generator": "43bd92597999",
+    "inputs": "6084c391a52f",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in ships.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",

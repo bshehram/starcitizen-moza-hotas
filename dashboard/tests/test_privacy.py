@@ -30,7 +30,7 @@ pattern sooner or later (that helper once found an "e-mail" in a card's image da
 screenshots (dashboard/screenshots/) put megabytes of them here, against short learned names. It
 fails closed: a compressed text that cannot be read whole is a hit, and a PNG whose chunks cannot
 be walked is scanned whole. What a PNG shows on its pixels is checked by eye and, for the
-screenshots, through the page's own text when they are made (screenshots/CLAUDE.md)."""
+screenshots, through the page's own text when they are made (screenshots/AGENTS.md)."""
 import io
 import os
 import re
