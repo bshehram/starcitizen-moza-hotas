@@ -77,7 +77,7 @@ report that the browser tests did not run. With them on:
   The latch is `%LOCALAPPDATA%\scdash\testbrowser\TRIPPED.json`. Each browser class then errors
   (`headless.GuardTripped`, `headless.GuardUnavailable`), and a latch at the end fails the run.
   `python tools/headless.py status` shows the count and the latch, and starts and writes nothing.
-  What a session does then is in `prompts/AGENTS.md`, "Browser tests and the guard".
+  What a session does then is in `prompts/notes/CREW-BUILD.md`, "Browser tests and the guard".
 
 **The tripwire.** The same module's tripwire, armed with the gate on or off, wraps `subprocess`, `os.startfile`, `os.system` and the `os.spawn*` / `exec*` calls,
 and they refuse a browser start before a process exists (`BrowserLaunchRefused`, a `RuntimeError`, also said on

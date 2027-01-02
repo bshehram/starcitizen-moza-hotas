@@ -68,3 +68,6 @@ internals, §8; the two-step check of the actionmaps and its state after each lo
 
 Tests sit beside their tools as `test_<tool>*.py`, each run with `python tools/<file>` or
 `python -m unittest discover -s tools -p "<pattern>"`; every notes file names its own, with counts and times.
+
+`test_notes_index.py` holds every always-loaded file to its size, every index to files that exist, and
+`../reference/BINDINGS.md` to `MOZA.xml`: run it after an edit to any of them.

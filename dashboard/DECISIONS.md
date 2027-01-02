@@ -2968,6 +2968,8 @@ Architect on Fable (Nov 28).
 **Since then:** four roles, the Architect on Fable 5.2 (Dec 4); all on Opus 5.6 (Dec 21); the
 Architect on Fable 5.2 again, the other three and the lead on Opus 5.6 (Dec 25). *Who:* the user, each time. *Source:* memory `subagent-models`; the
 rule as it stands: `SCBOT.md`, `prompts/`.
+2027-01-01, the user: no model is required for any role; the Architect's definition keeps Fable 5.2
+("keep that one single line").
 
 **BP-3. The crew's limits.** The lead hands the work to a crew; nothing compacts by itself; each
 context stops at a line and hands over in files; only a few crew members at once, none starting its
@@ -3002,7 +3004,7 @@ row 1; memory `subagent-models`; the rules as they stand: `SCBOT.md`, `prompts/`
 Reviewer (`scbot-reviewer`, Opus 5.5), a plan by a second Architect (Fable 5.2), and a Worker no
 longer takes review passes (a mutation run, the confirming run after a fix round); what this entry
 says above about reviews going to the Architect is the record of Nov 28 to Dec 4.
-[`prompts/AGENTS.md`](../prompts/AGENTS.md#questions-waiting-for-the-user), "Questions waiting for
+[`prompts/notes/GUARD.md`](../prompts/notes/GUARD.md#questions-waiting-for-the-user), "Questions waiting for
 the user", cites BP-5 as the record.
 
 **BP-6. Habits the build learned.** A fix round goes to a fresh builder once the old one is past
@@ -3140,4 +3142,4 @@ block. The removed plan and design files are named in plain text, never linked (
 [claude]: AGENTS.md
 [state]: STATE.md
 [readme]: README.md
-[promptsq]: ../prompts/AGENTS.md#questions-waiting-for-the-user
+[promptsq]: ../prompts/notes/GUARD.md#questions-waiting-for-the-user

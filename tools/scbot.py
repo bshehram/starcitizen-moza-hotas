@@ -39,34 +39,16 @@ ONE_M = 1_000_000
 SMALL = 200_000
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens",
               "output_tokens")
-# The four crew roles: sub-agent type -> (the model the role is written for, the alias the Agent
-# tool takes). A role is only ever read from the agent type Claude Code puts in the hook input.
-# History, the user's rules: the Architect ran on Fable 5.2 until 2026-11-29; from then until
-# 2026-12-04 the crew was two types, the Architect and the Worker, both on Opus 5.5. Since
-# 2026-12-04 it is four: the Architect on Fable 5.2 again, the Worker, and two new types on Opus
-# 5.5, the Designer (the look of a page) and the Reviewer (reviews what was built against its
-# plan). From 2026-12-21 all four ran on Opus 5.6, the Architect included (the user's word:
-# "only use latest opus-5-6"). Since 2026-12-25 the Architect is on Fable 5.2 again (the user's
-# word: "update the prompts we have for architects so they use the latest fable model at
-# xhigh"), the other three stay on Opus 5.6. All four at xhigh effort. The user may ask for
-# another model by name, but an Agent call
-# cannot show whose request it carries, so role_mismatch refuses any other model for a crew role
-# either way: that member then runs as the general-purpose type with the model named in the call
-# (prompts/AGENTS.md, *The crew model*). The aliases are the Agent tool's own model choices
-# [seen 2026-12-04: sonnet, opus, haiku, fable]. `check` holds the model: line of each sub-agent
-# definition, the source in prompts/agents/ and the installed copy, to this table (model_line),
-# since 2026-11-29: before, a definition could name one model and this table another, as one did
-# that day, and nothing said so.
-CREW_ROLES = {
-    "scbot-architect": ("claude-fable-5-2", "fable"),
-    "scbot-designer": ("claude-opus-5-6", "opus"),
-    "scbot-worker": ("claude-opus-5-6", "opus"),
-    "scbot-reviewer": ("claude-opus-5-6", "opus"),
-}
+# The four crew types: what the fences, the context limits and the report rules go by. A type is
+# only ever read from the agent type Claude Code puts in the hook input. The guard holds no type
+# to a model (the user's word of 2027-01-01): a member runs on the model its call or its
+# definition names, else on the session's, and the Architect's is the model: line of
+# prompts/agents/scbot-architect.md alone.
+CREW_ROLES = ("scbot-architect", "scbot-designer", "scbot-worker", "scbot-reviewer")
 # The documented way to start a lead is to type one of these first (prompts/SCBOT-README.md).
-# It only names the prompt in `status` and lets the guard mention a model mismatch; nothing is
-# refused because of it, and a lead is never fenced like its crew type (crew_pre_tool runs only
-# inside a sub-agent). SCBOT-DASHBOARD.md is never typed: see DASHBOARD_KIND.
+# It only names the prompt in `status`; nothing is refused because of it, and a lead is never
+# fenced like its crew type (crew_pre_tool runs only inside a sub-agent). SCBOT-DASHBOARD.md is
+# never typed: see DASHBOARD_KIND.
 PROMPT_FILES = {"SCBOT.md": "", "SCBOT-ARCHITECT.md": "scbot-architect",
                 "SCBOT-DESIGNER.md": "scbot-designer", "SCBOT-WORKER.md": "scbot-worker",
                 "SCBOT-REVIEWER.md": "scbot-reviewer", "SCBOT-DASHBOARD.md": ""}
@@ -2667,13 +2649,6 @@ def on_user_prompt(inp):
         save_session(record)
         if not is_dashboard(record) and not record.get("_volatile"):
             lines += settle_session(record)
-        want = CREW_ROLES.get(PROMPT_FILES.get(record["prompt_file"], ""), ("",))[0]
-        model = (m or {}).get("model") or record.get("model") or ""
-        if want and model and want not in model:
-            lines.append("SCBOT guard: %s was started with %s, which is written for %s at xhigh "
-                         "effort. Its model is %s. The model of a top-level session is the "
-                         "user's choice in the client." % (record["label"],
-                                                          record["prompt_file"], want, model))
     pct, pending, change = lead_line(record, m)
     if compacts:
         if at_ceiling(m):
@@ -2725,11 +2700,6 @@ def role_mismatch(tool_input):
     kind = str(tool_input.get("subagent_type") or "")
     if kind not in CREW_ROLES:
         return None
-    model_id, alias = CREW_ROLES[kind]
-    asked = str(tool_input.get("model") or "")
-    if asked and asked != alias and asked != model_id:
-        return ("The %s role runs on %s only (the user's rule). This call asks for model '%s'. "
-                "Leave `model` out: the definition sets it." % (kind, model_id, asked))
     effort = str(tool_input.get("effort") or "")
     if effort and effort != "xhigh":
         return ("The %s role runs at xhigh effort only (the user's rule). This call asks for "
@@ -3135,7 +3105,7 @@ def closing_pre_tool(inp, record, tool, tool_input, m):
 
 def start_refusal(inp, record, tool, tool_input, pct):
     """The refusal of a crew start (Agent, Task, Workflow) for anything but the lead's line: a
-    fork past FORK_MAX, a crew role asked for another model or effort, a full crew. None when
+    fork past FORK_MAX, a crew role asked for another effort, a full crew. None when
     the start may go ahead, with a slot held for it."""
     if tool != "Workflow" and str(tool_input.get("subagent_type") or "") == "fork" \
             and pct is not None and pct >= FORK_MAX:
@@ -4611,30 +4581,18 @@ def frontmatter(path):
     return None, "has no closing --- line after its frontmatter"
 
 
-def model_line(path, shown):
-    """(good, text) for `check`: whether a sub-agent definition's model: line names the model
-    CREW_ROLES holds its type to. The type is the definition's name: (the agent type Claude Code
-    puts in the hook input, which the guard reads a role from), or the file's name without .md
-    when it has none. shown is the path to print."""
+def type_line(path, shown):
+    """(good, text) for `check`: whether a sub-agent definition is a crew type's. The type is the
+    definition's name: (the agent type Claude Code puts in the hook input, which the guard reads
+    a role from), or the file's name without .md when it has none. One outside CREW_ROLES would
+    run with no fence, no context line and no report rule. shown is the path to print."""
     keys, problem = frontmatter(path)
     if keys is None:
-        return False, "model of %s: the file %s" % (shown, problem)
+        return False, "type of %s: the file %s" % (shown, problem)
     kind = (keys.get("name") or [Path(path).stem])[0]
-    models = keys.get("model") or []
-    want = CREW_ROLES.get(kind, ("",))[0]
-    if not want:
-        return False, "model of %s is %s, but CREW_ROLES has no type %s" % (
-            shown, ", ".join(models) or "not set", kind)
-    if not models:
-        return False, "model of %s: no model: line, and CREW_ROLES gives type %s %s" % (
-            shown, kind, want)
-    if len(models) > 1:
-        return False, "model of %s: %d model: lines (%s), and CREW_ROLES gives type %s %s" % (
-            shown, len(models), ", ".join(models), kind, want)
-    if models[0] != want:
-        return False, "model of %s is %s, but CREW_ROLES gives type %s %s" % (
-            shown, models[0] or "empty", kind, want)
-    return True, "model of %s is %s, as CREW_ROLES gives type %s" % (shown, want, kind)
+    if kind not in CREW_ROLES:
+        return False, "type of %s is %s, which is no crew type (CREW_ROLES)" % (shown, kind)
+    return True, "type of %s is %s, a crew type" % (shown, kind)
 
 
 WINDOW_MIN = 750_000      # a compaction window under this compacts a lead well before 75%
@@ -4741,18 +4699,14 @@ def cmd_check(args):
         installed = root / ".claude" / "agents" / src.name
         line(sha_text(installed) == sha_text(src),
              "sub-agent definition %s is installed and current" % src.name)
-        # CREW_ROLES is this script's own table; the first line says whether the installed
-        # guard is this script.
-        line(*model_line(src, "prompts/agents/" + src.name))
-        if installed.is_file():
-            line(*model_line(installed, ".claude/agents/" + src.name))
+        line(*type_line(src, "prompts/agents/" + src.name))
         keys, _ = frontmatter(src)
         named.add(((keys or {}).get("name") or [src.stem])[0])
     # A crew type with no definition. The loop above walks the definition files, so it said
     # nothing about a type of CREW_ROLES whose file is missing, and check passed (review T245,
     # finding F3). The type is the definition's name: line, else its file name, as in
-    # model_line (a file with no frontmatter to read counts by its file name, and fails its
-    # model line). A type whose source is there and whose installed copy is not already fails
+    # type_line (a file with no frontmatter to read counts by its file name, and fails its
+    # type line). A type whose source is there and whose installed copy is not already fails
     # the line "is installed and current" above (sha_text of a missing file is None).
     for kind in sorted(CREW_ROLES):
         line(kind in named, "crew type %s has a sub-agent definition in prompts/agents/" % kind)
@@ -4843,8 +4797,8 @@ USAGE = """usage: python tools/scbot.py <command>
   install [--scope project|user|all] [--dry-run] [--yes] [--python PATH]
                                         see prompts/SCBOT-README.md first
   uninstall [--scope project|user|all]
-  check                                 is everything installed and current, does each sub-agent
-                                        definition name its role's model; every setting
+  check                                 is everything installed and current, is each sub-agent
+                                        definition a crew type's; every setting
   hook                                  (called by Claude Code, JSON on stdin)
   <command> --help | -h                 that command's usage; nothing is read or written
 """

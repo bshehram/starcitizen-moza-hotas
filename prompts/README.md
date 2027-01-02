@@ -10,6 +10,8 @@ checks, and a crew of sub-agents that does the work.
   four role prompts, written for Claude.
 - `SCBOT-DASHBOARD.md` is the prompt my dashboard's terminal panel starts its Claude with, so it
   is ready for quick questions while I play.
+- `notes/` holds the long form of those prompts, and the working notes on the guard and on how a
+  build is run: one topic a file, opened when it is needed. Written for Claude too.
 - `agents/` and `settings/` hold the sources of the sub-agent definitions and the Claude Code
   settings. They do nothing here: the install step in the guide copies them into place.
 

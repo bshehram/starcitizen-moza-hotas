@@ -96,8 +96,8 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   a session only at its start.
 - **Two sets of headings are stated in several places.** The handoff note's (`HANDOFF.md`: Asked,
   Done, Files touched, Tests, Left, Next step, Questions, Tried, did not work, under a line with
-  the agent and a `State:` line) are in the four role prompts, word for word the same, in
-  `../SCBOT.md` in short, and in the guard's text when it sends a report back. The state file's
+  the agent and a `State:` line) are in `CREW-MEMBER.md`, in
+  the guard's notice at a member's start, and in its text when it sends a report back. The state file's
   (`STATE.md`: Open requests, The user's decisions this stretch, Questions waiting on the user,
   Crew in flight, Came back, not handled yet, Committed this stretch, Next, Tried, did not work)
   are in `../SCBOT.md` and in the guard's notices. Change them together.
@@ -130,7 +130,7 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   the request again on another model, or the sub-agent fails with
   `Agent terminated early due to an API error` and the refusal's text (`model-config`, read
   2026-12-25, not seen here). So a brief that has an Architect design or rule on security code
-  is written as properties to hold, as a review brief is (`../SCBOT.md`, *Who reviews*).
+  is written as properties to hold, as a review brief is (`../SCBOT.md`, *Reviews*; in full in `SCBOT-CREW.md`, *Who reviews*).
 - **A crew member never commits, pushes or stages; a stand-alone lead commits and pushes.**
   For a crew member the role prompt wins over the lead-only habits in `../SCBOT.md`.
 - **Dated state lives in two places:** the guide's *What is tested, and what is only

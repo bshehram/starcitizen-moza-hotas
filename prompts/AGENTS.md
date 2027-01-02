@@ -17,7 +17,7 @@ stays under 5,000 characters:** the detail is in `notes/`.
 - **The guard fails open and never ends an agent.** It only refuses a new tool call, with the
   reason, and every refusal has a way out that needs no reading. Keep both.
 - **Each short file has a budget, because it is read whole:** `../SCBOT.md` 15,000 characters,
-  a role prompt 7,000, `SCBOT-DASHBOARD.md` 5,000, a definition 1,500. A rule is one line there
+  a role prompt 7,000, `SCBOT-DASHBOARD.md` 5,000, a definition 1,500 (`tools/test_notes_index.py` fails a little above). A rule is one line there
   and in full in `notes/`: change the line and its long form in the same commit.
 - **Some statements are repeated and change together:** the limits (45 percent in three steps,
   twelve, 6,000 characters, the lead's lines), the two modes' words, the handoff note's and the

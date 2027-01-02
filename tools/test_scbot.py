@@ -26,9 +26,7 @@ SCRIPT = Path(__file__).resolve().with_name("scbot.py")
 sys.path.insert(0, str(SCRIPT.parent))
 import scbot  # noqa: E402
 
-# OPUS is the model the Designer, the Worker and the Reviewer run on since 2026-12-21, and FABLE
-# the Architect's since 2026-12-25 (the user's word, both). OLD_OPUS is another model: sample
-# transcript data, and "another model" for the rules.
+# Sample model ids for transcripts and the window table; the guard holds no crew type to a model.
 FABLE, OPUS, OLD_OPUS = "claude-fable-5-2", "claude-opus-5-6", "claude-opus-5-5"
 WINDOWS = os.name == "nt"
 MIN = 60.0
@@ -997,79 +995,51 @@ class Lead(Sandbox):
         self.start("a%d" % FULL)
         self.assertTrue(self.denied(self.tool("SendMessage", to="a3", message="more")))
 
-    def test_each_role_runs_on_its_own_model_and_effort(self):
-        # The user's rules: two types, both on Opus 5.5 at xhigh, from 2026-11-29 to 2026-12-04
-        # (the Architect was on Fable 5.2 until then). From 2026-12-04 four types: the
-        # Architect on Fable 5.2, the Designer, the Worker and the Reviewer on Opus 5.5, all at
-        # xhigh. From 2026-12-21 all four on Opus 5.6 at xhigh, the Architect included. Since
-        # 2026-12-25 the Architect on Fable 5.2 again, the other three on Opus 5.6.
-        # Changed on purpose in T244 (this pinned both types to Opus), in T1093 (this held
-        # the Architect to Fable and the other three to Opus 5.5) and in T1181.
-        self.assertEqual(scbot.CREW_ROLES, {"scbot-architect": (FABLE, "fable"),
-                                            "scbot-designer": (OPUS, "opus"),
-                                            "scbot-worker": (OPUS, "opus"),
-                                            "scbot-reviewer": (OPUS, "opus")})
-        self.transcript("s1", 100_000)
-        ok = [dict(subagent_type="general-purpose", model="haiku"),
-              dict(subagent_type="general-purpose", model="opus"),
-              dict(subagent_type="general-purpose", model="fable"),
-              dict(subagent_type="general-purpose", model=OLD_OPUS),
-              dict(subagent_type="scbot-architect"),
-              dict(subagent_type="scbot-architect", model="fable"),
-              dict(subagent_type="scbot-architect", model=FABLE, effort="xhigh")]
-        bad = [dict(subagent_type="scbot-architect", model="opus"),
-               dict(subagent_type="scbot-architect", model=OPUS),
-               dict(subagent_type="scbot-architect", model=OLD_OPUS),
-               dict(subagent_type="scbot-architect", model="sonnet"),
-               dict(subagent_type="scbot-architect", effort="high")]
-        for kind in ("scbot-designer", "scbot-worker", "scbot-reviewer"):
-            ok += [dict(subagent_type=kind), dict(subagent_type=kind, model="opus"),
-                   dict(subagent_type=kind, model=OPUS, effort="xhigh")]
-            bad += [dict(subagent_type=kind, model="fable"), dict(subagent_type=kind, model=FABLE),
-                    dict(subagent_type=kind, model=OLD_OPUS),
-                    dict(subagent_type=kind, model="sonnet"), dict(subagent_type=kind, effort="high")]
-        # Every effort but xhigh is refused, above it as below it (review T245, finding F2: its
-        # mutation M08, max let through, passed the suite).
-        for kind in scbot.CREW_ROLES:
-            bad += [dict(subagent_type=kind, effort="max"), dict(subagent_type=kind, effort="low"),
-                    dict(subagent_type=kind, model=scbot.CREW_ROLES[kind][1], effort="max")]
-        for n, call in enumerate(ok):          # each start's slot is let go after its call
-            token = "t%d" % n
-            self.assertIsNone(self.tool("Agent", prompt="p", tool_use_id=token, **call), call)
-            self.hook("PostToolUse", tool_name="Agent", tool_use_id=token, tool_input={},
-                      tool_response={})
-        for call in bad:
-            self.assertTrue(self.denied(self.tool("Agent", prompt="p", **call)), call)
+    # The models a start call may name: the Agent tool's aliases, and whole ids.
+    ANY_MODEL = ("opus", "fable", "sonnet", "haiku", OPUS, FABLE, OLD_OPUS)
 
-    def test_a_crew_type_asked_for_on_another_model_is_refused_and_told_why(self):
-        # The user may ask for another model by name, but the Agent call does not show whose
-        # request it carries, so the guard refuses it for a crew type either way and names the
-        # model to use. That member then runs as the general-purpose type, which the guard lets
-        # by. Changed on purpose in T244: this was the Architect asked for on Fable, refused
-        # while the Architect was held to Opus; in T1093: from 2026-12-21 every role was on
-        # Opus 5.6; and in T1181: since 2026-12-25 the Architect is on Fable 5.2, so asked for
-        # on any Opus it is refused.
+    def test_the_four_crew_types_and_their_effort(self):
+        # The user's word of 2027-01-01: no crew type is held to a model. All four run at xhigh.
+        self.assertEqual(scbot.CREW_ROLES, ("scbot-architect", "scbot-designer", "scbot-worker",
+                                            "scbot-reviewer"))
+        models = [{}] + [{"model": model} for model in self.ANY_MODEL]
+        for kind in scbot.CREW_ROLES + ("general-purpose",):
+            for model in models:
+                for effort in ({}, {"effort": "xhigh"}):
+                    call = dict(model, subagent_type=kind, **effort)
+                    self.assertIsNone(scbot.role_mismatch(call), call)
+        # Every effort but xhigh is refused, above it as below it (review T245, finding F2: its
+        # mutation M08, max let through, passed the suite), whatever the call says of a model.
+        for kind in scbot.CREW_ROLES:
+            for model in models:
+                for effort in ("low", "high", "max"):
+                    call = dict(model, subagent_type=kind, effort=effort)
+                    self.assertIn("%s role runs at xhigh effort only" % kind,
+                                  scbot.role_mismatch(call) or "", call)
+        self.assertIsNone(scbot.role_mismatch({"subagent_type": "general-purpose",
+                                               "effort": "max"}))
+
+    def test_a_crew_type_asked_for_on_any_model_is_started(self):
+        # Through the hook, as Claude Code asks: a call that names a model is let by and holds a
+        # slot, exactly as one that leaves it out. The Task tool starts an agent as Agent does,
+        # so it is held the same way (review T245, finding F2: its mutation M18).
         self.transcript("s1", 100_000)
-        cases = [("scbot-architect", ("opus", OPUS, OLD_OPUS), FABLE),
-                 ("scbot-designer", ("fable", FABLE), OPUS),
-                 ("scbot-reviewer", ("fable", FABLE, OLD_OPUS), OPUS)]
-        # The Task tool starts an agent as Agent does, so it is held the same way (review T245,
-        # finding F2: its mutation M18, the rule checked for Agent alone, passed the suite).
         for tool in ("Agent", "Task"):
-            for kind, asked_for, model in cases + [("scbot-worker", ("fable", FABLE), OPUS)]:
-                for asked in asked_for:
-                    result = self.tool(tool, prompt="p", subagent_type=kind, model=asked)
-                    self.assertTrue(self.denied(result), (tool, kind, asked))
-                    said = self.reason(result)
-                    self.assertIn("%s role runs on %s only" % (kind, model), said)
-                    self.assertIn("model '%s'" % asked, said)
-                    self.assertIn("Leave `model` out", said)
-            said = self.reason(self.tool(tool, prompt="p", subagent_type="scbot-reviewer",
-                                         effort="max"))
-            self.assertIn("scbot-reviewer role runs at xhigh effort only", said, tool)
+            for kind in scbot.CREW_ROLES + ("general-purpose",):
+                for model in ({},) + tuple({"model": name} for name in self.ANY_MODEL):
+                    call = dict(model, prompt="p", subagent_type=kind)
+                    self.assertIsNone(self.tool(tool, tool_use_id="t1", **call), (tool, call))
+                    self.assertEqual(self.running(), 1, (tool, call))
+                    self.hook("PostToolUse", tool_name=tool, tool_use_id="t1", tool_input={},
+                              tool_response={})         # the slot is let go after its call
+                    self.assertEqual(self.running(), 0, (tool, call))
+            # The effort still holds, beside a model as without one.
+            for model in ({}, {"model": FABLE}):
+                result = self.tool(tool, prompt="p", subagent_type="scbot-reviewer", effort="max",
+                                   **model)
+                self.assertTrue(self.denied(result), (tool, model))
+                self.assertIn("scbot-reviewer role runs at xhigh effort only", self.reason(result))
         self.assertEqual(self.running(), 0)             # a refused start holds no slot
-        self.assertIsNone(self.tool("Agent", prompt="p", subagent_type="general-purpose",
-                                    model=OPUS))
 
     def test_a_fork_is_refused_from_40_exactly(self):
         self.transcript("s1", 399_999)
@@ -2010,13 +1980,11 @@ class Sessions(Sandbox):
             self.assertFalse(self.denied(self.tool("Write", "c",
                                                    file_path=self.root.as_posix() + "/" + f)))
         self.assertEqual(self.session("c")["prompt_file"], "SCBOT.md")
-        # Changed on purpose in T244: "d" was on Fable and told its prompt is written for Opus;
-        # in T1093: from 2026-12-21 the Architect's prompt was written for Opus 5.6; and in
-        # T1181: since 2026-12-25 it is written for Fable 5.2.
         self.transcript("d", 100_000, OPUS)
         said = self.context(self.hook("UserPromptSubmit", "d",
                                       prompt="@prompts/SCBOT-ARCHITECT.md design the page"))
-        self.assertIn("written for %s" % FABLE, said)
+        self.assertEqual(self.session("d")["prompt_file"], "SCBOT-ARCHITECT.md")
+        self.assertNotIn("written for", said)
         self.assertFalse(self.denied(self.tool("Write", "d",
                                                file_path=self.root.as_posix() + "/tools/x.py")))
         # Nor a Designer or a Reviewer lead (T244): their fences hold for the sub-agent types.
@@ -2049,7 +2017,8 @@ class Sessions(Sandbox):
                  "@SCBOT.md": "SCBOT.md"}
         for prompt, name in named.items():
             self.assertEqual(scbot.prompt_file_of(prompt), name, prompt)
-        # Through the hook: such a session names no prompt, and its model is not compared.
+        # Through the hook: such a session names no prompt, and no session is told anything about
+        # its model.
         for n, prompt in enumerate(("please read @prompts/SCBOT-REVIEWER.md",
                                     "@SCBOT-REVIEWER.mdx")):
             sid = "p%d" % n
@@ -2058,50 +2027,41 @@ class Sessions(Sandbox):
             self.assertEqual(self.session(sid)["prompt_file"], "", prompt)
             self.assertNotIn("written for", said, prompt)
 
-    def test_a_lead_started_on_a_role_prompt_is_told_when_its_model_is_not_the_roles(self):
-        # Since 2026-12-25 the Architect's prompt is written for Fable 5.2 at xhigh and the
-        # other three for Opus 5.6 (from 2026-12-21 all four for Opus 5.6; from 2026-12-04 the
-        # Architect's for Fable 5.2 and the other three for Opus 5.5; from 2026-11-29 both
-        # roles for Opus; changed on purpose in T244, T1093 and T1181). A lead's model is the
-        # user's choice in the client, so the guard only says so, and only for a role prompt.
-        cases = [("a1", OPUS, "@prompts/SCBOT-ARCHITECT.md design the page", FABLE),
-                 ("a2", OLD_OPUS, "@SCBOT-ARCHITECT.md", FABLE),
-                 ("a3", FABLE, "@prompts/SCBOT-ARCHITECT.md design the page", None),
-                 ("a4", FABLE + "[1m]", "@prompts/SCBOT-ARCHITECT.md", None),
-                 ("w0", OLD_OPUS, "@prompts/SCBOT-WORKER.md", OPUS),
-                 ("w1", FABLE, "@prompts/SCBOT-WORKER.md fix the test", OPUS),
-                 ("w2", OPUS, "@prompts/SCBOT-WORKER.md", None),
-                 ("d1", FABLE, "@prompts/SCBOT-DESIGNER.md draw the page", OPUS),
-                 ("d2", FABLE, "@SCBOT-DESIGNER.md", OPUS),
-                 ("d3", OPUS, "@./prompts/SCBOT-DESIGNER.md", None),
-                 ("r1", FABLE, "@prompts\\SCBOT-REVIEWER.md review T1", OPUS),
-                 ("r2", FABLE, "@SCBOT-REVIEWER.md", OPUS),
-                 ("r3", OPUS + "[1m]", "@prompts/SCBOT-REVIEWER.md", None),
-                 ("s0", FABLE, "@SCBOT.md", None),
-                 ("s1", OPUS, "@SCBOT.md", None)]
-        for sid, model, prompt, told in cases:
+    def test_a_lead_started_on_a_role_prompt_is_told_nothing_about_its_model(self):
+        # A lead's model is the user's choice in the client, and no role prompt asks for one
+        # (the user's word of 2027-01-01). The prompt file it was started with is recorded.
+        cases = [("a1", OPUS, "@prompts/SCBOT-ARCHITECT.md design the page"),
+                 ("a2", OLD_OPUS, "@SCBOT-ARCHITECT.md"),
+                 ("a3", FABLE, "@prompts/SCBOT-ARCHITECT.md design the page"),
+                 ("a4", FABLE + "[1m]", "@prompts/SCBOT-ARCHITECT.md"),
+                 ("w0", OLD_OPUS, "@prompts/SCBOT-WORKER.md"),
+                 ("w1", FABLE, "@prompts/SCBOT-WORKER.md fix the test"),
+                 ("w2", OPUS, "@prompts/SCBOT-WORKER.md"),
+                 ("d1", FABLE, "@prompts/SCBOT-DESIGNER.md draw the page"),
+                 ("d2", FABLE, "@SCBOT-DESIGNER.md"),
+                 ("d3", OPUS, "@./prompts/SCBOT-DESIGNER.md"),
+                 ("r1", FABLE, "@prompts\\SCBOT-REVIEWER.md review T1"),
+                 ("r2", FABLE, "@SCBOT-REVIEWER.md"),
+                 ("r3", OPUS + "[1m]", "@prompts/SCBOT-REVIEWER.md"),
+                 ("s0", FABLE, "@SCBOT.md"),
+                 ("s1", OPUS, "@SCBOT.md")]
+
+        def told_nothing(sid, said):
+            self.assertNotIn("written for", said, sid)
+            self.assertNotIn("Its model is", said, sid)
+        for sid, model, prompt in cases:
             self.transcript(sid, 100_000, model)
-            said = self.context(self.hook("UserPromptSubmit", sid, prompt=prompt))
+            told_nothing(sid, self.context(self.hook("UserPromptSubmit", sid, prompt=prompt)))
             named = re.search(r"SCBOT[A-Z-]*\.md", prompt).group(0)
             self.assertEqual(self.session(sid)["prompt_file"], named, sid)
-            if told:
-                self.assertIn("%s, which is written for %s at xhigh effort" % (named, told),
-                              said, sid)
-                self.assertIn("Its model is %s" % model, said, sid)
-                self.assertIn("the user's choice in the client", said, sid)
-            else:
-                self.assertNotIn("written for", said, sid)
-        # Said once, at the first prompt only, and nothing is refused because of it.
-        again = self.context(self.hook("UserPromptSubmit", "a1", prompt="go on"))
-        self.assertNotIn("written for", again)
+        told_nothing("a1", self.context(self.hook("UserPromptSubmit", "a1", prompt="go on")))
         self.assertFalse(self.denied(self.tool("Agent", "a1", subagent_type="scbot-worker",
                                                prompt="p")))
-        # Without a reading yet, the model the session started with (SessionStart) is used.
+        # Nor with no reading yet, when only the session's start named its model.
         self.hook("SessionStart", "a5", source="startup", model=OPUS)
-        said = self.context(self.hook("UserPromptSubmit", "a5",
-                                      prompt="@prompts/SCBOT-ARCHITECT.md"))
-        self.assertIn("written for %s" % FABLE, said)
-        self.assertIn("Its model is %s" % OPUS, said)
+        told_nothing("a5", self.context(self.hook("UserPromptSubmit", "a5",
+                                                  prompt="@prompts/SCBOT-ARCHITECT.md")))
+        self.assertEqual(self.session("a5")["prompt_file"], "SCBOT-ARCHITECT.md")
 
     def test_a_session_is_live_for_a_day_and_a_call_keeps_it_so(self):
         self.transcript("s1", 100_000)
@@ -3732,10 +3692,9 @@ class Install(Sandbox):
 
 
 # ============================================================================================
-class CrewModels(Sandbox):
-    """`check` holds the model: line of each sub-agent definition, the source and the installed
-    copy, to CREW_ROLES (2026-11-29). Until then a definition could name one model and the
-    guard's table another, and check passed."""
+class CrewDefinitions(Sandbox):
+    """`check` on the sub-agent definitions: each installed and current, each a crew type's, and
+    each crew type with a definition. It compares no model: line with anything."""
 
     def setUp(self):
         super().setUp()
@@ -3797,35 +3756,43 @@ class CrewModels(Sandbox):
         path.write_bytes(text.encode("utf-8"))
 
     def set_model(self, path, model):
-        self.write(path, re.sub(r"(?m)^model:[^\r\n]*", "model: " + model, self.read(path),
-                                count=1))
+        """Give a definition this model: line, in place of its own or before its effort: line
+        (three of the four have none)."""
+        text = self.read(path)
+        new, found = re.subn(r"(?m)^model:[^\r\n]*", "model: " + model, text, count=1)
+        if not found:
+            new = re.sub(r"(?m)^effort:[^\r\n]*(\r?\n)", r"model: %s\1\g<0>" % model, text,
+                         count=1)
+        self.assertNotEqual(new, text)
+        self.write(path, new)
 
     def check(self):
         code, out = self.cli("check", *self.where)
-        return code, out, [x for x in out.splitlines() if "model of " in x]
+        self.assertNotIn("model of", out)           # no model: line is compared, in any state
+        return code, out, [x for x in out.splitlines() if "type of " in x]
 
     @staticmethod
-    def passed(label, kind):
-        return "PASS  model of %s/%s.md is %s, as CREW_ROLES gives type %s" % (
-            label, kind, scbot.CREW_ROLES[kind][0], kind)
+    def passed(kind):
+        return "PASS  type of prompts/agents/%s.md is %s, a crew type" % (kind, kind)
 
-    def test_each_definition_names_its_roles_model_in_the_source_and_once_installed(self):
+    @staticmethod
+    def failed(out):
+        return [x for x in out.splitlines() if x.startswith("FAIL")]
+
+    def test_each_definition_is_a_crew_types_and_check_names_no_model(self):
+        types = [self.passed(kind) for kind in sorted(scbot.CREW_ROLES)]
         code, out, lines = self.check()                     # nothing installed yet
         self.assertEqual(code, 1)
-        self.assertEqual(lines, [self.passed("prompts/agents", k)
-                                 for k in sorted(scbot.CREW_ROLES)])
+        self.assertEqual(lines, types)
         self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
         code, out, lines = self.check()
         self.assertEqual(code, 0, out)
-        self.assertEqual(lines, [self.passed(label, k) for k in sorted(scbot.CREW_ROLES)
-                                 for label in ("prompts/agents", ".claude/agents")])
+        self.assertEqual(lines, types)
 
     def test_the_four_definitions_are_installed_checked_and_uninstalled(self):
         # T244: install, check and uninstall find the definitions by a glob. This pins that the
-        # four types of 2026-12-04 all go through them, each held to its own model.
-        models = {"scbot-architect": FABLE, "scbot-designer": OPUS, "scbot-reviewer": OPUS,
-                  "scbot-worker": OPUS}
-        kinds = sorted(models)
+        # four types all go through them.
+        kinds = ["scbot-architect", "scbot-designer", "scbot-reviewer", "scbot-worker"]
         self.assertEqual(sorted(p.stem for p in (self.src / "prompts/agents").glob("scbot-*.md")),
                          kinds)
         self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
@@ -3835,28 +3802,27 @@ class CrewModels(Sandbox):
         self.assertEqual(code, 0, out)
         for kind in kinds:
             self.assertIn("PASS  sub-agent definition %s.md is installed and current" % kind, out)
-            for label in ("prompts/agents", ".claude/agents"):
-                self.assertIn("PASS  model of %s/%s.md is %s, as CREW_ROLES gives type %s"
-                              % (label, kind, models[kind], kind), lines)
         self.assertEqual(self.cli("uninstall", "--scope", "all", *self.where)[0], 0)
         for kind in kinds:
             self.assertFalse(self.installed(kind + ".md").exists(), kind)
         self.assertFalse((self.root / ".claude/scbot/bin/scbot.py").exists())
 
-    def test_the_repos_own_definitions_name_the_models_crew_roles_gives(self):
-        # T1093: read straight from the repo's prompts/agents/, not the sandbox's copy, so a
-        # role moved to another model in CREW_ROLES or in its definition alone fails here
-        # even before an install (the user's words of 2026-12-21 and 2026-12-25: every role on
-        # Opus 5.6 but the Architect, on Fable 5.2).
+    def test_the_repos_own_definitions_name_a_model_for_the_architect_alone(self):
+        # The user, 2027-01-01: no role is held to a model, and "yes have architets stay on fable
+        # keep that one single line". Read straight from the repo's prompts/agents/, not the
+        # sandbox's copy: a test of those four files, not a rule of the guard.
         real = SCRIPT.parents[1] / "prompts" / "agents"
-        for kind, (model, alias) in sorted(scbot.CREW_ROLES.items()):
-            with self.subTest(kind=kind):
-                ok, said = scbot.model_line(real / (kind + ".md"), kind + ".md")
-                self.assertTrue(ok, said)
-                self.assertEqual(said, "model of %s.md is %s, as CREW_ROLES gives type %s"
-                                 % (kind, model, kind))
-        self.assertEqual(sorted(p.stem for p in real.glob("scbot-*.md")),
-                         sorted(scbot.CREW_ROLES))
+        names = []
+        for path in sorted(real.glob("scbot-*.md")):
+            with self.subTest(definition=path.name):
+                keys, problem = scbot.frontmatter(path)
+                self.assertEqual(problem, "")
+                names += keys.get("name") or []
+                self.assertEqual(keys.get("model"), ["claude-fable-5-2"]
+                                 if path.name == "scbot-architect.md" else None,
+                                 "the model: line of %s" % path.name)
+                self.assertEqual(keys.get("effort"), ["xhigh"])
+        self.assertEqual(names, sorted(scbot.CREW_ROLES))
 
     def test_a_crew_type_with_no_definition_fails_check(self):
         # Review T245, finding F3: check walked the definition files it found, so a type of
@@ -3876,15 +3842,14 @@ class CrewModels(Sandbox):
                 self.source(kind + ".md").unlink()       # the installed copy is still there
                 code, out, _ = self.check()
                 self.assertEqual(code, 1, out)
-                self.assertEqual([x for x in out.splitlines() if x.startswith("FAIL")],
-                                 ["FAIL  " + has(kind)])
+                self.assertEqual(self.failed(out), ["FAIL  " + has(kind)])
                 for other in set(scbot.CREW_ROLES) - {kind}:
                     self.assertIn("PASS  " + has(other), out)
                 self.installed(kind + ".md").unlink()    # and with no installed copy either
                 code, out, _ = self.check()
                 self.assertEqual(code, 1, out)
                 self.assertIn("FAIL  " + has(kind), out)
-        # The type is the definition's name: line, as for its model line: a file under another
+        # The type is the definition's name: line, as in its type line: a file under another
         # name that names the type counts, and one that names another type does not.
         self.sources_with("\n")
         self.cli("install", "--scope", "all", *self.where)
@@ -3908,85 +3873,70 @@ class CrewModels(Sandbox):
                 self.installed(kind + ".md").unlink()
                 code, out, lines = self.check()
                 self.assertEqual(code, 1, out)
-                self.assertEqual([x for x in out.splitlines() if x.startswith("FAIL")],
-                                 ["FAIL  sub-agent definition %s.md is installed and current"
-                                  % kind])
-                self.assertIn(self.passed("prompts/agents", kind), lines)
+                self.assertEqual(self.failed(out), ["FAIL  sub-agent definition %s.md is "
+                                                    "installed and current" % kind])
+                self.assertIn(self.passed(kind), lines)
 
-    def test_an_installed_copy_on_another_model_fails_and_names_both_models(self):
-        # Changed on purpose in T244: "another model" for the Architect was Opus from
-        # 2026-12-04 (it was Fable while the Architect was held to Opus); in T1093: Fable from
-        # 2026-12-21; and in T1181: Opus since 2026-12-25, the Architect being on Fable 5.2.
-        self.cli("install", "--scope", "all", *self.where)
+    def test_an_installed_copy_that_differs_from_its_source_fails_check(self):
+        # A stale copy is what runs, so it fails whatever differs, its model: line here.
+        self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
         self.set_model(self.installed("scbot-architect.md"), OPUS)
         code, out, lines = self.check()
         self.assertEqual(code, 1)
-        self.assertIn("FAIL  model of .claude/agents/scbot-architect.md is %s, but CREW_ROLES "
-                      "gives type scbot-architect %s" % (OPUS, FABLE), lines)
-        self.assertIn(self.passed("prompts/agents", "scbot-architect"), lines)
-        self.assertIn(self.passed(".claude/agents", "scbot-worker"), lines)
+        self.assertEqual(self.failed(out), [
+            "FAIL  sub-agent definition scbot-architect.md is installed and current"])
+        self.assertEqual(lines, [self.passed(kind) for kind in sorted(scbot.CREW_ROLES)])
 
-    def test_a_source_on_another_model_fails_and_names_both_models(self):
-        self.cli("install", "--scope", "all", *self.where)
-        self.set_model(self.source("scbot-worker.md"), "opus")
-        code, out, lines = self.check()
-        self.assertEqual(code, 1)
-        self.assertIn("FAIL  model of prompts/agents/scbot-worker.md is opus, but CREW_ROLES "
-                      "gives type scbot-worker %s" % OPUS, lines)
-        self.assertIn(self.passed(".claude/agents", "scbot-worker"), lines)
-
-    def test_a_definition_and_its_copy_that_agree_on_another_model_fail_check(self):
-        # The case the check was added for: copies current, settings right, model wrong.
-        # Changed on purpose in T244 (the wrong model for the Architect was Opus from
-        # 2026-12-04), in T1093 (every role on Opus 5.6 from 2026-12-21: Opus 5.5 is wrong) and
-        # in T1181 (the Architect on Fable 5.2 since 2026-12-25: Opus is wrong for it again).
-        for kind, wrong, right in (("scbot-architect", OPUS, FABLE),
-                                   ("scbot-reviewer", OLD_OPUS, OPUS),
-                                   ("scbot-designer", "claude-sonnet-5", OPUS)):
+    def test_a_definition_and_its_copy_that_agree_on_another_model_pass_check(self):
+        # No model: line is compared with anything: whatever one names, a current copy passes.
+        for kind, model in (("scbot-architect", OPUS), ("scbot-reviewer", OLD_OPUS),
+                            ("scbot-designer", "claude-sonnet-5")):
             with self.subTest(kind=kind):
                 self.sources_with("\n")
-                self.set_model(self.source(kind + ".md"), wrong)
+                self.set_model(self.source(kind + ".md"), model)
                 self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
+                self.assertEqual(scbot.frontmatter(self.installed(kind + ".md"))[0]["model"],
+                                 [model])
                 code, out, lines = self.check()
-                self.assertEqual(code, 1)
-                self.assertIn("PASS  sub-agent definition %s.md is installed and current" % kind,
-                              out)
-                failed = [x for x in out.splitlines() if x.startswith("FAIL")]
-                self.assertEqual(failed, [
-                    "FAIL  model of %s/%s.md is %s, but CREW_ROLES gives type %s %s"
-                    % (label, kind, wrong, kind, right)
-                    for label in ("prompts/agents", ".claude/agents")])
+                self.assertEqual(code, 0, out)
+                self.assertIn(self.passed(kind), lines)
 
-    def test_no_model_line_fails_and_a_line_of_the_description_is_not_one(self):
+    def test_a_definition_with_no_model_line_passes_check(self):
         for nl in self.LINE_ENDS:
             with self.subTest(line_ends=repr(nl)):
                 self.sources_with(nl)
-                path = self.source("scbot-worker.md")
+                path = self.source("scbot-architect.md")
                 text = re.sub(r"(?m)^model:[^\r\n]*" + re.escape(nl), "", self.read(path))
+                self.assertNotEqual(text, self.read(path))
                 self.assertNotRegex(text, r"(?m)^model:")
                 text = text.replace("description: >-" + nl,
                                     "description: >-%s  model: %s%s" % (nl, OPUS, nl), 1)
                 self.assertIn("%s  model: %s%s" % (nl, OPUS, nl), text)
                 self.write(path, text)
+                self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
                 code, out, lines = self.check()
-                self.assertIn("FAIL  model of prompts/agents/scbot-worker.md: no model: line, and "
-                              "CREW_ROLES gives type scbot-worker %s" % OPUS, lines)
+                self.assertEqual(code, 0, out)
+                self.assertIn(self.passed("scbot-architect"), lines)
+                # An indented line of the description is no key.
+                self.assertNotIn("model", scbot.frontmatter(path)[0])
 
     def test_crlf_and_a_byte_order_mark_are_read(self):
-        self.cli("install", "--scope", "all", *self.where)
-        for path, bom in ((self.installed("scbot-architect.md"), b""),
-                          (self.installed("scbot-worker.md"), b"\xef\xbb\xbf"),
-                          (self.source("scbot-worker.md"), b"")):
+        for name, bom in (("scbot-architect.md", b""), ("scbot-worker.md", b"\xef\xbb\xbf")):
+            path = self.source(name)
             data = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
             path.write_bytes(bom + data)
+        self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
         code, out, lines = self.check()
-        self.assertEqual(lines, [self.passed(label, k) for k in sorted(scbot.CREW_ROLES)
-                                 for label in ("prompts/agents", ".claude/agents")])
-        self.set_model(self.installed("scbot-worker.md"), FABLE)    # keeps the CRLF and the mark
-        self.assertTrue(self.installed("scbot-worker.md").read_bytes().startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(lines, [self.passed(kind) for kind in sorted(scbot.CREW_ROLES)])
+        copy = self.installed("scbot-worker.md")
+        self.set_model(copy, FABLE)                         # keeps the CRLF and the mark
+        self.assertTrue(copy.read_bytes().startswith(b"\xef\xbb\xbf"))
+        self.assertIn(b"\r\nmodel: %s\r\n" % FABLE.encode(), copy.read_bytes())
         code, out, lines = self.check()
-        self.assertIn("FAIL  model of .claude/agents/scbot-worker.md is %s, but CREW_ROLES "
-                      "gives type scbot-worker %s" % (FABLE, OPUS), lines)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.failed(out), [
+            "FAIL  sub-agent definition scbot-worker.md is installed and current"])
 
     def test_the_type_is_the_name_line_and_one_crew_roles_lacks_fails(self):
         for nl in self.LINE_ENDS:
@@ -4005,31 +3955,41 @@ class CrewModels(Sandbox):
                            re.sub(r"(?m)^name:[^\r\n]*" + re.escape(nl), "", architect))
                 self.assertNotIn("name:", self.read(self.source("scbot-architect.md")))
                 code, out, lines = self.check()
-                self.assertIn("FAIL  model of prompts/agents/scbot-surveyor.md is %s, but "
-                              "CREW_ROLES has no type scbot-surveyor" % OPUS, lines)
-                self.assertIn("PASS  model of prompts/agents/scbot-other.md is %s, as CREW_ROLES "
-                              "gives type scbot-worker" % OPUS, lines)
-                self.assertIn(self.passed("prompts/agents", "scbot-architect"), lines)
+                self.assertIn("FAIL  type of prompts/agents/scbot-surveyor.md is scbot-surveyor, "
+                              "which is no crew type (CREW_ROLES)", lines)
+                self.assertIn("PASS  type of prompts/agents/scbot-other.md is scbot-worker, a "
+                              "crew type", lines)
+                self.assertIn(self.passed("scbot-architect"), lines)
+                # With every copy current, the type line alone fails it: no fence, context line
+                # or report rule would reach such a type.
+                self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
+                code, out, lines = self.check()
+                self.assertEqual(code, 1)
+                self.assertEqual(self.failed(out), [
+                    "FAIL  type of prompts/agents/scbot-surveyor.md is scbot-surveyor, which is "
+                    "no crew type (CREW_ROLES)"])
 
-    def test_several_model_lines_or_no_frontmatter_fail(self):
+    def test_a_definition_without_frontmatter_fails_check(self):
         for nl in self.LINE_ENDS:
             with self.subTest(line_ends=repr(nl)):
                 self.sources_with(nl)
-                path = self.source("scbot-worker.md")
-                one = "model: %s%s" % (OPUS, nl)
+                path = self.source("scbot-architect.md")
+                one = "model: %s%s" % (FABLE, nl)
                 self.assertIn(nl + one, self.read(path))
-                self.write(path, self.read(path).replace(one, one + "model: %s%s" % (FABLE, nl), 1))
-                architect = self.source("scbot-architect.md")
-                self.assertTrue(self.read(architect).startswith("---" + nl))
-                self.write(architect, self.read(architect).split(nl, 1)[1])
-                self.assertFalse(self.read(architect).startswith("---"))
+                self.write(path, self.read(path).replace(one, one + "model: %s%s" % (OPUS, nl), 1))
+                self.assertEqual(scbot.frontmatter(path)[0]["model"], [FABLE, OPUS])
+                self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
+                code, out, _ = self.check()             # two model: lines: not check's business
+                self.assertEqual(code, 0, out)
+                self.assertTrue(self.read(path).startswith("---" + nl))
+                self.write(path, self.read(path).split(nl, 1)[1])
+                self.assertFalse(self.read(path).startswith("---"))
+                self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
                 code, out, lines = self.check()
                 self.assertEqual(code, 1)
-                self.assertIn("FAIL  model of prompts/agents/scbot-worker.md: 2 model: lines "
-                              "(%s, %s), and CREW_ROLES gives type scbot-worker %s"
-                              % (OPUS, FABLE, OPUS), lines)
-                self.assertIn("FAIL  model of prompts/agents/scbot-architect.md: the file does not "
-                              "start with a --- line, so it has no frontmatter", lines)
+                self.assertEqual(self.failed(out), [
+                    "FAIL  type of prompts/agents/scbot-architect.md: the file does not start "
+                    "with a --- line, so it has no frontmatter"])
 
     def test_frontmatter_values_lose_quotes_and_comments_and_stop_at_the_closing_line(self):
         path = self.src / "def.md"
@@ -4040,8 +4000,8 @@ class CrewModels(Sandbox):
         self.assertEqual((keys, problem), ({"name": ["scbot-worker"], "model": [OPUS],
                                             "effort": ["xhigh"], "empty": [""], "note": [""],
                                             "description": [">-"]}, ""))
-        self.assertEqual(scbot.model_line(path, "def.md"), (
-            True, "model of def.md is %s, as CREW_ROLES gives type scbot-worker" % OPUS))
+        good = (True, "type of def.md is scbot-worker, a crew type")
+        self.assertEqual(scbot.type_line(path, "def.md"), good)
         self.write(path, "---\rname: scbot-worker\rmodel: %s\r---\r" % OPUS)      # CR alone
         self.assertEqual(scbot.frontmatter(path),
                          ({"name": ["scbot-worker"], "model": [OPUS]}, ""))
@@ -4053,8 +4013,7 @@ class CrewModels(Sandbox):
             self.assertIn(said, scbot.frontmatter(path)[1])
         self.assertIn("cannot be read", scbot.frontmatter(self.src / "missing.md")[1])
         self.write(path, "---\nname: scbot-worker\nmodel:\n---\n")
-        self.assertEqual(scbot.model_line(path, "def.md"), (
-            False, "model of def.md is empty, but CREW_ROLES gives type scbot-worker %s" % OPUS))
+        self.assertEqual(scbot.type_line(path, "def.md"), good)
 
 
 # ============================================================================================
@@ -4778,6 +4737,21 @@ class Handoff(Sandbox):
             self.transcript("s1", pct(percent), agent="a1b2c3d4")
             result = self.tool("Grep", agent="a1b2c3d4", pattern="x")
             self.assertIn(".claude/scbot/notes/T530/HANDOFF.md", read(result), percent)
+
+    def test_R14_the_start_notice_of_each_crew_type_holds_what_the_short_prompts_lean_on(self):
+        # The role prompts say "under the headings the guard's notice lists" and no longer spell
+        # them or the queue's command, so the notice has to (the words are written out here, not
+        # read from scbot.HANDOFF_HEADINGS: a heading dropped there must fail).
+        headings = ("Asked", "Done", "Files touched", "Tests", "Left", "Next step", "Questions",
+                    "Tried, did not work")
+        kinds = ("scbot-architect", "scbot-designer", "scbot-worker", "scbot-reviewer")
+        for n, kind in enumerate(kinds):
+            with self.subTest(kind=kind):
+                text = self.context(self.start("n%d" % n, kind=kind))
+                listed = re.search(r"with the headings (.*?); a final report", text)
+                self.assertTrue(listed, text)
+                self.assertEqual(tuple(listed.group(1).split("; ")), headings)
+                self.assertIn("python tools/scbot.py queue note ", text)
 
     def test_R14_a_final_report_is_sent_back_once_when_no_handoff_note_is_found(self):
         self.handoff_check()
