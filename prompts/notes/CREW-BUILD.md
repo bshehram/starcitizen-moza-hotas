@@ -15,8 +15,12 @@ its live part. The crew's rules themselves are not restated: they are in `../SCB
 crew", "Context budget", "Other sessions", "Leaving things for the next session") and the four
 role prompts.
 
-- **One piece, one fresh builder, then the lead's checks, then a reviewer that tries to break it,
-  then the fix round, the reviewer's confirmation by running, and one commit, pushed at once.**
+**The lean routine in `SCBOT.md`, *Running a crew*, comes first** (the user, 2026-12-09): commit
+first, a review only for risky code and only one round, the whole suite once at the end of a
+batch. The full round below is for risky code.
+
+- **For risky code: one piece, one fresh builder, then the lead's checks, then a reviewer that tries
+  to break it, then the fix round, the reviewer's confirmation by running, and one commit.**
   Every review of the dashboard's build found real faults the tests had missed. The review, the
   confirmation and any mutation run go to a Reviewer, and a review of the plan itself to a
   second Architect (*Who reviews* above).
@@ -109,9 +113,9 @@ role prompts.
   plan case 22): so unreviewed code is not run that way while that window is open.
 - **The dashboard's suite uses temporary folders and free ports and never touches port 47826, the
   live data folder or the real Task Scheduler,** so it cannot disturb the live service or its
-  data. It may run while the user plays (*While the game runs* below). The routine
-  (the user, 2026-11-30): for a small change, the test files it touches; the whole suite, `python
-  dashboard/tests/run_parallel.py`, before any stage or fix round goes onto `main` (1,913 tests in
+  data. **Not while the user plays** (the PC lost power under that load). The routine: for a
+  change, the test files it touches; the whole suite, `python
+  dashboard/tests/run_parallel.py`, once at the end of a batch (1,913 tests in
   363 s at `-j 8` on 2026-12-01; `../dashboard/AGENTS.md`, "Running", has the rest). SC Guide's
   tests are `python -m unittest discover -s tools -p "test_guide*.py"` (the app's browser tests
   among them skip while the game runs).

@@ -3,8 +3,9 @@
 `SCBOT.md`, *Ramping up*, is the rule. This file has the commands that keep a ramp-up under
 40,000 tokens of the lead's context, and says what is read later, when the work touches it.
 Written on 2027-01-01, when a ramp-up by the earlier rule (every preference file, then
-`sc-4103-gameplay-facts` and `sc-game-log-reading` whole) took a session from 188,250 tokens to
-402,675.
+two memory files of 167,000 and 67,000 characters whole) took a session from 188,250 tokens to
+402,675. The memory notes were rewritten short the same evening (89 notes, the longest under
+10,000 characters), so any one of them can be read whole.
 
 ## At the start, in one parallel batch
 
@@ -14,7 +15,7 @@ Run from the repo root. The figures are rough tokens; the whole batch is about 1
 | --- | --- | --- |
 | What the last session left | Read the `STATE.md` the guard's start notice names, when it names one | 4,000 |
 | My objectives, and the next step | the objectives command below | 1,500 |
-| The goal I'm on | Read the one memory file the index marks as current for the objective in progress. If it is over 40,000 characters, `grep -n` it for the objective's words and read those parts | 6,000 |
+| The goal I'm on | Read the one memory file the index marks as current for the objective in progress. | 2,000 |
 | The store, the tables, the installed build | `python tools/guide.py status` (its first line is the build: compare it with the build `AGENTS.md` names) | 500 |
 | The tree and the last changes | `git status --short` and `git log -15 --oneline` | 800 |
 | Is the profile valid for the build | `python tools/gamedata.py check \| tail -n 12` (it reads `Data.p4k`: leave it out while the game runs, and say so) | 400 |
@@ -40,8 +41,8 @@ If that newest day has no session entry, look at the day before. Is the game run
 
 ## When a game session is new: one Worker
 
-A log check reads a lot (a session's log is megabytes, and the markers are in
-`sc-game-log-reading`, 67,000 characters), so the lead does not do it. Add a task, and give a
+A log check reads a lot (a session's log is megabytes; the markers to look for are in memory
+`sc-game-log-reading`), so the lead does not do it. Add a task, and give a
 Worker this brief: the routine *"Check the logs."* in `prompts/notes/SCBOT-ROUTINES.md`, the
 sessions to read (from the list above), the claim on `guide/data/user/` and on the memory files
 it will write, and a report of at most ten lines: where the user went, ships, notices that
@@ -54,8 +55,8 @@ tokens of the lead's context.
 | Not read at the start | Open it when |
 | --- | --- |
 | The preference files (memory type `feedback` or `user`) | you are about to plan, recommend or change something in that file's area and the index line or `SCBOT.md` leaves the case open. Read that one file. |
-| `sc-4103-gameplay-facts` (167,000 characters) | you need a game fact: `grep -n -i "<term>"` it and read the lines around the hits. Never whole. |
-| `sc-game-log-reading` (67,000 characters) | you, not a Worker, have to read a raw log: `grep` it for the marker you need. |
+| The `sc-facts-*` notes (mining, contracts, claims, Nyx I and so on) | you need a game fact: the index says which one; read that one. |
+| `sc-game-log-reading`, `sc-game-log-ids` | you, not a Worker, have to read a raw log, or to name a location or a ship id in it. |
 | `sc-screenshots`, `sc-guide-project`, `sc-datacore-reading`, `sc-community-tools` | the work is screenshots, the Guide's tool, the game's records, or a community source. |
 | Other goals' files, project files (`sc-dashboard-project` and the like) | the user turns to that goal or project. |
 | `prompts/notes/SCBOT-ROUTINES.md` | you start one of the routines. |

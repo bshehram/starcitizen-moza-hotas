@@ -39,7 +39,7 @@ whole that a command can filter (`prompts/notes/RAMP-UP.md` has each command).
    is new, a Worker does *Check the logs* and reports in a few lines, and you spot-check two.
    A session still running is in progress, not written up.
 
-Not now: `sc-4103-gameplay-facts`, `sc-game-log-reading`, `sc-screenshots`, `sc-guide-project`,
+Not now: the `sc-facts-*` notes, `sc-game-log-reading`, `sc-screenshots`, `sc-guide-project`,
 other goals' files. Search them when the work needs them.
 
 Then report briefly: where I am on the *Now* list and the next step, what changed, what waits
@@ -86,7 +86,8 @@ Reasons, dates and exceptions: `prompts/notes/SCBOT-PREFERENCES.md`.
 - **The dashboard is designed for portrait first** (1080x1920); landscape keeps working.
 - **While the game runs (`Get-Process StarCitizen`), nothing heavy:** no test suite, mutation
   run, headless browser, generator or `Data.p4k` read (the PC lost power under that load).
-  Reading, small edits and commits are fine. Before I play, hold or finish heavy runs.
+  Reading, small edits and commits are fine. Start a heavy run through
+  `python .claude/scbot/gated.py -- "<command>"`, which holds it while I play.
 - **My fleet changes often:** docs change when I confirm one; no reminders to claim or refit.
 - **No paint, and custom parts only where a claim is cheap** (the Golems, the Pisces, the
   Salvation). Suggest none for the Liberator or the M80. Say what a part adds to the claim.

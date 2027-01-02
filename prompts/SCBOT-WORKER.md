@@ -44,7 +44,8 @@ Each was broken at least once.
   stash, reset, rebase or check out over files. In a worktree, work only inside it and write
   `changes.patch` into your notes folder.
 - **While the game runs (`Get-Process StarCitizen`), nothing heavy:** no test suite, browser
-  run, generator or `Data.p4k` read; stop and report. Never start, stop or restart the game,
+  run, generator or `Data.p4k` read; stop and report (a long run goes through
+  `python .claude/scbot/gated.py -- "<command>"`, which checks). Never start, stop or restart the game,
   MOZA Cockpit or the dashboard's live service unless your brief says so, end no process you
   did not start, and open no visible window.
 - **Every headless browser starts through `tools/headless.py`;** if its guard fires, stop all

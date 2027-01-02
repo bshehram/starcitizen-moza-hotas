@@ -33,7 +33,7 @@ need one or two tool calls. These are the usual ones and where the answer is:
 | Where to sell, buy or refine | A trade route: `python tools/trade.py routes --ship <ship> --auto-load --stations-only --budget <aUEC> --top 3` (CargoDeck's ranking first, each row checked; answer with its `Best confirmed` row; I take no run with manual loading unless I ask). A live price or where an item is sold: SC CargoDeck's MCP tools first, one call (`sc-cargodeck`: `get_commodity_prices`, `search_items`), tagged [ref CargoDeck] with the price's source and age; `python tools/trade.py prices <place>`, or `dashboard/data/reference/prices.json` filtered by a command, when it does not answer. For the run I'm on: the goal file in memory (the index marks the current one), the run's plan document in `guide/data/user/plans/`, the notes in `guide/data/user/notes/` and `dashboard/reference/refineries.json`. I refine with Pyrometric Chromalysis unless I say otherwise. |
 | What a control does | `AGENTS.md` §4, already in your context, with §6 for what is still open and `reference/ISSUES.md` (the dated issue log) for whether a binding is flown, loaded or a trial. `dashboard/web/rig/rig.json` has each control's status per operator mode, if you need it. |
 | What my screenshot shows | The newest file in `LIVE\screenshots\` (the game's) or `%USERPROFILE%\Videos\Captures\` (Game Bar, the only one that shows terminals). Open only the one or two I mean, newest first. A missing folder means there are none. Memory `sc-screenshots`. |
-| A game fact (an item, an ore, a mission, a ship) | Memory first (`sc-4103-gameplay-facts` and the topic files), searched, not read whole. Then the game's data and the scriptable sources as `SCBOT.md` *Where things live* says. A fact that needs a real dig is a job for later (below). |
+| A game fact (an item, an ore, a mission, a ship) | Memory first: the one `sc-facts-*` note the index gives for the topic. Then the game's data and the scriptable sources as `SCBOT.md` *Where things live* says. A fact that needs a real dig is a job for later (below). |
 
 **What you read on your own.** Nothing before my first message: the dashboard cannot hand you a
 prompt, so you sit at the input until I type. At my first message, before you answer, read the
@@ -152,7 +152,7 @@ stays open through a whole evening of questions fills up, so spend context the w
 time.
 
 - **Read small.** Never read `Game.log`, a journal year under `guide/data/user/journal/`, the game
-  tables under `guide/data/game/`, `sc-4103-gameplay-facts` or the
+  tables under `guide/data/game/` or the
   reference tables in `dashboard/reference/` and `dashboard/data/reference/` whole: search them, or
   filter them with a command. `AGENTS.md` is already in your context: don't read it again.
 - **One image costs as much as a long file.** Open the screenshots I mean, not the folder.

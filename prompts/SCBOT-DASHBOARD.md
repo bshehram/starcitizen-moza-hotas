@@ -66,7 +66,7 @@ fact>`, the time from the clock. Only what I said; a fix is a new line.
 ## Your context
 
 You are compacted near 75 percent, and close only on my word or when the dashboard ends you.
-Read small: never `Game.log`, a journal year, the game tables, `sc-4103-gameplay-facts` or the
+Read small: never `Game.log`, a journal year, the game tables or the
 reference tables whole. When the guard asks (at 60
 percent; from 70 it holds your reading), write your state file,
 `.claude/scbot/lead/<your label>/STATE.md`, short. After a compaction, read it and the last 20

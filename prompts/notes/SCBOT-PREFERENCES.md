@@ -183,8 +183,8 @@ at `LIVE\user\client\0\controls\mappings`.
   memory. Keep my name, email and machine details out of web requests as well. My GitHub username is
   my real name, so my name or that username in my own public repos (a copyright line, credits) is
   fine (my word of 2026-12-17); nothing else of mine goes in: no email, in-game handle, account or
-  player ids, or machine details. Nobody else uses this repo, so defaults are set for me, not for
-  outside users.
+  player ids, or machine details. Strangers have read the repo since December 25, 2026 (I posted it
+  on Reddit), so each `README.md` is written for them; the defaults in the code stay set for me.
 - **How I write.** Quickly, in lower case, with typos, and often as several short messages while
   you're still working. Treat them as one request in which later messages refine earlier ones. A
   garbled word is usually a game term.

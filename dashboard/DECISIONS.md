@@ -1220,7 +1220,7 @@ so every design is made, measured and captured for that page first, with the ter
 off; landscape (PG-4) is still kept working and checked. A change that looks right only in landscape
 is not done. *Who:* the user, Dec 2 (about 4:27 PM): "i use SC Dashboard in portrait mode on the
 15.6" side monitor so we need to always make sure our design is perfect for that orientation".
-*Source:* this entry; memory `dashboard-portrait-first`.
+*Source:* this entry; memory `dashboard-preferences`.
 
 The three entries below (PG-10 to PG-12) are the user's choices of the Designer's design for the
 dashboard without a game plan (plan T277: up to six picked ores, each with a lowest quality, and a
@@ -2966,7 +2966,7 @@ reason given). The lead sessions came under it on Nov 28, about 10:25 AM. **Repl
 sub-agent on Opus (Nov 27), then Opus by default with Fable 5.2 for design and research, the
 Architect on Fable (Nov 28).
 **Since then:** four roles, the Architect on Fable 5.2 (Dec 4); all on Opus 5.6 (Dec 21); the
-Architect on Fable 5.2 again, the other three and the lead on Opus 5.6 (Dec 25). *Who:* the user, each time. *Source:* memory `subagent-models`; the
+Architect on Fable 5.2 again, the other three and the lead on Opus 5.6 (Dec 25). *Who:* the user, each time. *Source:* memory `scbot-crew-and-context-limits`; the
 rule as it stands: `SCBOT.md`, `prompts/`.
 2027-01-01, the user: no model is required for any role; the Architect's definition keeps Fable 5.2
 ("keep that one single line").
@@ -2999,7 +2999,7 @@ by the user, Dec 2, about 4:32 PM (the recommendation); for
 that one review, the user chose a conformance review on a Worker (T083, Nov 29); briefing every
 security review as conformance from the start is Claude's rule drawn from it. *Turned down:* reviews
 back with Workers, as on every stage before Nov 28. *Source:* BUILD-HISTORY "Questions waiting"
-row 1; memory `subagent-models`; the rules as they stand: `SCBOT.md`, `prompts/`. *Since Dec 4*
+row 1; memory `scbot-crew-and-context-limits`; the rules as they stand: `SCBOT.md`, `prompts/`. *Since Dec 4*
 (the user; SCBOT-2's crew-roles change, `6cec919`): anything built or drawn is reviewed by a
 Reviewer (`scbot-reviewer`, Opus 5.5), a plan by a second Architect (Fable 5.2), and a Worker no
 longer takes review passes (a mutation run, the confirming run after a fix round); what this entry
