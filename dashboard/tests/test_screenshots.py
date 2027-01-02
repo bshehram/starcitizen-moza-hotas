@@ -32,7 +32,8 @@ FFB = SHOTS / "ffb.screens.json"
 STANDIN = lib.TESTS / "terminal_standin.py"
 README = lib.DASHBOARD.parent / "README.md"
 GUIDE = lib.DASHBOARD / "README.md"
-TRACKED = ("capture.py", "shots.json", "plan.screens.json", "ffb.screens.json", "terminal-screen.txt", "README.md", "AGENTS.md")
+TRACKED = ("capture.py", "shots.json", "plan.screens.json", "ffb.screens.json", "terminal-screen.txt", "README.md", "AGENTS.md",
+           "notes/capturing.md")
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 CHUNKS = (b"IHDR", b"PLTE", b"IDAT", b"IEND")

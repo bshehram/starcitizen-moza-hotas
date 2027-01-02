@@ -1,26 +1,9 @@
-# `cards/` — working notes for Claude
+# `cards/`: the printable button cards
 
-Generated printable cheat sheets (PNG + editable SVG), one per device. The human-facing
-description, the print settings, and what each card stacks are in [`README.md`](README.md); this
-file is the working guidance for editing these files.
+Two cheat sheets, a PNG and its SVG each: one for `js1`, one for `js2`. For people, with the print settings: [`README.md`](README.md).
 
-## What you need to know
+- **Generated: never edit the four files.** `python tools/regen_cards.py`, from the repo root, writes all four.
+- **`MOZA.xml` is the source of truth, not the cards.** Their wording comes from tables kept by hand inside `tools/regen_cards.py`: a binding change is an edit to the XML and to its row there, then a run. The generator and `dashboard/tests/test_rig.py` refuse a row that does not match the profile, and the test fails when the SVGs no longer say what the tables say. Nothing checks that the wording describes its action well.
+- **The button numbers are part of MOZA's art** in [`../diagrams/`](../diagrams/AGENTS.md): no number is placed by hand.
 
-- **These four files are generated — never hand-edit them.** Rebuild with `python tools/regen_cards.py`
-  (run from the project root, on any OS); it overwrites all four. See [`../tools/AGENTS.md`](../tools/AGENTS.md).
-- **Source of truth is [`../MOZA.xml`](../MOZA.xml), not these cards.** The function text comes
-  from binding tables hand-maintained inside `regen_cards.py`, so when a binding changes you must
-  edit **both** the XML and the matching row in the script, then re-run it. Since 2026-11-28 the
-  generator and `dashboard/tests/test_rig.py` check that every bound input has a row, every row
-  names a bound input and the actions bound to it, and the test fails when these files no longer
-  say what the tables say (it reads every `<text>` of the SVGs). Nothing checks that the wording
-  describes its action well. This is the most common way the cards drift — see
-  [`../AGENTS.md` §8.3](../AGENTS.md).
-- **Button numbers ride along inside the diagram art** in [`../diagrams/`](../diagrams/AGENTS.md);
-  the generator never places a number by hand.
-
-## Where the detail lives
-
-- Build pipeline, layout knobs, and the headless-render gotchas: [`../AGENTS.md` §8](../AGENTS.md)
-  and [`../tools/AGENTS.md`](../tools/AGENTS.md).
-- The binding meanings behind the table text: [`../AGENTS.md` §4](../AGENTS.md).
+Every step after a binding change, the layout knobs and the render's traps: `../reference/CARDS-AND-RIG.md` (root §8). What each binding is: `../reference/BINDINGS.md`.

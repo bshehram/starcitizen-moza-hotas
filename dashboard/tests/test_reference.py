@@ -806,7 +806,7 @@ class Ships(unittest.TestCase):
 
     def test_fleet_is_claude_md_section_11(self):
         """Every ship in the root AGENTS.md section 11 table is a fleet class here, and no other."""
-        text = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
+        text = (ROOT / 'reference' / 'FLEET.md').read_text(encoding='utf-8')
         sec = text[text.index('## 11. Fleet'):text.index('### 11.1')]
         names = {fold(n) for n in re.findall(r'^\| \*\*(.+?)\*\* \|', sec, re.M)}
         self.assertEqual(len(names), 10)           # the fleet of 2027-01-01: the six of 2026-12-13, the Dragonfly, the Ursa Medivac, the Clipper and the Pulse

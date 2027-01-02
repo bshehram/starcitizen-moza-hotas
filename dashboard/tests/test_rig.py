@@ -51,7 +51,14 @@ CARDS_DIR = ROOT / "cards"
 DIAGRAMS = ROOT / "diagrams"
 HAND = ROOT / "dashboard" / "reference" / "controls.hand.json"
 PROFILE = ROOT / "MOZA.xml"
-CLAUDE = ROOT / "AGENTS.md"
+# Root AGENTS.md's numbered sections are in reference/ since 2027-01-01, word for word. Read in this order
+# they are the one document a quote's In names ("§4 Mining"): a section that runs over several files (§4,
+# §10) is contiguous here, and a file adds no "## " or "### " line of its own above the moved text.
+CLAUDE_PARTS = ("reference/HARDWARE.md", "reference/PROFILE-FORMAT.md", "reference/CONTROLS.md",
+                "reference/BINDINGS-FLIGHT.md", "reference/BINDINGS-COMBAT.md",
+                "reference/BINDINGS-CONTROLLER-CLEARS.md", "reference/BINDINGS-MINING-SALVAGE.md",
+                "reference/OPEN.md", "reference/PATCH.md", "reference/CARDS-AND-RIG.md",
+                "reference/VALIDATION.md", "reference/LOADS.md", "reference/FLEET.md")
 CATALOG_DIR = ROOT / "reference"
 ISSUES_NAME = "reference/ISSUES.md"          # the issue log, once root AGENTS.md section 6
 ISSUES = ROOT / ISSUES_NAME
@@ -537,7 +544,7 @@ class RigReferenceTest(unittest.TestCase):
                     cls.pngs[v["id"]] = read_png(p)
                 except AssertionError as e:
                     cls.pngs[v["id"]] = e
-        cls.claude = CLAUDE.read_text(encoding="utf-8")
+        cls.claude = "\n\n".join((ROOT / p).read_text(encoding="utf-8") for p in CLAUDE_PARTS)
         cls.claude_norm = norm(cls.claude)
         cls.claude_breaks = norm_breaks(cls.claude)
         cls.issues = ISSUES.read_text(encoding="utf-8")

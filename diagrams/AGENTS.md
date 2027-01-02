@@ -1,27 +1,9 @@
-# `diagrams/` — working notes for Claude
+# `diagrams/`: MOZA's numbered art
 
-Manufacturer button-number art for the three MOZA devices. The human-facing description and the
-full button-index tables are in [`README.md`](README.md); this file is the working guidance for
-editing or relying on these files.
+The manufacturer's button-number diagrams of the three devices. For people, with the button tables: [`README.md`](README.md).
 
-## What you need to know
+- **Source art: read-only.** The cards and the dashboard's rig reference are cut from these PNGs: deleting or cropping one breaks both.
+- **The numbers are MOZA's own, inside the art.** None is placed or relabeled by hand: the generator only crops and recolors.
+- **The crop boxes and the disc names are in `tools/regen_cards.py`** (`CARD_ART`, `VIEWS`, `DISCS`, `FINGERPRINTS`). Only new device art from MOZA changes them: then update the crops, read every disc name again (`python tools/regen_cards.py --sheets <a folder outside the repo>`) and rebuild.
 
-- **These PNGs are source art — treat them as read-only.** They are MOZA's own diagrams, and
-  they are the **input layer** for the reference cards. Deleting or cropping them breaks card
-  regeneration. See [`../cards/AGENTS.md`](../cards/AGENTS.md) and
-  [`../tools/AGENTS.md`](../tools/AGENTS.md).
-- **Button numbers are baked into the art.** Never hand-place or relabel a number anywhere; the
-  card generator only recolors and crops these images. The numbers you see are MOZA's own.
-- **Crop rectangles** that carve each sub-view out of these PNGs live in `../tools/regen_cards.py`:
-  `CARD_ART` holds the six the printed cards use, `VIEWS` the eight of the dashboard's rig reference
-  (the throttle panel cut into keypad, dials and levers), and `DISCS` / `FINGERPRINTS` where each
-  button's number disc sits and the names as they were read by eye. Only re-verify them if MOZA
-  ships new device art with a different layout — then update the crops, read the disc names again
-  (`--sheets`, see [`../tools/AGENTS.md`](../tools/AGENTS.md)) and rebuild the cards.
-
-## Where the detail lives
-
-- Full physical-control → button-index tables: [`README.md`](README.md) here, and the master
-  copy in [`../AGENTS.md` §3](../AGENTS.md).
-- Hardware setup, device GUIDs, and the `js1`/`js2` instance-swap caveat: [`../AGENTS.md` §1](../AGENTS.md).
-- How these images become cards: [`../AGENTS.md` §8](../AGENTS.md) and [`../tools/AGENTS.md`](../tools/AGENTS.md).
+Which control a number is: `../reference/CONTROLS.md` (root §3). The devices and the joystick order: `../reference/HARDWARE.md` (root §1). How the art becomes cards: `../reference/CARDS-AND-RIG.md` (root §8).
